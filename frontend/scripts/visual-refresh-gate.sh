@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3167
+EXPECTED_CHECKS=3168
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5163,9 +5163,9 @@ own assets-table RunAssetsTab.svelte
 uniq1 assets-table
 if [[ -n $REPLY ]]; then
   N=RunAssetsTab; H=$REPLY
-  # Beta round: a long name keeps 12rem beside a long email, and confirm rows keep ring room.
+  # Beta round: a long name keeps 12rem and a long email 11rem, and confirm rows keep ring room.
   d '\.a-name' '' 'min-width:12rem' 'overflow-wrap:anywhere'
-  d '\.num\.a-by' '' 'white-space:normal' 'overflow-wrap:anywhere'
+  d '\.num\.a-by' '' 'min-width:11rem' 'white-space:normal' 'overflow-wrap:anywhere'
   chk "\.delete-row\.${H} td:where\(\.${H}\)" 'padding:4px 10px 10px'
   d '\.bulk-strip' '' 'background:var\(--surface-2\)'
   # Polish 3 Task 7 (table corners): the outer border and radius sit on a scroll

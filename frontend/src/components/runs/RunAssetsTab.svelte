@@ -952,12 +952,12 @@
   .assets-table tbody tr:first-child td { border-top: 0; }
   .col-check { width: 1%; }
   .sort-btn { display: inline-flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
-  /* A long name and a long email share the row; the name keeps 12rem. */
+  /* A long name and a long email share the row; the name keeps 12rem, the email 11rem. */
   .a-name { min-width: 12rem; overflow-wrap: anywhere; }
   .a-name a { color: var(--primary); text-decoration: none; }
   .a-name a:hover { text-decoration: underline; }
   .num { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); white-space: nowrap; }
-  .num.a-by { white-space: normal; overflow-wrap: anywhere; }
+  .num.a-by { min-width: 11rem; white-space: normal; overflow-wrap: anywhere; }
 
   .uses-chip { padding: 1px 8px; border: 0; border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; cursor: pointer; }
   .uses-on { background: var(--status-accepted-bg); color: var(--status-accepted-fg); }
