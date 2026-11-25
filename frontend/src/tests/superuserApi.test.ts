@@ -236,34 +236,16 @@ it('roleChips tip: past ten, the last line says how many more, with no bullet (D
   expect(lines[10]).toBe('… and 2 more');
   expect(roleChips(u)[0].items).toHaveLength(12);
 });
-it('roleChips tip: a course name is cut at 24 and a run title at 20, apart (D14 rev 9)', () => {
-  const u = user({ teacher_runs: [
-    run(1, 'Summer school 2026 (evening group)', 'Introduction to Probability and Mathematical Statistics'),
-    run(2, 'abcdefghijklmnopqrst', 'abcdefghijklmnopqrstuvwx'),
-  ] });
-  expect(tipLines(u)).toEqual(['- Introduction to Probabi… · Summer school 2026…', '- abcdefghijklmnopqrstuvwx · abcdefghijklmnopqrst']);
-  expect(roleChips(u)[0].items[0]).toBe('Introduction to Probability and Mathematical Statistics · Summer school 2026 (evening group)');
+it('roleChips tip: a long course and run name is not cut in the tip (beta pass)', () => {
+  const course = 'Introduction to Probability and Statistic';
+  expect(course).toHaveLength(41);
+  const u = user({ teacher_runs: [run(1, 'Summer school 2026 (evening group)', course)] });
+  expect(tipLines(u)).toEqual([`- ${course} · Summer school 2026 (evening group)`]);
+  expect(roleChips(u)[0].tip).not.toContain('…');
 });
-it("roleChips tip: an admin's course name is cut at 30 (D14 rev 9)", () => {
-  const u = user({ admin_of: [ref(1, 'Introduction to Probability and Mathematical Statistics'), ref(2, 'abcdefghijklmnopqrstuvwxyz1234')] });
-  expect(tipLines(u)).toEqual(['- Introduction to Probability a…', '- abcdefghijklmnopqrstuvwxyz1234']);
-});
-it('roleChips tip: cutting counts characters, never splitting one in two (D14 rev 9)', () => {
-  const tip = tipLines(user({ admin_of: [ref(1, '𝔸'.repeat(31))] }))[0];
-  expect(tip).toBe(`- ${'𝔸'.repeat(29)}…`);
-});
-
-it('roleChips: without Intl.Segmenter (Firefox before 125) the panel still loads and cuts by code point', async () => {
-  // Only Segmenter goes: Intl's members don't spread.
-  vi.stubGlobal('Intl', new Proxy(Intl, { get: (t, k) => (k === 'Segmenter' ? undefined : Reflect.get(t, k)) }));
-  vi.resetModules();
-  try {
-    const lib = await import('../lib/superuser');
-    expect(lib.roleChips(user({ admin_of: [ref(1, 'x'.repeat(31))] }))[0].tip).toBe(`- ${'x'.repeat(29)}…`);
-  } finally {
-    vi.unstubAllGlobals();
-    vi.resetModules();
-  }
+it("roleChips tip: an admin's long course name is whole (beta pass)", () => {
+  const u = user({ admin_of: [ref(1, 'Introduction to Probability and Mathematical Statistics')] });
+  expect(tipLines(u)).toEqual(['- Introduction to Probability and Mathematical Statistics']);
 });
 
 const SIGNED_OUT = "They'll be signed out and can't sign in until enabled; tell them yourself.";
@@ -320,18 +302,11 @@ it('roleChips: identical run lines get the run id, in the tip and the hidden lis
   expect(chip.items).toEqual(['Algebra · Spring (run 14)', 'Algebra · Spring (run 15)', 'Algebra · Autumn']);
   expect(chip.tip).toBe('- Algebra · Spring (run 14)\n- Algebra · Spring (run 15)\n- Algebra · Autumn');
 });
-it('roleChips: lines that only look alike once cut get the suffix too, in the tip and the list', () => {
+it('roleChips: long lines that differ keep no suffix, now the tip is uncut (beta pass)', () => {
   const long = 'Analysis of Variance for Agricultural Scientists';
   const [ad] = roleChips(user({ admin_of: [ref(1, `${long} A`, 'anova-a'), ref(2, `${long} B`, 'anova-b')] }));
-  expect(ad.tip).toBe('- Analysis of Variance for Agri… (anova-a)\n- Analysis of Variance for Agri… (anova-b)');
-  expect(ad.items).toEqual([`${long} A (anova-a)`, `${long} B (anova-b)`]);
-  const [te] = roleChips(user({ teacher_runs: [run(7, 'Spring', 'Introduction to Statistics A'), run(8, 'Spring', 'Introduction to Statistics B')] }));
-  expect(te.tip).toBe('- Introduction to Statist… · Spring (run 7)\n- Introduction to Statist… · Spring (run 8)');
-  expect(te.items).toEqual(['Introduction to Statistics A · Spring (run 7)', 'Introduction to Statistics B · Spring (run 8)']);
-});
-it('roleChips tip: a cut never splits a visible character (a flag, a letter and its accent)', () => {
-  expect(tipLines(user({ admin_of: [ref(1, 'a'.repeat(28) + '🇩🇰🇩🇰🇩🇰')] }))[0]).toBe(`- ${'a'.repeat(28)}🇩🇰…`);
-  expect(tipLines(user({ admin_of: [ref(1, 'a'.repeat(28) + 'e\u0301e\u0301e\u0301')] }))[0]).toBe(`- ${'a'.repeat(28)}e\u0301…`);
+  expect(ad.tip).toBe(`- ${long} A\n- ${long} B`);
+  expect(ad.items).toEqual([`${long} A`, `${long} B`]);
 });
 
 it('the Settings calls: one GET, a PATCH per card, a POST for the test, all on the token', async () => {

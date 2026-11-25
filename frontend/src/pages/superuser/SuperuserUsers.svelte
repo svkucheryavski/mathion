@@ -22,6 +22,7 @@
   import Skeleton from '../../components/ui/Skeleton.svelte';
   import ErrorState from '../../components/ui/ErrorState.svelte';
   import { tipSpace } from '../../lib/tipSpace';
+  import { tipHover } from '../../lib/tipHover';
 
   let { token, onAuth }: { token: string; onAuth: PanelOnAuth } = $props();
 
@@ -178,7 +179,7 @@
   }
 
   // A chip's list as a fixed tooltip; aria-hidden, as the hidden list is read.
-  let tip = $state<{ text: string; top: number; left: number; below: boolean } | null>(null);
+  let tip = $state<{ text: string; top: number; maxH: number; below: boolean; left?: number; right?: number } | null>(null);
   let tipEl: HTMLElement | null = null;
   let focusEl: HTMLElement | null = null;
   function placeTip(el: HTMLElement): void {
@@ -187,27 +188,49 @@
     const s = tipSpace();
     const r = s.box(el.getBoundingClientRect());
     const below = r.top < s.height / 2;
+    const top = below ? r.bottom + 4 : r.top - 4;
+    // A long list scrolls inside the room on its side.
+    const maxH = below ? s.height - top - 8 : top - 8;
+    if (el !== tipEl && tipBox) tipBox.scrollTop = 0;
     tipEl = el;
-    tip = { text, below, top: below ? r.bottom + 4 : r.top - 4, left: Math.max(8, Math.min(r.left, s.width - 328)) };
+    // Near the right edge the tip ends where the chip ends, so it stays under the pointer's path.
+    tip = r.left > s.width - 328
+      ? { text, below, top, maxH, right: Math.max(8, s.width - r.right) }
+      : { text, below, top, maxH, left: Math.max(8, r.left) };
   }
-  function showTip(e: Event): void { placeTip(e.currentTarget as HTMLElement); }
+  function showTip(e: Event): void { hover.cancel(); placeTip(e.currentTarget as HTMLElement); }
   // Only keyboard focus keeps a tip after a mouse-out.
   function focusTip(e: Event): void {
     const el = e.currentTarget as HTMLElement;
+    hover.cancel();
     placeTip(el);
     focusEl = el.matches(':focus-visible') ? el : null;
   }
   function blurTip(e: Event): void {
     if (focusEl === e.currentTarget) focusEl = null;
-    if (tipEl === e.currentTarget) hideTip();
+    if (tipEl === e.currentTarget && !pressing) hideTip();
   }
-  function hideTip(): void { tip = null; tipEl = null; }
+  function hideTip(): void { tip = null; tipEl = null; pressing = false; }
   function restoreTip(): void {
     if (focusEl && document.activeElement === focusEl) placeTip(focusEl);
     else hideTip();
   }
   function tipKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') { hideTip(); focusEl = null; }
+    if (e.key === 'Escape') { hover.cancel(); hideTip(); focusEl = null; }
+  }
+  // The pointer can move from a chip onto its tip; leaving the tip closes it.
+  const hover = tipHover(restoreTip);
+  $effect(() => () => hover.cancel());
+  // A press on the tip blurs its chip; that blur keeps the tip.
+  let pressing = false;
+  let tipBox = $state<HTMLElement | null>(null);
+  function leaveTip(): void { pressing = false; hover.leaveTip(); }
+  // A chip under the tip takes over once the pointer reaches it, unless a drag-select is on.
+  function tipMove(e: MouseEvent): void {
+    if (e.buttons) return;
+    const under = document.elementsFromPoint?.(e.clientX, e.clientY) ?? [];
+    const chip = under.map((n) => n.closest<HTMLElement>('.chip[data-tip]')).find((c) => c && c !== tipEl);
+    if (chip) { hover.cancel(); placeTip(chip); }
   }
   // A chip a re-render removes gets no mouse-out, so its tip goes with it.
   function chipGone(el: HTMLElement): () => void {
@@ -280,7 +303,7 @@
                         <!-- A tab stop only so a keyboard user can open the list; it does nothing else. -->
                         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
                         <span class={['chip', chip.kind]} tabindex="0" data-tip={chip.tip} {@attach chipGone}
-                          onmouseenter={showTip} onmouseleave={restoreTip} onfocus={focusTip} onblur={blurTip}
+                          onmouseenter={showTip} onmouseleave={hover.leaveAnchor} onfocus={focusTip} onblur={blurTip}
                           ><span class="chip-text">{chip.text}</span><span class="vh">: {chip.items.join(', ')}</span></span>
                       {:else}
                         <span class={['chip', chip.kind]}><span class="chip-text">{chip.text}</span></span>
@@ -336,7 +359,10 @@
 <!-- Escape, a scroll and a resize update the tip. -->
 <svelte:window onkeydown={tipKey} onscroll={restoreTip} onresize={restoreTip} />
 {#if tip}
-  <div class="u-tip" class:below={tip.below} aria-hidden="true" style="top:{tip.top}px;left:{tip.left}px">{tip.text}</div>
+  <div class="u-tip" class:below={tip.below} aria-hidden="true" tabindex="-1" bind:this={tipBox}
+    style="top:{tip.top}px;max-height:{tip.maxH}px;{tip.left !== undefined ? `left:${tip.left}px` : `right:${tip.right}px`}"
+    onmouseenter={hover.enterTip} onmouseleave={leaveTip} onmousemove={tipMove}
+    onmousedown={() => (pressing = true)} onmouseup={() => (pressing = false)}>{tip.text}</div>
 {/if}
 
 {#if dialog?.kind === 'new'}
@@ -416,13 +442,14 @@
     max-width: min(320px, calc(100% - 16px));  /* % of the window less classic scrollbars */
     overflow-wrap: anywhere;
     white-space: pre-line;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 4px 8px;
     border-radius: var(--radius);
     background: var(--text);
     color: var(--surface);
     font-size: 12px;
     line-height: 1.4;
-    pointer-events: none;
   }
   .u-tip.below { transform: none; }
   @media (forced-colors: active) {

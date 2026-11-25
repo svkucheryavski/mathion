@@ -13,6 +13,7 @@
 - Rev 11 is the backlog round (2026-11-12, the user's calls): the Disable warning's commas and student runs (D18), English number grouping (D15), the admin email's "a link to the course" and "Hi," with no name (D5, D5a), the Edit course lines (D9), same-named lines in a tooltip (D14), and removing an admin that is already gone counts as done (D9); an admin email still waiting in the queue isn't queued twice (D5).
 - Rev 12 (the backlog round's whole-branch review, 2026-11-13, the user's call): **D15:** the grouping also reaches the pills, the role chips and the panel Dashboard's cards.
 - Rev 13 (the backlog round's Codex review, 2026-11-13; the user's calls on the Users delete and the extra letters, the rest mine): **D13:** now also lists ß, ł and đ, which rev 11 added in code; capital ẞ spells out like ß; ǽ, ǿ and ǻ spell out as æ, ø and å do; œ, ı, þ, ð and ħ spell out too; and the name is read in its composed form (NFC) first. **D25:** a background reload that fails keeps the rows on screen; with none on screen it shows the load error, and a deleted course or account leaves the table at once.
+- Rev 14 (the beta pass, 2026-11-25, the user's calls): **D14:** the role-chip tooltips show full names and can be hovered; a chip under an open tooltip takes over.
 
 **Branch:** `feat/superuser-users-courses` (local).
 
@@ -142,9 +143,17 @@ Each decision is marked as the **user's** or **mine** (a call a sensible builder
   The **tooltip is capped** (user's, rev 9; a 40-run list "looks very busy"):
   - each line starts with "- ";
   - at most ten items; a longer list shows the first ten, then one more line "… and N more", with no bullet;
-  - a course name is cut to at most 24 characters and a run title to at most 20, the "…" included (so a cut name keeps up to 23 or 19 characters, a trailing space dropped, then "…"); Admin's course names are cut the same way to 30 (the numbers are mine; the user asked for 20-30). Cutting the two parts apart keeps the run title, which tells two runs of one course apart, in view.
+  - (replaced by rev 14: lines are no longer cut) a course name is cut to at most 24 characters and a run title to at most 20, the "…" included (so a cut name keeps up to 23 or 19 characters, a trailing space dropped, then "…"); Admin's course names are cut the same way to 30 (the numbers are mine; the user asked for 20-30). Cutting the two parts apart keeps the run title, which tells two runs of one course apart, in view.
 
   Rev 11 (mine): two lines that would read the same get what tells them apart, in the tooltip and the hidden list alike: a course its address ("Algebra (algebra-2)"), a run its id ("Algebra · Spring (run 14)"). Cuts go by visible character, so a flag or a letter with its accent is never split.
+
+  Rev 14 (the user's, beta pass): tips show full names and can be hovered.
+  - The cut above is gone: a tooltip line is the whole "<course> · <run title>" or course name, wrapping inside the tooltip's 320px. The ten-line cap and the repeat tags stay.
+  - The pointer can move from a chip onto its tooltip, which stays open, also when a press on it takes focus from the chip; leaving the tooltip closes it (mine: after 150ms off the chip).
+  - A chip under an open tooltip takes over once the pointer reaches it, so moving down the Roles column shows each row's list (user's).
+    So a long list is scrolled or selected over the tooltip's right part, away from the chips; a drag-select (a button held down) never hands over (mine).
+  - A tooltip too tall for its side of the window scrolls inside itself; near the right edge it ends where its chip ends (mine).
+  - The run Progress tooltips stay as they are: the pointer passes through them (user's).
 
   The same list, complete and uncut, is in visually hidden text inside the chip, so a screen reader reads it (mine). The users list therefore sends the teacher and student runs as lists of `{id, title, course_name}`, not counts.
 
