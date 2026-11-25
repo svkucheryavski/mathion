@@ -35,7 +35,7 @@ export function externalLinks(_html: string) {
       a.setAttribute('rel', 'noopener noreferrer');
       // base.css says "(opens in a new tab)" as alt text, outside selection and find.
       a.setAttribute('data-new-tab', '');
-      // Drop the span the old build added (seen only after a hot reload).
+      // Dev only: a hot reload can keep the old build's note span.
       a.querySelector(':scope > .new-tab-note')?.remove();
     }
   };

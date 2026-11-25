@@ -145,7 +145,7 @@ Each decision is marked as the **user's** or **mine** (a call a sensible builder
   - at most ten items; a longer list shows the first ten, then one more line "… and N more", with no bullet;
   - (replaced by rev 14: lines are no longer cut) a course name is cut to at most 24 characters and a run title to at most 20, the "…" included (so a cut name keeps up to 23 or 19 characters, a trailing space dropped, then "…"); Admin's course names are cut the same way to 30 (the numbers are mine; the user asked for 20-30). Cutting the two parts apart keeps the run title, which tells two runs of one course apart, in view.
 
-  Rev 11 (mine): two lines that would read the same get what tells them apart, in the tooltip and the hidden list alike: a course its address ("Algebra (algebra-2)"), a run its id ("Algebra · Spring (run 14)"). Cuts go by visible character, so a flag or a letter with its accent is never split.
+  Rev 11 (mine): two lines that would read the same get what tells them apart, in the tooltip and the hidden list alike: a course its address ("Algebra (algebra-2)"), a run its id ("Algebra · Spring (run 14)"). (Cuts went by visible character until rev 14 removed them.)
 
   Rev 14 (the user's, beta pass): tips show full names and can be hovered.
   - The cut above is gone: a tooltip line is the whole "<course> · <run title>" or course name, wrapping inside the tooltip's 320px. The ten-line cap and the repeat tags stay.

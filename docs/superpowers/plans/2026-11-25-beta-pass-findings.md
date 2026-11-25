@@ -8,6 +8,8 @@
 
 **Tech Stack:** FastAPI + SQLAlchemy (backend), Svelte 5 runes + TypeScript (frontend), vitest + jsdom, pytest, `frontend/scripts/visual-refresh-gate.sh`.
 
+**As built (read first):** the ledger records where the build differs from the task text below: Task 2 refusals are 422 from `_date_violations` (tests named `_422`); Task 4's ring sits in `@layer mathion-host`; Task 6 changed only the Users tips (the owner kept the Progress tips pass-through), with a hand-over and scrolling tips (spec D14 rev 14).
+
 **Spec:** The owner's decisions in `.superpowers/sdd/2026-11-25-beta-browser-pass/progress.md` (lines "Owner decisions"), which this plan copies below. There is no separate spec document.
 
 - F1 FIX: give the Assets "Uploaded by" column a minimum width, as Chrome already gives it (about 10rem; raised to 11rem by the owner after the Safari check, 2026-11-25).
