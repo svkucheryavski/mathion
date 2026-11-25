@@ -88,6 +88,11 @@ def create_mini_project(
     if exists:
         raise HTTPException(status_code=409, detail="Mini-project already exists for this block")
 
+    order = _order_violations(to_utc_aware(data.soft_deadline), to_utc_aware(data.hard_deadline),
+                              to_utc_aware(data.resubmission_deadline), set(_DEADLINES))
+    if order:
+        raise HTTPException(status_code=422, detail="; ".join(order))
+
     assignment_html = render_with_run_assets(db, run_id, data.assignment_md)
     mp = MiniProject(
         run_id=run_id,
@@ -139,6 +144,42 @@ def get_mini_project(
     return _serialize_mini_project(db, mp)
 
 
+_DEADLINES = ("soft_deadline", "hard_deadline", "resubmission_deadline")
+
+
+def _date_violations(run: Run, mp: MiniProject, updates: dict, now: datetime) -> list[str]:
+    """Date rules for a save, applied only to deadlines the save changes (beta pass F3)."""
+    stored = {f: to_utc_aware(getattr(mp, f)) for f in _DEADLINES}
+    new = {f: to_utc_aware(updates[f]) if f in updates else stored[f] for f in _DEADLINES}
+    changed = {f for f in _DEADLINES if f in updates and new[f] != stored[f]}
+    soft, hard, resub = new["soft_deadline"], new["hard_deadline"], new["resubmission_deadline"]
+    out: list[str] = []
+    # Published only: what publishing checked must stay true.
+    if mp.is_published:
+        if "hard_deadline" in changed and hard is None:
+            out.append("Hard deadline must be set")
+        if "resubmission_deadline" in changed and resub is None:
+            out.append("Resubmission deadline must be set")
+        if "hard_deadline" in changed and hard is not None and hard <= now:
+            out.append("Hard deadline must be in the future")
+        if "hard_deadline" in changed and hard is not None and hard.date() > run.end_date:
+            out.append(f"Hard deadline must be before run end ({run.end_date.isoformat()})")
+        if "resubmission_deadline" in changed and resub is not None and resub.date() > run.end_date:
+            out.append(f"Resubmission deadline must be before run end ({run.end_date.isoformat()})")
+    return out + _order_violations(soft, hard, resub, changed)
+
+
+def _order_violations(soft: datetime | None, hard: datetime | None, resub: datetime | None,
+                      changed: set[str]) -> list[str]:
+    """The order the database's CHECK constraints enforce, for changed deadlines."""
+    out: list[str] = []
+    if changed & {"soft_deadline", "hard_deadline"} and soft and hard and soft > hard:
+        out.append("Soft deadline must be before hard deadline")
+    if changed & {"hard_deadline", "resubmission_deadline"} and hard and resub and hard > resub:
+        out.append("Hard deadline must be before resubmission deadline")
+    return out
+
+
 @router.patch("/api/mini-projects/{mp_id}", response_model=MiniProjectResponse)
 def patch_mini_project(
     mp_id: int,
@@ -177,6 +218,9 @@ def patch_mini_project(
                     violations.append(f"{field} cannot be set to NULL once locked")
     if violations:
         raise HTTPException(status_code=409, detail="; ".join(violations))
+    violations = _date_violations(run, mp, updates, datetime.now(timezone.utc))
+    if violations:
+        raise HTTPException(status_code=422, detail="; ".join(violations))
 
     soft_changed = "soft_deadline" in updates and updates["soft_deadline"] != mp.soft_deadline
     for field, value in updates.items():

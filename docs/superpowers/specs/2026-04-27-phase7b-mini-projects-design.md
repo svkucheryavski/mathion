@@ -211,7 +211,7 @@ Combined effective states:
 | Field | draft + open | published + open | published + locked |
 |---|---|---|---|
 | `assignment_md` / `assignment_html` | editable | editable | **locked** |
-| `soft_deadline` / `hard_deadline` / `resubmission_deadline` | editable | editable | **extend-only** for non-null deadlines (new value > current). `soft_deadline` may also transition NULL→non-NULL since it's not required at publish; the other two are non-null at locked state by publish-gate guarantee |
+| `soft_deadline` / `hard_deadline` / `resubmission_deadline` | editable; order soft ≤ hard ≤ resubmission checked for changed dates | editable; a changed date re-checks the publish date rules (set, hard in the future, within the run end, order) — beta pass F3, 2026-11-25 | same re-check, plus **extend-only** for non-null deadlines (new value > current). `soft_deadline` may also transition NULL→non-NULL since it's not required at publish; the other two are non-null at locked state by publish-gate guarantee |
 | Mini-project files (RunAssets) | add+remove freely | add+remove freely | **fully locked** (no add, no remove) |
 | `is_published` | editable (False→True only) | locked True | locked True |
 
@@ -474,6 +474,8 @@ Phase 7a's three kinds (`run_enrolled`, `run_published`, `run_teacher_assigned`)
 | Mini-project create on (run, block) where `block.version_id != run.version_id` | 400 | "Block does not belong to this run's course version" |
 | Duplicate (run_id, block_id) on create | 409 | "Mini-project already exists for this block" |
 | PATCH locked field while submissions exist | 409 | List violations: "assignment_md is locked", "deadline can only be extended", "files are locked" |
+| Create or PATCH with deadlines out of order (any state; only changed deadlines on PATCH) | 422 | "Soft deadline must be before hard deadline" / "Hard deadline must be before resubmission deadline" (beta pass F3) |
+| PATCH of a published mini-project that changes a deadline against the publish rules | 422 | "Hard deadline must be set", "Resubmission deadline must be set", "Hard deadline must be in the future", "Hard deadline must be before run end (YYYY-MM-DD)", "Resubmission deadline must be before run end (YYYY-MM-DD)"; joined with "; ". There is no "close now": an early close sets the hard deadline a few minutes ahead (beta pass F3) |
 | Publish mini-project while run is unpublished | 409 | "Cannot publish mini-project on unpublished run" |
 | Publish without `hard_deadline` | 409 | "hard_deadline required at publish" |
 | Publish without `resubmission_deadline` | 409 | "resubmission_deadline required at publish" |

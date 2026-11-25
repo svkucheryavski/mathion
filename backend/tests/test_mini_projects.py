@@ -247,3 +247,194 @@ def test_mini_project_save_refuses_data_image(admin_client, db, seed_run_with_gr
     assert response.status_code == 422
     assert response.json()["detail"] == ("Images pasted as data: URLs are not supported. "
                                          "Upload the file under Assets and link it by name.")
+
+
+# --- Beta pass F3: a published mini-project's saves re-check the date rules ---
+
+def _published_mp(admin_client, db, seed_run_with_groups):
+    run, mp = _create_mp(admin_client, db, seed_run_with_groups)
+    assert admin_client.post(f"/api/mini-projects/{mp['id']}/publish").status_code == 200
+    return run, admin_client.get(f"/api/mini-projects/{mp['id']}").json()
+
+
+def _iso(d: date) -> str:
+    return f"{d.isoformat()}T12:00:00Z"
+
+
+def _run_end(db, run) -> date:
+    return db.get(Run, run["id"]).end_date
+
+
+def _end_run_before_resub(db, run) -> date:
+    """Run ends at +90 days, between the default hard (+60) and resubmission (+120)."""
+    run_obj = db.get(Run, run["id"])
+    run_obj.end_date = date.today() + timedelta(days=90)
+    db.commit()
+    return run_obj.end_date
+
+
+def test_patch_published_hard_past_run_end_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    end = _end_run_before_resub(db, run)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": _iso(end + timedelta(days=10))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"Hard deadline must be before run end ({end.isoformat()})"
+    db.expire_all()
+    assert admin_client.get(f"/api/mini-projects/{mp['id']}").json()["hard_deadline"] == mp["hard_deadline"]
+
+
+def test_patch_published_resub_past_run_end_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    end = _run_end(db, run)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"resubmission_deadline": _iso(end + timedelta(days=10))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"Resubmission deadline must be before run end ({end.isoformat()})"
+
+
+def test_patch_published_soft_after_hard_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"soft_deadline": _iso(date.today() + timedelta(days=90))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Soft deadline must be before hard deadline"
+
+
+def test_patch_published_hard_after_resub_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": _iso(date.today() + timedelta(days=150))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Hard deadline must be before resubmission deadline"
+
+
+def test_patch_published_hard_in_past_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Hard deadline must be in the future"
+
+
+def test_patch_published_null_hard_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}", json={"hard_deadline": None})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Hard deadline must be set"
+
+
+def test_patch_published_unchanged_dates_after_deadline_saves(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    past = datetime.now(timezone.utc) - timedelta(days=2)
+    mp_obj = db.get(MiniProject, mp["id"])
+    mp_obj.soft_deadline = past - timedelta(days=1)
+    mp_obj.hard_deadline = past
+    db.commit()
+    stored = admin_client.get(f"/api/mini-projects/{mp['id']}").json()
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}", json={
+        "assignment_md": "Fixed a typo.",
+        "soft_deadline": stored["soft_deadline"],
+        "hard_deadline": stored["hard_deadline"],
+        "resubmission_deadline": stored["resubmission_deadline"],
+    })
+    assert response.status_code == 200
+    assert response.json()["assignment_md"] == "Fixed a typo."
+
+
+def test_patch_locked_extension_past_run_end_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    end = _end_run_before_resub(db, run)
+    mp_obj = db.get(MiniProject, mp["id"])
+    mp_obj.first_submitted_at = datetime.now(timezone.utc)
+    db.commit()
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": _iso(end + timedelta(days=10))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"Hard deadline must be before run end ({end.isoformat()})"
+    shorter = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                 json={"hard_deadline": _iso(date.today() + timedelta(days=30))})
+    assert shorter.status_code == 409
+    assert "can only be extended" in shorter.json()["detail"]
+
+
+def test_patch_draft_dates_stay_free(admin_client, db, seed_run_with_groups):
+    run, mp = _create_mp(admin_client, db, seed_run_with_groups)
+    end = _run_end(db, run)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": _iso(end + timedelta(days=10)),
+                                        "resubmission_deadline": _iso(end + timedelta(days=20))})
+    assert response.status_code == 200
+
+
+def test_patch_draft_out_of_order_422_not_500(admin_client, db, seed_run_with_groups):
+    run, mp = _create_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"hard_deadline": _iso(date.today() + timedelta(days=150))})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Hard deadline must be before resubmission deadline"
+
+
+def test_patch_published_same_instant_other_offset_saves(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    past = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=2)
+    mp_obj = db.get(MiniProject, mp["id"])
+    mp_obj.soft_deadline = None
+    mp_obj.hard_deadline = past
+    db.commit()
+    plus2 = past.astimezone(timezone(timedelta(hours=2))).isoformat()
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"assignment_md": "Same time.", "hard_deadline": plus2})
+    assert response.status_code == 200
+
+
+def test_patch_published_soft_only_with_past_hard_saves(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    now = datetime.now(timezone.utc)
+    mp_obj = db.get(MiniProject, mp["id"])
+    mp_obj.soft_deadline = None
+    mp_obj.hard_deadline = now - timedelta(days=2)
+    db.commit()
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}",
+                                  json={"soft_deadline": (now - timedelta(days=3)).isoformat()})
+    assert response.status_code == 200
+
+
+def test_patch_published_clear_soft_saves(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}", json={"soft_deadline": None})
+    assert response.status_code == 200
+    assert response.json()["soft_deadline"] is None
+
+
+def test_patch_published_null_resub_422(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}", json={"resubmission_deadline": None})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Resubmission deadline must be set"
+
+
+def test_patch_locked_shortened_and_past_run_end_is_409(admin_client, db, seed_run_with_groups):
+    run, mp = _published_mp(admin_client, db, seed_run_with_groups)
+    end = _end_run_before_resub(db, run)
+    mp_obj = db.get(MiniProject, mp["id"])
+    mp_obj.first_submitted_at = datetime.now(timezone.utc)
+    db.commit()
+    response = admin_client.patch(f"/api/mini-projects/{mp['id']}", json={
+        "hard_deadline": _iso(date.today() + timedelta(days=30)),
+        "resubmission_deadline": _iso(end + timedelta(days=200)),
+    })
+    assert response.status_code == 409
+    assert "can only be extended" in response.json()["detail"]
+
+
+def test_create_out_of_order_422_not_500(admin_client, db, seed_run_with_groups):
+    run, _, _ = seed_run_with_groups()
+    block = db.execute(select(Block).where(Block.version_id == db.get(Run, run["id"]).version_id)).scalars().first()
+    response = admin_client.post(f"/api/runs/{run['id']}/mini-projects", json={
+        "block_id": block.id, "assignment_md": "x",
+        "hard_deadline": _iso(date.today() + timedelta(days=150)),
+        "resubmission_deadline": _iso(date.today() + timedelta(days=120)),
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Hard deadline must be before resubmission deadline"

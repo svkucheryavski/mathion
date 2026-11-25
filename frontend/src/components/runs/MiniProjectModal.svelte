@@ -14,7 +14,7 @@
   import Button from '../ui/Button.svelte';
   import InlineConfirm from '../ui/InlineConfirm.svelte';
   import Modal from '../ui/Modal.svelte';
-  import type { Course, MiniProjectResponse, BlockResponse, ValidationErrorDetail } from '../../lib/types';
+  import type { Course, MiniProjectResponse, MiniProjectUpdate, BlockResponse, ValidationErrorDetail } from '../../lib/types';
 
   let {
     runId,
@@ -443,6 +443,7 @@
   async function handleSave() {
     if (submitting || saveReason) return;
     const sent = currentFormSnapshot();
+    const saved = $state.snapshot(baseline);
     submitting = true;
     serverError = null;
     fieldErrors = {};
@@ -458,7 +459,12 @@
       if (mode === 'create') {
         created = await createMiniProject(runId, body);
       } else {
-        const { block_id: _block_id, ...patchBody } = body;
+        const { block_id: _block_id, ...all } = body;
+        const patchBody: MiniProjectUpdate = { ...all };
+        // Only edited dates: the inputs drop seconds and repeat a fall-back hour.
+        if (sent.soft_local === saved.soft_local) delete patchBody.soft_deadline;
+        if (sent.hard_local === saved.hard_local) delete patchBody.hard_deadline;
+        if (sent.resub_local === saved.resub_local) delete patchBody.resubmission_deadline;
         await updateMiniProject(initial!.id, patchBody);
       }
     } catch (e: unknown) {
