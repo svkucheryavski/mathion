@@ -545,6 +545,7 @@ else:
 # (b2efbc30), after the focus rules. +1 rule (52 -> 53).
 # Beta round T6: `.live-slot:empty`, a status region mounted empty that takes no box. +1 rule (53 -> 54).
 # Beta round T8: `.new-tab-note`, the hidden "(opens in a new tab)", left out of copied text. +1 rule (54 -> 55).
+# Beta pass F4: `.new-tab-note` -> `a[data-new-tab]::after`, the note as CSS alt text (c24b8404 -> e18b0ad6); count unchanged.
 # Beta round T9: forced colours grey a disabled field (GrayText); the components' own greys are dropped there. +1 rule (55 -> 56).
 # Math plan T7: content.css gains the 12 maths rules (font, display, error, lines, accents); the four spacing lists add div.math-display/div.math-error with unchanged declarations. +12 rules (56 -> 68).
 # Math plan T8: a display formula that opens a list item is an inline-block (WebKit marker). +1 rule (68 -> 69).
@@ -553,7 +554,6 @@ WANT_FULL = [
     ('', '*,*:before,*:after', '8d5d6c83'), ('', '.live-slot:empty', 'bb6a43fd'),
     ('', '.math-display', 'e509f3e9'), ('', '.math-display>math', '6e31cced'), ('', '.math-error', '380f2da4'),
     ('', '.mono,code,kbd', '84a226e9'),
-    ('', '.new-tab-note', 'c24b8404'),
     ('', '.prose', '115422ed'),
     ('', '.prose :is(h1,h2,h3,h4,h5,h6)', '9dabc362'),
     ('', '.prose :where(h1,h2,h3,h4,h5,h6)', '8f770fc2'),
@@ -590,6 +590,7 @@ WANT_FULL = [
     ('', ':root', '44b2fe29'),
     ('', '[tabindex="-1"]:focus-visible', 'f9b4dcdb'),
     ('', 'a', '1cdc0f83'), ('', 'a', '7bb41747'), ('', 'a:hover', '36ec7417'),
+    ('', 'a[data-new-tab]:after', 'e18b0ad6'),
     ('', 'body', '0c999c4b'), ('', 'body', '77e2fef1'), ('', 'button', 'd50dfcde'),
     ('', 'button,input,select,textarea', '790e37af'), ('', 'h1', '778e3e41'),
     ('', 'h1,h2,h3,h4,h5,h6', '610dd856'), ('', 'h2', 'a8b134e8'),
@@ -621,7 +622,7 @@ WANT_ORDER = [
     ('', '[tabindex="-1"]:focus-visible'),
     ('@media (forced-colors:active)', ':focus-visible:not([tabindex="-1"])'),
     ('@media (forced-colors:active)', ':is(input,select,textarea):disabled'),
-    ('', '.vh'), ('', '.live-slot:empty'), ('', '.new-tab-note'),
+    ('', '.vh'), ('', '.live-slot:empty'), ('', 'a[data-new-tab]:after'),
     ('', '.prose'), ('', '.prose :is(h1,h2,h3,h4,h5,h6)'),
     ('', '.prose h1'), ('', '.prose h2'), ('', '.prose h3'), ('', '.prose h4'),
     ('', '.prose h5'), ('', '.prose h6'), ('', '.prose.compact h1'), ('', '.prose.compact h2'),
@@ -6046,11 +6047,13 @@ if [[ -n $REPLY ]]; then
 fi
 # Ruling (Task 3 review m2): the scanner's attachOn and the src_count rows pin
 # the attachment's TEXT, not what it does. The attachment may only set a link's
-# target and rel, and every content surface takes it from the lib, once, with no
-# local binding that could shadow it. Beta round T8: it also adds one hidden
-# "(opens in a new tab)" note. Every code line of the file (whole-line //
-# comments and blank lines aside) is pinned exactly; no /* comment and no line
-# break grep can't see (CR, U+2028, U+2029) may hide code from the pin.
+# target, rel and data-new-tab, and every content surface takes it from the
+# lib, once, with no local binding that could shadow it. Beta pass F4: the
+# data-new-tab mark lets base.css say the note as ::after alt text; the
+# attachment also drops an old note span. Every code line of the file
+# (whole-line // comments and blank lines aside) is pinned exactly; no /*
+# comment and no line break grep can't see (CR, U+2028, U+2029) may hide code
+# from the pin.
 WANT_ATTACH=$(cat <<'XL'
 export function opensInNewTab(href: string): boolean {
   let u: URL;
@@ -6069,11 +6072,8 @@ export function externalLinks(_html: string) {
       if (!opensInNewTab(a.getAttribute('href') ?? '')) continue;
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
-      if (a.querySelector(':scope > .new-tab-note')) continue;
-      const note = document.createElement('span');
-      note.className = 'vh new-tab-note';
-      note.textContent = ' (opens in a new tab)';
-      a.append(note);
+      a.setAttribute('data-new-tab', '');
+      a.querySelector(':scope > .new-tab-note')?.remove();
     }
   };
 }
@@ -6082,7 +6082,7 @@ XL
 got_attach=$(grep -vE '^[[:space:]]*(//|$)' src/lib/externalLinks.ts)
 nhide=$(LC_ALL=C grep -cE $'\r|\xe2\x80[\xa8\xa9]|/\\*' src/lib/externalLinks.ts)
 if [[ "$got_attach" == "$WANT_ATTACH" && $nhide -eq 0 ]]; then
-  echo "PASS  externalLinks sets only a new-tab link's target and rel and adds the hidden note (every code line pinned)"
+  echo "PASS  externalLinks sets only a new-tab link's target, rel and data-new-tab mark (every code line pinned)"
 else echo "FAIL  externalLinks.ts changed: every code line is pinned, with no /* comment or hidden line break ($nhide)"; fail=1; fi
 nbind=0
 for f in $CONTENT_SURFACES; do
