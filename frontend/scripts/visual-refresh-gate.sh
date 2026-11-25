@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3168
+EXPECTED_CHECKS=3169
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -4459,6 +4459,8 @@ if [[ ${#VFH[@]} -eq 1 && ${#IFH[@]} -eq 1 ]]; then
   N=VideoFrame; chk "\.frame\.fill\.${VFH[1]}" 'padding-bottom:0' 'height:100%' 'margin-bottom:0'
   none "InteractiveFrame has no fill switch" "\.frame\.fill\.${IFH[1]}"
   N=InteractiveFrame; chk "\.frame\.${IFH[1]} iframe:where\(\.${IFH[1]}\)" 'background:#fff'
+  # Beta pass F6: the frame undoes the page zoom, so the app renders at 100% in both engines.
+  chk "\.frame\.${IFH[1]} iframe:where\(\.${IFH[1]}\)" 'zoom:calc\(1 ?/ ?var\(--app-zoom, ?1\)\)'
 else
   echo "FAIL  frame defaults not unique (VideoFrame ${#VFH[@]}, InteractiveFrame ${#IFH[@]})"; fail=1
 fi

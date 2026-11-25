@@ -34,4 +34,6 @@
 <style>
   .frame { width: 100%; height: 100%; }
   .frame iframe { width: 100%; height: 100%; border: 0; background: #fff; /* shows wherever the app paints nothing */ }
+  /* Undo the page zoom, so the app renders at 100%. */
+  .frame iframe { zoom: calc(1 / var(--app-zoom, 1)); }
 </style>
