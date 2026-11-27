@@ -1015,6 +1015,16 @@ class OlxCheckResponse(BaseModel):
     blocking: bool
 
 
+class ArchiveCheckResponse(BaseModel):
+    blocking: bool
+    reasons: list[str]
+    summary: dict[str, int]
+    course_name: str
+    label: str
+    made_by: str
+    max_quiz_attempts: int
+
+
 class OlxBuildResponse(BaseModel):
     report: list[OlxReportLine]
     label: str

@@ -1,0 +1,289 @@
+"""Upload of a course archive: check its document and file list before a draft is made."""
+import json
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from mathion.api.asset_render import BLOCK_DATA_URL_REFUSAL
+from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
+from mathion.api.olx_import import MAX_ERRORS
+from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
+from mathion.assets import ALLOWED_EXTENSIONS, sanitize_filename
+from mathion.markdown import extract_asset_filenames, is_data_url
+from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
+from mathion.olx.files import Limits
+
+MAX_FILES = 20000
+MAX_ECHO = 100
+NEWER = "This archive was made by a newer Mathion. Update this server first."
+NOT_ARCHIVE = "This file is not a Mathion course archive."
+DATA_URLS = "The course holds images pasted as data: URLs, which an upload cannot keep; upload them as files instead."
+UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
+SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+ITEM_TYPES = {"static_page", "video", "quiz", "interactive_app"}
+QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer"}
+NUMERIC_LIMIT = Decimal(10) ** 10
+TEN_PLACES = Decimal(1).scaleb(-10)
+MB = 1024 * 1024
+_LEVELS = {"blocks": "Block", "sequences": "Sequence", "items": "Item", "questions": "Question", "options": "Option"}
+
+
+class ArchiveFileEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00/\\]+$")
+    size: int = Field(ge=0)
+
+
+class ImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: dict[str, Any]
+    files: list[ArchiveFileEntry] = Field(max_length=MAX_FILES)
+
+
+@dataclass
+class Checked:
+    doc: ArchiveDoc | None
+    reasons: list[str]
+    summary: dict[str, int] = field(default_factory=lambda: dict.fromkeys(
+        ("blocks", "sequences", "items", "videos", "pages", "apps", "quizzes", "files", "bytes"), 0))
+    course_name: str = ""
+    label: str = ""
+    made_by: str = ""
+    max_quiz_attempts: int = 1
+
+
+def _q(value: object) -> str:
+    """A value quoted for a reason, never longer than MAX_ECHO."""
+    text = str(value)
+    return f"“{text if len(text) <= MAX_ECHO else text[:MAX_ECHO - 1] + '…'}”"
+
+
+def _where(loc: tuple) -> tuple[str, str]:
+    """('blocks', 1, 'title') → ('Block 2', 'title')."""
+    parts, rest, i = [], [], 0
+    while i < len(loc):
+        key = loc[i]
+        if key in _LEVELS and i + 1 < len(loc) and isinstance(loc[i + 1], int):
+            parts.append(f"{_LEVELS[key]} {loc[i + 1] + 1}")
+            i += 2
+            continue
+        if not parts and not rest and key in ("version", "course"):
+            parts.append(key.capitalize())
+        else:
+            rest.append(str(key)[:MAX_ECHO])
+        i += 1
+    return " › ".join(parts) or "The archive", ".".join(rest)
+
+
+def _line(loc: tuple, text: str) -> str:
+    where, name = _where(loc)
+    return f"{where}: {name} — {text}" if name else f"{where}: {text}"
+
+
+class _Reasons:
+    """Keeps the first MAX_ERRORS reasons and only counts the rest."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.total = 0
+
+    def append(self, line: str) -> None:
+        self.total += 1
+        if len(self.lines) < MAX_ERRORS:
+            self.lines.append(line)
+
+    def __bool__(self) -> bool:
+        return self.total > 0
+
+    def shown(self) -> list[str]:
+        extra = self.total - len(self.lines)
+        return self.lines + ([f"… and {extra} more problems"] if extra else [])
+
+
+def _bad_text(value: Any, loc: tuple, out: _Reasons) -> None:
+    """NUL characters and lone surrogates, which the database cannot hold."""
+    if isinstance(value, str):
+        if "\x00" in value:
+            out.append(_line(loc, "holds a NUL character"))
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            out.append(_line(loc, "holds text that is not valid"))
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            _bad_text(v, (*loc, k), out)
+    elif isinstance(value, list):
+        for n, v in enumerate(value):
+            _bad_text(v, (*loc, n), out)
+
+
+def _title(title: str, loc: tuple, out: _Reasons) -> None:
+    if not 1 <= len(title) <= 200:
+        out.append(_line((*loc, "title"), "must be 1 to 200 characters"))
+
+
+def _slug(slug: str, loc: tuple, seen: set[str], out: _Reasons) -> None:
+    if len(slug) > 80 or not SLUG.fullmatch(slug):
+        out.append(_line((*loc, "slug"), "is not a valid slug"))
+    elif slug in seen:
+        out.append(_line((*loc, "slug"), f"{_q(slug)} is used twice at this level"))
+    seen.add(slug)
+
+
+def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons) -> None:
+    if item.type not in ITEM_TYPES:
+        out.append(_line((*loc, "type"), f"{_q(item.type)} is not an item type"))
+    app = item.type == "interactive_app"
+    if app and item.content_md is not None:
+        out.append(_line((*loc, "content_md"), "an interactive app holds no text"))
+    if item.type == "video" and item.video_url is None:
+        out.append(_line((*loc, "video_url"), "a video needs its link"))
+    if item.type == "static_page" and item.content_md is None:
+        out.append(_line((*loc, "content_md"), "a page needs its text"))
+    if not app and item.script is not None:
+        out.append(_line((*loc, "script"), "only an interactive app has a script"))
+    if item.video_url is not None and (len(item.video_url) > 500
+                                       or not item.video_url.startswith(("http://", "https://"))):
+        out.append(_line((*loc, "video_url"), "must start with http:// or https:// and be at most 500 characters"))
+    if item.script is not None:
+        if not item.script.endswith(".js"):
+            out.append(_line((*loc, "script"), f"{_q(item.script)} is not a .js file"))
+        elif item.script not in names:
+            out.append(_line((*loc, "script"), f"{_q(item.script)} is not in the archive"))
+    for qn, q in enumerate(item.questions):
+        qloc = (*loc, "questions", qn)
+        if q.type not in QUESTION_TYPES:
+            out.append(_line((*qloc, "type"), f"{_q(q.type)} is not a question type"))
+        if not q.text_md:
+            out.append(_line((*qloc, "text_md"), "must not be empty"))
+        if q.correct_text is not None and len(q.correct_text) > 500:
+            out.append(_line((*qloc, "correct_text"), "must be at most 500 characters"))
+        if q.precision is not None and not 0 <= q.precision <= 10:
+            out.append(_line((*qloc, "precision"), "must be 0 to 10"))
+        v = q.correct_numeric
+        if v is not None and (abs(v) >= NUMERIC_LIMIT or v != v.quantize(TEN_PLACES)):
+            out.append(_line((*qloc, "correct_numeric"), "must have at most 10 digits before and 10 after the point"))
+        for on, o in enumerate(q.options):
+            if not 1 <= len(o.text) <= 500:
+                out.append(_line((*qloc, "options", on, "text"), "must be 1 to 500 characters"))
+
+
+def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons) -> bool:
+    """The save rules of a draft, not of publishing."""
+    if not 1 <= len(doc.version.label.strip()) <= 200:
+        out.append(_line(("version", "label"), "must be 1 to 200 characters"))
+    if not 1 <= doc.version.max_quiz_attempts <= 10:
+        out.append(_line(("version", "max_quiz_attempts"), "must be 1 to 10"))
+    if len(doc.course.name) > 200:
+        out.append(_line(("course", "name"), "must be at most 200 characters"))
+    if len(doc.made_by) > 100:
+        out.append(_line(("made_by",), "must be at most 100 characters"))
+    if len(doc.blocks) > MAX_BLOCKS:
+        out.append(f"The course has {len(doc.blocks)} blocks; Mathion allows {MAX_BLOCKS} per version.")
+        return False
+    over = [(bn, b) for bn, b in enumerate(doc.blocks) if len(b.sequences) > MAX_SEQUENCES]
+    for bn, b in over:
+        out.append(_line(("blocks", bn), f"it has {len(b.sequences)} sequences; Mathion allows {MAX_SEQUENCES} per block"))
+    if over:
+        return False
+    block_slugs: set[str] = set()
+    for bn, b in enumerate(doc.blocks):
+        bloc = ("blocks", bn)
+        _title(b.title, bloc, out)
+        _slug(b.slug, bloc, block_slugs, out)
+        if any(is_data_url(r) for r in extract_asset_filenames(b.info)):
+            out.append(_line((*bloc, "info"), BLOCK_DATA_URL_REFUSAL))
+        seq_slugs: set[str] = set()
+        for sn, s in enumerate(b.sequences):
+            sloc = (*bloc, "sequences", sn)
+            _title(s.title, sloc, out)
+            _slug(s.slug, sloc, seq_slugs, out)
+            item_slugs: set[str] = set()
+            for n, item in enumerate(s.items):
+                iloc = (*sloc, "items", n)
+                _title(item.title, iloc, out)
+                _slug(item.slug, iloc, item_slugs, out)
+                _item(item, iloc, names, out)
+    return True
+
+
+def _files(files: list[ArchiveFileEntry], limits: Limits, out: _Reasons) -> None:
+    seen: set[str] = set()
+    for f in files:
+        ext = f.name.rsplit(".", 1)[1] if "." in f.name else ""
+        if sanitize_filename(f.name) != f.name:
+            out.append(f"The file {_q(f.name)} does not have a stored file name; the upload would rename it.")
+        elif ext not in ALLOWED_EXTENSIONS:
+            out.append(f"The file {_q(f.name)} is of a type the server does not accept.")
+        if f.name in seen:
+            out.append(f"The file {_q(f.name)} is listed twice.")
+        seen.add(f.name)
+        if f.size == 0:
+            out.append(f"The file {_q(f.name)} is empty.")
+        elif f.size > limits.max_file_bytes:
+            out.append(f"The file {_q(f.name)} is larger than the site's limit of {limits.max_file_bytes // MB} MB per file.")
+    if sum(f.size for f in files) > limits.max_total_bytes:
+        out.append(f"The archive's files add up to more than the course version limit of {limits.max_total_bytes // MB} MB.")
+
+
+def _linked(doc: ArchiveDoc) -> set[str]:
+    names = extract_asset_filenames(doc.version.info_md or "")
+    for b in doc.blocks:
+        for s in b.sequences:
+            for item in s.items:
+                names |= extract_asset_filenames(item.content_md or "")
+                for q in item.questions:
+                    names |= extract_asset_filenames(q.text_md or "")
+                    names |= extract_asset_filenames(q.explanation_md or "")
+    return names
+
+
+def _summary(doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> dict[str, int]:
+    items = [i for b in doc.blocks for s in b.sequences for i in s.items]
+    kinds = {"video": "videos", "static_page": "pages", "interactive_app": "apps", "quiz": "quizzes"}
+    out = {"blocks": len(doc.blocks), "sequences": sum(len(b.sequences) for b in doc.blocks), "items": len(items),
+           "videos": 0, "pages": 0, "apps": 0, "quizzes": 0, "files": len(files), "bytes": sum(f.size for f in files)}
+    for i in items:
+        if i.type in kinds:
+            out[kinds[i.type]] += 1
+    return out
+
+
+def check_archive(body: ImportBody, limits: Limits) -> Checked:
+    """Everything an editor would refuse, and every linked file present; no database."""
+    fmt = body.document.get("format")
+    if type(fmt) is not int or fmt < 1:
+        return Checked(None, [NOT_ARCHIVE])
+    if fmt > FORMAT:
+        return Checked(None, [NEWER])
+    reasons = _Reasons()
+    _bad_text(body.document, (), reasons)
+    if reasons:
+        return Checked(None, reasons.shown())
+    try:
+        # strict JSON: true is not 1 and "3" is not 3, while a numeric string keeps its digits
+        doc = ArchiveDoc.model_validate_json(json.dumps(body.document), strict=True)
+    except ValidationError as exc:
+        if exc.error_count() > MAX_ERRORS:               # never expand millions of errors
+            return Checked(None, [f"There are {exc.error_count()} problems in mathion-course.json, so it cannot be imported."])
+        errors = exc.errors(include_url=False, include_context=False, include_input=False)
+        return Checked(None, [_line(tuple(e["loc"]), e["msg"]) for e in errors])
+    names = {f.name for f in body.files}
+    if not _rules(doc, names, reasons):                  # past the caps, nothing more is read
+        return Checked(None, reasons.shown())
+    _files(body.files, limits, reasons)
+    linked = _linked(doc)
+    if any(is_data_url(n) for n in linked):
+        reasons.append(DATA_URLS)
+    missing = sorted(n for n in linked - names if not is_data_url(n))
+    if missing:
+        more = f", and {len(missing) - MAX_ERRORS} more" if len(missing) > MAX_ERRORS else ""
+        reasons.append("The course links to files the archive does not hold: "
+                       + ", ".join(_q(n) for n in missing[:MAX_ERRORS]) + more + ".")
+    if doc.version.label.strip().startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)) and not doc.blocks:
+        reasons.append(UNFINISHED_ARCHIVE)
+    return Checked(doc, reasons.shown(), _summary(doc, body.files), doc.course.name[:200],
+                   doc.version.label.strip()[:200], doc.made_by[:100], doc.version.max_quiz_attempts)
