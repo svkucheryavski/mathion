@@ -1,4 +1,4 @@
-"""Upload of a course archive: check its document and file list before a draft is made."""
+"""Upload of a course archive: check its document and file list, then write it into an empty draft."""
 import json
 import re
 from dataclasses import dataclass, field
@@ -6,13 +6,20 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from mathion.api.asset_render import BLOCK_DATA_URL_REFUSAL
+from mathion.api import advisory
+from mathion.api.asset_render import (BLOCK_DATA_URL_REFUSAL, render_with_assets, sync_asset_references,
+                                     sync_script_reference)
 from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
 from mathion.api.olx_import import MAX_ERRORS
+from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
 from mathion.assets import ALLOWED_EXTENSIONS, sanitize_filename
-from mathion.markdown import extract_asset_filenames, is_data_url
+from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
+from mathion.models import AnswerOption, Asset, Block, Item, Question, Sequence
+from mathion.olx.apply import ApplyRefused, lock_empty_draft
 from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
 from mathion.olx.files import Limits
 
@@ -287,3 +294,62 @@ def check_archive(body: ImportBody, limits: Limits) -> Checked:
         reasons.append(UNFINISHED_ARCHIVE)
     return Checked(doc, reasons.shown(), _summary(doc, body.files), doc.course.name[:200],
                    doc.version.label.strip()[:200], doc.made_by[:100], doc.version.max_quiz_attempts)
+
+
+def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: ArchiveItem) -> list[str]:
+    """One item with its questions, written as duplicate writes them."""
+    item = Item(sequence_id=sequence_id, title=p.title, slug=p.slug, order=order, type=p.type,
+                video_url=p.video_url, content_md=None, content_html="", script_url=None)
+    db.add(item)
+    db.flush()
+    removed: list[str] = []
+    if p.type == "interactive_app":
+        item.script_url = p.script
+        removed = sync_script_reference(db, version_id, item.id, p.script)
+    else:
+        item.content_md = p.content_md
+        item.content_html = render_with_assets(db, version_id, p.content_md)
+        sync_asset_references(db, version_id, [p.content_md], {"item_id": item.id})
+    for qn, q in enumerate(p.questions, 1):
+        question = Question(item_id=item.id, text_md=q.text_md, text_html=render_with_assets(db, version_id, q.text_md),
+                            type=q.type, order=qn, explanation_md=q.explanation_md,
+                            explanation_html=render_with_assets(db, version_id, q.explanation_md),
+                            correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text)
+        db.add(question)
+        db.flush()
+        sync_asset_references(db, version_id, [q.text_md, q.explanation_md], {"question_id": question.id})
+        for on, o in enumerate(q.options, 1):
+            db.add(AnswerOption(question_id=question.id, text=o.text, is_correct=o.is_correct, order=on))
+    return removed
+
+
+def write_archive(db: Session, version_id: int, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:
+    """Write a checked archive into an empty draft; returns script files to unlink after the commit."""
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # as authoring writes, before the row
+    version = lock_empty_draft(db, version_id)
+    stored = dict(db.execute(select(Asset.filename, Asset.file_size).where(Asset.version_id == version_id)).all())
+    missing = [f.name for f in files if stored.get(f.name) != f.size]
+    if missing:
+        more = f", and {len(missing) - MAX_ERRORS} more" if len(missing) > MAX_ERRORS else ""
+        raise ApplyRefused(409, "These files of the archive are not in the draft as checked: "
+                           + ", ".join(_q(n) for n in missing[:MAX_ERRORS]) + more + ".")
+    removed: list[str] = []
+    for bn, pb in enumerate(doc.blocks, 1):
+        block = Block(version_id=version_id, title=pb.title, slug=pb.slug, order=bn,
+                      info=pb.info, info_html=render_markdown(pb.info or ""))
+        db.add(block)
+        db.flush()
+        for sn, ps in enumerate(pb.sequences, 1):
+            seq = Sequence(block_id=block.id, title=ps.title, slug=ps.slug, order=sn)
+            db.add(seq)
+            db.flush()
+            for n, p in enumerate(ps.items, 1):
+                removed += _write_item(db, version_id, seq.id, n, p)
+    version.info_md = doc.version.info_md
+    version.info_html = render_with_assets(db, version_id, doc.version.info_md)
+    sync_asset_references(db, version_id, [doc.version.info_md], {"info_version_id": version_id})
+    version.max_quiz_attempts = doc.version.max_quiz_attempts
+    version.label = doc.version.label.strip()
+    bump_content_updated_at(version)
+    db.flush()
+    return removed

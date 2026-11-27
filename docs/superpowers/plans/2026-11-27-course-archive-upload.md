@@ -89,7 +89,7 @@ The endpoint: `course_body`-style dependency (admin check before the body stream
 - Modify: `backend/mathion/api/archive_import.py` (build endpoint)
 - Modify: `backend/mathion/olx/apply.py` (rename `_lock` → `lock_empty_draft`, no behaviour change)
 - Modify: `backend/mathion/api/olx_import.py` (status/discard know both prefixes)
-- Test: `backend/tests/test_archive_import_build.py`; extend `backend/tests/test_olx_routes.py` only for the status rule below.
+- Test: `backend/tests/test_archive_import_build.py` (archive drafts' status/discard too); extend `backend/tests/test_olx_routes.py` only for the status rule below (a built Open edX export with no blocks is built).
 
 **Interfaces:**
 - Consumes: Task 1's `ImportBody`, `check_archive`, `ARCHIVE_UNFINISHED`; `version_body` (admin + not disabled) from `api/olx_import.py`; `lock_empty_draft`, `ApplyRefused` from `olx/apply.py`; `render_with_assets`, `sync_asset_references`, `sync_script_reference`; `render_markdown`; `bump_content_updated_at`; `commit_delete`.

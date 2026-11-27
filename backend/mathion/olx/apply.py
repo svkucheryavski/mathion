@@ -26,7 +26,7 @@ def _before_lock() -> None:
     """Test seam: runs after authorisation, before the version lock."""
 
 
-def _lock(db: Session, version_id: int) -> CourseVersion:
+def lock_empty_draft(db: Session, version_id: int) -> CourseVersion:
     version = db.execute(
         select(CourseVersion).where(CourseVersion.id == version_id)
         .with_for_update().execution_options(populate_existing=True)
@@ -84,7 +84,7 @@ def apply(plan: Plan, version_id: int, db: Session, day: date) -> list[str]:
     """Create the plan's content; returns script files to unlink after the caller commits."""
     _before_lock()
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # as authoring writes, before the row
-    version = _lock(db, version_id)
+    version = lock_empty_draft(db, version_id)
     _files(plan, version_id, db)
     removed: list[str] = []
     for bn, pb in enumerate(plan.blocks, 1):

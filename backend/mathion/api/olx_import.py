@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from mathion.api.draft_lock import lock_draft
+from mathion.archive.format import ARCHIVE_UNFINISHED
 from mathion.assets import commit_delete
 from mathion.api.authz import require_course_admin
 from mathion.api.lookups import get_or_404
@@ -32,6 +33,7 @@ router = APIRouter(tags=["olx-import"])
 MAX_BODY = 45 * 1024 * 1024
 KEPT = "This import finished; the draft was kept."
 LOCK_NOT_AVAILABLE = "55P03"
+UNFINISHED_PREFIXES = (UNFINISHED, ARCHIVE_UNFINISHED)
 MAX_ERRORS = 20
 MAX_LOC = 100
 
@@ -177,9 +179,10 @@ def _course_admin_version(db: Session, user: User, version_id: int) -> None:
     require_course_admin(db, user, version.course_id)
 
 
-def _lock_nowait(db: Session, version_id: int) -> bool:
-    return db.execute(select(CourseVersion.id).where(CourseVersion.id == version_id)
-                      .with_for_update(nowait=True, key_share=True)).scalar_one_or_none() is not None
+def _lock_nowait(db: Session, version_id: int) -> str | None:
+    """The version's label under a no-wait lock; None when it is gone."""
+    return db.execute(select(CourseVersion.label).where(CourseVersion.id == version_id)
+                      .with_for_update(nowait=True, key_share=True)).scalar_one_or_none()
 
 
 @router.get("/api/versions/{version_id}/olx-import/status")
@@ -187,14 +190,15 @@ def status(version_id: int, user: User = Depends(get_current_user), db: Session 
     try:
         _course_admin_version(db, user, version_id)
         try:
-            found = _lock_nowait(db, version_id)
+            label = _lock_nowait(db, version_id)
         except OperationalError as exc:
             if getattr(exc.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
                 raise
             return {"state": "running"}
-        if not found:                                    # discarded after the admin check
+        if label is None:                                # discarded after the admin check
             raise HTTPException(status_code=404, detail="Version not found")
-        built = db.scalar(select(exists().where(Block.version_id == version_id)))
+        # a build sets the final label, so a built draft with no blocks is still built
+        built = not label.startswith(UNFINISHED_PREFIXES) or db.scalar(select(exists().where(Block.version_id == version_id)))
         return {"state": "built" if built else "empty"}
     finally:
         db.rollback()
@@ -215,7 +219,7 @@ def discard(version_id: int, user: User = Depends(get_current_user), db: Session
         db.rollback()
         raise HTTPException(status_code=403, detail="Version is disabled")
     built = db.scalar(select(exists().where(Block.version_id == version_id)))
-    if version.state != "created" or not version.label.startswith(UNFINISHED) or built:
+    if version.state != "created" or not version.label.startswith(UNFINISHED_PREFIXES) or built:
         db.rollback()
         raise HTTPException(status_code=409, detail=KEPT)
     db.delete(version)
