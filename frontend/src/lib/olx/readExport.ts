@@ -43,7 +43,7 @@ const TOO_MUCH_TEXT = 'The course has more than 20 MB of text or more than 20 00
 const TOO_MANY_FILES = 'The course has more than 20 000 files, so it cannot be imported.';
 const TOO_LARGE_JSON = 'The course text is too large to send (over 40 MB), so it cannot be imported.';
 
-const WHITESPACE = new Set([9, 10, 11, 12, 13, 32]); // what Python's bytes.strip() removes
+export const WHITESPACE = new Set([9, 10, 11, 12, 13, 32]); // what Python's bytes.strip() removes
 const NO_GZIP = 'This browser cannot open .tar.gz files. Update it, or unpack the export and pick the .tar file.';
 const NOT_TEXT_DIRS = new Set(['static', 'drafts', 'about', 'info', 'assets', 'tabs']);
 
@@ -51,7 +51,7 @@ const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
 const line = (text: string): ReportLine => ({ level: 'skipped', where: '', text });
 
 /** Path with `/` separators and no leading `/` or `.` parts; null when it has `..`, a NUL or is too long. */
-function cleanPath(path: string): string | null {
+export function cleanPath(path: string): string | null {
   if (path.length > MAX_PATH || path.includes('\0')) return null;
   const parts = path.replace(/\\/g, '/').split('/').filter((p) => p !== '' && p !== '.');
   return parts.includes('..') ? null : parts.join('/');
@@ -60,13 +60,13 @@ function cleanPath(path: string): string | null {
 const OS_FILES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 
 /** Operating-system clutter: macOS ._ twins, __MACOSX folders, .DS_Store, Thumbs.db, desktop.ini. */
-function isOsJunk(path: string): boolean {
+export function isOsJunk(path: string): boolean {
   const parts = path.split('/');
   const base = parts[parts.length - 1];
   return parts.includes('__MACOSX') || base.startsWith('._') || OS_FILES.has(base.toLowerCase());
 }
 
-function wellFormed(text: string): boolean {
+export function wellFormed(text: string): boolean {
   try {
     encodeURIComponent(text); // throws on a lone surrogate
     return true;
@@ -124,7 +124,7 @@ async function peek(stream: ReadableStream<Uint8Array>, n: number): Promise<{ he
 }
 
 /** The decompressed archive, stopping past the decompressed-bytes cap. */
-async function open(file: ArchiveSource, caps: ReadCaps): Promise<ReadableStream<Uint8Array>> {
+export async function openArchive(file: ArchiveSource, caps: ReadCaps): Promise<ReadableStream<Uint8Array>> {
   const { head, stream } = await peek(file.stream(), 2);
   // File.stream() chunks are ArrayBuffer-backed; the cast only narrows the type
   const bytes = stream as ReadableStream<Uint8Array<ArrayBuffer>>;
@@ -143,7 +143,7 @@ async function open(file: ArchiveSource, caps: ReadCaps): Promise<ReadableStream
   );
 }
 
-async function chunksOf(body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>[]> {
+export async function chunksOf(body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>[]> {
   const reader = body.getReader();
   const out: Uint8Array<ArrayBuffer>[] = [];
   for (;;) {
@@ -153,7 +153,7 @@ async function chunksOf(body: ReadableStream<Uint8Array>): Promise<Uint8Array<Ar
   }
 }
 
-function joined(chunks: Uint8Array[]): Uint8Array {
+export function joined(chunks: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let at = 0;
   for (const c of chunks) {
@@ -179,7 +179,7 @@ async function findRoot(file: ArchiveSource, caps: ReadCaps): Promise<{ root: st
   let root: string | null = null;
   let depth = Infinity;
   let rejected = 0;
-  for await (const entry of readTar(await open(file, caps))) {
+  for await (const entry of readTar(await openArchive(file, caps))) {
     await entry.body?.cancel();
     if (entry.type !== 'file') continue;
     const path = cleanPath(entry.path);
@@ -276,7 +276,7 @@ async function extract(file: ArchiveSource, root: string, apps: (ArchiveSource &
     blobs.set(blobKey('static', path), new Blob(chunks));
   };
 
-  for await (const entry of readTar(await open(file, caps))) {
+  for await (const entry of readTar(await openArchive(file, caps))) {
     const path = entry.type === 'file' ? cleanPath(entry.path) : null;
     if (path === null || !path.startsWith(prefix) || isOsJunk(path)) {
       await entry.body?.cancel();

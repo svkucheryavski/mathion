@@ -634,6 +634,7 @@ describe('VersionsPage — row actions through the slots', () => {
     expect([...target.querySelectorAll('a.vtitle')].map((a) => a.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
     expect(addLine()!.disabled).toBe(true);
     expect([...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Import from Open edX')!.disabled).toBe(true);
+    expect([...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Import a Mathion archive')!.disabled).toBe(true);
     release();
     await settle();
     expect(byLabel('Open v8')!.disabled).toBe(false);
@@ -692,6 +693,42 @@ describe('VersionsPage — Import from Open edX (OLX import)', () => {
       await settle();
       expect(target.querySelector('h1')!.textContent).toBe('D');
       expect(document.querySelector('section.modal-panel')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('VersionsPage — Import a Mathion archive', () => {
+  const archiveBtn = () => [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Import a Mathion archive');
+
+  it('the button follows Import from Open edX, opens the archive modal for course admins, and takes focus back', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ max_file_mb: 20, max_total_mb: 200 }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+    try {
+      versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8, label: 'Archive (unfinished): Chem' }),
+        mkVersion({ id: 9, label: 'Open edX (unfinished): Bio' })];
+      const loads = vi.mocked(loadVersionsPage);
+      await render();
+      const lines = [...target.querySelectorAll<HTMLButtonElement>('.add-lines button')].map((b) => b.textContent?.trim());
+      expect(lines.slice(-2)).toEqual(['Import from Open edX', 'Import a Mathion archive']);
+      const before = loads.mock.calls.length;
+      archiveBtn()!.click();
+      await settle();
+      const panel = document.querySelector<HTMLElement>('section.modal-panel')!;
+      expect(document.getElementById(panel.getAttribute('aria-labelledby')!)!.textContent).toBe('Import a Mathion archive');
+      expect(document.querySelectorAll('section.modal-panel')).toHaveLength(1);
+      expect([...panel.querySelectorAll('.arc-draft-label')].map((e) => e.textContent)).toEqual(['Archive (unfinished): Chem']);
+      panel.querySelector<HTMLButtonElement>('[data-action="cancel"]')!.click();
+      await settle();
+      expect(document.querySelector('section.modal-panel')).toBeNull();
+      expect(loads.mock.calls.length).toBe(before + 1);
+      expect(document.activeElement).toBe(archiveBtn());
+      unmount(component!); component = null;
+      versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: false };
+      await render();
+      expect(archiveBtn()).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
     }

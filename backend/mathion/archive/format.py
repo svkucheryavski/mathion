@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, field_serializer
 FORMAT = 1
 DOC_NAME = "mathion-course.json"
 ASSET_DIR = "assets/"
+ARCHIVE_UNFINISHED = "Archive (unfinished): "
 
 
 class _Strict(BaseModel):

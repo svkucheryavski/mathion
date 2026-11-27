@@ -1196,3 +1196,11 @@ def _advisory_before_row_locks(seen) -> bool:
     lock = next(i for i, st in enumerate(seen) if "pg_advisory_xact_lock" in st)
     row = next(i for i, st in enumerate(seen) if "FROM course_versions" in st and "FOR UPDATE" in st)
     return lock < row
+
+
+def test_status_built_export_without_blocks(auth_client, db, test_user):
+    """A build sets the final label, so a built export with no blocks is built, not empty."""
+    _, version = _admin_course(db, test_user)
+    version.label = FINAL
+    db.commit()
+    assert auth_client.get(f"/api/versions/{version.id}/olx-import/status").json() == {"state": "built"}

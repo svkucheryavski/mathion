@@ -39,8 +39,8 @@ function addOnce(progress: UploadProgress, line: ReportLine): void {
   }
 }
 
-const statusOf = (e: unknown): number => (e instanceof ApiError ? e.status : 0);
-const detailOf = (e: unknown): string => failureText(e, SERVER_ERROR_MESSAGE);
+export const statusOf = (e: unknown): number => (e instanceof ApiError ? e.status : 0);
+export const detailOf = (e: unknown): string => failureText(e, SERVER_ERROR_MESSAGE);
 const sentence = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
 // "Press Retry" follows, so a closing "Try again." would say it twice.
 const withoutTryAgain = (s: string): string => s.replace(/\s*Try again\.$/, '') || s;
@@ -120,7 +120,7 @@ export async function uploadAll(versionId: number, plan: PlannedUpload[], blobs:
   for (const upload of plan) {
     if (progress.outcome.has(upload.target)) continue;
     const blob = blobs.get(blobKey(upload.kind, upload.source));
-    if (!blob) return { kind: 'failed', message: `The file “${upload.source}” was not found in the export.` };
+    if (!blob) return { kind: 'failed', message: `The file “${upload.source}” was not found in the archive.` };
     if (upload.kind === 'app') {
       let source: string;
       try {

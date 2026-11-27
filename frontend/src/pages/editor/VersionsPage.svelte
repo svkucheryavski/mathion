@@ -15,6 +15,7 @@
   import AskSlot from '../../components/ui/AskSlot.svelte';
   import DirtyGuard from '../../components/editor/DirtyGuard.svelte';
   import OlxImportModal from '../../components/editor/OlxImportModal.svelte';
+  import ArchiveImportModal from '../../components/editor/ArchiveImportModal.svelte';
   import { InPlaceAsk, DISCARD_ASK, DISCARD_NAV_ASK, refused, focusAfter, firstUsable, settleTo, moveOn, withdraw, repairFocus, type Ask, type GuardAsk } from '../../lib/askInPlace.svelte';
   import type { Version } from '../../lib/types';
   import {
@@ -90,15 +91,17 @@
     await loadVersionsPage(courseSlug);
   }
 
-  // The Open edX import modal; while it imports, its factory asks the guard's question.
-  let importOpen = $state(false);
+  // The import modals (Open edX or archive, one at a time); while one imports, its factory asks the guard's question.
+  let importOpen = $state<'olx' | 'archive' | null>(null);
   let importBtn = $state<HTMLButtonElement>();
+  let archiveBtn = $state<HTMLButtonElement>();
   let importAsk: (() => GuardAsk) | null = null;
   function closeImport() {
-    importOpen = false;
+    const from = importOpen === 'archive' ? archiveBtn : importBtn;
+    importOpen = null;
     importAsk = null;
     void load();
-    void repairFocus(importBtn, h1El);
+    void repairFocus(from, h1El);
   }
 
   // Re-runs whenever `courseSlug` changes — App.svelte updates the prop in
@@ -118,7 +121,7 @@
       resetCreateForm();
       creating = false;
       duplicatingId = null;
-      importOpen = false;
+      importOpen = null;
       importAsk = null;
     });
     void load();
@@ -516,12 +519,16 @@
       <div class="add-lines">
         <button bind:this={addLineEl} type="button" class="add-line" disabled={busy} onclick={() => void openCreate()}><span aria-hidden="true">+</span> Add version</button>
         {#if course.is_admin}
-          <button bind:this={importBtn} type="button" class="add-line" disabled={busy} onclick={() => { importOpen = true; }}>Import from Open edX</button>
+          <button bind:this={importBtn} type="button" class="add-line" disabled={busy} onclick={() => { importOpen = 'olx'; }}>Import from Open edX</button>
+          <button bind:this={archiveBtn} type="button" class="add-line" disabled={busy} onclick={() => { importOpen = 'archive'; }}>Import a Mathion archive</button>
         {/if}
       </div>
     {/if}
-    {#if importOpen}
+    {#if importOpen === 'olx'}
       <OlxImportModal courseId={course.id} {courseSlug} {versions} onClose={closeImport}
+        onBusyChange={() => {}} registerAsk={(g) => { importAsk = g; }} />
+    {:else if importOpen === 'archive'}
+      <ArchiveImportModal courseId={course.id} {courseSlug} {versions} onClose={closeImport}
         onBusyChange={() => {}} registerAsk={(g) => { importAsk = g; }} />
     {/if}
   {/if}

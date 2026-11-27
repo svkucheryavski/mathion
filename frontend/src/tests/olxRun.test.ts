@@ -293,7 +293,7 @@ describe('uploadAll', () => {
   it('a planned file without a blob fails', async () => {
     const plan = [st('a.pdf')];
     expect(await uploadAll(VID, plan, new Map(), new Set(), fresh(), () => {}, noWait().wait))
-      .toEqual({ kind: 'failed', message: 'The file “a.pdf” was not found in the export.' });
+      .toEqual({ kind: 'failed', message: 'The file “a.pdf” was not found in the archive.' });
     expect(uploads()).toEqual([]);
   });
 
