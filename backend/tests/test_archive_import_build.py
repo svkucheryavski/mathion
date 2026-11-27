@@ -251,11 +251,10 @@ def test_a_failed_build_leaves_the_draft_empty_and_unfinished(admin_client, db, 
     assert admin_client.get(f"/api/versions/{vid}/olx-import/status").json() == {"state": "empty"}
 
 
-def test_an_unfinished_label_with_blocks_builds_and_is_kept(admin_client, db):
+def test_an_unfinished_label_is_refused_at_build(admin_client, db):
     _, doc, blobs = _archive(admin_client, db)
     target = _course(admin_client)
     doc["version"]["label"] = "Archive (unfinished): Old"
     vid, r = _import(admin_client, target, doc, blobs)
-    assert r.status_code == 200, r.text
-    assert admin_client.get(f"/api/versions/{vid}/olx-import/status").json() == {"state": "built"}
-    assert admin_client.post(f"/api/versions/{vid}/olx-import/discard").status_code == 409
+    assert r.status_code == 409 and r.json()["detail"].startswith("The import is blocked: The label “Archive (unfinished): Old”")
+    assert db.query(Block).filter(Block.version_id == vid).count() == 0

@@ -290,8 +290,11 @@ def check_archive(body: ImportBody, limits: Limits) -> Checked:
         more = f", and {len(missing) - MAX_ERRORS} more" if len(missing) > MAX_ERRORS else ""
         reasons.append("The course links to files the archive does not hold: "
                        + ", ".join(_q(n) for n in missing[:MAX_ERRORS]) + more + ".")
-    if doc.version.label.strip().startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)) and not doc.blocks:
-        reasons.append(UNFINISHED_ARCHIVE)
+    label = doc.version.label.strip()
+    if label.startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)):
+        # the build keeps the label, so the draft would read as an unfinished import
+        reasons.append(UNFINISHED_ARCHIVE if not doc.blocks else
+                       f"The label {_q(label)} marks an unfinished import; rename the version and download it again.")
     return Checked(doc, reasons.shown(), _summary(doc, body.files), doc.course.name[:200],
                    doc.version.label.strip()[:200], doc.made_by[:100], doc.version.max_quiz_attempts)
 

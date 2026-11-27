@@ -12,6 +12,7 @@ from tests.test_version_clone import _build_full_source
 NEWER = "This archive was made by a newer Mathion. Update this server first."
 NOT_ARCHIVE = "This file is not a Mathion course archive."
 UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
+UNFINISHED_LABEL = "The label “{label}” marks an unfinished import; rename the version and download it again."
 LIMITS = Limits(20 * 1024 * 1024, 500 * 1024 * 1024)
 
 
@@ -178,7 +179,8 @@ def test_check_refuses_unfinished_import_archive(admin_client, db):
     for label in ("Archive (unfinished): X", "Open edX (unfinished): X"):
         b = copy.deepcopy(body)
         b["document"]["version"]["label"] = label
-        assert _check(admin_client, cid, b).json()["blocking"] is False   # it has a block
+        # the build would keep this label, so the draft would look unfinished for ever
+        assert _reasons(admin_client, cid, b) == [UNFINISHED_LABEL.format(label=label)], label
         b["document"]["blocks"] = []
         b["document"]["version"]["info_md"] = ""
         assert _reasons(admin_client, cid, b) == [UNFINISHED_ARCHIVE], label

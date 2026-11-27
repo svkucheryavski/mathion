@@ -62,7 +62,7 @@
 5. Files: name == `sanitize_filename(name)`, extension in `ALLOWED_EXTENSIONS`, unique, `size` ≥ 1 and ≤ `limits.max_file_bytes`; sum ≤ `limits.max_total_bytes`; each `script` names a listed `.js` file.
 6. Echoed values (keys, types, names) cut to 100 characters; at most `MAX_ERRORS` reasons plus "… and N more problems".
 7. Every name from `extract_asset_filenames` over version `info_md`, item `content_md`, question `text_md`/`explanation_md` is a listed file → else "The course links to files the archive does not hold: “a.png”, “b.png”." (at most 20 names, then ", and N more"); pasted data: images get their own sentence.
-8. Label starts with `ARCHIVE_UNFINISHED` or the Open edX `UNFINISHED` and there are no blocks → "This archive holds an unfinished import, not a course."
+8. Label starts with `ARCHIVE_UNFINISHED` or the Open edX `UNFINISHED`: with no blocks → "This archive holds an unfinished import, not a course."; with blocks → "The label “<label>” marks an unfinished import; rename the version and download it again." (the build keeps the label, so the draft would read as unfinished; Task 4 ruling).
 
 The endpoint: `course_body`-style dependency (admin check before the body streams), `_parse(ImportBody, raw)`, `limits` from `load_site`, `db.rollback()` before the pure check.
 

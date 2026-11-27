@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount, unmount } from 'svelte';
+
+vi.mock('../lib/archive/readArchive', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/archive/readArchive')>();
+  return { ...real, readArchive: vi.fn() };
+});
+vi.mock('../lib/archive/importRun', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/archive/importRun')>();
+  return { ...real, uploadArchive: vi.fn(real.uploadArchive) };
+});
+vi.mock('../lib/router.svelte', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/router.svelte')>();
+  return { ...real, navigate: vi.fn() };
+});
+
+import ArchiveImportModal from '../components/editor/ArchiveImportModal.svelte';
+import { readArchive, type ArchiveRead } from '../lib/archive/readArchive';
+import { uploadArchive, type ArchiveCheck } from '../lib/archive/importRun';
+import { ReadError } from '../lib/olx/readExport';
+import { navigate } from '../lib/router.svelte';
+import type { GuardAsk } from '../lib/askInPlace.svelte';
+import { blobKey } from '../lib/olx/types';
+import type { Version } from '../lib/types';
+import { clearToasts, toasts } from '../stores/toasts.svelte';
+import { settle } from './support/settle';
+
+type Reply = { status: number; body?: unknown } | 'network';
+type Queued = Reply | (() => Promise<Response>);
+
+const MB = 1024 * 1024;
+const CONFIG = { send_pin_enabled: true, longest_sign_in_days: 30, max_file_mb: 20, max_total_mb: 200, branding: {} };
+const CONFIG_URL = 'GET /api/auth/config';
+const CHECK_URL = 'POST /api/courses/3/archive-import/check';
+const DRAFT_URL = 'POST /api/courses/3/versions';
+const UP = 'POST /api/versions/9/assets';
+const LIST = 'GET /api/versions/9/assets';
+const BUILD = 'POST /api/versions/9/archive-import/build';
+const discardUrl = (id: number) => `POST /api/versions/${id}/olx-import/discard`;
+const TRUST = "Import archives only from people you trust: interactive apps in them run in your students' browsers.";
+
+let routes: Record<string, Queued[]>;
+let calls: { key: string; body?: unknown; file?: string }[];
+let target: HTMLDivElement;
+let cmp: ReturnType<typeof mount> | null = null;
+
+function respond(r: Reply): Response {
+  if (r === 'network') throw new TypeError('Failed to fetch');
+  if (r.status === 204) return new Response(null, { status: 204 });
+  return new Response(JSON.stringify(r.body ?? {}), { status: r.status, headers: { 'content-type': 'application/json' } });
+}
+
+function deferred(): { item: () => Promise<Response>; release: (r: Reply) => void } {
+  let release!: (r: Reply) => void;
+  const p = new Promise<Reply>((r) => { release = r; });
+  return { item: () => p.then(respond), release };
+}
+
+beforeEach(() => {
+  routes = {};
+  calls = [];
+  clearToasts();
+  vi.mocked(readArchive).mockReset();
+  vi.mocked(navigate).mockReset();
+  vi.mocked(uploadArchive).mockClear();
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${url}`;
+    const call: (typeof calls)[number] = { key };
+    if (init?.body instanceof FormData) call.file = (init.body.get('file') as File).name;
+    else if (typeof init?.body === 'string') call.body = JSON.parse(init.body);
+    calls.push(call);
+    const next = routes[key]?.shift();
+    if (!next) throw new Error(`unexpected fetch ${key}`);
+    return typeof next === 'function' ? next() : respond(next);
+  });
+});
+
+afterEach(() => {
+  if (cmp) unmount(cmp);
+  cmp = null;
+  target?.remove();
+  document.documentElement.style.overflow = '';
+  vi.unstubAllGlobals();
+});
+
+function mkVersion(over: Partial<Version> = {}): Version {
+  return {
+    id: 1, course_id: 3, state: 'created', is_disabled: false, info_md: '', info_html: '', max_quiz_attempts: 3, label: 'v',
+    created_at: '2026-01-01T00:00:00Z', published_at: null, archived_at: null, ...over,
+  };
+}
+
+type Props = {
+  courseId: number; courseSlug: string; versions: Version[]; onClose: () => void;
+  onBusyChange: (busy: boolean) => void; registerAsk: (guard: (() => GuardAsk) | null) => void;
+};
+let props: Props;
+async function render(over: Partial<Props> = {}) {
+  routes[CONFIG_URL] = [{ status: 200, body: CONFIG }, { status: 200, body: CONFIG }];
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  props = { courseId: 3, courseSlug: 'c', versions: [], onClose: vi.fn(), onBusyChange: vi.fn(), registerAsk: vi.fn(), ...over };
+  cmp = mount(ArchiveImportModal, { target, props });
+  await settle();
+}
+
+const panel = () => document.querySelector<HTMLElement>('section.modal-panel')!;
+const act = (a: string) => panel().querySelector<HTMLButtonElement>(`[data-action="${a}"]`);
+const text = (sel: string) => panel().querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+const askText = () => text('footer.modal-foot .inline-confirm .warning');
+
+function readResult(): ArchiveRead {
+  return {
+    body: { document: { format: 1 }, files: [{ name: 'a.png', size: 3 }, { name: 'b.js', size: 3 }] },
+    blobs: new Map<string, Blob>([[blobKey('static', 'a.png'), new Blob(['abc'])], [blobKey('static', 'b.js'), new Blob(['def'])]]),
+  };
+}
+const SUMMARY = { blocks: 2, sequences: 3, items: 9, videos: 1, pages: 4, apps: 1, quizzes: 3, files: 2, bytes: 6 };
+function checkResponse(over: Partial<ArchiveCheck> = {}): ArchiveCheck {
+  return { blocking: false, reasons: [], summary: SUMMARY, course_name: 'Calculus', label: 'L', made_by: 'cli-v0.9.1', max_quiz_attempts: 4, ...over };
+}
+
+const asset = (filename: string, size = 3) => ({
+  id: 1, version_id: 9, filename, file_size: size, mime_type: 'image/png', uploaded_at: '', uploaded_by: 1, is_referenced: false,
+});
+
+async function pickAndCheck(check: ArchiveCheck = checkResponse()) {
+  vi.mocked(readArchive).mockResolvedValue(readResult());
+  routes[CHECK_URL] = [{ status: 200, body: check }];
+  const input = panel().querySelector<HTMLInputElement>('input[data-role="archive"]')!;
+  Object.defineProperty(input, 'files', { value: [new File(['x'], 'c-v7.tar.gz')], configurable: true });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+  act('check')!.click();
+  await settle();
+}
+
+describe('ArchiveImportModal', () => {
+  it('shows the title, one file field and the trust sentence', async () => {
+    await render();
+    expect(text('h2')).toBe('Import a Mathion archive');
+    const inputs = panel().querySelectorAll<HTMLInputElement>('input[type="file"]');
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].accept).toBe('.tar.gz,.tgz,.tar,.gz');
+    expect(panel().textContent).toContain(TRUST);
+    expect(act('check')!.disabled).toBe(true);
+  });
+
+  it('reads the limits again when Check is pressed', async () => {
+    await render();
+    routes[CONFIG_URL] = [{ status: 200, body: { ...CONFIG, max_file_mb: 5 } }];
+    await pickAndCheck();
+    expect(vi.mocked(readArchive).mock.calls[0][1]).toEqual({ maxFileBytes: 5 * MB, maxTotalBytes: 200 * MB });
+  });
+
+  it('a good check shows the summary and where the archive came from, and enables Import', async () => {
+    await render();
+    await pickAndCheck();
+    expect(calls.find((c) => c.key === CHECK_URL)!.body).toEqual(readResult().body);
+    expect(text('.arc-summary')).toBe('2 blocks, 3 sequences, 9 items: 1 video, 4 pages, 1 app, 3 quizzes; 2 files, 1 KB');
+    expect(text('.arc-from')).toBe('From “Calculus”, label “L”, made by Mathion cli-v0.9.1.');
+    expect(act('import')!.disabled).toBe(false);
+  });
+
+  it('a blocking check lists the reasons and disables Import', async () => {
+    await render();
+    await pickAndCheck(checkResponse({ blocking: true, reasons: ['Block 1: title — too long', 'File “x.exe”: type'] }));
+    expect([...panel().querySelectorAll('.arc-reasons li')].map((l) => l.textContent)).toEqual(['Block 1: title — too long', 'File “x.exe”: type']);
+    expect(panel().textContent).toContain('This archive cannot be imported.');
+    expect(act('import')!.disabled).toBe(true);
+    expect(text('.arc-foot-note')).toBe(''); // each reason says what to do
+  });
+
+  it('a refusal of an unreadable archive shows only the reasons', async () => {
+    await render();
+    const zeros = { blocks: 0, sequences: 0, items: 0, videos: 0, pages: 0, apps: 0, quizzes: 0, files: 0, bytes: 0 };
+    await pickAndCheck(checkResponse({ blocking: true, reasons: ['This archive was made by a newer Mathion. Update this server first.'],
+      summary: zeros, course_name: '', label: '', made_by: '' }));
+    expect(panel().querySelector('.arc-summary')).toBeNull();
+    expect(panel().querySelector('.arc-from')).toBeNull();
+    expect([...panel().querySelectorAll('.arc-reasons li')].map((l) => l.textContent))
+      .toEqual(['This archive was made by a newer Mathion. Update this server first.']);
+  });
+
+  it('leaves out the release when the archive does not name one', async () => {
+    await render();
+    await pickAndCheck(checkResponse({ made_by: 'unknown' }));
+    expect(text('.arc-from')).toBe('From “Calculus”, label “L”.');
+  });
+
+  it('a failed limits read at Check is shown under the field', async () => {
+    await render();
+    routes[CONFIG_URL] = [{ status: 500, body: {} }];
+    vi.mocked(readArchive).mockResolvedValue(readResult());
+    const input = panel().querySelector<HTMLInputElement>('input[data-role="archive"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'c.tar.gz')], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    act('check')!.click();
+    await settle();
+    expect(text('.arc-error')).toBe("Could not read the site's file limits. Try again.");
+    expect(readArchive).not.toHaveBeenCalled();
+  });
+
+  it('a build still running offers Check again, which ends on Done', async () => {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+    routes[UP] = [{ status: 201, body: asset('a.png') }, { status: 201, body: asset('b.js') }];
+    routes[BUILD] = [{ status: 502, body: {} }];
+    routes['GET /api/versions/9/olx-import/status'] = [{ status: 200, body: { state: 'running' } }, { status: 200, body: { state: 'built' } }];
+    act('import')!.click();
+    await settle();
+    expect(text('.arc-status')).toBe('The import is still being built. Check again in a moment.');
+    act('check-again')!.click();
+    await settle();
+    expect(text('.arc-done-note')).toBe('The draft was built, but its name could not be loaded.');
+    expect(act('open-draft')).not.toBeNull();
+  });
+
+  it('Delete that finds the draft built ends on Done', async () => {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+    routes[UP] = [{ status: 415, body: { detail: 'File type not allowed' } }];
+    act('import')!.click();
+    await settle();
+    routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept' } }];
+    act('delete-draft')!.click();
+    await settle();
+    expect(text('.arc-done-note')).toBe('The draft was built, but its name could not be loaded.');
+  });
+
+  it('a read error is shown under the field', async () => {
+    await render();
+    vi.mocked(readArchive).mockRejectedValue(new ReadError('The archive is damaged. Download it again.'));
+    const input = panel().querySelector<HTMLInputElement>('input[data-role="archive"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'c.tar.gz')], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    act('check')!.click();
+    await settle();
+    expect(text('.arc-error')).toBe('The archive is damaged. Download it again.');
+    expect(act('check')).not.toBeNull();
+  });
+
+  it('Import creates the unfinished draft, uploads every file as linked, builds and offers the draft', async () => {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9, label: 'Archive (unfinished): L' }) }];
+    routes[UP] = [{ status: 201, body: asset('a.png') }, { status: 201, body: asset('b.js') }];
+    routes[BUILD] = [{ status: 200, body: { label: 'L' } }];
+    act('import')!.click();
+    await settle();
+    expect(calls.find((c) => c.key === DRAFT_URL)!.body).toEqual({ info_md: '', max_quiz_attempts: 4, label: 'Archive (unfinished): L' });
+    expect(calls.filter((c) => c.key === UP).map((c) => c.file)).toEqual(['a.png', 'b.js']);
+    expect(vi.mocked(uploadArchive).mock.calls[0][1]).toEqual(readResult().body.files);
+    expect(calls.find((c) => c.key === BUILD)!.body).toEqual(readResult().body);
+    expect(text('.arc-done')).toBe('Created the draft “L”.');
+    act('open-draft')!.click();
+    expect(navigate).toHaveBeenCalledWith('/courses/c/edit/v/9');
+  });
+
+  it('a refused file fails the import with Delete and no Retry', async () => {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+    routes[UP] = [{ status: 415, body: { detail: 'File type not allowed' } }];
+    act('import')!.click();
+    await settle();
+    expect(text('.arc-failed')).toContain('a.png');
+    expect(act('retry')).toBeNull();
+    expect(act('delete-draft')).not.toBeNull();
+    routes[discardUrl(9)] = [{ status: 204 }];
+    act('delete-draft')!.click();
+    await settle();
+    expect(props.onClose).toHaveBeenCalled();
+    expect(toasts.list.map((t) => t.message)).toContain('The unfinished draft was deleted.');
+  });
+
+  it('an upload to retry offers Retry, which skips files already in the draft', async () => {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+    vi.mocked(uploadArchive).mockResolvedValueOnce({ kind: 'retry', message: 'Press Retry to go on.' });
+    act('import')!.click();
+    await settle();
+    expect(text('.arc-failed')).toBe('Press Retry to go on.');
+    routes[LIST] = [{ status: 200, body: [asset('a.png')] }];
+    routes[UP] = [{ status: 201, body: asset('b.js') }];
+    routes[BUILD] = [{ status: 200, body: { label: 'L' } }];
+    act('retry')!.click();
+    await settle();
+    expect(calls.filter((c) => c.key === UP).map((c) => c.file)).toEqual(['b.js']);
+    expect(text('.arc-done')).toBe('Created the draft “L”.');
+  });
+
+  it('lists only unfinished archive drafts', async () => {
+    await render({
+      versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' }), mkVersion({ id: 5, label: 'Open edX (unfinished): B' }),
+        mkVersion({ id: 6, label: 'Archive (unfinished): P', state: 'published' }), mkVersion({ id: 7, label: 'Plain' })],
+    });
+    expect([...panel().querySelectorAll('.arc-draft-label')].map((e) => e.textContent)).toEqual(['Archive (unfinished): A']);
+    routes[discardUrl(4)] = [{ status: 204 }];
+    panel().querySelector<HTMLButtonElement>('[aria-label="Delete Archive (unfinished): A"]')!.click();
+    await settle();
+    expect(text('.arc-drafts-note')).toBe('“Archive (unfinished): A” was deleted.');
+  });
+
+  it('asks before leaving while the import runs', async () => {
+    await render();
+    await pickAndCheck();
+    const draft = deferred();
+    routes[DRAFT_URL] = [draft.item];
+    act('import')!.click();
+    await settle();
+    expect(props.onBusyChange).toHaveBeenLastCalledWith(true);
+    const guard = vi.mocked(props.registerAsk).mock.calls.at(-1)![0]!;
+    expect(guard).toBeTypeOf('function');
+    const g = guard();
+    await settle();
+    expect(askText()).toBe('An import is running. Leaving stops it and leaves an unfinished draft.');
+    g.dismiss();
+    draft.release({ status: 500 });
+    await settle();
+  });
+});
