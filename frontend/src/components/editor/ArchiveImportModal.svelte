@@ -36,6 +36,7 @@
   const LIMITS_SENTENCE = "Could not read the site's file limits. Try again.";
   const TRUST = "Import archives only from people you trust: interactive apps in them run in your students' browsers.";
   const UNKNOWN_LABEL = 'The draft was built, but its name could not be loaded.';
+  const KEPT = 'The draft was built or changed meanwhile, so it was kept.';
   const IMPORT_NAV_ASK: Ask = {
     warning: 'An import is running. Leaving stops it and leaves an unfinished draft.',
     confirmLabel: 'Leave', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-leave-import',
@@ -61,6 +62,7 @@
   let deleting = $state(false);
   let checking = $state(false);
   let builtLabel = $state<string | null>(null);
+  let doneNote = $state(UNKNOWN_LABEL);
   // follows the page's list, which reloads after the window closes
   let removed = $state.raw(new Set<number>());
   const drafts = $derived(versions.filter((v) => v.state === 'created' && !v.is_disabled && v.label.startsWith(ARCHIVE_UNFINISHED) && !removed.has(v.id)));
@@ -141,6 +143,14 @@
 
   function requestClose() {
     if (!locked) onClose();
+  }
+
+  function pickAgain() {
+    if (stage !== 'check') return;
+    archiveFile = null;
+    read = null;
+    check = null;
+    go('pick');
   }
 
   function onArchive(e: Event) {
@@ -230,7 +240,7 @@
 
   function apply(out: BuildOutcome) {
     if (out.kind === 'done') { builtLabel = out.label; go('done'); }
-    else if (out.kind === 'committed-unknown') { builtLabel = null; go('done'); }
+    else if (out.kind === 'committed-unknown') { builtLabel = null; doneNote = UNKNOWN_LABEL; go('done'); }
     else if (out.kind === 'running') go('running');
     else fail({ message: out.message, canDiscard: out.canDiscard, retry: false });
   }
@@ -251,7 +261,7 @@
     deleting = false;
     if (gone) return;
     if (r === 'deleted') { pushToast('The unfinished draft was deleted.', 'success'); onClose(); }
-    else if (r === 'built') { builtLabel = null; go('done'); }
+    else if (r === 'built') { builtLabel = null; doneNote = KEPT; go('done'); } // built meanwhile, or someone added content
     else deleteError = 'Could not delete the draft. Try again.';
   }
 
@@ -307,6 +317,7 @@
     {:else if stage === 'check'}
       <span class="arc-foot-note"></span>
       <Button variant="ghost" data-action="cancel" onclick={requestClose}>Cancel</Button>
+      <Button variant="secondary" data-action="pick-again" onclick={pickAgain}>Pick another file</Button>
       <Button data-action="import" disabled={!!check?.blocking} onclick={() => void startImport()}>Import</Button>
     {:else if stage === 'importing'}
       <span class="arc-foot-note">Keep this tab open until the import finishes.</span>
@@ -394,7 +405,7 @@
     {#if builtLabel !== null}
       <p class="arc-done" role="status">Created the draft “{builtLabel}”.</p>
     {:else}
-      <p class="arc-done-note" role="status">{UNKNOWN_LABEL}</p>
+      <p class="arc-done-note" role="status">{doneNote}</p>
     {/if}
   {:else if stage === 'failed' && failure}
     <p class="arc-failed" role="alert">{failure.message}</p>

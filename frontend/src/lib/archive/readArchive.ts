@@ -22,29 +22,64 @@ const UNREADABLE = 'The file could not be read. Pick it again.';
 const NO_GZIP = 'This browser cannot open .tar.gz files. Update it, or unpack the archive and pick the .tar file.';
 const UNSAFE = 'The archive has an entry with an unsafe path, so it was not read.';
 const DOC_DAMAGED = 'mathion-course.json is damaged, so the archive cannot be imported.';
-const DOC_INVALID = 'mathion-course.json holds text that is not valid, so the archive cannot be imported.';
+const docInvalid = (where: string) => `mathion-course.json holds text that is not valid (${where}), so the archive cannot be imported.`;
 const TOO_LARGE_JSON = 'The course text is too large to send (over 40 MB), so it cannot be imported.';
 const TOO_MANY_FILES = 'The archive holds more than 20 000 files, so it cannot be imported.';
 
 const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
 const shown = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, '?');
 
+type Path = (string | number)[];
+const LISTS: Record<string, string> = { blocks: 'Block', sequences: 'Sequence', items: 'Item', questions: 'Question', options: 'Option' };
+
+/** A place in the document as the server's reasons name it: "Block 1 › Item 2: title". */
+function place(path: Path): string {
+  const parts: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < path.length; i++) {
+    const k = path[i];
+    if (typeof k === 'string' && Object.hasOwn(LISTS, k) && typeof path[i + 1] === 'number') {
+      parts.push(`${LISTS[k]} ${(path[++i] as number) + 1}`);
+    } else if (!parts.length && !rest.length && (k === 'version' || k === 'course')) {
+      parts.push(k === 'version' ? 'Version' : 'Course');
+    } else {
+      rest.push([...String(k)].slice(0, 100).join(''));
+    }
+  }
+  const where = parts.join(' › ') || 'The archive';
+  return rest.length ? `${where}: ${rest.join('.')}` : where;
+}
+
 /** What in the parsed document the server's JSON parser would refuse with a bare 422. */
-function badValue(value: unknown): typeof DOC_DAMAGED | typeof DOC_INVALID | null {
-  const stack: [unknown, number][] = [[value, 0]];
+function badValue(value: unknown): string | null {
+  // only containers are stacked; a path is built when one is
+  const leaf = (v: unknown, path: () => Path): string | null => {
+    if (typeof v === 'string') return wellFormed(v) ? null : docInvalid(place(path()));
+    if (typeof v === 'number' && !Number.isFinite(v)) return DOC_DAMAGED; // 1e400 would be sent as null
+    return null;
+  };
+  if (value === null || typeof value !== 'object') return leaf(value, () => []);
+  const stack: [object, Path][] = [[value, []]];
   while (stack.length) {
-    const [v, depth] = stack.pop()!;
-    if (depth > MAX_DEPTH) return DOC_DAMAGED;
-    if (typeof v === 'string') {
-      if (!wellFormed(v)) return DOC_INVALID;
-    } else if (typeof v === 'number') {
-      if (!Number.isFinite(v)) return DOC_DAMAGED; // 1e400 would be sent as null
-    } else if (Array.isArray(v)) {
-      for (const inner of v) stack.push([inner, depth + 1]);
-    } else if (v !== null && typeof v === 'object') {
-      for (const [k, inner] of Object.entries(v)) {
-        if (!wellFormed(k)) return DOC_INVALID;
-        stack.push([inner, depth + 1]);
+    const [v, path] = stack.pop()!;
+    if (path.length > MAX_DEPTH) return DOC_DAMAGED;
+    const visit = (k: string | number, inner: unknown): string | null => {
+      if (inner !== null && typeof inner === 'object') {
+        stack.push([inner, [...path, k]]);
+        return null;
+      }
+      return path.length + 1 > MAX_DEPTH ? DOC_DAMAGED : leaf(inner, () => [...path, k]);
+    };
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) {
+        const bad = visit(i, v[i]);
+        if (bad) return bad;
+      }
+    } else {
+      for (const k of Object.keys(v)) {
+        if (!wellFormed(k)) return docInvalid(path.length ? `${place(path)}, a field name` : 'a field name');
+        const bad = visit(k, (v as Record<string, unknown>)[k]);
+        if (bad) return bad;
       }
     }
   }
@@ -71,6 +106,7 @@ async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps
   let found = false;
   let stray: string | null = null; // named only once the file is known to be an archive
   let deferred: ReadError | null = null; // likewise
+  let nested: string | null = null; // a folder holding the document, as when someone re-packs the archive
   const files: ArchiveFile[] = [];
   const blobs = new Map<string, Blob>();
   const seen = new Set<string>();
@@ -124,9 +160,13 @@ async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps
     } else if (path.startsWith(ASSETS) && !path.slice(ASSETS.length).includes('/')) {
       await addFile(path.slice(ASSETS.length), entry);
     } else {
+      if (path.endsWith(`/${DOC}`)) nested ??= path.slice(0, -DOC.length - 1);
       stray ??= path;
       await entry.body?.cancel();
     }
+  }
+  if (!found && nested !== null) {
+    throw new ReadError(`The archive has ${DOC} inside the folder “${shown(nested)}”. Pick the .tar.gz file made by Download, not a re-packed folder.`);
   }
   if (!found) throw new ReadError(NOT_ARCHIVE);
   if (deferred) throw deferred;

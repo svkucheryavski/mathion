@@ -214,3 +214,43 @@ def test_superuser_paths_still_get_no_store(client):
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["referrer-policy"] == "no-referrer"
     assert "referrer-policy" not in client.get("/health").headers
+
+
+def _refusal(client, vid):
+    r = client.get(f"/api/versions/{vid}/archive/check")
+    assert r.status_code == 409, r.text
+    return r.json()["detail"]
+
+
+def test_download_refuses_what_its_upload_would_refuse(admin_client, db):
+    from mathion.models import Block
+    _, v, _ = _build_full_source(admin_client, db)
+    vid = v["id"]
+    block = db.query(Block).filter(Block.version_id == vid).first()
+    block.info = "![x](data:image/png;base64,AAAA)"
+    db.commit()
+    assert _refusal(admin_client, vid).startswith(f"Block “{block.title}”: Images pasted as data: URLs")
+    block.info = ""
+    version = db.get(CourseVersion, vid)
+    version.label = "Archive (unfinished): X"
+    db.commit()
+    assert _refusal(admin_client, vid) == ("The label “Archive (unfinished): X” marks an unfinished import; "
+                                            "rename the version first.")
+    version.label = "L"
+    folder = os.path.join(export.settings.asset_path, "courses", str(vid))
+    with open(os.path.join(folder, "Fig 1.PNG"), "wb") as fh:
+        fh.write(b"png")
+    db.add(Asset(version_id=vid, filename="Fig 1.PNG", file_size=3, mime_type="image/png"))
+    db.commit()
+    assert _refusal(admin_client, vid) == ("These files have names an upload would change: “Fig 1.PNG”. "
+                                            "Download them, upload them again and update their links.")
+
+
+def test_download_cuts_a_long_missing_name(admin_client, db):
+    from mathion.models import Item
+    _, v, _ = _build_full_source(admin_client, db)
+    item = db.query(Item).filter(Item.type == "static_page").first()
+    ref = "data:image/png;base64," + "A" * 500
+    item.content_md = f"![x]({ref})"
+    db.commit()
+    assert _refusal(admin_client, v["id"]) == "This version links to files it does not hold: " + ref[:100] + "…"

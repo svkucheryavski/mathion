@@ -18,7 +18,7 @@ from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
 from mathion.assets import ALLOWED_EXTENSIONS, sanitize_filename
 from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
-from mathion.models import AnswerOption, Asset, Block, Item, Question, Sequence
+from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.apply import ApplyRefused, lock_empty_draft
 from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
 from mathion.olx.files import Limits
@@ -32,7 +32,6 @@ UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ITEM_TYPES = {"static_page", "video", "quiz", "interactive_app"}
 QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer"}
-NUMERIC_LIMIT = Decimal(10) ** 10
 TEN_PLACES = Decimal(1).scaleb(-10)
 MB = 1024 * 1024
 _LEVELS = {"blocks": "Block", "sequences": "Sequence", "items": "Item", "questions": "Question", "options": "Option"}
@@ -41,7 +40,7 @@ _LEVELS = {"blocks": "Block", "sequences": "Sequence", "items": "Item", "questio
 class ArchiveFileEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00/\\]+$")
-    size: int = Field(ge=0)
+    size: int = Field(ge=0, le=2 ** 53 - 1)                # what a browser can count exactly
 
 
 class ImportBody(BaseModel):
@@ -160,6 +159,8 @@ def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons) -> None
             out.append(_line((*loc, "script"), f"{_q(item.script)} is not a .js file"))
         elif item.script not in names:
             out.append(_line((*loc, "script"), f"{_q(item.script)} is not in the archive"))
+    if item.questions and item.type != "quiz":
+        out.append(_line((*loc, "questions"), "only a quiz holds questions"))
     for qn, q in enumerate(item.questions):
         qloc = (*loc, "questions", qn)
         if q.type not in QUESTION_TYPES:
@@ -171,8 +172,14 @@ def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons) -> None
         if q.precision is not None and not 0 <= q.precision <= 10:
             out.append(_line((*qloc, "precision"), "must be 0 to 10"))
         v = q.correct_numeric
-        if v is not None and (abs(v) >= NUMERIC_LIMIT or v != v.quantize(TEN_PLACES)):
+        # adjusted() first: quantize() of a huge exponent overflows the decimal context; Postgres refuses a zero's
+        if v is not None and (not -20 <= v.as_tuple().exponent <= 20 if v == 0
+                              else v.adjusted() >= 10 or v != v.quantize(TEN_PLACES)):
             out.append(_line((*qloc, "correct_numeric"), "must have at most 10 digits before and 10 after the point"))
+        if q.options and q.type in ("numeric_answer", "text_answer"):
+            out.append(_line((*qloc, "options"), "only a choice question has options"))
+        if q.type == "single_choice" and sum(o.is_correct for o in q.options) > 1:
+            out.append(_line((*qloc, "options"), "a single-choice question has one correct option"))
         for on, o in enumerate(q.options):
             if not 1 <= len(o.text) <= 500:
                 out.append(_line((*qloc, "options", on, "text"), "must be 1 to 500 characters"))
@@ -326,10 +333,15 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
     return removed
 
 
-def write_archive(db: Session, version_id: int, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:
-    """Write a checked archive into an empty draft; returns script files to unlink after the commit."""
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # as authoring writes, before the row
-    version = lock_empty_draft(db, version_id)
+def lock_archive_draft(db: Session, version_id: int) -> CourseVersion:
+    """Lock the empty draft as authoring writes do: the advisory lock, then the row."""
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)
+    return lock_empty_draft(db, version_id)
+
+
+def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:
+    """Write a checked archive into the locked empty draft; returns script files to unlink after the commit."""
+    version_id = version.id
     stored = dict(db.execute(select(Asset.filename, Asset.file_size).where(Asset.version_id == version_id)).all())
     missing = [f.name for f in files if stored.get(f.name) != f.size]
     if missing:

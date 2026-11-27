@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from mathion.api.olx_import import _limits, _parse, course_body, version_body
-from mathion.archive.importing import ImportBody, check_archive, write_archive
+from mathion.archive.importing import ImportBody, check_archive, lock_archive_draft, write_archive
 from mathion.assets import commit_delete
 from mathion.database import get_db
 from mathion.olx.apply import ApplyRefused
@@ -28,13 +28,14 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
 def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = Depends(get_db)) -> dict:
     version_id, raw = admin_body
     body = _parse(ImportBody, raw)
-    limits = _limits(db)
-    db.rollback()
-    c = check_archive(body, limits)
-    if c.reasons or c.doc is None:
-        return JSONResponse(status_code=409, content={"detail": f"The import is blocked: {c.reasons[0]}"})
     try:
-        removed = write_archive(db, version_id, c.doc, body.files)
+        limits = _limits(db)
+        version = lock_archive_draft(db, version_id)     # held during the check, so a status call says running
+        c = check_archive(body, limits)
+        if c.reasons or c.doc is None:
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": f"The import is blocked: {c.reasons[0]}"})
+        removed = write_archive(db, version, c.doc, body.files)
         commit_delete(db, removed)                       # commits; files go only after the commit
     except ApplyRefused as exc:
         db.rollback()

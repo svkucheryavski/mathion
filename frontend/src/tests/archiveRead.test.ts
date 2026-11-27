@@ -119,9 +119,20 @@ describe('readArchive', () => {
 
   it('refuses a lone surrogate in the document', async () => {
     const bad = JSON_DOC.replace('"L"', '"x\\ud800y"');
-    expect(await refusal([doc(bad)])).toBe('mathion-course.json holds text that is not valid, so the archive cannot be imported.');
+    expect(await refusal([doc(bad)])).toBe('mathion-course.json holds text that is not valid (Version: label), so the archive cannot be imported.');
     const badKey = JSON_DOC.replace('"made_by"', '"m\\udc00"');
-    expect(await refusal([doc(badKey)])).toBe('mathion-course.json holds text that is not valid, so the archive cannot be imported.');
+    expect(await refusal([doc(badKey)])).toBe('mathion-course.json holds text that is not valid (a field name), so the archive cannot be imported.');
+    const deep = JSON.stringify({ ...DOC, blocks: [{ title: 'B', slug: 'b', info: '', sequences: [{ title: 'S', slug: 's',
+      items: [{ title: 'I', questions: [{ options: [{ text: 'a' }, { text: 'PLACE' }] }] }] }] }] }).replace('PLACE', '\\ud800');
+    expect(await refusal([doc(deep)]))
+      .toBe('mathion-course.json holds text that is not valid (Block 1 › Sequence 1 › Item 1 › Question 1 › Option 2: text), so the archive cannot be imported.');
+    const odd = JSON.stringify({ ...DOC, extra: { constructor: ['PLACE'] } }).replace('PLACE', '\\ud800');
+    expect(await refusal([doc(odd)]))
+      .toBe('mathion-course.json holds text that is not valid (The archive: extra.constructor.0), so the archive cannot be imported.');
+    const longKey = 'k'.repeat(300);
+    const long = JSON.stringify({ ...DOC, [longKey]: 'PLACE' }).replace('PLACE', '\\ud800');
+    expect(await refusal([doc(long)]))
+      .toBe(`mathion-course.json holds text that is not valid (The archive: ${'k'.repeat(100)}), so the archive cannot be imported.`);
   });
 
   it('refuses a body over the text cap even when the document fits', async () => {
@@ -174,5 +185,12 @@ describe('readArchive', () => {
       .rejects.toThrow('The archive ends too early. Download it again.');
     await expect(readArchive(file(whole.slice(0, whole.length - 30)), LIMITS))
       .rejects.toThrow(/^The archive (ends too early|is damaged)\. Download it again\.$/);
+  });
+});
+
+describe('readArchive, a re-packed folder', () => {
+  it('says the document sits inside a folder', async () => {
+    expect(await refusal([{ path: 'course/mathion-course.json', data: JSON_DOC }, { path: 'course/assets/a.png', data: 'P' }]))
+      .toBe('The archive has mathion-course.json inside the folder “course”. Pick the .tar.gz file made by Download, not a re-packed folder.');
   });
 });

@@ -258,3 +258,32 @@ def test_an_unfinished_label_is_refused_at_build(admin_client, db):
     vid, r = _import(admin_client, target, doc, blobs)
     assert r.status_code == 409 and r.json()["detail"].startswith("The import is blocked: The label “Archive (unfinished): Old”")
     assert db.query(Block).filter(Block.version_id == vid).count() == 0
+
+
+def test_build_holds_the_draft_lock_while_it_checks(admin_client, db, monkeypatch):
+    """A status call during the build's check answers running, not empty."""
+    import mathion.api.archive_import as archive_import
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    _, doc, blobs = _archive(admin_client, db)
+    target = _course(admin_client)
+    vid = _draft(admin_client, target, "Archive (unfinished): L")
+    _upload(admin_client, vid, blobs)
+    seen = []
+    real = archive_import.check_archive
+
+    def probe(*args):
+        with Session(db.get_bind()) as other:
+            try:
+                other.execute(text("SELECT id FROM course_versions WHERE id = :v FOR KEY SHARE NOWAIT"), {"v": vid})
+                seen.append("free")
+            except OperationalError:
+                seen.append("locked")
+            other.rollback()
+        return real(*args)
+
+    monkeypatch.setattr(archive_import, "check_archive", probe)
+    assert _build(admin_client, vid, _body(doc, blobs)).status_code == 200
+    assert seen == ["locked"]

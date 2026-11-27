@@ -11,12 +11,16 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from mathion.api.asset_render import BLOCK_DATA_URL_REFUSAL
 from mathion.api.version_clone import collect_referenced_filenames
 from mathion.archive.format import (
-    ASSET_DIR, DOC_NAME, FORMAT, ArchiveBlock, ArchiveCourse, ArchiveDoc, ArchiveItem, ArchiveOption, ArchiveQuestion,
-    ArchiveSequence, ArchiveVersion,
+    ARCHIVE_UNFINISHED, ASSET_DIR, DOC_NAME, FORMAT, ArchiveBlock, ArchiveCourse, ArchiveDoc, ArchiveItem, ArchiveOption,
+    ArchiveQuestion, ArchiveSequence, ArchiveVersion,
 )
+from mathion.assets import sanitize_filename
 from mathion.config import settings
+from mathion.markdown import extract_asset_filenames, is_data_url
+from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
 from mathion.models import Asset, Block, CourseVersion, Item, Question, Sequence
 
 
@@ -72,14 +76,25 @@ def document_bytes(doc: ArchiveDoc) -> bytes:
 
 
 def preflight(db: Session, version: CourseVersion) -> list[ArchiveFile]:
-    """Every file of the version, or 409 when the text or the disk lacks one."""
+    """Every file of the version, or 409 when the text or the disk lacks one, or its upload would refuse it."""
+    label = version.label.strip()
+    if label.startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)):
+        raise HTTPException(status_code=409, detail=f"The label “{label}” marks an unfinished import; rename the version first.")
+    for b in db.execute(select(Block).where(Block.version_id == version.id).order_by(Block.order)).scalars():
+        if any(is_data_url(r) for r in extract_asset_filenames(b.info)):
+            raise HTTPException(status_code=409, detail=f"Block “{b.title}”: {BLOCK_DATA_URL_REFUSAL}")
     # sorted in Python: the database's collation may order hyphens differently
     assets = sorted(db.execute(select(Asset).where(Asset.version_id == version.id)).scalars().all(),
                     key=lambda a: a.filename)
+    renamed = [a.filename for a in assets if sanitize_filename(a.filename) != a.filename]   # stored before today's naming
+    if renamed:
+        raise HTTPException(status_code=409, detail="These files have names an upload would change: "
+                            + ", ".join(f"“{n}”" for n in renamed) + ". Download them, upload them again and update their links.")
     dangling = collect_referenced_filenames(db, version) - {a.filename for a in assets}
     if dangling:
         raise HTTPException(status_code=409,
-                            detail="This version links to files it does not hold: " + ", ".join(sorted(dangling)))
+                            detail="This version links to files it does not hold: "
+                            + ", ".join(n if len(n) <= 100 else n[:100] + "…" for n in sorted(dangling)))
     folder = os.path.join(settings.asset_path, "courses", str(version.id))
     files = [ArchiveFile(a.filename, os.path.join(folder, a.filename), a.uploaded_at.timestamp()) for a in assets]
     missing = [f.filename for f in files if not os.path.isfile(f.path)]

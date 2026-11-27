@@ -206,12 +206,10 @@ def test_check_body_cap(admin_client, db, monkeypatch):
 
 
 def test_check_accepts_real_rows(admin_client, db):
-    """Rows the editor can hold: an app with a video link, a page with empty text, a question on a page,
-    one slug reused in sibling sequences."""
+    """Rows the editor can hold: an app with a video link, a page with empty text, one slug reused in sibling sequences."""
     cid, body = _source(admin_client, db)
     _item(body, 3)["video_url"] = "https://e.com/x"
     _item(body, 0)["content_md"] = ""
-    _item(body, 0)["questions"] = [copy.deepcopy(_item(body, 2)["questions"][2])]
     seqs = body["document"]["blocks"][0]["sequences"]
     seqs.append({"title": "Two", "slug": "two", "items": [copy.deepcopy(_item(body, 1))]})
     out = _check(admin_client, cid, body).json()
@@ -287,3 +285,37 @@ def test_check_file_list_is_strict(admin_client, db):
     cid, body = _source(admin_client, db)
     body["files"][0]["size"] = str(body["files"][0]["size"])
     assert _check(admin_client, cid, body).status_code == 422
+
+
+def test_check_names_a_huge_exponent_instead_of_failing(admin_client, db):
+    cid, body = _source(admin_client, db)
+    qs = [q for it in body["document"]["blocks"][0]["sequences"][0]["items"] for q in it["questions"]]
+    numeric = next(q for q in qs if q["type"] == "numeric_answer")
+    for value in ("1e1000000", "-9E+999999998", "0E+2000000000", "0E-2000000000"):
+        numeric["correct_numeric"] = value
+        reasons = _reasons(admin_client, cid, body)
+        assert len(reasons) == 1 and reasons[0].endswith("correct_numeric — must have at most 10 digits before and 10 after the point"), reasons
+
+
+def test_check_refuses_an_absurd_file_size(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"][0]["size"] = 10 ** 30
+    r = _check(admin_client, cid, body)
+    assert r.status_code == 422
+
+
+def test_check_refuses_what_the_editor_refuses_about_questions(admin_client, db):
+    cid, body = _source(admin_client, db)
+    items = body["document"]["blocks"][0]["sequences"][0]["items"]
+    quiz = next(it for it in items if it["type"] == "quiz")
+    page = next(it for it in items if it["type"] == "static_page")
+    page["questions"] = [copy.deepcopy(quiz["questions"][0])]
+    numeric = next(q for q in quiz["questions"] if q["type"] == "numeric_answer")
+    numeric["options"] = [{"text": "x", "is_correct": False}]
+    single = next(q for q in quiz["questions"] if q["type"] == "single_choice")
+    for o in single["options"]:
+        o["is_correct"] = True
+    reasons = " | ".join(_reasons(admin_client, cid, body))
+    assert "questions — only a quiz holds questions" in reasons
+    assert "options — only a choice question has options" in reasons
+    assert "options — a single-choice question has one correct option" in reasons

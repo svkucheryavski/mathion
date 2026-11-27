@@ -15,7 +15,7 @@
 - No new Python or JavaScript dependencies; stdlib on the server, the existing tar reader and `DecompressionStream` in the browser.
 - The upload path reuses the existing request size cap (`api/olx_import.py` `MAX_BODY` 45 MB) and the asset upload endpoint; no limit is raised.
 - Every write follows the Open edX build's authoring rules: the draft lock (`advisory.LOCK_NS_VERSION_INFO`), the version must be an empty draft (`olx/apply.py` `_lock`).
-- The Open edX import's behaviour does not change (its tests stay green unchanged, except where Task 2 names a test it extends).
+- The Open edX import's behaviour does not change (its tests stay green unchanged, except where Task 2 names a test it extends); two rulings: a built empty export's status reads built (Task 2), and the shared upload line says "was not found in the archive" (Task 3).
 - Messages in the Open edX import's style: plain sentences, files named in “curly quotes”.
 - Newer archive: exactly "This archive was made by a newer Mathion. Update this server first."
 - Trust sentence, exactly: "Import archives only from people you trust: interactive apps in them run in your students' browsers."

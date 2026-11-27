@@ -182,6 +182,16 @@ describe('ArchiveImportModal', () => {
       .toEqual(['This archive was made by a newer Mathion. Update this server first.']);
   });
 
+  it('Pick another file goes back to the file field', async () => {
+    await render();
+    await pickAndCheck(checkResponse({ blocking: true, reasons: ['x'] }));
+    act('pick-again')!.click();
+    await settle();
+    expect(panel().querySelector('input[data-role="archive"]')).not.toBeNull();
+    expect(act('check')!.disabled).toBe(true);
+    expect(document.activeElement).toBe(panel().querySelector('input[data-role="archive"]'));
+  });
+
   it('leaves out the release when the archive does not name one', async () => {
     await render();
     await pickAndCheck(checkResponse({ made_by: 'unknown' }));
@@ -228,7 +238,7 @@ describe('ArchiveImportModal', () => {
     routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept' } }];
     act('delete-draft')!.click();
     await settle();
-    expect(text('.arc-done-note')).toBe('The draft was built, but its name could not be loaded.');
+    expect(text('.arc-done-note')).toBe('The draft was built or changed meanwhile, so it was kept.');
   });
 
   it('a read error is shown under the field', async () => {
