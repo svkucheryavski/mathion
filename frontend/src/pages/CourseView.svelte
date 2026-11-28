@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ApiError } from '../lib/api';
-  import { currentCourse, loadCourse } from '../stores/currentCourse.svelte';
+  import { currentCourse } from '../stores/currentCourse.svelte';
+  import { studentSource } from '../lib/studentSource';
   import { navigate } from '../lib/router.svelte';
   import BlockGroup from '../components/course/BlockGroup.svelte';
   import Skeleton from '../components/ui/Skeleton.svelte';
@@ -36,7 +37,7 @@
     // VR-B: a load the page has moved on from (a new slug) leaves `open` and
     // `loading` to the new one.
     let cancelled = false;
-    loadCourse(courseSlug)
+    studentSource().load(courseSlug)
       .then(() => {
         if (cancelled) return;
         const c = currentCourse.value;
@@ -91,13 +92,17 @@
   {:else if error}
     <ErrorState variant="page" title={errorTitle} message={errorMessage}>
       {#snippet action()}
-        <Button variant="secondary" onclick={() => navigate('/courses')}>Back to courses</Button>
+        {#if studentSource().showBackToCourses}
+          <Button variant="secondary" onclick={() => navigate('/courses')}>Back to courses</Button>
+        {/if}
       {/snippet}
     </ErrorState>
   {:else if currentCourse.value}
     <!-- The admin versions page's heading: round back button + 18px title. -->
     <header>
-      <IconButton round glyph="back" title="Back to courses" onclick={() => navigate('/courses')} />
+      {#if studentSource().showBackToCourses}
+        <IconButton round glyph="back" title="Back to courses" onclick={() => navigate('/courses')} />
+      {/if}
       <h1>{currentCourse.value.course.name}</h1>
     </header>
     {#if currentCourse.value.blocks.length === 0}

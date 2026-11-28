@@ -5,6 +5,8 @@
 // - 403 from /track => silently stop (admin disabled the version)
 // - start() is idempotent; stop() removes listeners + cancels interval + flushes
 
+import { studentSource } from './studentSource';
+
 const POST_INTERVAL_MS = 15_000;
 const MAX_POST_SECONDS = 60;
 
@@ -14,7 +16,7 @@ export type PostTrack = (itemId: number, payload: TrackPayload) => Promise<void>
 export type CoverageOpts = {
   /** Test seam — defaults to performance.now. */
   now?: () => number;
-  /** Test seam — defaults to a real fetch via /api/items/:id/track. */
+  /** Test seam — defaults to the student source's track. */
   postTrack?: PostTrack;
 };
 
@@ -105,7 +107,4 @@ export function createCoverageTracker(
   };
 }
 
-const defaultPostTrack: PostTrack = async (itemId, payload) => {
-  const { api } = await import('./api');
-  await api.post(`/api/items/${itemId}/track`, payload);
-};
+const defaultPostTrack: PostTrack = (itemId, payload) => studentSource().track(itemId, payload);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
-  import { api, ApiError, failureText } from '../../lib/api';
+  import { ApiError, failureText } from '../../lib/api';
+  import { studentSource } from '../../lib/studentSource';
   import { recordQuizAttempt, recordQuizExhausted, currentCourse } from '../../stores/currentCourse.svelte';
   import { getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers } from '../../stores/quizDrafts.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
@@ -161,7 +162,7 @@
     const versionId = currentCourse.value?.versionId;
     const sameCourse = (): boolean => currentCourse.value?.versionId === versionId;
     try {
-      inflight = api.post<QuizSubmitResponse>(`/api/items/${id}/submit`, { answers: sent });
+      inflight = studentSource().submit(id, sent);
       const res = await inflight;
       lastResult = res;
       lastAttempt = { id: res.item_id, count: res.attempt_count };
@@ -214,7 +215,7 @@
     revealFocusIn = null;
     revealing = true;
     try {
-      revealed = await api.get<QuizRevealResponse>(`/api/items/${item.id}/reveal`);
+      revealed = await studentSource().reveal(item.id);
       void tick().then(() => repairFocus(quizEl?.querySelector('.result')));
     } catch (e: unknown) {
       pushToast(e instanceof ApiError ? e.displayMessage : 'Could not load answers.', 'error');

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SequenceContent, VersionState } from '../../lib/types';
   import { routeClick } from '../../lib/routeClick';
+  import { studentSource } from '../../lib/studentSource';
   import { progressOf, progressPhrase } from '../../lib/progress';
   import ItemMark from './ItemMark.svelte';
   import ProgressMeter from './ProgressMeter.svelte';
@@ -12,7 +13,7 @@
   // (rounded-down share, 2% visible minimum, quiz score over the quizzes tried)
   // live in lib/progress, shared with the block header and the course summary.
   const p = $derived(progressOf(sequence.items, state));
-  const href = $derived(`/courses/${courseSlug}/seq/${sequence.id}`);
+  const href = $derived(`${studentSource().courseBase(courseSlug)}/seq/${sequence.id}`);
   // The bar and chip are aria-hidden, so this is the only reading of both.
   // VR-B (user, after call 3): an empty sequence, like an empty block, has
   // nothing to measure -- no meter and no count.
