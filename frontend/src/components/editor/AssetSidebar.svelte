@@ -61,6 +61,13 @@
   // creating a refetch loop.
   let loadToken = 0;
 
+  // The search field shows only while there are assets: focus in it moves on when the list empties.
+  function setAssets(list: AssetItem[]) {
+    const inSearch = !!searchEl && document.activeElement === searchEl;
+    assets = list;
+    if (inSearch && list.length === 0) void repairFocus(dropZoneEl, asideEl?.closest('section.modal-panel'));
+  }
+
   async function fetchAssets() {
     loadToken += 1;
     const myToken = loadToken;
@@ -70,10 +77,12 @@
       const list = await assetContext.list();
       if (myToken === loadToken) {
         const gone = idleQuestionGone(list);
+        const held = gone ? null : focusInRows();
         if (seenIds && list.some((a) => !seenIds!.has(a.id))) query = '';
         seenIds = new Set(list.map((a) => a.id));
-        assets = list;
+        setAssets(list);
         if (gone) void refocusAfterDelete(gone.id, gone.idx);
+        else if (held) void keepRowFocus(held);
       }
     } catch (e) {
       if (myToken === loadToken) {
@@ -101,7 +110,11 @@
     if (!mountDone) return;
     // A new context: the old rows (and a question about one) go at once, so
     // nothing of the previous version or run can be clicked while its list loads.
-    if (ctx !== shownCtx) { shownCtx = ctx; assets = []; confirmId = null; seenIds = null; query = ''; }
+    if (ctx !== shownCtx) {
+      const hadFocus = !!asideEl?.contains(document.activeElement) && document.activeElement !== dropZoneEl;
+      shownCtx = ctx; assets = []; confirmId = null; seenIds = null; query = '';
+      if (hadFocus) void repairFocus(dropZoneEl, asideEl?.closest('section.modal-panel'));
+    }
     void fetchAssets();
   });
   // The context the list shows (plain `let`, as above).
@@ -190,36 +203,54 @@
     } catch (e) {
       deleteErrorMsg = failureText(e, 'Delete failed');
     } finally {
+      // Focus in this row (its question or insert button) is lost when the question or the row goes.
+      const row = asideEl?.querySelector(`[data-testid="asset-row-${id}"]`);
       const closing = confirmId === id;
+      const repair = closing || !!row?.contains(document.activeElement); // Safari leaves a clicked Delete unfocused
+      const idx = row?.parentElement ? Array.from(row.parentElement.children).indexOf(row) : -1;
       if (closing) confirmId = null;
       deletingIds.delete(id);
-      const idx = shown.rows.findIndex((a) => a.id === id);
       // The reload keeps the list on screen: a deleted row leaves at once, so
       // it cannot be clicked meanwhile; focus moves on now, and again only if
       // the reload took its target away.
-      if (ok) assets = assets.filter((a) => a.id !== id);
+      if (ok) setAssets(assets.filter((a) => a.id !== id));
       const reload = fetchAssets();
-      if (closing) await refocusAfterDelete(id, idx);
+      if (repair) await refocusAfterDelete(id, idx);
       await reload;
-      if (closing && document.activeElement === document.body) await refocusAfterDelete(id, idx);
+      if (repair) await refocusAfterDelete(id, idx);
     }
   }
   // R7, the Delete path: the question is gone (and the list re-rendered), so
   // focus would fall to <body>. Land on this row's trash (failed delete), else
   // the trash now at its position, the one before it, the drop zone, else the
-  // modal panel. Leave focus alone if the author moved it elsewhere or opened
-  // another question.
+  // modal panel. Only while focus is lost (on <body> or the panel): never moves focus someone put elsewhere.
   async function refocusAfterDelete(id: number, idx: number) {
     await tick();
     const active = document.activeElement;
-    if (confirmId !== null || (active && active !== document.body && !asideEl?.contains(active))) return;
-    // Never out of the search field while the author types.
-    if (active === searchEl) return;
+    if (active && active !== document.body && active !== asideEl?.closest('section.modal-panel')) return;
     const near: (HTMLElement | null | undefined)[] = [
       trashEls[id], trashEls[shown.rows[idx]?.id ?? -1], trashEls[shown.rows[idx - 1]?.id ?? -1], dropZoneEl,
     ];
     const target = near.find(usable) ?? asideEl?.closest<HTMLElement>('section.modal-panel');
     target?.focus();
+  }
+  // Which row button holds focus, read before a reload re-renders the list.
+  function focusInRows(): { idx: number; trash: boolean } | null {
+    const active = document.activeElement;
+    const row = active?.closest('ul.list > li.row');
+    if (!row || !asideEl?.contains(row)) return null;
+    const idle = confirmId !== null && !deletingIds.has(confirmId) && row.getAttribute('data-testid') === `asset-row-${confirmId}`;
+    if (idle && active!.closest('.inline-confirm')) return null; // the $effect.pre owns this row's idle question
+    return { idx: Array.from(row.parentElement!.children).indexOf(row), trash: !active!.closest('button.row-click') };
+  }
+  // A reload that dropped the focused row (cap, cleared search): the same button on the row now there, else nearby.
+  async function keepRowFocus(held: { idx: number; trash: boolean }) {
+    await tick();
+    const rows = asideEl?.querySelectorAll<HTMLElement>('ul.list > li.row') ?? [];
+    const at = (i: number, trash: boolean) =>
+      rows[i]?.querySelector<HTMLElement>(trash ? '[data-testid="delete-trash"] button' : 'button.row-click');
+    const i = Math.min(held.idx, rows.length - 1);
+    await repairFocus(at(i, held.trash), at(i, !held.trash), at(i - 1, held.trash), dropZoneEl, asideEl?.closest('section.modal-panel'));
   }
   // A focus target counts only if it is connected, enabled (natively and by
   // aria) and not inert (Polish 1 §Focus).
@@ -374,6 +405,7 @@
               <button
                 type="button"
                 class="row-click"
+                aria-label={`Insert ${a.filename}, ${formatFileSize(a.file_size)}`}
                 disabled={disabled}
                 onclick={() => onInsert(formatRef(a.filename, a.mime_type))}
               >
