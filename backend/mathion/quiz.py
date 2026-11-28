@@ -1,5 +1,5 @@
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +49,14 @@ def evaluate_question(
             student_val = Decimal(str(student_answer))
         except (InvalidOperation, ValueError):
             return (0, 1)
+        # NaN or infinity is a wrong answer, not an error.
+        if not student_val.is_finite():
+            return (0, 1)
         tolerance = Decimal(5) * Decimal(10) ** (-(precision + 1))
-        return (1 if abs(student_val - correct_numeric) <= tolerance else 0, 1)
+        try:
+            return (1 if abs(student_val - correct_numeric) <= tolerance else 0, 1)
+        except DecimalException:  # an exponent too large to compare
+            return (0, 1)
 
     if q_type == "text_answer":
         if correct_text is None:
