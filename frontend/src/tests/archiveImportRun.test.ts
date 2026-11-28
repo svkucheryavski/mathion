@@ -46,6 +46,14 @@ describe('archive import run', () => {
     expect(unfinishedLabel(`${'b'.repeat(177)} ${'c'.repeat(20)}`).endsWith(' ')).toBe(false);
   });
 
+  it("unfinishedLabel trims the end exactly as the server's Python strip does", () => {
+    expect(unfinishedLabel('\uFEFF')).toBe(`${ARCHIVE_UNFINISHED}\uFEFF`);   // Python keeps a BOM
+    // Every character Python's str.isspace() accepts (backend/.venv python: [c for c in chars if c.isspace()]).
+    const py = [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002,
+      0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000];
+    for (const c of py) expect(unfinishedLabel(`v1${String.fromCodePoint(c)}`)).toBe(`${ARCHIVE_UNFINISHED}v1`);
+  });
+
   it('checkArchiveImport posts the body to the course check', async () => {
     const answer = { blocking: false, reasons: [], notes: ['n'], summary: {}, course_name: 'C', label: 'L', made_by: 'x', max_quiz_attempts: 3 };
     routes['POST /api/courses/3/archive-import/check'] = [{ status: 200, body: answer }];

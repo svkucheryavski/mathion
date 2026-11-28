@@ -66,6 +66,14 @@ class ByteReader {
     return out;
   }
 
+  /** Read to the end, so the stream's own checks (gzip checksum, caps) run. */
+  async drain(): Promise<void> {
+    while (await this.fill(this.buffered + 1)) {
+      this.chunks = [];
+      this.buffered = 0;
+    }
+  }
+
   async skip(n: number): Promise<void> {
     while (n > 0) {
       if (!(await this.fill(1))) throw new TarError('truncated');
@@ -130,8 +138,8 @@ function paxSize(value: string): number {
   return Number(value);
 }
 
-/** The archive's entries in order; read or cancel each body before asking for the next entry. */
-export async function* readTar(stream: ReadableStream<Uint8Array>): AsyncGenerator<TarEntry> {
+/** The archive's entries in order; read or cancel each body before asking for the next entry. toEnd reads past the end blocks. */
+export async function* readTar(stream: ReadableStream<Uint8Array>, toEnd = false): AsyncGenerator<TarEntry> {
   const bytes = new ByteReader(stream.getReader());
   let longName: string | null = null;
   let pax: { path?: string; size?: string } = {};
@@ -139,7 +147,10 @@ export async function* readTar(stream: ReadableStream<Uint8Array>): AsyncGenerat
     for (;;) {
       if (await bytes.atEnd()) throw new TarError('truncated'); // no end-of-archive block
       const h = await bytes.take(BLOCK);
-      if (h.every((b) => b === 0)) return;
+      if (h.every((b) => b === 0)) {
+        if (toEnd) await bytes.drain();
+        return;
+      }
       if (!checksumOk(h)) throw new TarError('header');
       const type = h[156] === 0 ? '0' : String.fromCharCode(h[156]);
       const headerSize = number(h, 124, 12);

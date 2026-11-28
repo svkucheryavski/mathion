@@ -14,9 +14,12 @@ export type ArchiveCheck = {
 export const ARCHIVE_UNFINISHED = 'Archive (unfinished): ';
 const MAX_LABEL = 200;
 
+/** The characters Python's str.strip() removes, which the server applies to labels. */
+const PY_SPACE_END = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/;
+
 /** The draft's label while it fills: the prefix and the label, cut to 200 code points. */
 export function unfinishedLabel(label: string): string {
-  return [...`${ARCHIVE_UNFINISHED}${label}`].slice(0, MAX_LABEL).join('').trimEnd();
+  return [...`${ARCHIVE_UNFINISHED}${label}`].slice(0, MAX_LABEL).join('').replace(PY_SPACE_END, '');
 }
 
 export async function checkArchiveImport(courseId: number, body: ImportBody): Promise<ArchiveCheck> {
