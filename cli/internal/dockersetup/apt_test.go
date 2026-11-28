@@ -468,18 +468,79 @@ func TestInstallUpdateFailureNamesOldSources(t *testing.T) {
 	}
 }
 
+// guideSources is the file Docker's Debian install guide writes.
+const guideSources = "Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: bookworm\nComponents: stable\nSigned-By: /etc/apt/keyrings/docker.asc\n"
+
 func TestInstallComposeOnlyUsesExistingDockerSources(t *testing.T) {
 	w := newWorld(t)
-	w.files["/etc/apt/sources.list.d/docker.sources"] = "Types: deb\n"
+	w.files["/etc/apt/sources.list.d/docker.sources"] = guideSources
 	s := w.steps("amd64")
 	s.Packages = []string{"docker-compose-plugin"}
 	if err := s.Install(context.Background(), bookworm); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.writes) != 0 {
-		t.Fatalf("wrote %+v next to docker.sources", w.writes)
+	// Only the checked key is written, so apt verifies Docker's packages against the pinned key.
+	checked, err := CheckKey(w.key, DockerKeyFingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.writes) != 1 || w.writes[0].path != keyPath || w.writes[0].data != string(checked) {
+		t.Fatalf("writes = %+v", w.writes)
 	}
 	if len(w.cmd.calls) != 4 || w.cmd.calls[0] != update {
 		t.Fatalf("calls = %q", w.cmd.calls)
+	}
+}
+
+func TestInstallComposeOnlyRefusesAnUncheckedDockerSources(t *testing.T) {
+	bad := map[string]string{
+		"trusted":        guideSources + "Trusted: yes\n",
+		"http mirror":    strings.Replace(guideSources, "https://download.docker.com", "http://mirror.example.org", 1),
+		"other key":      strings.Replace(guideSources, "/etc/apt/keyrings/docker.asc", "/etc/apt/keyrings/other.gpg", 1),
+		"no key":         strings.Replace(guideSources, "Signed-By: /etc/apt/keyrings/docker.asc\n", "", 1),
+		"inline key":     strings.Replace(guideSources, "Signed-By: /etc/apt/keyrings/docker.asc\n", "Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n", 1),
+		"second source":  guideSources + "\nTypes: deb\nURIs: http://mirror.example.org/docker\nSuites: bookworm\nComponents: stable\nSigned-By: /etc/apt/keyrings/docker.asc\n",
+		"empty":          "# nothing\n",
+		"repeated uri":   strings.Replace(guideSources, "Suites:", "URIs: http://mirror.example.org\nSuites:", 1),
+		"allow insecure": guideSources + "Allow-Insecure: yes\n",
+		"allow weak":     guideSources + "Allow-Weak: yes\n",
+		"disabled":       guideSources + "Enabled: no\n",
+		"enabled false":  guideSources + "Enabled: false\n",
+		"indented hash":  strings.Replace(guideSources, "Suites:", " # was http://mirror.example.org\nSuites:", 1),
+		"source only":    strings.Replace(guideSources, "Types: deb\n", "Types: deb-src\n", 1),
+	}
+	for name, data := range bad {
+		w := newWorld(t)
+		w.files["/etc/apt/sources.list.d/docker.sources"] = data
+		s := w.steps("amd64")
+		s.Packages = []string{"docker-compose-plugin"}
+		err := s.Install(context.Background(), bookworm)
+		if err == nil || !strings.Contains(err.Error(), "/etc/apt/sources.list.d/docker.sources is not Docker's own signed source") || !strings.Contains(err.Error(), "no Trusted or Allow- lines") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if len(w.writes) != 0 || len(w.cmd.calls) != 0 {
+			t.Fatalf("%s: writes %+v calls %q", name, w.writes, w.cmd.calls)
+		}
+	}
+}
+
+func TestDockerSourcesOKAcceptsDockerGuideShapes(t *testing.T) {
+	deb := "https://download.docker.com/linux/debian"
+	ubuntu := strings.NewReplacer("linux/debian", "linux/ubuntu", "bookworm", "noble jammy").Replace(guideSources)
+	good := map[string][2]string{
+		"debian guide":   {guideSources, deb},
+		"crlf":           {strings.ReplaceAll(guideSources, "\n", "\r\n"), deb},
+		"comment, blank": {"# Docker\n" + guideSources + "\n\n", deb},
+		"trailing slash": {strings.Replace(guideSources, "linux/debian", "linux/debian/", 1), deb},
+		"architectures":  {guideSources + "Architectures: amd64\n", deb},
+		"several suites": {strings.Replace(guideSources, "Suites: bookworm", "Suites: bookworm bookworm-updates", 1), deb},
+		"enabled yes":    {guideSources + "Enabled: yes\n", deb},
+		"ubuntu guide":   {ubuntu, "https://download.docker.com/linux/ubuntu"},
+		"two stanzas":    {guideSources + "\n" + guideSources, deb},
+	}
+	for name, c := range good {
+		if !dockerSourcesOK(c[0], c[1]) {
+			t.Fatalf("%s: refused", name)
+		}
 	}
 }

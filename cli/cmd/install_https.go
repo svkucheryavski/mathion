@@ -83,7 +83,7 @@ func getHealthOverHTTPS(ctx context.Context, domain string) bool {
 }
 
 func tlsEnableLine(domain, email string) string {
-	return fmt.Sprintf("sudo mathion tls enable --domain %s --email %s", domain, email)
+	return fmt.Sprintf("sudo mathion tls enable --domain %s --email %s", shellArg(domain), shellArg(email))
 }
 
 // httpsStep decides and, on a go, turns on the bundled HTTPS proxy.

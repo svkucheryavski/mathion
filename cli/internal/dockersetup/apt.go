@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -151,8 +152,14 @@ func (s Steps) Install(ctx context.Context, o OS) error {
 		}
 		return fmt.Errorf("installing Docker: checking Docker's package source: %w", err)
 	}
-	if _, err := s.ReadFile(deb822SourcesPath); err == nil && s.Packages != nil {
-		// Compose only, next to Docker's own source: use that source as it is.
+	if old, err := s.ReadFile(deb822SourcesPath); err == nil && s.Packages != nil {
+		// Compose only, next to Docker's own source: use it once it is checked, with the checked key in place.
+		if !dockerSourcesOK(string(old), base) {
+			return fmt.Errorf("installing Docker: %s is not Docker's own signed source (it must hold only enabled 'Types: deb' entries for %s with Signed-By: %s, each field written once, no indented lines and no Trusted or Allow- lines); fix or remove it, then run sudo mathion install again", deb822SourcesPath, base, keyPath)
+		}
+		if err := s.WriteFile(keyPath, key, 0o644); err != nil {
+			return fmt.Errorf("installing Docker: writing %s: %w", keyPath, err)
+		}
 		if err := s.update(ctx); err != nil {
 			return fmt.Errorf("installing Docker: apt-get update: %w", err)
 		}
@@ -181,6 +188,49 @@ func (s Steps) Install(ctx context.Context, o OS) error {
 		return fmt.Errorf("installing Docker: systemctl enable --now docker: %w", err)
 	}
 	return nil
+}
+
+// dockerSourcesOK reports whether a deb822 sources file holds only Docker's own source, signed by keyPath and never trusted blindly.
+func dockerSourcesOK(data, base string) bool {
+	usable := false
+	fields := map[string]string{}
+	end := func() bool {
+		if len(fields) == 0 {
+			return true
+		}
+		uri := strings.TrimSuffix(fields["uris"], "/")
+		_, trusted := fields["trusted"]
+		enabled, set := fields["enabled"]
+		ok := uri == base && fields["signed-by"] == keyPath && !trusted && (!set || strings.EqualFold(enabled, "yes"))
+		if ok && slices.Contains(strings.Fields(fields["types"]), "deb") {
+			usable = true
+		}
+		fields = map[string]string{}
+		return ok
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(data, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		switch {
+		case t == "":
+			if !end() {
+				return false
+			}
+		case line[0] == ' ' || line[0] == '\t':
+			return false // a folded value, such as an inline key, or several URIs
+		case strings.HasPrefix(t, "#"):
+		default:
+			k, v, ok := strings.Cut(t, ":")
+			if !ok {
+				return false
+			}
+			k = strings.ToLower(strings.TrimSpace(k))
+			if _, seen := fields[k]; seen || strings.HasPrefix(k, "allow-") {
+				return false // a repeated field is ambiguous; Allow-* weakens signature checks
+			}
+			fields[k] = strings.TrimSpace(v)
+		}
+	}
+	return end() && usable
 }
 
 // addSource writes Docker's checked key and source, then runs apt-get update; a failed update takes the source out again.

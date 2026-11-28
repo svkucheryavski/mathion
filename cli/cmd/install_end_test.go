@@ -381,3 +381,42 @@ func TestEndingOffNamesInstallAgain(t *testing.T) {
 		t.Fatalf("host:port: %q", out.String())
 	}
 }
+
+func TestPrintedCommandsQuoteTheEmail(t *testing.T) {
+	cases := map[string]string{
+		"you@example.edu":       "you@example.edu",
+		"o'brien@example.org":   `'o'\''brien@example.org'`,
+		"ops&admin@example.org": "'ops&admin@example.org'",
+		"ops;id;@example.org":   "'ops;id;@example.org'",
+		"a$(id)@example.org":    "'a$(id)@example.org'",
+		"=ls@example.org":       "'=ls@example.org'",
+	}
+	for email, want := range cases {
+		if got := shellArg(email); got != want {
+			t.Fatalf("shellArg(%q) = %q, want %q", email, got, want)
+		}
+	}
+	if got := pinLine("-x@example.org"); got != "sudo mathion pin -- -x@example.org" {
+		t.Fatalf("pinLine = %q", got)
+	}
+	if got := tlsEnableLine("learn.example.org", "ops;id;@example.org"); got != "sudo mathion tls enable --domain learn.example.org --email 'ops;id;@example.org'" {
+		t.Fatalf("tlsEnableLine = %q", got)
+	}
+}
+
+func TestEndingsPrintTheQuotedPinCommand(t *testing.T) {
+	email := "o'brien@example.org"
+	want := `sudo mathion pin 'o'\''brien@example.org'`
+	app, out := endApp(pinRunner("", errors.New("exit 1")))
+	app.printEnding(context.Background(), "learn.example.edu", email, httpsResult{On: true})
+	wantAll(t, out.String(), "Run "+want+" to get a sign-in PIN.")
+	app, out = endApp(pinRunner("PIN: 1\nIt expires in 15 minutes.\n", nil))
+	app.printEnding(context.Background(), "learn.example.edu", email, httpsResult{On: true, Pending: true})
+	wantAll(t, out.String(), "run "+want+" for a new one.")
+	app, out = endApp(pinRunner("", nil))
+	app.printRerunEnding("learn.example.edu", email, httpsResult{On: true})
+	wantAll(t, out.String(), "Run "+want+" to get a sign-in PIN.")
+	app, out = endApp(pinRunner("", nil))
+	app.printEnding(context.Background(), "learn.example.edu", email, httpsResult{Reason: "you answered no"})
+	wantAll(t, out.String(), "Then run:  "+want+"\n")
+}

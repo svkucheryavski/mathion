@@ -83,9 +83,11 @@ server has no `sudo`, leave it out.
    Then it starts the site. If something stops HTTPS, the last lines say why
    and which command turns it on later.
 
-3. The last lines show your sign-in email and a first PIN. Open your site,
-   for example `https://learn.school.edu`, and sign in with them. A PIN
-   works for a limited time; `sudo mathion pin you@school.edu` gives a new one.
+3. When HTTPS is on, the last lines show your sign-in email and a first PIN.
+   Open your site, for example `https://learn.school.edu`, and sign in with
+   them. A PIN works for a limited time; `sudo mathion pin you@school.edu`
+   gives a new one. When HTTPS is off, there is no PIN yet: turn HTTPS on with
+   the command those lines print, then run `sudo mathion pin you@school.edu`.
 
 4. Get a link to the admin panel:
 
