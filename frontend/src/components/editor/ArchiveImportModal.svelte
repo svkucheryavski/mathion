@@ -1,15 +1,14 @@
 <script lang="ts">
   // The Mathion archive import (spec: Upload): pick → reading → check → importing → done | failed | running.
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Modal from '../ui/Modal.svelte';
   import Button from '../ui/Button.svelte';
   import AskSlot from '../ui/AskSlot.svelte';
   import { failureText } from '../../lib/api';
-  import { getAuthConfig } from '../../lib/auth.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import {
-    focusAfter, InPlaceAsk, modalClose, modalPanel, refused, repairFocus, type Ask, type GuardAsk,
+    focusAfter, InPlaceAsk, modalPanel, refused, repairFocus, type Ask, type GuardAsk,
   } from '../../lib/askInPlace.svelte';
   import { ReadError } from '../../lib/olx/readExport';
   import { readArchive, type ArchiveRead } from '../../lib/archive/readArchive';
@@ -17,7 +16,8 @@
     ARCHIVE_UNFINISHED, buildArchiveImport, checkArchiveImport, plannedUploads, unfinishedLabel, uploadArchive, type ArchiveCheck,
   } from '../../lib/archive/importRun';
   import { buildStatus, createDraft, discardDraft, markPresent, type BuildOutcome, type UploadProgress } from '../../lib/olx/run';
-  import type { CheckSummary, ImportLimits } from '../../lib/olx/types';
+  import { UnfinishedDrafts } from '../../lib/olx/unfinishedDrafts.svelte';
+  import type { CheckSummary } from '../../lib/olx/types';
   import type { Version } from '../../lib/types';
 
   let { courseId, courseSlug, versions, onClose, onBusyChange, registerAsk }: {
@@ -33,7 +33,6 @@
   type Failure = { message: string; canDiscard: boolean; retry: boolean };
 
   const MB = 1024 * 1024;
-  const LIMITS_SENTENCE = "Could not read the site's file limits. Try again.";
   const TRUST = "Import archives only from people you trust: interactive apps in them run in your students' browsers.";
   const UNKNOWN_LABEL = 'The draft was built, but its name could not be loaded.';
   const KEPT = 'The draft was built or changed meanwhile, so it was kept.';
@@ -48,8 +47,6 @@
   const navAsk = new InPlaceAsk();
 
   let stage = $state<Stage>('pick');
-  let limits = $state.raw<ImportLimits | null>(null);
-  let configFailed = $state(false);
   let archiveFile = $state.raw<File | null>(null);
   let readError = $state<string | null>(null);
   let read = $state.raw<ArchiveRead | null>(null);
@@ -65,7 +62,9 @@
   let doneNote = $state(UNKNOWN_LABEL);
   // follows the page's list, which reloads after the window closes
   let removed = $state.raw(new Set<number>());
-  const drafts = $derived(versions.filter((v) => v.state === 'created' && !v.is_disabled && v.label.startsWith(ARCHIVE_UNFINISHED) && !removed.has(v.id)));
+  const unfinished = new UnfinishedDrafts(() => versions.filter((v) => v.state === 'created' && !v.is_disabled
+    && v.label.startsWith(ARCHIVE_UNFINISHED) && !removed.has(v.id)));
+  const drafts = $derived(unfinished.list);
   let draftsNote = $state('');
   let listBusy = $state<number | null>(null);
   let footEl = $state<HTMLElement>();
@@ -82,28 +81,6 @@
   const locked = $derived(busy || deleting || listBusy !== null);
   const closeTitle = $derived(stage === 'reading' ? 'Wait until the archive is checked'
     : busy ? 'Wait until the import finishes' : 'Wait until the draft is deleted');
-
-  /** The site's file limits, read fresh each time. */
-  async function loadLimits(): Promise<ImportLimits | null> {
-    const c = await getAuthConfig();
-    const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
-    return ok(c.max_file_mb) && ok(c.max_total_mb) ? { maxFileBytes: c.max_file_mb * MB, maxTotalBytes: c.max_total_mb * MB } : null;
-  }
-
-  onMount(async () => {
-    try {
-      const l = await loadLimits();
-      if (gone) return;
-      if (!l) { configFailed = true; return; }
-      limits = l;
-      await tick();
-      // The field appears after the config, so the modal's autofocus went to ×.
-      const a = document.activeElement;
-      if (!gone && archiveEl && (a === document.body || a === modalPanel(titleId) || a === modalClose(titleId))) archiveEl.focus();
-    } catch {
-      if (!gone) configFailed = true;
-    }
-  });
 
   onDestroy(() => {
     gone = true;
@@ -163,16 +140,7 @@
     readError = null;
     go('reading');
     try {
-      let fresh: ImportLimits | null;
-      try {
-        fresh = await loadLimits(); // the site's limits may have changed since the window opened
-      } catch {
-        fresh = null;
-      }
-      if (!fresh) throw new ReadError(LIMITS_SENTENCE);
-      if (gone) return;
-      limits = fresh;
-      const r = await readArchive(archiveFile, fresh);
+      const r = await readArchive(archiveFile);
       if (gone) return;
       const c = await checkArchiveImport(courseId, r.body);
       if (gone) return;
@@ -311,9 +279,7 @@
     {:else if stage === 'pick' || stage === 'reading'}
       <span class="arc-foot-note">Nothing is sent until you press Check.</span>
       <Button variant="ghost" data-action="cancel" disabled={locked} onclick={requestClose}>Cancel</Button>
-      {#if limits}
-        <Button data-action="check" loading={stage === 'reading'} disabled={!archiveFile && stage === 'pick'} onclick={() => void runCheck()}>Check</Button>
-      {/if}
+      <Button data-action="check" loading={stage === 'reading'} disabled={!archiveFile && stage === 'pick'} onclick={() => void runCheck()}>Check</Button>
     {:else if stage === 'check'}
       <span class="arc-foot-note"></span>
       <Button variant="ghost" data-action="cancel" onclick={requestClose}>Cancel</Button>
@@ -369,19 +335,13 @@
       </section>
     {/if}
     {#if draftsNote}<p class="arc-drafts-note arc-muted" role="status">{draftsNote}</p>{/if}
-    {#if configFailed}
-      <p class="arc-error" role="alert">{LIMITS_SENTENCE}</p>
-    {:else if limits}
-      <label class="arc-field">Mathion archive (.tar.gz, .tgz or .tar)
-        <input bind:this={archiveEl} class="arc-file" type="file" data-role="archive" data-autofocus accept=".tar.gz,.tgz,.tar,.gz"
-          disabled={busy} onchange={onArchive} />
-      </label>
-      <p class="arc-muted">{TRUST}</p>
-      {#if stage === 'reading'}<p class="arc-status" role="status">Reading the archive and checking it…</p>{/if}
-      {#if readError}<p class="arc-error" role="alert">{readError}</p>{/if}
-    {:else}
-      <p class="arc-status" role="status">Reading the site's file limits…</p>
-    {/if}
+    <label class="arc-field">Mathion archive (.tar.gz, .tgz or .tar)
+      <input bind:this={archiveEl} class="arc-file" type="file" data-role="archive" data-autofocus accept=".tar.gz,.tgz,.tar,.gz"
+        disabled={busy} onchange={onArchive} />
+    </label>
+    <p class="arc-muted">{TRUST}</p>
+    {#if stage === 'reading'}<p class="arc-status" role="status">Reading the archive and checking it…</p>{/if}
+    {#if readError}<p class="arc-error" role="alert">{readError}</p>{/if}
   {:else if stage === 'check' && check}
     {#if check.blocking}
       <!-- an unreadable archive has no summary to show -->
@@ -393,6 +353,14 @@
       </section>
     {:else}
       <p class="arc-summary">{summaryLine(check.summary)}</p>
+      {#if check.notes.length}
+        <section class="arc-notes" aria-label="Notes">
+          <h3 class="arc-group-title">Imported as it is</h3>
+          <ul class="arc-note-list">
+            {#each check.notes as n, i (i)}<li>{n}</li>{/each}
+          </ul>
+        </section>
+      {/if}
       <p class="arc-from">{fromLine(check)}</p>
     {/if}
   {:else if stage === 'importing'}
@@ -432,6 +400,8 @@
     font-size: 13px;
     color: var(--text);
   }
+  .arc-notes { padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius); }
+  .arc-note-list { margin: 0; padding: 0 0 0 16px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
   .arc-from { margin: 0; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
   .arc-error,
   .arc-failed {

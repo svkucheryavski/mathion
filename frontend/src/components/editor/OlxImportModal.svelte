@@ -16,6 +16,7 @@
     assembleBuildBody, buildStatus, checkBuildSize, checkImport, createDraft, discardDraft, localDate, markPresent, reportText, runBuild,
     uploadAll, type BuildOutcome, type UploadProgress,
   } from '../../lib/olx/run';
+  import { UnfinishedDrafts } from '../../lib/olx/unfinishedDrafts.svelte';
   import type { CheckResponse, CheckSummary, ImportLimits, ReportLine } from '../../lib/olx/types';
   import type { Version } from '../../lib/types';
 
@@ -64,7 +65,10 @@
   let result = $state.raw<{ report: ReportLine[] | null; label: string | null } | null>(null);
   // follows the page's list, which reloads after the window closes
   let removed = $state.raw(new Set<number>());
-  const drafts = $derived(versions.filter((v) => v.state === 'created' && !v.is_disabled && v.label.startsWith(UNFINISHED) && !removed.has(v.id)));
+  // a built draft that kept the prefix has content, so it never offers Delete
+  const unfinished = new UnfinishedDrafts(() => versions.filter((v) => v.state === 'created' && !v.is_disabled
+    && v.label.startsWith(UNFINISHED) && !removed.has(v.id)));
+  const drafts = $derived(unfinished.list);
   let draftsNote = $state('');
   let listBusy = $state<number | null>(null);
   let footEl = $state<HTMLElement>();

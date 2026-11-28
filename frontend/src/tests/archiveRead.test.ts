@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readArchive } from '../lib/archive/readArchive';
 import { READ_CAPS, ReadError, type ReadCaps } from '../lib/olx/readExport';
-import { blobKey, type ImportLimits } from '../lib/olx/types';
+import { blobKey } from '../lib/olx/types';
 import { gzip, tar, type TarSpec } from './support/tarWriter';
 
 const MB = 1024 * 1024;
-const LIMITS: ImportLimits = { maxFileBytes: 20 * MB, maxTotalBytes: 500 * MB };
 const DOC = { format: 1, made_by: 'cli-v0.9.1', course: { name: 'C', slug: 'c', description: '' },
   version: { label: 'L', info_md: '', max_quiz_attempts: 3 }, blocks: [] };
 const JSON_DOC = JSON.stringify(DOC);
@@ -22,11 +21,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function read(entries: TarSpec[], opts: { limits?: ImportLimits; caps?: Partial<ReadCaps>; gz?: boolean } = {}) {
+async function read(entries: TarSpec[], opts: { caps?: Partial<ReadCaps>; gz?: boolean } = {}) {
   const raw = tar(entries);
   const bytes = opts.gz === false ? raw : await gzip(raw);
   const file = new File([bytes as Uint8Array<ArrayBuffer>], 'c-v7.tar.gz');
-  return readArchive(file, opts.limits ?? LIMITS, { ...READ_CAPS, ...opts.caps });
+  return readArchive(file, { ...READ_CAPS, ...opts.caps });
 }
 
 async function refusal(entries: TarSpec[], opts: Parameters<typeof read>[1] = {}): Promise<string> {
@@ -63,11 +62,28 @@ describe('readArchive', () => {
     expect(res.body.files).toEqual([{ name: 'a.png', size: 4 }]);
   });
 
-  it('lists a file over the per-file limit without keeping its bytes', async () => {
-    const res = await read([doc(), { path: 'assets/big.png', data: 'x'.repeat(30) }],
-      { limits: { maxFileBytes: 10, maxTotalBytes: 500 * MB } });
-    expect(res.body.files).toEqual([{ name: 'big.png', size: 30 }]);
-    expect(res.blobs.size).toBe(0);
+  it('keeps files of any size up to 55 MB; the check notes the site limits', async () => {
+    const res = await read([doc(), { path: 'assets/big.png', data: 'x'.repeat(30) }, { path: 'assets/b2.csv', data: 'y'.repeat(2 * MB) }]);
+    expect(res.body.files).toEqual([{ name: 'b2.csv', size: 2 * MB }, { name: 'big.png', size: 30 }]);
+    expect(await res.blobs.get(blobKey('static', 'big.png'))!.text()).toBe('x'.repeat(30));
+    expect(res.blobs.get(blobKey('static', 'b2.csv'))!.size).toBe(2 * MB);
+  });
+
+  it('keeps a file of exactly 55 MB', async () => {
+    const res = await read([doc(), { path: 'assets/edge.bin.png', data: new Uint8Array(55 * MB).fill(0x78) }], { gz: false });
+    expect(res.body.files).toEqual([{ name: 'edge.bin.png', size: 55 * MB }]);
+    expect(res.blobs.get(blobKey('static', 'edge.bin.png'))!.size).toBe(55 * MB);
+  });
+
+  it('refuses a file over 55 MB without reading it', async () => {
+    // the header claims 55 MB + 1; the bytes are never read, so the archive need not hold them
+    expect(await refusal([doc(), { path: 'assets/big.png', size: 55 * MB + 1, data: 'x' }]))
+      .toBe('The file “big.png” is 56 MB; an archive can carry files up to 55 MB.');
+  });
+
+  it('refuses a whitespace-only file of any size', async () => {
+    expect(await refusal([doc(), { path: 'assets/w.csv', data: ' '.repeat(2 * MB) + '\n' }]))
+      .toBe('The file “w.csv” in the archive is empty, so it cannot be uploaded.');
   });
 
   it('refuses what is not a Mathion archive', async () => {
@@ -159,13 +175,7 @@ describe('readArchive', () => {
       .toMatch(/^The file “n+…” has a name longer than 255 characters, so it cannot be uploaded\.$/);
   });
 
-  it('refuses files over the version total or too many files', async () => {
-    expect(await refusal([doc(), { path: 'assets/a.csv', data: '123456' }, { path: 'assets/b.csv', data: '123456' }],
-      { limits: { maxFileBytes: 10, maxTotalBytes: 10 } }))
-      .toBe("The archive's files add up to more than the course version limit of 0.0 MB, so it cannot be imported.");
-    expect(await refusal([doc(), { path: 'assets/a.csv', data: '1' }, { path: 'assets/big.csv', data: 'x'.repeat(MB) }],
-      { limits: { maxFileBytes: 2 * MB, maxTotalBytes: MB } }))
-      .toBe("The archive's files add up to more than the course version limit of 1.0 MB, so it cannot be imported.");
+  it('refuses too many files', async () => {
     expect(await refusal([doc(), { path: 'assets/a.csv', data: '1' }, { path: 'assets/b.csv', data: '2' }],
       { caps: { fileEntries: 1 } }))
       .toBe('The archive holds more than 20 000 files, so it cannot be imported.');
@@ -174,16 +184,16 @@ describe('readArchive', () => {
   it('names the .tar fallback when the browser cannot unpack .tar.gz', async () => {
     const bytes = await gzip(tar([doc()]));
     vi.stubGlobal('DecompressionStream', undefined);
-    await expect(readArchive(new File([bytes as Uint8Array<ArrayBuffer>], 'c.tar.gz'), LIMITS))
+    await expect(readArchive(new File([bytes as Uint8Array<ArrayBuffer>], 'c.tar.gz')))
       .rejects.toThrow('This browser cannot open .tar.gz files. Update it, or unpack the archive and pick the .tar file.');
   });
 
   it('refuses a truncated or damaged archive', async () => {
     const whole = await gzip(tar([doc(), { path: 'assets/a.png', data: 'x'.repeat(2000) }]));
     const file = (b: Uint8Array) => new File([b as Uint8Array<ArrayBuffer>], 'c.tar.gz');
-    await expect(readArchive(file(tar([doc()], { end: false }).slice(0, 700)), LIMITS))
+    await expect(readArchive(file(tar([doc()], { end: false }).slice(0, 700))))
       .rejects.toThrow('The archive ends too early. Download it again.');
-    await expect(readArchive(file(whole.slice(0, whole.length - 30)), LIMITS))
+    await expect(readArchive(file(whole.slice(0, whole.length - 30))))
       .rejects.toThrow(/^The archive (ends too early|is damaged)\. Download it again\.$/);
   });
 });

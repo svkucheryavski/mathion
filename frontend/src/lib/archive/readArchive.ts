@@ -3,13 +3,15 @@ import {
   READ_CAPS, ReadError, WHITESPACE, chunksOf, cleanPath, isOsJunk, joined, openArchive, wellFormed, type ReadCaps,
 } from '../olx/readExport';
 import { readTar, TarError, type TarEntry } from '../olx/tar';
-import { blobKey, type ArchiveSource, type ImportLimits } from '../olx/types';
+import { blobKey, type ArchiveSource } from '../olx/types';
 
 export type ArchiveFile = { name: string; size: number };
 export type ImportBody = { document: unknown; files: ArchiveFile[] };
 export type ArchiveRead = { body: ImportBody; blobs: Map<string, Blob> };
 
 const MB = 1024 * 1024;
+/** The same value as backend/mathion/archive/importing.py ARCHIVE_FILE_MAX. */
+export const ARCHIVE_FILE_MAX = 55 * MB;
 const DOC = 'mathion-course.json';
 const ASSETS = 'assets/';
 const MAX_NAME = 255; // the server's file-name length, in code points
@@ -26,7 +28,6 @@ const docInvalid = (where: string) => `mathion-course.json holds text that is no
 const TOO_LARGE_JSON = 'The course text is too large to send (over 40 MB), so it cannot be imported.';
 const TOO_MANY_FILES = 'The archive holds more than 20 000 files, so it cannot be imported.';
 
-const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
 const shown = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, '?');
 
 type Path = (string | number)[];
@@ -101,7 +102,7 @@ async function readDocument(entry: TarEntry, caps: ReadCaps): Promise<unknown> {
   return doc;
 }
 
-async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps): Promise<ArchiveRead> {
+async function extract(file: ArchiveSource, caps: ReadCaps): Promise<ArchiveRead> {
   let document: unknown;
   let found = false;
   let stray: string | null = null; // named only once the file is known to be an archive
@@ -110,8 +111,6 @@ async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps
   const files: ArchiveFile[] = [];
   const blobs = new Map<string, Blob>();
   const seen = new Set<string>();
-  let kept = 0;
-  const tooMuch = () => new ReadError(`The archive's files add up to more than the course version limit of ${mb(limits.maxTotalBytes)}, so it cannot be imported.`);
 
   const addFile = async (name: string, entry: TarEntry) => {
     if (seen.has(name)) {
@@ -128,17 +127,15 @@ async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps
       deferred ??= empty();
       return entry.body!.cancel();
     }
+    if (entry.size > ARCHIVE_FILE_MAX) { // never buffered
+      throw new ReadError(`The file “${shown(name)}” is ${Math.ceil(entry.size / MB)} MB; an archive can carry files up to ${ARCHIVE_FILE_MAX / MB} MB.`);
+    }
     files.push({ name, size: entry.size });
-    if (entry.size > limits.maxFileBytes) return entry.body!.cancel(); // listed so the check names it
-    const overTotal = () => kept + entry.size > limits.maxTotalBytes;
-    if (entry.size >= MB && overTotal()) throw tooMuch(); // never buffer a big file past the limit
     const chunks = await chunksOf(entry.body!);
-    if (entry.size < MB && chunks.every((c) => c.every((b) => WHITESPACE.has(b)))) {
+    if (chunks.every((c) => c.every((b) => WHITESPACE.has(b)))) { // every() stops at the first other byte
       deferred ??= empty();
       return;
     }
-    if (overTotal()) throw tooMuch();
-    kept += entry.size;
     blobs.set(blobKey('static', name), new Blob(chunks));
   };
 
@@ -176,9 +173,9 @@ async function extract(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps
 }
 
 /** Read the archive in one pass; nothing read is executed or rendered. */
-export async function readArchive(file: ArchiveSource, limits: ImportLimits, caps: ReadCaps = READ_CAPS): Promise<ArchiveRead> {
+export async function readArchive(file: ArchiveSource, caps: ReadCaps = READ_CAPS): Promise<ArchiveRead> {
   try {
-    const read = await extract(file, limits, caps);
+    const read = await extract(file, caps);
     if (new TextEncoder().encode(JSON.stringify(read.body)).length > caps.jsonBytes) throw new ReadError(TOO_LARGE_JSON);
     return read;
   } catch (err) {

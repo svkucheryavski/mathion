@@ -41,6 +41,7 @@ const LIST = 'GET /api/versions/9/assets';
 const BUILD = 'POST /api/versions/9/olx-import/build';
 const STATUS = 'GET /api/versions/9/olx-import/status';
 const discardUrl = (id: number) => `POST /api/versions/${id}/olx-import/discard`;
+const statusUrl = (id: number) => `GET /api/versions/${id}/olx-import/status`;
 
 let routes: Record<string, Queued[]>;
 let calls: { key: string; body?: unknown; file?: string }[];
@@ -191,13 +192,15 @@ describe('OlxImportModal — opening', () => {
       mkVersion({ id: 8, label: 'Open edX (unfinished): Phys' }),
     ];
     routes[discardUrl(5)] = [{ status: 204 }];
+    routes[statusUrl(5)] = [{ status: 200, body: { state: 'empty' } }];
+    routes[statusUrl(8)] = [{ status: 200, body: { state: 'running' } }];
     await render({ versions });
     const rows = () => [...panel().querySelectorAll('.olx-drafts li')].map((li) => li.querySelector('.olx-draft-label')!.textContent);
     expect(rows()).toEqual(['Open edX (unfinished): Chem', 'Open edX (unfinished): Phys']);
     panel().querySelector<HTMLButtonElement>('button[aria-label="Delete Open edX (unfinished): Chem"]')!.click();
     await settle();
     expect(rows()).toEqual(['Open edX (unfinished): Phys']);
-    expect(calls.map((c) => c.key)).toEqual(['GET /api/auth/config', discardUrl(5)]);
+    expect(calls.map((c) => c.key).sort()).toEqual(['GET /api/auth/config', statusUrl(5), statusUrl(8), discardUrl(5)].sort());
   });
 
   it('the unfinished list follows the page list as it reloads, and says an import in another tab shows too', async () => {
@@ -209,8 +212,10 @@ describe('OlxImportModal — opening', () => {
     cmp = mount(OlxImportModal, { target, props: live });
     await settle();
     expect(panel().querySelector('.olx-drafts')).toBeNull();
+    routes[statusUrl(5)] = [{ status: 200, body: { state: 'empty' } }];
+    routes[statusUrl(8)] = [{ status: 200, body: { state: 'empty' } }];
     live.versions = [mkVersion({ id: 5, label: 'Open edX (unfinished): Chem' }), mkVersion({ id: 8, label: 'Open edX (unfinished): Phys' })];
-    flushSync();
+    await settle();   // drafts that come with a reload are asked about too
     const rows = () => [...panel().querySelectorAll('.olx-draft-label')].map((e) => e.textContent);
     expect(rows()).toEqual(['Open edX (unfinished): Chem', 'Open edX (unfinished): Phys']);
     expect(text('.olx-drafts')).toContain('An import still running in another tab shows here too; deleting it stops that import.');
@@ -222,7 +227,16 @@ describe('OlxImportModal — opening', () => {
     expect(rows()).toEqual(['Open edX (unfinished): Phys']);
   });
 
+  it('does not list a built draft that kept the Open edX prefix', async () => {
+    routes[statusUrl(5)] = [{ status: 200, body: { state: 'built' } }];
+    routes[statusUrl(8)] = [{ status: 200, body: { state: 'empty' } }];
+    await render({ versions: [mkVersion({ id: 5, label: 'Open edX (unfinished): Chem' }), mkVersion({ id: 8, label: 'Open edX (unfinished): Phys' })] });
+    expect([...panel().querySelectorAll('.olx-draft-label')].map((e) => e.textContent)).toEqual(['Open edX (unfinished): Phys']);
+  });
+
   it('Delete in the drafts list uses discard; a 409 keeps the draft and says so', async () => {
+    routes[statusUrl(5)] = [{ status: 200, body: { state: 'empty' } }];
+    routes[statusUrl(8)] = [{ status: 200, body: { state: 'empty' } }];
     routes[discardUrl(5)] = [{ status: 409, body: { detail: 'kept' } }];
     routes[discardUrl(8)] = [{ status: 500, body: { detail: 'Boom' } }];
     await render({ versions: [mkVersion({ id: 5, label: 'Open edX (unfinished): Chem' }), mkVersion({ id: 8, label: 'Open edX (unfinished): Phys' })] });
@@ -346,7 +360,7 @@ describe('OlxImportModal — import', () => {
   it('upload retry shows Retry, which resumes from the first missing file', async () => {
     await toCheck();
     await startImport({
-      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: 'exists' } }, { status: 201, body: asset('b.pdf') }],
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: "Asset 'b.pdf' already exists in this version" } }, { status: 201, body: asset('b.pdf') }],
       [LIST]: [{ status: 200, body: [asset('a.pdf'), asset('b.pdf', 7)] }, { status: 200, body: [asset('a.pdf')] }],
     });
     expect(text('.olx-failed')).toBe('A different file named “b.pdf” is already in the draft. Press Retry to check again.');
@@ -752,7 +766,7 @@ describe('OlxImportModal — review round 1', () => {
     await toCheck();
     const list = deferred();
     await startImport({
-      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: 'exists' } }],
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: "Asset 'b.pdf' already exists in this version" } }],
       [LIST]: [{ status: 200, body: [asset('a.pdf'), asset('b.pdf', 7)] }, list.item],
     });
     act('retry')!.click();
@@ -766,7 +780,7 @@ describe('OlxImportModal — review round 1', () => {
   it('a failed listing on Retry stays Failed with Retry, Keep and Delete and uploads nothing', async () => {
     await toCheck();
     await startImport({
-      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: 'exists' } }],
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: "Asset 'b.pdf' already exists in this version" } }],
       [LIST]: [{ status: 200, body: [asset('a.pdf'), asset('b.pdf', 7)] }, { status: 500, body: { detail: 'Boom' } }],
     });
     routes[discardUrl(9)] = [{ status: 500, body: { detail: 'Boom' } }];
@@ -793,7 +807,7 @@ describe('OlxImportModal — review round 1', () => {
   it('Retry and Keep wait while the unfinished draft is being deleted', async () => {
     await toCheck();
     await startImport({
-      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: 'exists' } }],
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: "Asset 'b.pdf' already exists in this version" } }],
       [LIST]: [{ status: 200, body: [asset('a.pdf'), asset('b.pdf', 7)] }],
     });
     const d = deferred();
@@ -1006,7 +1020,7 @@ describe('OlxImportModal — after an unmount nothing answers back', () => {
     await toCheck();
     const d = deferred();
     await startImport({
-      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: 'exists' } }],
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: "Asset 'b.pdf' already exists in this version" } }],
       [LIST]: [{ status: 200, body: [asset('a.pdf'), asset('b.pdf', 7)] }, d.item],
     });
     act('retry')!.click();

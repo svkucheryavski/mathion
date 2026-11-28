@@ -144,18 +144,18 @@ describe('uploadAll', () => {
 
   it('409 with matching size is done; with other size is retry', async () => {
     const plan = [st('a.pdf', 'a.pdf', 5)];
-    routes[UP] = [err(409, 'exists')];
+    routes[UP] = [err(409, "Asset 'a.pdf' already exists in this version")];
     routes[LIST] = [{ status: 200, body: [asset('a.pdf', 5)] }];
     expect(await uploadAll(VID, plan, blobsFor(plan), new Set(), fresh(), () => {}, noWait().wait)).toEqual({ kind: 'done' });
-    routes[UP] = [err(409, 'exists')];
+    routes[UP] = [err(409, "Asset 'a.pdf' already exists in this version")];
     routes[LIST] = [{ status: 200, body: [asset('a.pdf', 6)] }];
     const res = await uploadAll(VID, plan, blobsFor(plan), new Set(), fresh(), () => {}, noWait().wait);
     expect(res.kind).toBe('retry');
-    routes[UP] = [err(409, 'exists')];
+    routes[UP] = [err(409, "Asset 'a.pdf' already exists in this version")];
     routes[LIST] = ['network'];
     expect(await uploadAll(VID, plan, blobsFor(plan), new Set(), fresh(), () => {}, noWait().wait))
       .toEqual({ kind: 'retry', message: 'Could not check whether “a.pdf” is already in the draft. Press Retry.' });
-    routes[UP] = [err(409, 'exists')];
+    routes[UP] = [err(409, "Asset 'a.pdf' already exists in this version")];
     routes[LIST] = [{ status: 200, body: [asset('other.pdf', 5)] }];
     expect(await uploadAll(VID, plan, blobsFor(plan), new Set(), fresh(), () => {}, noWait().wait))
       .toEqual({ kind: 'retry', message: 'A different file named “a.pdf” is already in the draft. Press Retry to check again.' });

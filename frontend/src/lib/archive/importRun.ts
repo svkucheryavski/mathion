@@ -1,11 +1,12 @@
 // The archive import's network steps; drafts, uploads, status and discard are the Open edX import's own.
 import { api } from '../api';
+import { uploadAsset } from '../assets';
 import { buildStatus, detailOf, statusOf, uploadAll, type BuildOutcome, type UploadProgress, type UploadResult } from '../olx/run';
 import type { CheckSummary, PlannedUpload } from '../olx/types';
 import type { ArchiveFile, ImportBody } from './readArchive';
 
 export type ArchiveCheck = {
-  blocking: boolean; reasons: string[]; summary: CheckSummary; course_name: string; label: string; made_by: string;
+  blocking: boolean; reasons: string[]; notes: string[]; summary: CheckSummary; course_name: string; label: string; made_by: string;
   max_quiz_attempts: number;
 };
 
@@ -18,8 +19,9 @@ export function unfinishedLabel(label: string): string {
   return [...`${ARCHIVE_UNFINISHED}${label}`].slice(0, MAX_LABEL).join('').trimEnd();
 }
 
-export function checkArchiveImport(courseId: number, body: ImportBody): Promise<ArchiveCheck> {
-  return api.post<ArchiveCheck>(`/api/courses/${courseId}/archive-import/check`, body);
+export async function checkArchiveImport(courseId: number, body: ImportBody): Promise<ArchiveCheck> {
+  const c = await api.post<ArchiveCheck>(`/api/courses/${courseId}/archive-import/check`, body);
+  return { ...c, notes: Array.isArray(c.notes) ? c.notes : [] }; // an older server sends none
 }
 
 /** Every archive file is uploaded under its own name. */
@@ -27,12 +29,14 @@ export function plannedUploads(files: ArchiveFile[]): PlannedUpload[] {
   return files.map((f) => ({ source: f.name, target: f.name, kind: 'static', size: f.size }));
 }
 
-/** Upload every archive file; each counts as linked, so a refused file fails the import instead of being skipped. */
+const sendArchiveFile = (versionId: number, file: File) => uploadAsset(versionId, file, undefined, 'archive-import/files');
+
+/** Upload every archive file under its own name; each counts as linked, so a refused file fails the import. */
 export function uploadArchive(versionId: number, files: ArchiveFile[], blobs: Map<string, Blob>, progress: UploadProgress,
                               onProgress: (done: number, total: number) => void,
                               beforeAttempt: () => void = () => {}): Promise<UploadResult> {
   return uploadAll(versionId, plannedUploads(files), blobs, new Set(files.map((f) => f.name)), progress, onProgress,
-                   undefined, beforeAttempt);
+                   undefined, beforeAttempt, sendArchiveFile);
 }
 
 export async function buildArchiveImport(versionId: number, body: ImportBody): Promise<BuildOutcome> {
