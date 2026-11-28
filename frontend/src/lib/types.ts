@@ -36,6 +36,15 @@ export type VersionContent = {
   blocks: BlockContent[];
 };
 
+// ---- Live preview (`/api/preview/...`) ----
+export type PreviewContent = VersionContent & { preview_label: string };
+
+export type PreviewCheckResponse = {
+  item_id: number;
+  score_correct: number;
+  score_total: number;
+};
+
 export type BlockContent = {
   id: number;
   title: string;
