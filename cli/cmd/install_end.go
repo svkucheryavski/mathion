@@ -17,6 +17,25 @@ var (
 	minutesRe = regexp.MustCompile(`It expires in (\d+) minutes`)
 )
 
+// plainArg is what a shell reads as one plain word.
+var plainArg = regexp.MustCompile(`^[A-Za-z0-9@%+:,./_-]+$`)
+
+// shellArg quotes s for a printed command the admin may paste into a shell.
+func shellArg(s string) string {
+	if plainArg.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// pinLine is the printed command that gives a new PIN; `--` keeps an email starting with - from reading as a flag.
+func pinLine(email string) string {
+	if strings.HasPrefix(email, "-") {
+		return "sudo mathion pin -- " + shellArg(email)
+	}
+	return "sudo mathion pin " + shellArg(email)
+}
+
 const panelLines = "  Then open the admin panel to set up email and your first course:\n      sudo mathion panel\n"
 
 // printEnding tells the admin how to sign in, or what is left before the site can be reached.
@@ -30,14 +49,14 @@ func (a *App) printEnding(ctx context.Context, domain, email string, h httpsResu
 	pin, mins := pinRe.FindStringSubmatch(out), minutesRe.FindStringSubmatch(out)
 	switch {
 	case err != nil || strings.TrimSpace(out) == "":
-		fmt.Fprintf(a.Out, "  Run sudo mathion pin %s to get a sign-in PIN.\n", email)
+		fmt.Fprintf(a.Out, "  Run %s to get a sign-in PIN.\n", pinLine(email))
 	case pin != nil && mins != nil:
 		fmt.Fprintf(a.Out, "  First PIN:     %s   (works for %s minutes)\n", pin[1], mins[1])
 	default:
 		fmt.Fprintf(a.Out, "  First PIN:     %s\n", strings.Join(strings.Fields(out), " "))
 	}
 	if h.Pending && err == nil && strings.TrimSpace(out) != "" {
-		fmt.Fprintf(a.Out, "  If the PIN runs out before the site opens, run sudo mathion pin %s for a new one.\n", email)
+		fmt.Fprintf(a.Out, "  If the PIN runs out before the site opens, run %s for a new one.\n", pinLine(email))
 	}
 	fmt.Fprint(a.Out, "\n"+panelLines)
 }
@@ -45,7 +64,7 @@ func (a *App) printEnding(ctx context.Context, domain, email string, h httpsResu
 // printRerunEnding is the ending of a re-run on a site that already has HTTPS: no new PIN.
 func (a *App) printRerunEnding(domain, email string, h httpsResult) {
 	a.printOnHeader(domain, email, h)
-	fmt.Fprintf(a.Out, "  Run sudo mathion pin %s to get a sign-in PIN.\n\n%s", email, panelLines)
+	fmt.Fprintf(a.Out, "  Run %s to get a sign-in PIN.\n\n%s", pinLine(email), panelLines)
 }
 
 func (a *App) printOnHeader(domain, email string, h httpsResult) {
@@ -70,7 +89,7 @@ func (a *App) printOffEnding(email string, h httpsResult) {
 	} else {
 		fmt.Fprintf(a.Out, "  Put your own HTTPS proxy in front, as the guide shows:\n      %s\n\n", externalProxyGuide)
 	}
-	fmt.Fprintf(a.Out, "  Then run:  sudo mathion pin %s\n  and open the admin panel to set up email and your first course:\n      sudo mathion panel\n", email)
+	fmt.Fprintf(a.Out, "  Then run:  %s\n  and open the admin panel to set up email and your first course:\n      sudo mathion panel\n", pinLine(email))
 }
 
 // rerunHTTPS finishes a re-run: the HTTPS step when it is off, then the matching ending.
