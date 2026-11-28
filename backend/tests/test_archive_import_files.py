@@ -9,6 +9,7 @@ import pytest
 
 import mathion.archive.importing as importing
 from mathion.api import advisory
+from mathion.archive.format import ARCHIVE_DRAFT_COPY, ARCHIVE_DRAFT_UPLOAD
 from mathion.config import settings
 from mathion.database import SessionLocal
 from mathion.models import Asset, Block, CourseVersion
@@ -276,3 +277,42 @@ def test_the_copy_stops_past_55_mb_whatever_was_measured(admin_client, db, super
     db.rollback()
     assert exc.value.status == 400 and exc.value.detail.startswith("The file “a.csv” is ")
     assert _rows(db, vid) == [] and _on_disk(vid) == []
+
+
+def _asset_upload(client, vid, name, data):
+    return client.post(f"/api/versions/{vid}/assets", files={"file": (name, io.BytesIO(data), "text/csv")})
+
+
+def test_the_ordinary_upload_refuses_an_unfinished_archive_draft(admin_client, db):
+    vid = _draft(admin_client, _course(admin_client))
+    r = _asset_upload(admin_client, vid, "a.csv", b"3,4\n")
+    assert r.status_code == 409 and r.json()["detail"] == ARCHIVE_DRAFT_UPLOAD
+    assert _rows(db, vid) == [] and _on_disk(vid) == []
+
+
+def test_the_ordinary_upload_still_fills_an_open_edx_draft_and_a_built_version(admin_client, db):
+    cid = _course(admin_client)
+    olx = _draft(admin_client, cid, label="Open edX (unfinished): L")
+    assert _asset_upload(admin_client, olx, "a.csv", b"1,2\n").status_code == 201
+    built = _draft(admin_client, cid, label="Archive L")
+    assert _asset_upload(admin_client, built, "a.csv", b"1,2\n").status_code == 201
+
+
+def test_the_ordinary_upload_fills_a_prefixed_version_that_is_not_an_empty_draft(admin_client, db):
+    cid = _course(admin_client)
+    built = _draft(admin_client, cid)                    # old content keeps the prefix label after Build
+    db.add(Block(version_id=built, title="B", slug="b", order=1, info="", info_html=""))
+    pub = _draft(admin_client, cid)
+    db.get(CourseVersion, pub).state = "published"
+    db.commit()
+    assert _asset_upload(admin_client, built, "a.csv", b"1,2\n").status_code == 201
+    assert _asset_upload(admin_client, pub, "a.csv", b"1,2\n").status_code == 201
+
+
+def test_a_prefixed_version_cannot_start_with_copied_files(admin_client, db):
+    cid = _course(admin_client)
+    src = _draft(admin_client, cid, label="Source")
+    assert _asset_upload(admin_client, src, "a.csv", b"1,2\n").status_code == 201
+    r = admin_client.post(f"/api/courses/{cid}/versions",
+                          json={"label": PREFIX, "info_md": "", "max_quiz_attempts": 1, "copy_assets_from": src})
+    assert r.status_code == 400 and r.json()["detail"] == ARCHIVE_DRAFT_COPY

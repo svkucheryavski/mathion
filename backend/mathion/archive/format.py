@@ -7,6 +7,9 @@ FORMAT = 1
 DOC_NAME = "mathion-course.json"
 ASSET_DIR = "assets/"
 ARCHIVE_UNFINISHED = "Archive (unfinished): "
+# Its files come only from the archive (its own route), so another file cannot pass as one of them.
+ARCHIVE_DRAFT_UPLOAD = "This draft is an unfinished archive import; finish it or delete it first."
+ARCHIVE_DRAFT_COPY = "An unfinished archive import starts empty; its files come from the archive."
 
 
 class _Strict(BaseModel):

@@ -13,6 +13,7 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_teacher_on_course, require_course_admin
 from mathion.api.asset_render import render_with_assets, sync_asset_references
 from mathion.api.version_clone import clone_version_content, collect_referenced_filenames, copy_version_assets
+from mathion.archive.format import ARCHIVE_DRAFT_COPY, ARCHIVE_UNFINISHED
 from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -33,6 +34,8 @@ def create_version(course_id: int, data: VersionCreate, db: Session = Depends(ge
     require_course_admin(db, user, course_id)
 
     if data.copy_assets_from is not None:
+        if data.label.startswith(ARCHIVE_UNFINISHED):
+            raise HTTPException(status_code=400, detail=ARCHIVE_DRAFT_COPY)
         source_version = get_or_404(db, CourseVersion, data.copy_assets_from)
         if source_version.course_id != course_id:
             raise HTTPException(status_code=400, detail="Source version belongs to a different course")

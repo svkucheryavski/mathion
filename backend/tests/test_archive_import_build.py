@@ -47,9 +47,10 @@ def _draft(client, course_id, label, attempts=3):
     return r.json()["id"]
 
 
-def _upload(client, vid, blobs):
+def _upload(client, vid, blobs, route="archive-import/files"):
     for name, data in blobs.items():
-        r = client.post(f"/api/versions/{vid}/assets", files={"file": (name, io.BytesIO(data), "application/octet-stream")})
+        r = client.post(f"/api/versions/{vid}/{route}",
+                        files={"file": (name, io.BytesIO(data), "application/octet-stream")})
         assert r.status_code == 201, r.text
 
 
@@ -154,7 +155,7 @@ def test_build_refuses_non_empty_or_published(admin_client, db):
     r = _build(admin_client, vid, _body(doc, blobs))
     assert r.status_code == 409 and r.json()["detail"] == "This draft already has content; import into a new draft"
     pub = _draft(admin_client, target, "P")
-    _upload(admin_client, pub, blobs)
+    _upload(admin_client, pub, blobs, route="assets")                 # not an archive draft
     version = db.get(CourseVersion, pub)
     version.state = "published"
     db.commit()

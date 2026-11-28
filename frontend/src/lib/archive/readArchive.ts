@@ -139,7 +139,7 @@ async function extract(file: ArchiveSource, caps: ReadCaps): Promise<ArchiveRead
     blobs.set(blobKey('static', name), new Blob(chunks));
   };
 
-  for await (const entry of readTar(await openArchive(file, caps))) {
+  for await (const entry of readTar(await openArchive(file, caps), true)) {
     if (entry.type !== 'file') {
       await entry.body?.cancel();
       continue;

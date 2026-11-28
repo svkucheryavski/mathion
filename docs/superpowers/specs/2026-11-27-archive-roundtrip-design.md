@@ -1,6 +1,6 @@
 # Course archive round trip: every downloaded course uploads again
 
-Status: approved by the owner (2026-11-27), rev 3 after the builder check (Opus) and Fable reviews; rev 4 (2026-11-28) records the whole-branch review: note wording, the Download sentence, the refusal order, the reader's file rules, and the owner's rulings on truncated files and null item fields. Builds on `2026-11-27-course-archive-design.md` (merged `05580dbb`).
+Status: approved by the owner (2026-11-27), rev 3 after the builder check (Opus) and Fable reviews; rev 4 (2026-11-28) records the whole-branch review: note wording, the Download sentence, the refusal order, the reader's file rules, and the owner's rulings on truncated files and null item fields. Rev 5 (2026-11-28) records the Codex review: an unfinished archive draft takes files only from the archive's own route (the ordinary upload refuses it with "This draft is an unfinished archive import; finish it or delete it first."), so a same-name, same-size file from another tab cannot pass as an archived one; the draft label is trimmed exactly as the server's Python `strip` trims it; the browser reads an archive to its end, so the gzip checksum is checked and the whole tar is counted, as Download counts it. Builds on `2026-11-27-course-archive-design.md` (merged `05580dbb`).
 
 ## Why
 

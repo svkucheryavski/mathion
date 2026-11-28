@@ -4,18 +4,19 @@ import tempfile
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import delete as sa_delete, func, select
+from sqlalchemy import delete as sa_delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_pinned_to_version, require_course_admin
+from mathion.archive.format import ARCHIVE_DRAFT_UPLOAD, ARCHIVE_UNFINISHED
 from mathion.assets import commit_delete, get_mime_type, sanitize_filename, validate_extension
 from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Asset, AssetReference, CourseAdmin, CourseVersion
+from mathion.models import Asset, AssetReference, Block, CourseAdmin, CourseVersion
 from mathion.models_auth import StudentEnrollment, User
 from mathion.schemas import AssetResponse
 from mathion.site_settings import file_over_limit, load as load_site, total_over_limit
@@ -41,6 +42,9 @@ def upload_asset(
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
+    if version.label.startswith(ARCHIVE_UNFINISHED) and version.state == "created" \
+            and not db.scalar(select(exists().where(Block.version_id == version_id))):
+        raise HTTPException(status_code=409, detail=ARCHIVE_DRAFT_UPLOAD)
 
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
