@@ -19,7 +19,7 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
     limits = _limits(db)
     db.rollback()
     c = check_archive(body, limits)
-    return ArchiveCheckResponse(blocking=bool(c.reasons), reasons=c.reasons, summary=c.summary,
+    return ArchiveCheckResponse(blocking=bool(c.reasons), reasons=c.reasons, notes=c.notes, summary=c.summary,
                                 course_name=c.course_name, label=c.label, made_by=c.made_by,
                                 max_quiz_attempts=c.max_quiz_attempts)
 

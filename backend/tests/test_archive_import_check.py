@@ -1,19 +1,24 @@
 """Part 2 Task 1: checking an uploaded course archive."""
 import copy
 import json
+from contextlib import contextmanager
+
+import pytest
 
 import mathion.api.olx_import as olx_import
 from mathion.archive.export import build_document
 from mathion.archive.importing import ImportBody, check_archive
 from mathion.models import Asset, Course, CourseAdmin, CourseVersion
 from mathion.olx.files import Limits
+from tests.conftest import set_site
 from tests.test_version_clone import _build_full_source
 
 NEWER = "This archive was made by a newer Mathion. Update this server first."
 NOT_ARCHIVE = "This file is not a Mathion course archive."
 UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
-UNFINISHED_LABEL = "The label “{label}” marks an unfinished import; rename the version and download it again."
+UNFINISHED_LABEL = "The label “{label}” starts like an unfinished import; the draft keeps it."
 LIMITS = Limits(20 * 1024 * 1024, 500 * 1024 * 1024)
+MB = 1024 * 1024
 
 
 def _source(admin_client, db):
@@ -43,12 +48,48 @@ def _item(body, n=0):
     return body["document"]["blocks"][0]["sequences"][0]["items"][n]
 
 
+def _notes(client, course_id, body):
+    r = _check(client, course_id, body)
+    assert r.status_code == 200, r.text
+    assert r.json()["reasons"] == [], r.json()["reasons"]
+    return r.json()["notes"]
+
+
+@contextmanager
+def _limits_of(db, file_mb, total_mb):
+    """This site's limits inside the with body."""
+    site = olx_import.load_site(db)
+    old = (site.max_file_bytes // MB, site.max_total_bytes // MB)
+    db.rollback()
+    set_site(db, max_file_mb=file_mb, max_total_mb=total_mb)
+    try:
+        yield
+    finally:
+        set_site(db, max_file_mb=old[0], max_total_mb=old[1])
+
+
+def _old_content_body(admin_client, db):
+    """Content the platform once stored and today's editor refuses."""
+    cid, body = _source(admin_client, db)
+    first = body["document"]["blocks"][0]
+    seq = first["sequences"][0]
+    blocks = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
+    blocks[0]["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(9)]
+    blocks[1]["info"] = "![x](data:image/png;base64,AAAA)"
+    body["document"]["blocks"] = blocks
+    single = next(q for q in _item(body, 2)["questions"] if q["type"] == "single_choice")
+    for o in single["options"][:2]:
+        o["is_correct"] = True
+    body["document"]["version"]["label"] = "Archive (unfinished): L"
+    return cid, body
+
+
 def test_check_summarises_a_good_archive(admin_client, db):
     cid, body = _source(admin_client, db)
     r = _check(admin_client, cid, body)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["blocking"] is False and out["reasons"] == []
+    assert out["blocking"] is False and out["reasons"] == [] and out["notes"] == []
     assert out["summary"] == {"blocks": 1, "sequences": 1, "items": 4, "videos": 1, "pages": 1, "apps": 1,
                               "quizzes": 1, "files": 7, "bytes": sum(f["size"] for f in body["files"])}
     assert out["label"] == "L" and out["course_name"] == "F"
@@ -124,8 +165,6 @@ def test_check_refuses_editor_rules(admin_client, db):
         "made_by": lambda b: b["document"].update(made_by="m" * 101),
         "Item 2: video_url — a video needs its link": lambda b: _item(b, 1).update(video_url=None),
         "Item 1: content_md — a page needs its text": lambda b: _item(b, 0).update(content_md=None),
-        "Block 1: info — Images pasted as data: URLs": lambda b: b["document"]["blocks"][0].update(
-            info="![x](data:image/png;base64,AAAA)"),
         "Question 2: precision": lambda b: _item(b, 2)["questions"][1].update(precision=True),
         "Option 1: is_correct": lambda b: _item(b, 2)["questions"][0]["options"][0].update(is_correct="yes"),
         "Version: max_quiz_attempts  ": lambda b: b["document"]["version"].update(max_quiz_attempts="3"),
@@ -139,14 +178,12 @@ def test_check_refuses_editor_rules(admin_client, db):
 
 def test_check_refuses_files(admin_client, db):
     cid, body = _source(admin_client, db)
-    site = olx_import.load_site(db)
-    db.rollback()
     cases = {
         "Fig 1.PNG": lambda b: b["files"].append({"name": "Fig 1.PNG", "size": 3}),
         "a.exe": lambda b: b["files"].append({"name": "a.exe", "size": 3}),
         "sp.png": lambda b: b["files"].append({"name": "sp.png", "size": 3}),
         "empty.png": lambda b: b["files"].append({"name": "empty.png", "size": 0}),
-        "big.png": lambda b: b["files"].append({"name": "big.png", "size": site.max_file_bytes + 1}),
+        "huge.png": lambda b: b["files"].append({"name": "huge.png", "size": 55 * MB + 1}),
         "exp.png": lambda b: b["files"].remove(next(f for f in b["files"] if f["name"] == "exp.png")),
     }
     for name, change in cases.items():
@@ -154,11 +191,6 @@ def test_check_refuses_files(admin_client, db):
         change(b)
         reasons = _reasons(admin_client, cid, b)
         assert len(reasons) == 1 and f"“{name}”" in reasons[0], (name, reasons)
-    b = copy.deepcopy(body)
-    each = site.max_file_bytes
-    b["files"] += [{"name": f"f{i}.png", "size": each} for i in range(site.max_total_bytes // each + 1)]
-    reasons = _reasons(admin_client, cid, b)
-    assert len(reasons) == 1 and reasons[0].startswith("The archive's files add up to more than"), reasons
 
 
 def test_check_accepts_half_written_draft(admin_client, db):
@@ -174,13 +206,13 @@ def test_check_accepts_half_written_draft(admin_client, db):
     assert out["blocking"] is False, out["reasons"]
 
 
-def test_check_refuses_unfinished_import_archive(admin_client, db):
+def test_check_unfinished_import_label(admin_client, db):
     cid, body = _source(admin_client, db)
     for label in ("Archive (unfinished): X", "Open edX (unfinished): X"):
         b = copy.deepcopy(body)
         b["document"]["version"]["label"] = label
-        # the build would keep this label, so the draft would look unfinished for ever
-        assert _reasons(admin_client, cid, b) == [UNFINISHED_LABEL.format(label=label)], label
+        # with blocks the build keeps the label as a built draft
+        assert _notes(admin_client, cid, b) == [UNFINISHED_LABEL.format(label=label)], label
         b["document"]["blocks"] = []
         b["document"]["version"]["info_md"] = ""
         assert _reasons(admin_client, cid, b) == [UNFINISHED_ARCHIVE], label
@@ -216,18 +248,18 @@ def test_check_accepts_real_rows(admin_client, db):
     assert out["blocking"] is False, out["reasons"]
 
 
-def test_check_caps_blocks_and_sequences(admin_client, db):
+def test_check_notes_blocks_and_sequences_over_the_caps(admin_client, db):
     cid, body = _source(admin_client, db)
     blocks = body["document"]["blocks"]
     first = blocks[0]
     b = copy.deepcopy(body)
     b["document"]["blocks"] = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
-    reasons = _reasons(admin_client, cid, b)
-    assert len(reasons) == 1 and "9 blocks" in reasons[0] and "8" in reasons[0], reasons
+    assert _notes(admin_client, cid, b) == [
+        "The course has 9 blocks; the editor allows 8 per version, so no block can be added until one is removed."]
     seq = first["sequences"][0]
-    first["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}", title="") for i in range(9)]   # stops at the cap
-    reasons = _reasons(admin_client, cid, body)
-    assert len(reasons) == 1 and reasons[0].startswith("Block 1:") and "9 sequences" in reasons[0], reasons
+    first["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(9)]
+    assert _notes(admin_client, cid, body) == ["Block 1: it has 9 sequences; the editor allows 8 per block, "
+                                               "so no sequence can be added to it until one is removed"]
 
 
 def test_check_many_shape_errors_give_one_line(admin_client, db):
@@ -266,12 +298,14 @@ def test_check_cuts_the_reason_list(admin_client, db):
     assert len(reasons) == 21 and reasons[-1] == "… and 5 more problems", reasons
 
 
-def test_check_stops_at_the_block_caps(admin_client, db):
+def test_check_reads_on_past_the_block_caps(admin_client, db):
     cid, body = _source(admin_client, db)
     first = body["document"]["blocks"][0]
     body["document"]["blocks"] = [dict(copy.deepcopy(first), slug=f"b{i}", title="") for i in range(9)]
-    reasons = _reasons(admin_client, cid, body)
-    assert len(reasons) == 1 and "9 blocks" in reasons[0], reasons
+    out = _check(admin_client, cid, body).json()
+    assert out["blocking"] is True and len(out["reasons"]) == 9 and out["reasons"][8].startswith("Block 9: title"), out
+    assert out["notes"] == [
+        "The course has 9 blocks; the editor allows 8 per version, so no block can be added until one is removed."]
 
 
 def test_check_counts_bad_text_past_the_shown_lines(admin_client, db):
@@ -304,7 +338,7 @@ def test_check_refuses_an_absurd_file_size(admin_client, db):
     assert r.status_code == 422
 
 
-def test_check_refuses_what_the_editor_refuses_about_questions(admin_client, db):
+def test_check_question_rules_and_the_single_choice_note(admin_client, db):
     cid, body = _source(admin_client, db)
     items = body["document"]["blocks"][0]["sequences"][0]["items"]
     quiz = next(it for it in items if it["type"] == "quiz")
@@ -315,7 +349,101 @@ def test_check_refuses_what_the_editor_refuses_about_questions(admin_client, db)
     single = next(q for q in quiz["questions"] if q["type"] == "single_choice")
     for o in single["options"]:
         o["is_correct"] = True
-    reasons = " | ".join(_reasons(admin_client, cid, body))
+    out = _check(admin_client, cid, body).json()
+    reasons = " | ".join(out["reasons"])
     assert "questions — only a quiz holds questions" in reasons
     assert "options — only a choice question has options" in reasons
-    assert "options — a single-choice question has one correct option" in reasons
+    assert "single-choice" not in reasons
+    assert any(n.endswith("options — a single-choice question with several correct options; publishing asks for one")
+               for n in out["notes"]), out["notes"]
+
+
+def test_old_content_is_a_note_not_a_reason(admin_client, db):
+    cid, body = _old_content_body(admin_client, db)
+    out = _check(admin_client, cid, body).json()
+    assert out["blocking"] is False and out["reasons"] == [], out["reasons"]
+    notes = " | ".join(out["notes"])
+    assert "The course has 9 blocks; the editor allows 8 per version" in notes
+    assert "Block 1: it has 9 sequences; the editor allows 8 per block" in notes
+    assert "Block 2: info — holds an image pasted as a data: URL, which is kept in the text but not shown" in notes
+    assert "options — a single-choice question with several correct options; publishing asks for one" in notes
+    assert "The label “Archive (unfinished): L” starts like an unfinished import; the draft keeps it." in notes
+    assert out["summary"]["blocks"] == 9
+
+
+def test_site_limits_are_notes(admin_client, db):
+    cid, body = _source(admin_client, db)
+    with _limits_of(db, file_mb=1, total_mb=1):
+        body["files"][0]["size"] = 2 * MB
+        out = _check(admin_client, cid, body).json()
+    assert out["reasons"] == [], out["reasons"]
+    assert "1 file is over this site's limit of 1 MB per file; it will be imported anyway." in out["notes"]
+    assert ("The archive's files add up to more than this site's limit of 1 MB per course version; "
+            "they will be imported anyway.") in out["notes"]
+    body["files"][1]["size"] = 2 * MB
+    with _limits_of(db, file_mb=1, total_mb=500):
+        notes = _notes(admin_client, cid, body)
+    assert notes == ["2 files are over this site's limit of 1 MB per file; they will be imported anyway."]
+
+
+def test_trailing_dash_name_is_a_note(admin_client, db):
+    cid, body = _source(admin_client, db)
+    name = "a" * 250 + "-.png"                           # 255: what sanitize_filename cut before 87a60388
+    body["files"].append({"name": name, "size": 3})
+    _item(body)["content_md"] += f"\n\n![old]({name})"
+    notes = _notes(admin_client, cid, body)
+    assert len(notes) == 1 and notes[0].startswith("The file “aaaa") and notes[0].endswith(
+        "has a name an upload today would change; it keeps its name."), notes
+
+
+@pytest.mark.parametrize("name", ["A.png", "fig 1.png", ".delete-x.js", "x.PNG", "é" * 251 + ".png", "a/b.png",
+                                  "n\x00.png", "a.png\n", "a.b.png", "a" * 252 + ".png", "noext", ""])
+def test_names_outside_the_shape_are_reasons(admin_client, db, name):
+    cid, body = _source(admin_client, db)
+    body["files"].append({"name": name, "size": 3})
+    out = _check(admin_client, cid, body).json()
+    assert out["blocking"] is True and len(out["reasons"]) == 1, out
+    assert out["reasons"][0].endswith(
+        "has a name Mathion never stores (lowercase letters, digits and hyphens, then a dot and an extension)."), out
+
+
+def test_a_shaped_name_with_a_refused_extension_is_a_reason(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"].append({"name": "a.exe", "size": 3})
+    assert _reasons(admin_client, cid, body) == ["The file “a.exe” is of a type the server does not accept."]
+
+
+def test_file_over_55_mb_is_a_reason(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"].append({"name": "big.png", "size": 55 * MB + 1})
+    out = _check(admin_client, cid, body).json()
+    assert out["reasons"] == ["The file “big.png” is 56 MB; an archive can carry files up to 55 MB."], out
+    assert out["notes"] == [], out["notes"]              # refused, so never "imported anyway"
+    body["files"][-1]["size"] = 55 * MB
+    site = olx_import.load_site(db)
+    db.rollback()
+    assert _notes(admin_client, cid, body) == [
+        f"1 file is over this site's limit of {site.max_file_bytes // MB} MB per file; it will be imported anyway."]
+
+
+def test_a_refused_file_is_not_counted_against_the_site_limits(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"] += [{"name": "Big.png", "size": 2 * MB}, {"name": "b.exe", "size": 2 * MB},
+                      {"name": "twice.png", "size": 2 * MB}, {"name": "twice.png", "size": 2 * MB}]
+    with _limits_of(db, file_mb=1, total_mb=1):
+        out = _check(admin_client, cid, body).json()
+    assert len(out["reasons"]) == 3 and out["notes"] == [], out
+
+
+def test_a_very_long_name_is_a_reason_not_a_422(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"].append({"name": "a" * 5000 + ".png", "size": 3})
+    reasons = _reasons(admin_client, cid, body)
+    assert len(reasons) == 1 and reasons[0].startswith("The file “aaaa") and len(reasons[0]) < 250, reasons
+
+
+def test_notes_are_cut_like_reasons(admin_client, db):
+    cid, body = _source(admin_client, db)
+    body["files"] += [{"name": f"a{i}-.png", "size": 3} for i in range(25)]
+    notes = _notes(admin_client, cid, body)
+    assert len(notes) == 21 and notes[-1] == "… and 5 more notes", notes
