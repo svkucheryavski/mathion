@@ -454,6 +454,17 @@ class QuizRevealResponse(BaseModel):
     questions: list[QuestionReveal]
 
 
+class PreviewCheckResponse(BaseModel):
+    item_id: int
+    score_correct: int
+    score_total: int
+
+
+class PreviewRevealResponse(BaseModel):
+    item_id: int
+    questions: list[QuestionReveal]
+
+
 class RunCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     start_date: date
