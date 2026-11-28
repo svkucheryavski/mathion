@@ -50,10 +50,15 @@ def get_content_json(version_id: int, db: Session = Depends(get_db), user: User 
             if not is_enrolled:
                 raise HTTPException(status_code=403, detail="Access denied")
 
+    return build_version_content(db, version)
+
+
+def build_version_content(db: Session, version: CourseVersion) -> dict:
+    """The student content tree of a version whose course is loaded."""
     # Eager load the full tree using select() style
     blocks = db.execute(
         select(Block)
-        .where(Block.version_id == version_id)
+        .where(Block.version_id == version.id)
         .options(
             joinedload(Block.sequences)
             .joinedload(Sequence.items)

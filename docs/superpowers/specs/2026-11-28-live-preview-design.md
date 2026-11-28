@@ -1,6 +1,6 @@
 # Live preview — design
 
-Status: rev 5 (2026-11-28). Rev 2 was APPROVED by the owner; revs 3-5 settle four spec-review rounds (2 Opus + Fable; the last round 0 Critical / 0 Important from all three, its minors folded in) as my calls, marked *my call* below; the owner's decisions are unchanged.
+Status: rev 6 (2026-11-28; rev 6: sign-in bookkeeping is not preview data, owner after Codex on Task 1). Rev 2 was APPROVED by the owner; revs 3-5 settle four spec-review rounds (2 Opus + Fable; the last round 0 Critical / 0 Important from all three, its minors folded in) as my calls, marked *my call* below; the owner's decisions are unchanged.
 
 ## Intent
 
@@ -18,6 +18,8 @@ Nothing the author does there is saved: when the preview tab is closed, every an
 - Quizzes behave exactly as for a student: the same marking, the same attempt limit, the same reveal after
   the last attempt, the same progress marks and bars.
 - Nothing is written to the database. Answers, attempts, "read" marks and progress live only in that tab.
+  Sign-in bookkeeping is not preview data: the session's last-active time, which every signed-in request
+  records at most every five minutes, is kept as on any page (owner, rev 6).
 - A reload keeps the author's place and answers; closing the tab clears them (owner chose this, option A).
 - A **Start over** button in the preview bar clears all answers and marks at once.
 
@@ -106,7 +108,7 @@ New file `backend/mathion/api/preview.py`, its own router, registered beside the
   never learns a version is disabled; a test pins the order). The browser tells the two apart by these exact
   detail strings;
 - accept a version in any state (`created`, `published`, `archived`);
-- are read-only: no `db.add`, no commit, no `UserItemState`.
+- are read-only: no `db.add`, no commit, no `UserItemState` (the shared sign-in check's last-active update aside).
 
 1. `GET /api/preview/versions/{version_id}/content` — the student content of the version, in exactly the
    shape of `GET /api/versions/{id}/content` (`VersionContent`), for any state, plus a top-level

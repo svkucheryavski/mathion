@@ -16,6 +16,7 @@ from mathion.api.auth import router as auth_router
 from mathion.api.branding import favicon_ico, router as branding_router
 from mathion.api.blocks import router as blocks_router
 from mathion.api.content import router as content_router
+from mathion.api.preview import router as preview_router
 from mathion.api.courses import router as courses_router
 from mathion.api.dashboard import router as dashboard_router
 from mathion.api.enrollment import router as enrollment_router
@@ -205,6 +206,7 @@ app.include_router(branding_router)
 app.include_router(olx_import_router)
 app.include_router(version_archive_router)
 app.include_router(archive_import_router)
+app.include_router(preview_router)
 
 
 @app.get("/health")
