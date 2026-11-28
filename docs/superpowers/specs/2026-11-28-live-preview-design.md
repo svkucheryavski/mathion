@@ -1,6 +1,6 @@
 # Live preview — design
 
-Status: rev 2, APPROVED by the owner 2026-11-28 ( rev 2 after the builder check: draft content, edited quizzes, links in page text, back buttons). Branch `feat/live-preview` from main.
+Status: rev 5 (2026-11-28). Rev 2 was APPROVED by the owner; revs 3-5 settle four spec-review rounds (2 Opus + Fable; the last round 0 Critical / 0 Important from all three, its minors folded in) as my calls, marked *my call* below; the owner's decisions are unchanged.
 
 ## Intent
 
@@ -44,9 +44,9 @@ Nothing the author does there is saved: when the preview tab is closed, every an
 - Owner rules: no new dependencies (frontend or backend); Svelte 5; one-line code comments; Postgres only.
 - 400px phone width matters for student screens only; the preview is used by authors on laptops, but since
   it reuses the student pages it inherits their phone layout anyway.
-- Course admins (and superusers) can already read any version's assets (`GET /assets/{id}/{filename}`,
-  `GET /api/versions/{id}/assets`) in every state, except a disabled version (403). The preview uses these as
-  they are.
+- Course admins (and superusers) can already fetch any version's asset files (`GET /assets/{id}/{filename}`,
+  `api/assets.py:142-174`) in every state, except a disabled version (403). The interactive apps and pictures in
+  the preview load this way, unchanged.
 - The student content endpoint `GET /api/versions/{id}/content` refuses a version that is not published or
   archived, also for an admin (`api/content.py:28-29`, pinned by
   `tests/test_content.py::test_content_json_draft_version_returns_403`). It stays exactly as it is; drafts
@@ -72,116 +72,263 @@ The owner picked A, with the isolation rule above.
 
 ## The design
 
+### Files this touches
+
+New: `backend/mathion/api/preview.py`, `backend/tests/test_preview*.py`, `frontend/src/lib/preview/*`,
+`frontend/src/pages/PreviewCourseView.svelte`, `frontend/src/pages/PreviewSequencePlayer.svelte`, their tests.
+
+Edited (every edit keeps today's behaviour as the default and every existing test green unchanged):
+
+- backend: `api/content.py` (tree building moved into a helper), `main.py` (register the router);
+- frontend: `routes.ts`, `App.svelte` (hide header and footer on the preview routes), a new seam module (for
+  example `lib/studentSource.ts`; **not** inside `stores/currentCourse.svelte.ts`, because tests replace that
+  module's `loadCourse` with `vi.mock` and a call from inside the module would bypass the mock), `lib/coverage.svelte.ts` (its default post asks the seam),
+  `pages/CourseView.svelte`, `pages/SequencePlayer.svelte`, `components/course/SequenceLink.svelte`,
+  `components/items/QuizItem.svelte` (their server calls and addresses go through the seam),
+  `pages/editor/VersionEditPage.svelte` (the link).
+
+**The template rule** (*my call*, from the review): `frontend/scripts/visual-refresh-gate.sh` pins the markup of
+the reused components (child props, element order, attributes) and the exact source line of CourseView's back
+button. So the seam lives in `<script>` code only: no new props, no new elements, no new attributes in
+SequencePlayer, QuizItem, PageItem, VideoItem, InteractiveAppItem, BlockGroup or SequenceLink. The one template
+change is in CourseView: its two "Back to courses" controls are wrapped in `{#if}` (never `hidden`), with the
+pinned `IconButton` line kept character for character. `createCoverageTracker(id)` keeps its one-argument call
+in the components (a test pins it), and no component imports a new module at load time that a test's module
+mock would lack.
+
 ### Server: one new module, one behaviour-free extraction
 
 New file `backend/mathion/api/preview.py`, its own router, registered beside the others. All three endpoints:
 
-- allow only a superuser or a `CourseAdmin` of the item's course (403 otherwise, with the same wording the
-  content endpoint uses);
-- accept an item in a version of any state (`created`, `published`, `archived`); a disabled version gives
-  403 "This version is disabled";
+- check access **first**: only a superuser or a `CourseAdmin` of the version's course; anyone else
+  (a student, a run teacher, an admin of another course) gets 403 "Access denied"; no session gives 401. Then
+  a disabled version gives 403 "This version is disabled" (*my call*: access before disabled, so a non-admin
+  never learns a version is disabled; a test pins the order). The browser tells the two apart by these exact
+  detail strings;
+- accept a version in any state (`created`, `published`, `archived`);
 - are read-only: no `db.add`, no commit, no `UserItemState`.
 
 1. `GET /api/preview/versions/{version_id}/content` — the student content of the version, in exactly the
-   shape of `GET /api/versions/{id}/content` (`VersionContent`), for any state, plus the version's `label` in a
-   separate top-level field `preview_label` for the preview bar (the student content leaves the label out on
-   purpose, `tests/test_versions.py:465-475`). So that "looks match by construction" holds, the code that builds
-   the course/version/blocks tree inside `get_content_json` moves into a module-level helper in
-   `api/content.py` (for example `build_version_content(db, version) -> dict`); `get_content_json` keeps its
-   access and state checks and returns the helper's result. *My call:* this extraction is the one edit to
-   existing code; it changes no behaviour, and the existing content tests pin that unchanged. Copying the tree
-   code instead would reintroduce the drift approach B was rejected for.
-2. `POST /api/preview/items/{item_id}/check` — body `QuizSubmitRequest` (unchanged schema). Validates the
-   answers exactly as `submit_quiz` does (same refusals and wording for a non-quiz item, missing or extra
-   answers), then marks each question with **`mathion.quiz.evaluate_question`**, loading the option ids the
-   same way `submit_quiz` does. Returns `{item_id, score_correct, score_total}` (new schema
-   `PreviewCheckResponse`). It knows nothing of attempts.
-3. `GET /api/preview/items/{item_id}/reveal` — returns the item's questions with their correct answers and
-   explanations: the `QuestionReveal` fields, with `student_answer` null (the tab fills it in). No attempt
-   check on the server: an admin can read the answers in the editor anyway; the tab asks only after the last
-   attempt, as the student page does.
+   shape of `GET /api/versions/{id}/content` (`VersionContent`), for any state, plus a top-level
+   `preview_label`: the version's `label`, or "v. {id}" when the label is empty (the student content leaves the
+   label out on purpose, `tests/test_versions.py:465-475`). So that "looks match by construction" holds, the
+   code that builds the course/version/blocks tree inside `get_content_json` (`api/content.py:53-104`) moves
+   into a module-level helper (for example `build_version_content(db, version) -> dict`); `get_content_json`
+   keeps its own checks, in their order, and returns the helper's result. *My call:* copying the tree code
+   instead would reintroduce the drift approach B was rejected for; the existing content tests pin that the
+   extraction changes nothing.
+2. `POST /api/preview/items/{item_id}/check` — body `QuizSubmitRequest` (unchanged schema). Refuses exactly as
+   `submit_quiz` does, same status and same detail: not a quiz (409), a quiz with no questions (409), missing or
+   extra answers (422), a malformed body (422). Then marks each question with **`mathion.quiz.evaluate_question`**,
+   loading the option ids the same way `submit_quiz` does. Returns `{item_id, score_correct, score_total}` (new
+   schema `PreviewCheckResponse`). It knows nothing of attempts. Note: like submit, it does not refuse an
+   option id that no longer exists; `evaluate_question` scores it as a wrong or ignored pick.
+3. `GET /api/preview/items/{item_id}/reveal` — the item's questions with their correct answers and explanations,
+   field for field as `reveal_quiz` returns them, with `student_answer` null and no scores (the tab fills those
+   in). No attempt check on the server: an admin can already read the answers in the editor
+   (`GET /api/items/{id}/questions`); the tab asks only after the last attempt, as the student page does.
 
-`api/quiz.py` is not edited. A test pins that the preview check and the real submit give the same scores for
-the same answers across every question type (single, multiple, numeric with precision, text), so the two can
-never drift apart unnoticed.
+`api/quiz.py` is not edited.
 
-### Browser: a preview tab that fills the student store from a different source
+### Browser: the preview tab
 
-A browser tab has its own memory, so the preview tab can use the student course store
-(`stores/currentCourse.svelte.ts`) without any effect on another tab.
+A browser tab has its own memory, and the preview always lives in a tab of its own, so the preview can use the
+student course store (`stores/currentCourse.svelte.ts`) without any effect on another tab or on students.
 
-- **Routes** (new, `auth: true`): `/preview/v/:versionId` (course page) and
-  `/preview/v/:versionId/seq/:sequenceId` (sequence player). New wrapper pages `PreviewCourseView.svelte` and
-  `PreviewSequencePlayer.svelte` render the existing `CourseView` / `SequencePlayer` inside a preview frame:
-  the preview bar on top and a preview context (below).
-- **Loading** (new `lib/preview/previewCourse.svelte.ts`): `loadPreview(versionId)` reads
-  `/api/preview/versions/{id}/content` and fills `currentCourse.value` with that content, an empty state (or the saved
-  one, below), `miniProjectsByBlockId = {}` and `teachers = []`. With those empty, the course page already
-  shows no deadlines, no teachers card and no mini-project links: run-only parts disappear without new
-  branches in the course components.
-- **Saving in the tab**: the store's `state` (read marks, time, attempts, last answers, last scores) is written
-  to `sessionStorage` under a key per version after each change, and read back by `loadPreview`. sessionStorage
-  is per tab and is cleared when the tab closes, which is exactly the owner's rule A. On load, entries for
-  items no longer in the content are dropped. Storage that throws or is empty (private window) just means a
-  fresh preview.
-- **A quiz edited after it was answered** (*my call*): question and option edits keep their ids, so a saved
-  attempt could otherwise show an old score against a fixed answer key. On load, every quiz with saved last
-  answers is checked again through `/api/preview/items/{id}/check` and its saved score replaced by the new one;
-  attempts and answers stay. If that check refuses (questions added or removed, an option gone), the quiz's
-  saved state is cleared and it starts fresh. The preview never shows a score the current key would not give.
-- **Data-source seam**: the student components call the server in four places:
-  `/api/courses/{slug}/my-version` + content + state (the store's `loadCourse`), `/api/items/{id}/track`
-  (`lib/coverage.svelte.ts`), and `/api/items/{id}/submit` and `/reveal` (`QuizItem.svelte`). A small new module
-  `lib/studentSource.ts` defines these calls with the **current code as the default**. The preview wrapper puts
-  a preview source in Svelte context:
-  - track → marks the item covered in the store and adds the time locally, no request;
-  - submit → refuses past the attempt limit as the server does, otherwise calls `/api/preview/items/{id}/check`,
-    adds one to the tab's attempt count and returns a `QuizSubmitResponse` built from it (`can_retry` as the
-    server computes it);
-  - reveal → calls `/api/preview/items/{id}/reveal` and fills in the tab's last answers and scores.
+**Routes and the preview frame.** New routes (`auth: true`): `/preview/v/:versionId` (course page) and
+`/preview/v/:versionId/seq/:sequenceId` (sequence player). The wrapper pages `PreviewCourseView` and
+`PreviewSequencePlayer` show the preview bar and, below it, the existing `CourseView` / `SequencePlayer`.
+`App.svelte` hides the app's header and footer on both preview routes (the footer is already hidden for the
+sequence player by component name; the preview player needs the same).
 
-  Outside a preview no context is set, the default runs, and the student pages behave exactly as today.
-- **Links**: the student pages build `/courses/{slug}/…` addresses in a few places (`SequenceLink`, the sequence
-  player's own navigation, "Back to course"). They take a base path from the same context, defaulting to
-  `/courses/{slug}`; in the preview it is `/preview/v/{versionId}`, so moving around never leaves the preview.
-  Links written inside page text go through `lib/linkRouter.ts`, which passes the authored address on
-  unchanged. *My call:* the preview wrapper adds its own click handler (capture phase, preview tab only, the
-  shared link router untouched) that rewrites a link to this course's page or one of its sequences
-  (`/courses/{slug}` and `/courses/{slug}/seq/{id}…`, keeping `#item=`) to the matching preview address. Any
-  other in-app link (another course, a mini-project) navigates as it does today and so leaves the preview;
-  that is acceptable for a rare authored link.
-- **Back buttons** (*my call*): the course page's "Back to courses" (header and error state, `CourseView.svelte`
-  around lines 94-100) is not shown in the preview, through the same context (default: shown, as today). The
-  sequence player's "Back to course" uses the base path, so it returns to the preview course page.
-- **Preview bar**: a thin bar over the page: "Preview of <course> · <version label> — nothing is saved",
-  a **Start over** button (clears the saved state and reloads the preview at the course page) and the hint
-  "Close this tab to end the preview." The app's main navigation is not shown in the preview tab, so the author
-  does not wander into the real app there.
-- **Errors**: a disabled version shows "This version is disabled — enable it to preview it."; a 403 or 404
-  shows "This preview is not available. Close this tab." (no button into the app).
+**The seam** (*my call*, replacing rev 2's Svelte context, which cannot be read where the tracker is created,
+inside `$effect` and promise callbacks): a small module of its own holds the tab's student source. By default it
+is today's code, unchanged; its default load calls the store module's exported `loadCourse`. The reused code
+asks this module for the items below. The preview source is registered only in a preview document (next).
+
+**The preview has a page of its own** (*my call*, rev 5). The preview never runs inside a page that has shown,
+or will show, real student pages:
+- the preview module records, when the app starts, whether this page started on a preview route (the pages are
+  imported when the app starts, so the module sees the first address before the router starts). Such a page is
+  a **preview document**. The module has a small test seam to set this flag, because tests start at `/`;
+- in any other page, the preview wrapper never runs the cold load and registers nothing. (A preview address
+  pasted into page text is a known route, so the shared link router opens it in place.) It puts the previous
+  address back with `history.replaceState` and starts a real new navigation to the preview address
+  (`location.assign`), so history and Back behave exactly as for any full-page link today. That page is left
+  the normal way: its memory goes with it, the browser asks first if a quiz answer is unsent (as today), and its
+  requests and server state are untouched. If the reader cancels that prompt, the wrapper shows only an "Open
+  the preview" button that starts the same navigation;
+- in a preview document, the preview source and the preview's link handlers are registered **once**, after the
+  first successful cold load, **for the whole page, and never removed**; a later cold load (after signing in
+  again) only refills the store. Every reading-time post, check reply or late flush in that page goes to the
+  preview source, whatever the route is at that moment, so nothing ever reaches the student endpoints, even
+  while a page is being torn down;
+- a preview document leaves the preview routes only by a **full page load**, with one exception: the sign-in
+  page (after an expired session, or when the preview page starts signed out; the app moves there and back
+  without a page load, no student page is shown on the way, and the cold load runs again on return). For any
+  other non-preview route, `App.svelte`, where the matched route's page is chosen, renders **no page component**
+  in a preview document and starts a full page load of that address at once, so no real page mounts or sends a
+  request first (the router itself is untouched). If the reader cancels the leave-page prompt, that empty frame
+  shows only a link to the address. There is no clean-up step, because the page it would clean up is gone;
+- unsent quiz answers therefore behave as for a student: they survive the sign-in round trip (the app decides at
+  sign-in, as today) and are kept while moving around inside the preview.
+
+- **load(slug)** — `CourseView` calls `loadCourse` on every mount and `SequencePlayer` when the slug differs.
+  In the preview, load resolves at once with the snapshot already in the store; it never fetches again;
+- **track(itemId, payload)** — the default posts `/api/items/{id}/track`. The preview mirrors `track_item`
+  (`api/student.py`): it adds the time, sets `last_visited_at`, and marks the item covered **only** when the
+  payload carries `is_covered: true` (reading time alone never covers, as for a student; the components also call
+  `markItemCovered` themselves when a page is read, a video marked watched or an app ready). The choice happens
+  inside `coverage.svelte.ts`'s default post, so the components' calls stay as they are;
+- **submit(itemId, answers)** — the limit counts the attempts recorded **plus sends still in flight** for that
+  quiz; past it the preview throws `new ApiError(409, 'Max attempts reached')`, exactly `MAX_ATTEMPTS_DETAIL`,
+  which QuizItem matches on (its `e.detail === 'Max attempts reached'` test). Otherwise it calls the check endpoint and, when the reply arrives,
+  records the attempt in the store itself (the count **at that moment** + 1, the answers sent, the score), as the
+  server would even if the quiz is no longer on screen, and returns a `QuizSubmitResponse` built from that
+  (`can_retry` as the server computes it). QuizItem's own `recordQuizAttempt` then writes the same values again,
+  harmlessly. A reply that belongs to an older preview generation (see Start over) is dropped;
+- **reveal(itemId)** — calls the reveal endpoint and returns a complete `QuizRevealResponse`: `item_id`,
+  `attempt_count` from the tab, `score_correct`/`score_total` from the tab's last score, and each question's
+  `student_answer` from the tab's last answers;
+- **errors the preview turns into sentences** — the source never shows a toast itself; it throws an `ApiError`
+  whose message is the sentence, and QuizItem shows it as it shows any error. The "changed" error never carries
+  the detail `Max attempts reached`;
+- **base path** — the student pages build `/courses/{slug}/…` addresses: `SequenceLink`, `SequencePlayer`'s
+  eight sites (its replace-navigations to `#item=`, Next/Previous across sequences, Finish, the crumb, "Back to
+  course" twice) and CourseView's links. All ask the seam; the default is `/courses/{slug}`, the preview's is
+  `/preview/v/{versionId}`. A missed site would leave the preview, so the browser tests check every one;
+- **back buttons** — whether CourseView shows "Back to courses" (default yes; preview no).
+
+**The snapshot.** The preview fills the store with the content, the tab's state, `miniProjectsByBlockId = {}`,
+`teachers = []`, `course.id = 0` (no student page reads it) and the slug **`preview:{versionId}`** (*my call*).
+Real slugs match `^[a-z0-9]+(?:-[a-z0-9]+)*$`, so no real page can ever take the preview snapshot for its own
+course (the real `SequencePlayer` and `MiniProjectDetailPage` trust a snapshot whose slug matches). With the
+mini-project map and teachers empty, the course page already shows no deadlines, no teachers card and no
+mini-project links.
+
+**Cold load** (the only time the preview fetches the course; *my call*). Whenever a preview route is shown and
+the store does not hold the `preview:{versionId}` snapshot loaded for the signed-in user (a new tab, a reload,
+the return after an expired sign-in, where the app clears the store and comes back without a page load, or a
+different admin signing in), the wrapper, before showing any page:
+1. fetches `/api/preview/versions/{id}/content`;
+2. reads the saved state from `sessionStorage` (key per version **and signed-in user**, so another admin signing
+   in to the same tab never sees the first one's answers); storage that is empty or throws means a fresh start;
+3. drops saved entries for items no longer in the content;
+4. for each quiz with saved answers: if any saved option id is no longer among **that question's** options in
+   the content, its saved state is cleared (the server would not refuse it, see check above); otherwise the saved
+   answers are checked again and the saved score replaced. A 409 or 422 clears that quiz's saved state; a 403
+   or 404 shows the whole-preview error; any other failure (network, 5xx) shows "The preview could not load.
+   Try again." with a **Try again** button, so a score that was not checked is never shown;
+5. only then fills the store, registers the preview source, starts saving, and mounts the page. Moving between
+   the course page and the sequence player is in-app navigation and reuses the snapshot.
+
+**Saving in the tab.** After each change, the store's `state` is written to `sessionStorage` under that key. It
+is written only while the preview snapshot (`preview:{versionId}`) is in the store, and only after the cold
+load has finished. sessionStorage is per tab and ends with the tab, which is the owner's rule A. (Browsers
+bring it back when a closed tab is reopened with Cmd+Shift+T, and copy it when a tab is duplicated; both are
+acceptable.)
+
+**An open preview tab while the author edits** (the usual loop). The page keeps showing the content it loaded;
+the bar says to reload for the latest edits. If a quiz was changed meanwhile, the check or reveal may disagree
+with the page: the preview source turns a 409 or 422 into the error "This quiz changed since the preview
+loaded. Reload this tab.", and a 403 or 404 into "This preview is no longer available. Reload this tab." A
+reveal whose questions differ from the quiz on screen, or whose correct options include one the page does not
+show, gives the same "changed" error instead of an answer key the page cannot draw. (A numeric or text key
+changed mid-session shows the new key next to a score marked under the old one; the reload hint covers it, and
+a reload re-marks.)
+
+**Leaving the preview** (*my call*). The preview's own click handler (capture phase, registered in the preview
+tab only; the shared `linkRouter` untouched) handles links in page text:
+- a link to this course's page or one of its sequences (`/courses/{slug}`, `/courses/{slug}/seq/{id}…`, keeping
+  `#item=`) is rewritten to the preview address. The handler also rewrites the link's `href` on
+  `pointerdown` and `focusin`, so a ⌘-click, a middle-click or the status bar get the preview address too;
+- any other in-app link (another course, a mini-project) is opened with a **full page load** (see "The preview
+  has a page of its own"), so the preview page's memory (store, unsent quiz answers, the registered source) is
+  gone before a real page runs.
+
+With an unsent quiz answer, closing the tab or following such a link raises the browser's leave-page prompt, as
+it does for a student (`quizDrafts.svelte.ts`); that is intended.
+
+**Preview bar.** A thin bar over the page: "Preview of <course> · <preview_label> — nothing is saved", the hint
+"Reload this tab to see your latest saved edits. Close it to end the preview.", and a **Start over** button.
+Start over first stops saving and starts a new preview generation (so a check reply or reading-time post that
+lands afterwards is dropped and cannot write anything back), then clears unsent quiz answers (`clearAllDrafts`,
+which also stops the browser's leave-page prompt), empties the state, removes the saved key and does a full page
+load of the preview course page.
+
+**Errors in the frame.** The wrapper owns the cold load, so its errors never show the student wording:
+"This version is disabled" → "This version is disabled — enable it to preview it."; "Access denied", any other
+403, a 404, or a malformed address (`/preview/v/abc`) → "This preview is not available. Close this tab." Neither
+offers a button into the app. (A student who follows a preview address pasted into a page gets the same
+"not available" sentence: the server refuses before anything is shown.) A sequence that no longer exists shows the player's own "Sequence not found",
+whose "Back to course" uses the preview base path.
+
+**What students would see differently** (noted, not designed away). The preview shows the HTML as last saved;
+publishing re-renders it and refuses unfinished quizzes (`api/versions.py:281-376`). So a draft question with no
+correct answer marks every answer wrong in the preview, and an empty draft shows CourseView's "This course has
+no published blocks yet." Both are what the draft really holds.
 
 ### The link in the editor
 
-`VersionEditPage` gets a **Live preview** link (with a new-tab symbol in front, `target="_blank"`,
-`rel="noopener"`) in its header, for the version open in the editor. It is hidden while the version is
-disabled (the item editor already says preview is unavailable then).
+`VersionEditPage` gets a **Live preview** link with a new-tab symbol in front, drawn as an inline SVG icon (the
+gate's emoji scan refuses arrow characters such as ↗ in that file) (`target="_blank"`,
+`rel="noopener"`, so the new tab starts with empty storage) in its header. It opens the version's course page,
+or the sequence open in the editor when there is one (`/preview/v/{vid}/seq/{sid}`). It is hidden while the
+version is disabled. Item, quiz and settings edits happen in modal dialogs that cover the page, so the link
+cannot be clicked with one half-typed; a block or sequence title typed inline and not yet saved is simply not in
+the preview.
 
 ## What is left to the builder
 
 - The exact place and look of the link and the preview bar, within the visual-refresh tokens.
-- How the seam reaches the components (context helper names), as long as the default path is today's code.
-- Whether `PreviewCheckResponse` reuses an existing schema shape.
-- The sessionStorage key name and the write timing (after each change is fine).
-- How the app's header and footer are hidden on the preview routes (`App.svelte` already hides them for
-  `/login`, `/superuser` and the sequence player).
+- The seam module's name and shape, as long as the default path is today's code and the template rule holds.
+- Whether `PreviewCheckResponse` reuses an existing schema shape; the sessionStorage key format.
+
+## Manual browser pass (Chrome by me, Safari by the owner)
+
+- Follow a preview address pasted into a page in an ordinary tab, then press Back: the real page is live (not a
+  stale copy) and behaves as today.
+- An expired session in the middle of a preview: sign in again, the preview returns with its answers.
+- Start over, the new-tab symbol, the preview bar at laptop and phone widths.
 
 ## Tests the design expects
 
-- Server: all three endpoints refuse a non-admin, a student enrolled in a run of that version, and a disabled
-  version; they work for created, published and archived versions; they write no rows (row counts before and
-  after); check == submit for every question type; reveal returns the correct answers; the preview content of a
-  published version equals the student content plus `preview_label`; the existing content tests pass unchanged.
-- Browser: the preview loads a draft with no runs; run-only parts never show; a quiz uses up its attempts and
-  reveals; a reload keeps answers; a quiz whose key changed is re-marked on reload, and one whose questions changed starts
-  fresh; a same-course link in page text stays in the preview; Start over clears everything; no request goes to `/track`, `/submit`, `/reveal`
-  or `/my-version` in a preview; every existing student test passes unchanged.
+- Server:
+  - access: a course admin and a superuser pass; a student enrolled in a run of that version, a run teacher of
+    that version, an admin of a **different** course using this course's ids, and no session are refused;
+    access is checked before "disabled";
+  - all three work for created, published and archived versions and write no rows (row counts before/after);
+  - check == submit for every question type, including wrong and partial multiple-choice picks, duplicate picks,
+    a non-numeric answer to a numeric question and a stale option id; every submit refusal (not a quiz, no
+    questions, missing answers, extra answers, malformed body) gives the same status and detail from check;
+  - reveal equals `reveal_quiz` field by field on a used-up quiz, apart from `student_answer` and the scores;
+  - the preview content of a published version equals the student content plus `preview_label`; an empty label
+    gives "v. {id}"; the existing content tests pass unchanged.
+- Browser:
+  - a draft with no runs loads; run-only parts never show;
+  - **no student requests**: in a preview session nothing goes to `/my-version`, `/my-teachers`, the mini-project
+    lists, `/api/versions/*/content`, `/api/versions/*/state`, `/track`, `/submit` or `/reveal`;
+  - a quiz uses up its attempts (the 409 is an `ApiError` with detail `Max attempts reached`) and reveals with
+    the right attempt count and score;
+  - reading time never marks an item covered by itself; Mark watched and a read page do;
+  - a reload keeps answers; a deep reload of `/preview/v/N/seq/M#item=K` lands on the same item; a 401
+    mid-preview, then signing in again, brings the preview back with its answers;
+  - a preview address followed inside an ordinary tab runs no cold load and registers nothing there; it starts a
+    real navigation to the preview address (history as for any full-page link); a cancelled prompt leaves only
+    an "Open the preview" button;
+  - in a preview page, moving to any non-preview route other than the sign-in page mounts no page component and
+    starts a full page load; a page torn down on the way out sends no `/track` request; unsent answers survive
+    the sign-in round trip; a second cold load after signing in again registers nothing twice;
+  - a submit still in flight counts toward the limit (leave, return, submit again: no extra attempt); Start
+    over with a submit in flight leaves nothing behind;
+  - a revealed key with an option the page does not show gives the "changed" error, shown once;
+  - on reload a quiz with a changed key is re-marked, one with a removed question or option starts fresh, and a
+    network failure during the re-check offers Try again without showing a score;
+  - an open tab whose quiz changed shows the "changed" toast, not the server's raw text;
+  - every base-path site (the eight in SequencePlayer, SequenceLink, CourseView) stays inside the preview;
+  - a same-course link in page text stays in the preview, also via ⌘-click; another in-app link leaves with a
+    full page load and the store does not travel;
+  - Start over clears everything without a leave-page prompt;
+  - a draft sequence with no items and a draft quiz with no questions render; sessionStorage that throws is
+    survived;
+  - every existing test and the visual-refresh gate pass unchanged.
