@@ -154,10 +154,10 @@ describe('ArchiveImportModal', () => {
   it('lists notes under the summary and keeps Import enabled', async () => {
     await render();
     await pickAndCheck(checkResponse({ notes: ["1 file is over this site's limit of 20 MB per file; it will be imported anyway.",
-      'Block 1: it has 9 sequences; the editor allows 8 per block, so no sequence can be added to it until one is removed'] }));
+      'Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only once fewer than 8 remain'] }));
     expect([...panel().querySelectorAll('.arc-notes li')].map((l) => l.textContent)).toEqual([
       "1 file is over this site's limit of 20 MB per file; it will be imported anyway.",
-      'Block 1: it has 9 sequences; the editor allows 8 per block, so no sequence can be added to it until one is removed']);
+      'Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only once fewer than 8 remain']);
     expect(panel().querySelector('.arc-notes')!.getAttribute('role')).toBeNull();   // information, not an alert
     expect(act('import')!.disabled).toBe(false);
   });

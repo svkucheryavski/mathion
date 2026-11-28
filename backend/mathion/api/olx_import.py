@@ -23,10 +23,9 @@ from mathion.models_auth import User
 from mathion.olx.apply import NOT_IN_DRAFT, ApplyRefused, apply
 from mathion.olx.bundle import BuildBody, CheckBody
 from mathion.olx.convert import UNFINISHED, convert, final_label
-from mathion.olx.files import Limits
+from mathion.olx.files import site_limits
 from mathion.olx.report import ReportLine, _clean_line
 from mathion.schemas import OlxBuildResponse, OlxCheckResponse
-from mathion.site_settings import load as load_site
 
 router = APIRouter(tags=["olx-import"])
 
@@ -98,11 +97,6 @@ def _parse(model: type[BaseModel], raw: bytes):
         raise HTTPException(status_code=422, detail=[{**e, "loc": ["body", *map(cut, e["loc"])]} for e in errors]) from None
 
 
-def _limits(db: Session) -> Limits:
-    site = load_site(db)
-    return Limits(max_file_bytes=site.max_file_bytes, max_total_bytes=site.max_total_bytes)
-
-
 def _quoted(text: str) -> list[str]:
     """Each “…” from an opening quote to the next closing one, in one linear pass."""
     out, pos = [], 0
@@ -136,7 +130,7 @@ def _lines(lines: list[ReportLine]) -> list[dict]:
 @router.post("/api/courses/{course_id}/olx-import/check", response_model=OlxCheckResponse)
 def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
     body = _parse(CheckBody, raw)
-    limits = _limits(db)
+    limits = site_limits(db)
     db.rollback()
     plan = convert(body, limits)
     blockers = plan.report.blockers
@@ -152,7 +146,7 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
 def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = Depends(get_db)):
     version_id, raw = admin_body
     body = _parse(BuildBody, raw)
-    limits = _limits(db)
+    limits = site_limits(db)
     db.rollback()
     plan = convert(body, limits)
     if plan.report.blockers:

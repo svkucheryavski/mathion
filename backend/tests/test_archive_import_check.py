@@ -10,6 +10,7 @@ from mathion.archive.export import build_document
 from mathion.archive.importing import ImportBody, check_archive
 from mathion.models import Asset, Course, CourseAdmin, CourseVersion
 from mathion.olx.files import Limits
+from mathion.site_settings import load as load_site
 from tests.conftest import set_site
 from tests.test_version_clone import _build_full_source
 
@@ -58,7 +59,7 @@ def _notes(client, course_id, body):
 @contextmanager
 def _limits_of(db, file_mb, total_mb):
     """This site's limits inside the with body."""
-    site = olx_import.load_site(db)
+    site = load_site(db)
     old = (site.max_file_bytes // MB, site.max_total_bytes // MB)
     db.rollback()
     set_site(db, max_file_mb=file_mb, max_total_mb=total_mb)
@@ -255,11 +256,11 @@ def test_check_notes_blocks_and_sequences_over_the_caps(admin_client, db):
     b = copy.deepcopy(body)
     b["document"]["blocks"] = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
     assert _notes(admin_client, cid, b) == [
-        "The course has 9 blocks; the editor allows 8 per version, so no block can be added until one is removed."]
+        "The course has 9 blocks; the editor allows 8 per version, so a block can be added only once fewer than 8 remain."]
     seq = first["sequences"][0]
     first["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(9)]
     assert _notes(admin_client, cid, body) == ["Block 1: it has 9 sequences; the editor allows 8 per block, "
-                                               "so no sequence can be added to it until one is removed"]
+                                               "so a sequence can be added to it only once fewer than 8 remain"]
 
 
 def test_check_many_shape_errors_give_one_line(admin_client, db):
@@ -305,7 +306,7 @@ def test_check_reads_on_past_the_block_caps(admin_client, db):
     out = _check(admin_client, cid, body).json()
     assert out["blocking"] is True and len(out["reasons"]) == 9 and out["reasons"][8].startswith("Block 9: title"), out
     assert out["notes"] == [
-        "The course has 9 blocks; the editor allows 8 per version, so no block can be added until one is removed."]
+        "The course has 9 blocks; the editor allows 8 per version, so a block can be added only once fewer than 8 remain."]
 
 
 def test_check_counts_bad_text_past_the_shown_lines(admin_client, db):
@@ -378,8 +379,9 @@ def test_site_limits_are_notes(admin_client, db):
         out = _check(admin_client, cid, body).json()
     assert out["reasons"] == [], out["reasons"]
     assert "1 file is over this site's limit of 1 MB per file; it will be imported anyway." in out["notes"]
-    assert ("The archive's files add up to more than this site's limit of 1 MB per course version; "
-            "they will be imported anyway.") in out["notes"]
+    assert ("The archive's files add up to more than this site's limit of 1 MB per course version; they will be "
+            "imported anyway, but the version cannot be duplicated, and no file can be added to it, "
+            "until the limit is raised or files are removed.") in out["notes"]
     body["files"][1]["size"] = 2 * MB
     with _limits_of(db, file_mb=1, total_mb=500):
         notes = _notes(admin_client, cid, body)
@@ -420,7 +422,7 @@ def test_file_over_55_mb_is_a_reason(admin_client, db):
     assert out["reasons"] == ["The file “big.png” is 56 MB; an archive can carry files up to 55 MB."], out
     assert out["notes"] == [], out["notes"]              # refused, so never "imported anyway"
     body["files"][-1]["size"] = 55 * MB
-    site = olx_import.load_site(db)
+    site = load_site(db)
     db.rollback()
     assert _notes(admin_client, cid, body) == [
         f"1 file is over this site's limit of {site.max_file_bytes // MB} MB per file; it will be imported anyway."]

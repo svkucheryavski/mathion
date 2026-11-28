@@ -7,6 +7,7 @@ from mathion.assets import sanitize_filename, validate_extension
 from mathion.olx.bundle import AppEntry, StaticEntry
 from mathion.olx.links import LinkTargets
 from mathion.olx.report import Report
+from mathion.site_settings import load as load_site
 
 NAME_MAX = 255                                       # Asset.filename
 
@@ -15,6 +16,12 @@ NAME_MAX = 255                                       # Asset.filename
 class Limits:
     max_file_bytes: int
     max_total_bytes: int
+
+
+def site_limits(db) -> Limits:
+    """This site's per-file and per-version limits, read fresh."""
+    site = load_site(db)
+    return Limits(max_file_bytes=site.max_file_bytes, max_total_bytes=site.max_total_bytes)
 
 
 @dataclass

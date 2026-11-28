@@ -281,6 +281,16 @@ def test_old_content_downloads(admin_client, db):
     assert f"assets/{name}" in _tar(_download(admin_client, vid)).getnames()
 
 
+def test_an_emptied_file_comes_after_the_checks_first_reason(admin_client, db):
+    """The spec's order: dangling, missing, then the shared check's first reason, then an emptied file."""
+    _, v, _ = _build_full_source(admin_client, db)
+    with open(os.path.join(_folder(v["id"]), "sp.png"), "wb") as fh:
+        fh.write(b"   ")
+    db.query(Block).filter(Block.version_id == v["id"]).one().slug = "Bad"
+    db.commit()
+    assert _refusal(admin_client, v["id"]) == "Block 1: slug — is not a valid slug"
+
+
 def test_download_refuses_what_check_blocks_with_its_sentence(admin_client, db):
     _, v, _ = _build_full_source(admin_client, db)
     db.query(Block).filter(Block.version_id == v["id"]).one().slug = "Bad"
@@ -293,7 +303,9 @@ def test_download_refuses_an_unfinished_import(admin_client, db):
     course = admin_client.post("/api/courses", json={"slug": "e", "name": "E", "description": ""}).json()["id"]
     r = admin_client.post(f"/api/courses/{course}/versions",
                           json={"label": "Archive (unfinished): X", "info_md": "", "max_quiz_attempts": 1})
-    assert _refusal(admin_client, r.json()["id"]) == "This archive holds an unfinished import, not a course."
+    assert _refusal(admin_client, r.json()["id"]) == "This version is an unfinished import; finish it or delete it first."
+    assert admin_client.get(f"/api/versions/{r.json()['id']}/archive").json()["detail"] == (
+        "This version is an unfinished import; finish it or delete it first.")
 
 
 @pytest.mark.parametrize("data", [b"", b"  \n\t"])

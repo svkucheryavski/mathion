@@ -1,0 +1,43 @@
+{
+  "doc": 3413,
+  "compact": 2100,
+  "unpacked": 20480,
+  "files": [
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-.png",
+      "size": 3
+    },
+    {
+      "name": "app.js",
+      "size": 14
+    },
+    {
+      "name": "exp.png",
+      "size": 28
+    },
+    {
+      "name": "logo.png",
+      "size": 32
+    },
+    {
+      "name": "quiz.png",
+      "size": 32
+    },
+    {
+      "name": "sp.png",
+      "size": 24
+    },
+    {
+      "name": "tq.png",
+      "size": 24
+    },
+    {
+      "name": "vid.png",
+      "size": 28
+    },
+    {
+      "name": "ws.csv",
+      "size": 7
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Course archive round trip: every downloaded course uploads again
 
-Status: approved by the owner (2026-11-27), rev 3 after the builder check (Opus) and Fable reviews. Builds on `2026-11-27-course-archive-design.md` (merged `05580dbb`).
+Status: approved by the owner (2026-11-27), rev 3 after the builder check (Opus) and Fable reviews; rev 4 (2026-11-28) records the whole-branch review: note wording, the Download sentence, the refusal order, the reader's file rules, and the owner's rulings on truncated files and null item fields. Builds on `2026-11-27-course-archive-design.md` (merged `05580dbb`).
 
 ## Why
 
@@ -60,7 +60,7 @@ Unchanged from today:
 - a pasted `data:` image in item, question or version text, and a linked file the archive does not hold;
 - an archive of an unfinished import: no blocks and a label with an unfinished prefix.
 
-File entries (reasons at Check, never a bare 422; the same rules in the reader, the new file route and Download):
+File entries (reasons at Check, never a bare 422; the same rules in the new file route and Download; the reader applies the 55 MB cap, the doubled name, the 255-character name length and the empty file, and Check gives the name shape and extension reasons before anything is uploaded):
 
 - a name outside the shape every stored name has had since `8ef6e77a`: `^[a-z0-9-]+\.[a-z0-9]+$`, at most 255 characters, extension (lowercase) in `ALLOWED_EXTENSIONS`;
 - a name listed twice;
@@ -82,20 +82,22 @@ Caps Check cannot see (it gets names and sizes only), so the reader, the new fil
 - block info holding a pasted `data:` image: kept, rendered with `render_markdown` as Duplicate does (the sanitiser drops the image from the HTML, `markdown.py:477`);
 - a label with an unfinished prefix on an archive that has blocks: imported with that label as a built draft (status and discard already key on blocks, `api/olx_import.py:201,221-224`).
 
-Each note names its place and what it means, for example "3 files are over this site's 20 MB limit; they will be imported anyway." Notes are cut and counted like reasons (at most 20 shown, then "… and N more").
+Each note names its place and what it means, for example "3 files are over this site's limit of 20 MB per file; they will be imported anyway." The block and sequence notes say a block or sequence can be added only once fewer than 8 remain (the editor refuses at 8). The per-version note adds that the version cannot be duplicated, and no file can be added to it, until the limit is raised or files are removed. Notes are cut and counted like reasons (at most 20 shown, then "… and N more").
 
 ## Download
 
 - Download builds its document and file list as now, takes each file's size from disk (`os.stat`, and it reads up to the first non-whitespace byte to tell an empty file), then runs the upload check with this site's limits and the caps Check cannot see (file count, both text measures, the unpacked size).
-- Notes never stop a download. A blocking reason stops it with HTTP 409 and that reason, before any byte is sent. When several apply, the existing refusals come first in this order: links to files it does not hold, files missing on the server, then the shared check's first reason.
+- Notes never stop a download. A blocking reason stops it with HTTP 409 and that reason, before any byte is sent. When several apply, the existing refusals come first in this order: links to files it does not hold, files missing on the server, then the shared check's first reason, then a file emptied on disk. For an empty unfinished-import version Download says "This version is an unfinished import; finish it or delete it first." (Check keeps its own sentence).
 - The size caps give one sentence each, for example: "This version is too large for one archive: it unpacks to more than 5 GB." and "The file “x.mp4” is 80 MB; an archive can carry files up to 55 MB."
+- A file shorter on disk than its recorded size but not empty is packed as it is (owner, 2026-11-28): refusing it could block healthy versions whose recorded size differs.
+- A page without text or a video without a link cannot be stored: the item update already refuses both (`api/items.py:253-256`), so that blocking rule never meets a row the editor or the API made (owner, 2026-11-28).
 - The three refusals added on 2026-11-27 (unfinished label, block-info `data:` image, old file names) are removed: they become notes, or, for an empty unfinished-import version, the blocking "unfinished import" reason.
 - Known limit, unchanged: a version whose text links to a file it does not hold (a force-deleted file, or a reference-style link saved before 2026-11-20 when links were matched by a regex) cannot be downloaded, as it cannot be duplicated. The refusal names the link.
 
 ## Upload
 
 - **Check** returns `notes` beside `reasons`. The window lists them under the summary, styled as information, not as an error. Import is enabled when there are no reasons.
-- **Reader** (`frontend/src/lib/archive/readArchive.ts`) applies the blocking file rules and size caps above. A file over this site's per-file limit is kept and uploaded; files over this site's per-version limit no longer stop the reader. Both become notes from Check.
+- **Reader** (`frontend/src/lib/archive/readArchive.ts`) applies the size caps above, the 55 MB cap per file and the empty-file rule; the name shape and extension come back from Check as reasons. A file over this site's per-file limit is kept and uploaded; files over this site's per-version limit no longer stop the reader. Both become notes from Check.
 - **Build** writes notes as they are: single-choice marks as stored, over-cap blocks and sequences, block info through `render_markdown`, file names as stored.
 - The Open edX import keeps the ordinary asset upload and its own rules.
 
@@ -118,8 +120,8 @@ Files no longer go through the ordinary asset upload, which renames old names an
   - a version made by an earlier archive import;
   - planted old rows: a single-choice question with two correct options, a 255-character trailing-dash file name linked from text, block info with a `data:` image, 9 blocks and a block with 9 sequences, a label with the archive prefix on a version with blocks, files over a per-file and a per-version limit lowered after upload.
 - **Download refuses only what Upload blocks.** A planted row that breaks a blocking rule (a slug with a capital letter) and a file truncated to 0 bytes on disk make Download answer 409 with the sentence Check gives.
-- **Hand-made archives** with a name outside the shape (`A.png`, `fig 1.png`, `.delete-x.js`, 255 non-ASCII characters), a refused extension or a file over 55 MB are refused at Check (as reasons), by the reader and by the new file route; an empty or whitespace-only file (also over 1 MB), more than 20 000 files, or text over either 40 MB measure are refused by the reader, and the empty file by the route.
-- **Download's measures match the reader's:** a version just over each cap (unpacked size, pretty document entry, compact body, file count, a 56 MB file, a whitespace-only file on disk) is refused at Download, and one just under each passes both Download and the reader.
+- **Hand-made archives** with a name outside the shape (`A.png`, `fig 1.png`, `.delete-x.js`, 255 non-ASCII characters), a refused extension or a file over 55 MB are refused at Check (as reasons) and by the new file route (the reader refuses the 55 MB file); an empty or whitespace-only file (also over 1 MB), more than 20 000 files, or text over either 40 MB measure are refused by the reader, and the empty file by the route.
+- **Download's measures match the reader's:** a version just over each cap (unpacked size, pretty document entry, compact body, file count, a 56 MB file, a whitespace-only file on disk) is refused at Download, and one just under each passes both Download and the reader. A golden archive written by Download (`frontend/src/tests/fixtures/archive-golden`, refreshed with `GOLDEN_UPDATE=1`) pins that the reader's file list and compact body length equal Download's.
 - **The route's guard:** refused for a draft without the archive prefix, with a block, published, disabled, or of another admin's course; a file posted during Build waits for its lock and is then refused.
 - The notes are listed at Check and do not disable Import (component test).
 

@@ -213,11 +213,12 @@ def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons, notes: _Reasons) -> 
         out.append(_line(("made_by",), "must be at most 100 characters"))
     if len(doc.blocks) > MAX_BLOCKS:
         notes.append(f"The course has {len(doc.blocks)} blocks; the editor allows {MAX_BLOCKS} per version, "
-                     "so no block can be added until one is removed.")
+                     f"so a block can be added only once fewer than {MAX_BLOCKS} remain.")
     for bn, b in enumerate(doc.blocks):
         if len(b.sequences) > MAX_SEQUENCES:
             notes.append(_line(("blocks", bn), f"it has {len(b.sequences)} sequences; the editor allows "
-                               f"{MAX_SEQUENCES} per block, so no sequence can be added to it until one is removed"))
+                               f"{MAX_SEQUENCES} per block, so a sequence can be added to it only once fewer than "
+                               f"{MAX_SEQUENCES} remain"))
     block_slugs: set[str] = set()
     for bn, b in enumerate(doc.blocks):
         bloc = ("blocks", bn)
@@ -282,7 +283,8 @@ def _files(files: list[ArchiveFileEntry], limits: Limits, out: _Reasons, notes: 
                      else f"{over} files are over this site's limit of {mb} MB per file; they will be imported anyway.")
     if total > limits.max_total_bytes:
         notes.append(f"The archive's files add up to more than this site's limit of {limits.max_total_bytes // MB} MB "
-                     "per course version; they will be imported anyway.")
+                     "per course version; they will be imported anyway, but the version cannot be duplicated, "
+                     "and no file can be added to it, until the limit is raised or files are removed.")
 
 
 def _linked(doc: ArchiveDoc) -> set[str]:

@@ -149,9 +149,13 @@ def test_old_rows(admin_client, db):
     text = "\n".join(notes)
     for part in ("has a name an upload today would change; it keeps its name.",
                  "1 file is over this site's limit of 1 MB per file; it will be imported anyway.",
-                 "The archive's files add up to more than this site's limit of 1 MB per course version",
-                 "The course has 9 blocks; the editor allows 8 per version",
-                 "Block 1: it has 9 sequences; the editor allows 8 per block",
+                 "The archive's files add up to more than this site's limit of 1 MB per course version; they will "
+                 "be imported anyway, but the version cannot be duplicated, and no file can be added to it, until "
+                 "the limit is raised or files are removed.",
+                 "The course has 9 blocks; the editor allows 8 per version, so a block can be added only once "
+                 "fewer than 8 remain.",
+                 "Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only "
+                 "once fewer than 8 remain",
                  "Block 1: info — holds an image pasted as a data: URL",
                  "a single-choice question with several correct options; publishing asks for one",
                  "The label “Archive (unfinished): Old” starts like an unfinished import; the draft keeps it."):

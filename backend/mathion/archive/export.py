@@ -11,7 +11,6 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from mathion.api.olx_import import _limits
 from mathion.api.version_clone import collect_referenced_filenames
 from mathion.archive import importing
 from mathion.archive.format import (
@@ -20,8 +19,10 @@ from mathion.archive.format import (
 )
 from mathion.config import settings
 from mathion.models import Asset, Block, CourseVersion, Item, Question, Sequence
+from mathion.olx.files import site_limits
 
 TOO_LARGE = "This version is too large for one archive: "
+UNFINISHED_VERSION = "This version is an unfinished import; finish it or delete it first."
 
 
 @dataclass(frozen=True)
@@ -134,14 +135,14 @@ def refuse_unless_uploadable(db: Session, doc: bytes, files: list[ArchiveFile]) 
         refuse(TOO_LARGE + "it holds more than 20 000 files.")
     if len(doc) > importing.TEXT_MAX:                    # before parsing it again
         refuse(TOO_LARGE + "its course text is over 40 MB.")
+    entries = [{"name": f.filename, "size": f.size} for f in files]
+    document = json.loads(doc)
+    c = importing.check_archive(importing.ImportBody(document=document, files=entries), site_limits(db))
+    if c.reasons:                                        # Download names the version, not an archive
+        refuse(UNFINISHED_VERSION if c.reasons[0] == importing.UNFINISHED_ARCHIVE else c.reasons[0])
     for f in files:
         if f.empty:
             refuse(importing.file_size_reason(f.filename, 0))
-    entries = [{"name": f.filename, "size": f.size} for f in files]
-    document = json.loads(doc)
-    c = importing.check_archive(importing.ImportBody(document=document, files=entries), _limits(db))
-    if c.reasons:
-        refuse(c.reasons[0])
     compact = json.dumps({"document": document, "files": entries}, separators=(",", ":"), ensure_ascii=False)
     if len(compact.encode("utf-8")) > importing.TEXT_MAX:
         refuse(TOO_LARGE + "its course text is over 40 MB.")

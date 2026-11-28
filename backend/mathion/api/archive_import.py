@@ -3,11 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from mathion.api.olx_import import _limits, _parse, course_body, olx_version_admin, version_body
+from mathion.api.olx_import import _parse, course_body, olx_version_admin, version_body
 from mathion.archive.importing import ImportBody, check_archive, lock_archive_draft, store_archive_file, write_archive
 from mathion.assets import commit_delete
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
+from mathion.olx.files import site_limits
 from mathion.models_auth import User
 from mathion.olx.apply import ApplyRefused
 from mathion.schemas import ArchiveCheckResponse, AssetResponse
@@ -18,7 +19,7 @@ router = APIRouter(tags=["archive-import"])
 @router.post("/api/courses/{course_id}/archive-import/check", response_model=ArchiveCheckResponse)
 def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
     body = _parse(ImportBody, raw)
-    limits = _limits(db)
+    limits = site_limits(db)
     db.rollback()
     c = check_archive(body, limits)
     return ArchiveCheckResponse(blocking=bool(c.reasons), reasons=c.reasons, notes=c.notes, summary=c.summary,
@@ -31,7 +32,7 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = D
     version_id, raw = admin_body
     body = _parse(ImportBody, raw)
     try:
-        limits = _limits(db)
+        limits = site_limits(db)
         version = lock_archive_draft(db, version_id)     # held during the check, so a status call says running
         c = check_archive(body, limits)
         if c.reasons or c.doc is None:
