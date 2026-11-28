@@ -173,3 +173,25 @@ def test_old_rows(admin_client, db):
     assert (long, (1, 1, page.order)) in built["refs"]
     info = db.query(Block).filter(Block.version_id == got, Block.order == 1).one().info_html
     assert "data:" not in info
+
+
+def test_archive_with_notebook_round_trips(admin_client, db):
+    course = admin_client.post("/api/courses", json={"slug": "nb", "name": "NB", "description": ""}).json()
+    v = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
+    nb = b'{"cells": [], "nbformat": 4}'
+    up = admin_client.post(f"/api/versions/{v['id']}/assets",
+                           files={"file": ("lab.ipynb", io.BytesIO(nb), "application/octet-stream")})
+    assert up.status_code == 201, up.text
+    block = admin_client.post(f"/api/versions/{v['id']}/blocks", json={"title": "B", "info": ""}).json()
+    seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
+    it = admin_client.post(f"/api/sequences/{seq['id']}/items",
+                           json={"title": "P", "type": "static_page", "content_md": "Get [the lab](lab.ipynb)"})
+    assert it.status_code == 201, it.text
+    got = _round_trip(admin_client, v["id"], _course(admin_client))
+    db.expire_all()
+    asset = db.query(Asset).filter(Asset.version_id == got, Asset.filename == "lab.ipynb").one()
+    assert asset.mime_type == "application/x-ipynb+json"
+    with open(os.path.join(settings.asset_path, "courses", str(got), "lab.ipynb"), "rb") as f:
+        assert f.read() == nb
+    page = db.query(Item).join(Sequence).join(Block).filter(Block.version_id == got).one()
+    assert f"/assets/{got}/lab.ipynb" in page.content_html

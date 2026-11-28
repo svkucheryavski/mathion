@@ -8,6 +8,9 @@ export const ALLOWED_EXTENSIONS: ReadonlySet<string> = new Set([
   'pdf', 'csv', 'xls', 'xlsx', 'ppt', 'pptx',
   'r', 'py', 'm',
   'js',
+  'ipynb', 'txt', 'md', 'json', 'zip',
+  'doc', 'docx', 'odt', 'ods', 'odp',
+  'rmd', 'qmd', 'tex', 'bib', 'mat',
 ]);
 
 export type ReadCaps = { decompressed: number; textBytes: number; textEntries: number; jsonBytes: number; fileEntries: number };

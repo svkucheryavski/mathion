@@ -4,12 +4,15 @@ import type { RunAssetResponse } from './types';
 
 // The size limit and a 413's sentence are the panel's (lib/uploadLimit.svelte.ts, Settings D11a/b).
 
-// MUST stay in sync with backend ALLOWED_EXTENSIONS (backend/mathion/assets.py:4-9).
+// MUST stay in sync with backend ALLOWED_EXTENSIONS (backend/mathion/assets.py).
 // Backend stores extensions WITHOUT leading dot; mirrored verbatim:
 export const ALLOWED_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'pdf',
   'csv', 'xls', 'xlsx', 'ppt', 'pptx',
   'r', 'py', 'm', 'js',
+  'ipynb', 'txt', 'md', 'json', 'zip',
+  'doc', 'docx', 'odt', 'ods', 'odp',
+  'rmd', 'qmd', 'tex', 'bib', 'mat',
 ]);
 
 export function listRunAssets(runId: number): Promise<RunAssetResponse[]> {

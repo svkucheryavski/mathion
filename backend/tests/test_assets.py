@@ -89,3 +89,21 @@ def test_sanitize_is_idempotent():
     for name in names:
         once = sanitize_filename(name)
         assert sanitize_filename(once) == once, name
+
+
+NEW_TYPES = {
+    "ipynb": "application/x-ipynb+json", "txt": "text/plain", "md": "text/markdown",
+    "json": "application/json", "zip": "application/zip", "doc": "application/msword",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "odp": "application/vnd.oasis.opendocument.presentation",
+    "rmd": "text/plain", "qmd": "text/plain", "tex": "text/plain", "bib": "text/plain",
+    "mat": "application/octet-stream",
+}
+
+
+def test_new_teaching_types_allowed_with_their_mime():
+    for ext, mime in NEW_TYPES.items():
+        assert validate_extension(f"x.{ext.upper()}") == ext
+        assert get_mime_type(ext) == mime

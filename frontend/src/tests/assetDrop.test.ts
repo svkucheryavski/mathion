@@ -33,3 +33,8 @@ it('no size check while the limit is unknown, the type check stays', () => {
   expect(assetDropRefusal([sized('huge.png', 5000)])).toBeNull();
   expect(assetDropRefusal([sized('tool.exe', 1)])).toBe('tool.exe: extension not allowed.');
 });
+
+it('passes a notebook and other teaching files', () => {
+  uploadLimit.mb = 50;
+  expect(assetDropRefusal([sized('Lab 1.IPYNB', 1), sized('notes.md', 1), sized('data.zip', 1)])).toBeNull();
+});
