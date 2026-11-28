@@ -1,15 +1,18 @@
+import gzip
 import io
 import json
 import os
 import tarfile
+import time
 
 import pytest
 from sqlalchemy import text
 
 from mathion.api import version_archive
+import mathion.archive.importing as importing
 from mathion.archive import export
-from mathion.archive.export import ArchiveFile, _Sink, stream_archive
-from mathion.models import Asset, CourseVersion
+from mathion.archive.export import ArchiveFile, _Sink, stream_archive, unpacked_size
+from mathion.models import AnswerOption, Asset, Block, CourseVersion, Question, Sequence
 from tests.test_version_clone import _build_full_source
 
 UPLOADED = {name: name.encode() * 4 for name in ("logo.png", "sp.png", "vid.png", "quiz.png", "tq.png", "exp.png")}
@@ -222,30 +225,6 @@ def _refusal(client, vid):
     return r.json()["detail"]
 
 
-def test_download_refuses_what_its_upload_would_refuse(admin_client, db):
-    from mathion.models import Block
-    _, v, _ = _build_full_source(admin_client, db)
-    vid = v["id"]
-    block = db.query(Block).filter(Block.version_id == vid).first()
-    block.info = "![x](data:image/png;base64,AAAA)"
-    db.commit()
-    assert _refusal(admin_client, vid).startswith(f"Block “{block.title}”: Images pasted as data: URLs")
-    block.info = ""
-    version = db.get(CourseVersion, vid)
-    version.label = "Archive (unfinished): X"
-    db.commit()
-    assert _refusal(admin_client, vid) == ("The label “Archive (unfinished): X” marks an unfinished import; "
-                                            "rename the version first.")
-    version.label = "L"
-    folder = os.path.join(export.settings.asset_path, "courses", str(vid))
-    with open(os.path.join(folder, "Fig 1.PNG"), "wb") as fh:
-        fh.write(b"png")
-    db.add(Asset(version_id=vid, filename="Fig 1.PNG", file_size=3, mime_type="image/png"))
-    db.commit()
-    assert _refusal(admin_client, vid) == ("These files have names an upload would change: “Fig 1.PNG”. "
-                                            "Download them, upload them again and update their links.")
-
-
 def test_download_cuts_a_long_missing_name(admin_client, db):
     from mathion.models import Item
     _, v, _ = _build_full_source(admin_client, db)
@@ -254,3 +233,178 @@ def test_download_cuts_a_long_missing_name(admin_client, db):
     item.content_md = f"![x]({ref})"
     db.commit()
     assert _refusal(admin_client, v["id"]) == "This version links to files it does not hold: " + ref[:100] + "…"
+
+
+def _folder(vid):
+    return os.path.join(export.settings.asset_path, "courses", str(vid))
+
+
+def _download(client, vid):
+    r = client.get(f"/api/versions/{vid}/archive")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def test_unpacked_size_matches_the_real_tar(tmp_path):
+    files = []
+    for n, size in enumerate((0, 1, 511, 512, 513, 1023, 1024, 1025)):
+        for name in (f"f{n}.png", "a" * 250 + f"{n}.png"[-5:]):
+            p = tmp_path / name
+            p.write_bytes(os.urandom(size))
+            files.append(ArchiveFile(name, str(p), 0.0 if n % 2 else time.time(), size))
+    for doc in (b"{}", b"x" * (8 * 1024 * 1024 + 7)):
+        real = len(gzip.decompress(b"".join(stream_archive(doc, files))))
+        assert unpacked_size(len(doc), [(f.filename, f.size) for f in files]) == real
+    assert unpacked_size(2, []) == len(gzip.decompress(b"".join(stream_archive(b"{}", []))))
+
+
+def test_old_content_downloads(admin_client, db):
+    """What the platform once stored: notes at Check, never a refusal at Download."""
+    _, v, _ = _build_full_source(admin_client, db)
+    vid = v["id"]
+    first = db.query(Block).filter(Block.version_id == vid).one()
+    for i in range(2, 10):
+        db.add(Block(version_id=vid, title=f"B{i}", slug=f"b{i}", order=i, info="", info_html=""))
+    for i in range(2, 10):
+        db.add(Sequence(block_id=first.id, title=f"S{i}", slug=f"s{i}", order=i))
+    first.info = "![x](data:image/png;base64,AAAA)"
+    single = db.query(Question).filter(Question.type == "single_choice").first()
+    for o in db.query(AnswerOption).filter(AnswerOption.question_id == single.id):
+        o.is_correct = True
+    db.get(CourseVersion, vid).label = "Archive (unfinished): Old"
+    name = "a" * 250 + "-.png"
+    with open(os.path.join(_folder(vid), name), "wb") as fh:
+        fh.write(b"png")
+    db.add(Asset(version_id=vid, filename=name, file_size=3, mime_type="image/png"))
+    db.commit()
+    assert admin_client.get(f"/api/versions/{vid}/archive/check").status_code == 200
+    assert f"assets/{name}" in _tar(_download(admin_client, vid)).getnames()
+
+
+def test_download_refuses_what_check_blocks_with_its_sentence(admin_client, db):
+    _, v, _ = _build_full_source(admin_client, db)
+    db.query(Block).filter(Block.version_id == v["id"]).one().slug = "Bad"
+    db.commit()
+    assert _refusal(admin_client, v["id"]) == "Block 1: slug — is not a valid slug"
+    assert admin_client.get(f"/api/versions/{v['id']}/archive").status_code == 409
+
+
+def test_download_refuses_an_unfinished_import(admin_client, db):
+    course = admin_client.post("/api/courses", json={"slug": "e", "name": "E", "description": ""}).json()["id"]
+    r = admin_client.post(f"/api/courses/{course}/versions",
+                          json={"label": "Archive (unfinished): X", "info_md": "", "max_quiz_attempts": 1})
+    assert _refusal(admin_client, r.json()["id"]) == "This archive holds an unfinished import, not a course."
+
+
+@pytest.mark.parametrize("data", [b"", b"  \n\t"])
+def test_download_refuses_an_emptied_file(admin_client, db, data):
+    _, v, _ = _build_full_source(admin_client, db)
+    with open(os.path.join(_folder(v["id"]), "logo.png"), "wb") as fh:
+        fh.write(data)
+    assert _refusal(admin_client, v["id"]) == "The file “logo.png” is empty."
+    assert admin_client.get(f"/api/versions/{v['id']}/archive").status_code == 409
+
+
+def test_a_file_scanned_past_its_first_chunk_is_not_empty(admin_client, db):
+    _, v, _ = _build_full_source(admin_client, db)
+    with open(os.path.join(_folder(v["id"]), "logo.png"), "wb") as fh:
+        fh.write(b" " * (3 * 1024 * 1024) + b"x")
+    assert admin_client.get(f"/api/versions/{v['id']}/archive/check").status_code == 200
+
+
+def _real_sizes(admin_client, vid):
+    """The document entry, the compact body and the unpacked tar, as the reader measures them."""
+    body = _download(admin_client, vid)
+    tar = _tar(body)
+    doc = tar.extractfile("mathion-course.json").read()
+    files = sorted((m.name[len("assets/"):], m.size) for m in tar.getmembers() if m.name.startswith("assets/"))
+    compact = json.dumps({"document": json.loads(doc), "files": [{"name": n, "size": z} for n, z in files]},
+                         separators=(",", ":"), ensure_ascii=False).encode()
+    return len(doc), len(compact), len(gzip.decompress(body)), len(files)
+
+
+@pytest.mark.parametrize("cap, sentence", [
+    ("UNPACKED_MAX", "This version is too large for one archive: it unpacks to more than 5 GB."),
+    ("MAX_FILES", "This version is too large for one archive: it holds more than 20 000 files."),
+    ("TEXT_MAX", "This version is too large for one archive: its course text is over 40 MB."),
+])
+def test_download_applies_the_browser_caps(admin_client, db, monkeypatch, cap, sentence):
+    _, v, _ = _build_full_source(admin_client, db)
+    pretty, compact, unpacked, count = _real_sizes(admin_client, v["id"])
+    at = {"UNPACKED_MAX": unpacked, "MAX_FILES": count, "TEXT_MAX": max(pretty, compact)}[cap]
+    monkeypatch.setattr(importing, cap, at)
+    assert admin_client.get(f"/api/versions/{v['id']}/archive/check").status_code == 200
+    monkeypatch.setattr(importing, cap, at - 1)
+    assert _refusal(admin_client, v["id"]) == sentence
+
+
+def test_the_compact_body_counts_the_file_list(admin_client, db, monkeypatch):
+    _, v, _ = _build_full_source(admin_client, db)
+    pretty, compact, _, _ = _real_sizes(admin_client, v["id"])
+    folder = _folder(v["id"])
+    for i in range(40):                                  # long names grow the file list, not the document
+        name = f"{i:02}" + "n" * 240 + ".csv"
+        with open(os.path.join(folder, name), "wb") as fh:
+            fh.write(b"1")
+        db.add(Asset(version_id=v["id"], filename=name, file_size=1, mime_type="text/csv"))
+    db.commit()
+    pretty, compact, _, _ = _real_sizes(admin_client, v["id"])
+    assert compact > pretty
+    monkeypatch.setattr(importing, "TEXT_MAX", compact - 1)
+    assert _refusal(admin_client, v["id"]) == "This version is too large for one archive: its course text is over 40 MB."
+
+
+def test_a_56_mb_file_is_refused_at_download(admin_client, db, monkeypatch):
+    _, v, _ = _build_full_source(admin_client, db)
+    monkeypatch.setattr(importing, "ARCHIVE_FILE_MAX", 20)
+    assert _refusal(admin_client, v["id"]) == importing.file_size_reason("exp.png", len(UPLOADED["exp.png"]))
+
+
+def test_the_disk_size_is_what_counts(admin_client, db, monkeypatch):
+    _, v, _ = _build_full_source(admin_client, db)
+    monkeypatch.setattr(importing, "ARCHIVE_FILE_MAX", 100)
+    with open(os.path.join(_folder(v["id"]), "logo.png"), "wb") as fh:
+        fh.write(b"x" * 101)                             # the row still says 32 bytes
+    assert _refusal(admin_client, v["id"]).startswith("The file “logo.png” is ")
+
+
+def test_dangling_links_come_before_the_check(admin_client, db):
+    _, v, _ = _build_full_source(admin_client, db)
+    db.query(Block).filter(Block.version_id == v["id"]).one().slug = "Bad"
+    db.commit()
+    logo = db.query(Asset).filter(Asset.version_id == v["id"], Asset.filename == "logo.png").one()
+    assert admin_client.delete(f"/api/assets/{logo.id}?force=true").status_code == 204
+    assert _refusal(admin_client, v["id"]) == "This version links to files it does not hold: logo.png"
+
+
+def test_the_course_text_cap_comes_before_the_check(admin_client, db, monkeypatch):
+    _, v, _ = _build_full_source(admin_client, db)
+    db.query(Block).filter(Block.version_id == v["id"]).one().slug = "Bad"
+    db.commit()
+    monkeypatch.setattr(importing, "TEXT_MAX", 10)
+    calls = []
+    monkeypatch.setattr(importing, "check_archive", lambda *a: calls.append(a))
+    assert _refusal(admin_client, v["id"]) == "This version is too large for one archive: its course text is over 40 MB."
+    assert calls == []                                   # never parsed and checked
+
+
+def test_a_file_gone_after_the_listing_is_missing(admin_client, db, monkeypatch):
+    _, v, _ = _build_full_source(admin_client, db)
+    real = export._empty
+
+    def vanish(path):
+        if path.endswith("logo.png"):
+            raise FileNotFoundError(path)
+        return real(path)
+    monkeypatch.setattr(export, "_empty", vanish)
+    assert _refusal(admin_client, v["id"]) == "These files of the version are missing on the server: logo.png"
+
+
+def test_stream_stops_when_a_file_changed_after_the_check(tmp_path):
+    a = tmp_path / "a.png"
+    a.write_bytes(os.urandom(256 * 1024))
+    chunks = []
+    with pytest.raises(OSError):
+        for chunk in stream_archive(b"{}", [ArchiveFile("a.png", str(a), 0.0, 256 * 1024 - 1)]):
+            chunks.append(chunk)
+    _not_whole(chunks)

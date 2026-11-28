@@ -11,17 +11,17 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from mathion.api.asset_render import BLOCK_DATA_URL_REFUSAL
+from mathion.api.olx_import import _limits
 from mathion.api.version_clone import collect_referenced_filenames
+from mathion.archive import importing
 from mathion.archive.format import (
-    ARCHIVE_UNFINISHED, ASSET_DIR, DOC_NAME, FORMAT, ArchiveBlock, ArchiveCourse, ArchiveDoc, ArchiveItem, ArchiveOption,
+    ASSET_DIR, DOC_NAME, FORMAT, ArchiveBlock, ArchiveCourse, ArchiveDoc, ArchiveItem, ArchiveOption,
     ArchiveQuestion, ArchiveSequence, ArchiveVersion,
 )
-from mathion.assets import sanitize_filename
 from mathion.config import settings
-from mathion.markdown import extract_asset_filenames, is_data_url
-from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
 from mathion.models import Asset, Block, CourseVersion, Item, Question, Sequence
+
+TOO_LARGE = "This version is too large for one archive: "
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,8 @@ class ArchiveFile:
     filename: str
     path: str
     mtime: float
+    size: int | None = None                              # as checked; the stream stops if the disk differs
+    empty: bool = False
 
 
 def _question(q: Question) -> ArchiveQuestion:
@@ -75,21 +77,29 @@ def document_bytes(doc: ArchiveDoc) -> bytes:
     return json.dumps(doc.model_dump(mode="json"), ensure_ascii=False, indent=2).encode("utf-8")
 
 
+def _empty(path: str) -> bool:
+    """Only whitespace, read up to the first other byte."""
+    with open(path, "rb") as fh:
+        size = 512                                       # a real file answers in its first block
+        while chunk := fh.read(size):
+            if chunk.strip():
+                return False
+            size = 64 * 1024
+    return True
+
+
+def _on_disk(f: ArchiveFile) -> ArchiveFile | None:
+    try:
+        return ArchiveFile(f.filename, f.path, f.mtime, os.stat(f.path).st_size, _empty(f.path))
+    except OSError:                                      # gone or unreadable since it was listed
+        return None
+
+
 def preflight(db: Session, version: CourseVersion) -> list[ArchiveFile]:
-    """Every file of the version, or 409 when the text or the disk lacks one, or its upload would refuse it."""
-    label = version.label.strip()
-    if label.startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)):
-        raise HTTPException(status_code=409, detail=f"The label “{label}” marks an unfinished import; rename the version first.")
-    for b in db.execute(select(Block).where(Block.version_id == version.id).order_by(Block.order)).scalars():
-        if any(is_data_url(r) for r in extract_asset_filenames(b.info)):
-            raise HTTPException(status_code=409, detail=f"Block “{b.title}”: {BLOCK_DATA_URL_REFUSAL}")
+    """Every file of the version with its size and emptiness on disk, or 409 when the text or the disk lacks one."""
     # sorted in Python: the database's collation may order hyphens differently
     assets = sorted(db.execute(select(Asset).where(Asset.version_id == version.id)).scalars().all(),
                     key=lambda a: a.filename)
-    renamed = [a.filename for a in assets if sanitize_filename(a.filename) != a.filename]   # stored before today's naming
-    if renamed:
-        raise HTTPException(status_code=409, detail="These files have names an upload would change: "
-                            + ", ".join(f"“{n}”" for n in renamed) + ". Download them, upload them again and update their links.")
     dangling = collect_referenced_filenames(db, version) - {a.filename for a in assets}
     if dangling:
         raise HTTPException(status_code=409,
@@ -97,11 +107,46 @@ def preflight(db: Session, version: CourseVersion) -> list[ArchiveFile]:
                             + ", ".join(n if len(n) <= 100 else n[:100] + "…" for n in sorted(dangling)))
     folder = os.path.join(settings.asset_path, "courses", str(version.id))
     files = [ArchiveFile(a.filename, os.path.join(folder, a.filename), a.uploaded_at.timestamp()) for a in assets]
-    missing = [f.filename for f in files if not os.path.isfile(f.path)]
+    found = {f.filename: _on_disk(f) if os.path.isfile(f.path) else None for f in files}
+    missing = [n for n, f in found.items() if f is None]
     if missing:
         raise HTTPException(status_code=409,
                             detail="These files of the version are missing on the server: " + ", ".join(missing))
-    return files
+    return list(found.values())
+
+
+def unpacked_size(doc_len: int, files: list[tuple[str, int]]) -> int:
+    """The tar stream's length before gzip, as stream_archive writes it and the browser counts it."""
+    total = 0
+    for name, size in [(DOC_NAME, doc_len), *((ASSET_DIR + n, z) for n, z in files)]:
+        header = _info(name, size, 0).tobuf(tarfile.PAX_FORMAT, tarfile.ENCODING, "surrogateescape")
+        total += len(header) + -(-size // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
+    total += 2 * tarfile.BLOCKSIZE                       # the end blocks
+    return -(-total // tarfile.RECORDSIZE) * tarfile.RECORDSIZE
+
+
+def refuse_unless_uploadable(db: Session, doc: bytes, files: list[ArchiveFile]) -> None:
+    """409 with Upload's own sentence unless this archive passes Check and the browser's caps."""
+    def refuse(detail: str) -> None:
+        raise HTTPException(status_code=409, detail=detail)
+
+    if len(files) > importing.MAX_FILES:                 # first: the check's body model caps the list
+        refuse(TOO_LARGE + "it holds more than 20 000 files.")
+    if len(doc) > importing.TEXT_MAX:                    # before parsing it again
+        refuse(TOO_LARGE + "its course text is over 40 MB.")
+    for f in files:
+        if f.empty:
+            refuse(importing.file_size_reason(f.filename, 0))
+    entries = [{"name": f.filename, "size": f.size} for f in files]
+    document = json.loads(doc)
+    c = importing.check_archive(importing.ImportBody(document=document, files=entries), _limits(db))
+    if c.reasons:
+        refuse(c.reasons[0])
+    compact = json.dumps({"document": document, "files": entries}, separators=(",", ":"), ensure_ascii=False)
+    if len(compact.encode("utf-8")) > importing.TEXT_MAX:
+        refuse(TOO_LARGE + "its course text is over 40 MB.")
+    if unpacked_size(len(doc), [(f.filename, f.size) for f in files]) > importing.UNPACKED_MAX:
+        refuse(TOO_LARGE + "it unpacks to more than 5 GB.")
 
 
 def archive_filename(course_slug: str, version_id: int) -> str:
@@ -130,7 +175,7 @@ def _info(name: str, size: int, mtime: float) -> tarfile.TarInfo:
 
 
 def stream_archive(doc: bytes, files: list[ArchiveFile]) -> Iterator[memoryview]:
-    """The tar.gz, one entry at a time; a file that cannot be opened stops it."""
+    """The tar.gz, one entry at a time; a file that cannot be opened, or changed size since the check, stops it."""
     sink = _Sink()
     # level 6: level 9 is much slower and gains almost nothing on images and scripts
     with tarfile.open(fileobj=sink, mode="w|gz", compresslevel=6) as tar:
@@ -139,7 +184,10 @@ def stream_archive(doc: bytes, files: list[ArchiveFile]) -> Iterator[memoryview]
             yield chunk
         for f in files:
             with open(f.path, "rb") as fh:
-                tar.addfile(_info(ASSET_DIR + f.filename, os.fstat(fh.fileno()).st_size, f.mtime), fh)
+                size = os.fstat(fh.fileno()).st_size
+                if f.size is not None and size != f.size:
+                    raise OSError(f"{f.filename} changed after the check")
+                tar.addfile(_info(ASSET_DIR + f.filename, size, f.mtime), fh)
             if chunk := sink.take():
                 yield chunk
     if chunk := sink.take():

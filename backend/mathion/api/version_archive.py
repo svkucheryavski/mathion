@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from mathion.api.authz import require_course_admin
 from mathion.api.lookups import get_or_404
 from mathion.archive.export import (
-    ArchiveFile, archive_filename, build_document, document_bytes, preflight, stream_archive,
+    ArchiveFile, archive_filename, build_document, document_bytes, preflight, refuse_unless_uploadable, stream_archive,
 )
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -25,6 +25,7 @@ def _prepare(db: Session, user: User, version_id: int) -> tuple[bytes, list[Arch
         require_course_admin(db, user, version.course_id)
         files = preflight(db, version)
         doc = document_bytes(build_document(db, version))
+        refuse_unless_uploadable(db, doc, files)
         return doc, files, archive_filename(version.course.slug, version.id)
     finally:
         db.rollback()                                      # no connection held while the archive streams
