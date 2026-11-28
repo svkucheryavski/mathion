@@ -1,14 +1,17 @@
 """Upload of a course archive: check its document and file list, then write it into an empty draft."""
+import contextlib
 import json
 import math
+import os
 import re
+import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, BinaryIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
@@ -17,7 +20,8 @@ from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
 from mathion.api.olx_import import MAX_ERRORS
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
-from mathion.assets import ALLOWED_EXTENSIONS, sanitize_filename
+from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
+from mathion.config import settings
 from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.apply import ApplyRefused, lock_empty_draft
@@ -30,6 +34,9 @@ NEWER = "This archive was made by a newer Mathion. Update this server first."
 NOT_ARCHIVE = "This file is not a Mathion course archive."
 DATA_URLS = "The course holds images pasted as data: URLs, which an upload cannot keep; upload them as files instead."
 UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
+NOT_ARCHIVE_DRAFT = "This draft is not an unfinished archive import."
+DRAFT_TOO_LARGE = "The draft's files would add up to more than 5 GB."
+WRITE_FAILED = "Failed to write asset to disk"
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ITEM_TYPES = {"static_page", "video", "quiz", "interactive_app"}
 QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer"}
@@ -370,9 +377,68 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
 
 
 def lock_archive_draft(db: Session, version_id: int) -> CourseVersion:
-    """Lock the empty draft as authoring writes do: the advisory lock, then the row."""
+    """Lock the empty archive draft as authoring writes do: the advisory lock, then the row."""
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)
-    return lock_empty_draft(db, version_id)
+    version = lock_empty_draft(db, version_id)
+    if not version.label.startswith(ARCHIVE_UNFINISHED):
+        raise ApplyRefused(409, NOT_ARCHIVE_DRAFT)
+    return version
+
+
+def store_archive_file(db: Session, version_id: int, name: str, src: BinaryIO, user_id: int) -> Asset:
+    """Store one archive file under its own name in the locked draft; written to disk before the commit."""
+    src.seek(0, os.SEEK_END)
+    size = src.tell()
+    src.seek(0)
+    reason = file_name_reason(name) or file_size_reason(name, size)
+    if reason:
+        raise ApplyRefused(400, reason)
+    lock_archive_draft(db, version_id)
+    if db.scalar(select(exists().where(Asset.version_id == version_id, Asset.filename == name))):
+        raise ApplyRefused(409, f"Asset '{name}' already exists in this version")
+    held = db.scalar(select(func.coalesce(func.sum(Asset.file_size), 0)).where(Asset.version_id == version_id))
+    if held + size > UNPACKED_MAX:
+        raise ApplyRefused(400, DRAFT_TOO_LARGE)
+    folder = os.path.join(settings.asset_path, "courses", str(version_id))
+    tmp = None
+    try:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=".upload-", suffix=".tmp")
+            written, solid = 0, False
+            with os.fdopen(fd, "wb") as out:
+                while chunk := src.read(MB):
+                    written += len(chunk)
+                    if written > ARCHIVE_FILE_MAX:        # the spooled file grew after it was measured
+                        raise ApplyRefused(400, file_size_reason(name, written))
+                    solid = solid or bool(chunk.strip())
+                    out.write(chunk)
+        except OSError:
+            raise ApplyRefused(500, WRITE_FAILED) from None
+        if not solid:
+            raise ApplyRefused(400, EMPTY_FILE.format(name=_q(name)))
+        asset = Asset(version_id=version_id, filename=name, file_size=written,
+                      mime_type=get_mime_type(name.rsplit(".", 1)[1]), uploaded_by=user_id)
+        db.add(asset)
+        db.flush()                                       # the row lock keeps other inserts out until the commit
+        try:
+            os.replace(tmp, os.path.join(folder, name))
+        except OSError:
+            raise ApplyRefused(500, WRITE_FAILED) from None
+        tmp = None
+    finally:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+    asset_id = asset.id
+    db.commit()
+    db.expire_all()
+    if db.get(CourseVersion, version_id) is None:        # deleted right after the commit
+        raise ApplyRefused(404, "Version not found")
+    fresh = db.get(Asset, asset_id)
+    if fresh is None:
+        raise ApplyRefused(404, "Asset not found")
+    return fresh
 
 
 def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:
