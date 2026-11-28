@@ -384,3 +384,13 @@ def test_submit_quiz_multi_choice_one_right_one_wrong_zero(admin_client, db):
         body = r.json()
         assert body["score_correct"] == 0
         assert body["score_total"] == 2
+
+
+def test_submit_quiz_nan_numeric_is_marked_wrong(admin_client, db):
+    s = _setup_quiz(admin_client, db)
+    with _make_student_client(db, s["token"]) as sc:
+        r = sc.post(f"/api/items/{s['item']['id']}/submit",
+                    json={"answers": {str(s["q1"]["id"]): [s["opt_b"]["id"]], str(s["q2"]["id"]): "nan"}},
+                    headers={"X-Requested-With": "mathion"})
+        assert r.status_code == 200, r.text
+        assert (r.json()["score_correct"], r.json()["score_total"], r.json()["attempt_count"]) == (1, 2, 1)
