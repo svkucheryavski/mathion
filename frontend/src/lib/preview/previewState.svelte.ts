@@ -2,6 +2,7 @@
 import { currentCourse } from '../../stores/currentCourse.svelte';
 import { clearAllDrafts } from '../../stores/quizDrafts.svelte';
 import type { ItemStateEntry } from '../types';
+import { fullLoad } from './pageNav';
 
 export const previewMeta = $state<{ value: { versionId: number; userId: number; label: string } | null }>({ value: null });
 
@@ -60,5 +61,5 @@ export function startOver(key: string, versionId: number): void {
   } catch {
     // Blocked storage held nothing to remove.
   }
-  location.assign(`/preview/v/${versionId}`);
+  fullLoad(`/preview/v/${versionId}`);
 }

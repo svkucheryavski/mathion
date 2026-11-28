@@ -21,6 +21,10 @@
   import RunsRedirect from './pages/runs/RunsRedirect.svelte';
   import TeacherRunListPage from './pages/teaching/TeacherRunListPage.svelte';
   import SuperuserShell from './pages/superuser/SuperuserShell.svelte';
+  import PreviewCourseView from './pages/PreviewCourseView.svelte';
+  import PreviewSequencePlayer from './pages/PreviewSequencePlayer.svelte';
+  import { isPreviewDocument, isPreviewPath } from './lib/preview/previewDocument';
+  import { fullLoad } from './lib/preview/pageNav';
 
   const componentMap: Record<string, Component<Record<string, string>>> = {
     Login: Login as Component<Record<string, string>>,
@@ -35,12 +39,22 @@
     RunsRedirect: RunsRedirect as Component<Record<string, string>>,
     TeacherRunListPage: TeacherRunListPage as Component<Record<string, string>>,
     SuperuserShell: SuperuserShell as Component<Record<string, string>>,
+    PreviewCourseView: PreviewCourseView as Component<Record<string, string>>,
+    PreviewSequencePlayer: PreviewSequencePlayer as Component<Record<string, string>>,
   };
 
   const matched = $derived(matchRoute(routes, currentRoute.path));
   // Branding D11: the footer on every page but the item player (its bottom bar
   // is fixed and see-through), and not while the session loads.
   const showFooter = $derived(!session.loading && matched?.route.component !== 'SequencePlayer');
+  const onPreview = $derived(isPreviewPath(currentRoute.path));
+  // A preview document leaves the preview by a full page load; sign-in is the one in-app exit.
+  const leavePreview = $derived(isPreviewDocument() && !onPreview && currentRoute.path !== '/login');
+  const leaveTo = $derived(currentRoute.path + currentRoute.search + currentRoute.hash);
+
+  $effect(() => {
+    if (leavePreview) fullLoad(leaveTo);
+  });
 
   // C6: plain same-origin links (authored content, the course page's rows) route in-app.
   $effect(() => installLinkRouter());
@@ -74,13 +88,15 @@
      scrolling. No overflow on either: the window stays the scroller (sticky
      table headers, the player's scroll padding). -->
 <div class="shell">
-  {#if !session.loading && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser')}
+  {#if !session.loading && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser') && !onPreview && !leavePreview}
     <AppHeader />
   {/if}
 
   <div class="app-page">
     {#if session.loading}
       <div class="loading"><Spinner /></div>
+    {:else if leavePreview}
+      <div class="loading"><a href={leaveTo}>Continue to {leaveTo}</a></div>
     {:else if matched}
       {@const Comp = componentMap[matched.route.component]}
       <Comp {...matched.params} />
@@ -89,7 +105,7 @@
     {/if}
   </div>
 
-  {#if showFooter}<PoweredBy />{/if}
+  {#if showFooter && !onPreview && !leavePreview}<PoweredBy />{/if}
 </div>
 <Toaster />
 
