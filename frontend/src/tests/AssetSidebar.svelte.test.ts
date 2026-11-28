@@ -1236,4 +1236,266 @@ describe('AssetSidebar — search', () => {
     expect(rowIds(target)).toEqual([10, 9, 8, 7, 6, 4]);
     expect(document.activeElement).toBe(trashOf(target, 4));
   });
+
+  const insertOf = (t: HTMLElement, id: number) =>
+    t.querySelector<HTMLButtonElement>(`[data-testid="asset-row-${id}"] button.row-click`);
+
+  it('an insert button with focus whose row an upload pushes past the cap gives focus to the insert button now there', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(11));
+    const { target, props } = mountReactive();
+    await settle();
+    insertOf(target, 5)!.focus();
+    props.refreshKey = 1;
+    flushSync();
+    await settle();
+    await settle();
+    expect(rowIds(target)).toEqual([11, 10, 9, 8, 7, 6]);
+    expect(document.activeElement).toBe(insertOf(target, 6));
+  });
+
+  it('a trash button with focus whose row an upload pushes past the cap gives focus to the trash now there', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(11));
+    const { target, props } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.focus();
+    props.refreshKey = 1;
+    flushSync();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(trashOf(target, 6));
+  });
+
+  it('a search result with focus that a new asset hides (the search clears) gives focus to the insert button now at its place', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(11));
+    const { target, props } = mountReactive();
+    await settle();
+    type(target, 'pic-1');
+    insertOf(target, 1)!.focus();
+    props.refreshKey = 1;
+    flushSync();
+    await settle();
+    await settle();
+    expect(search(target).value).toBe('');
+    expect(rowIds(target)[1]).toBe(10);
+    expect(document.activeElement).toBe(insertOf(target, 10));
+  });
+
+  it('a reload that keeps the focused row keeps focus on it', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(11));
+    const { target, props } = mountReactive();
+    await settle();
+    insertOf(target, 8)!.focus();
+    props.refreshKey = 1;
+    flushSync();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(insertOf(target, 8));
+  });
+
+  it('the insert button is named by the full file name, not the shortened one', async () => {
+    const long = (w: string, id: number) =>
+      mkAsset({ id, filename: `abcdefghijklmnop-${w}-x.png`, file_size: 2048, uploaded_at: tsOf(id) });
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValue([long('alpha', 1), long('beta', 2)]);
+    const { target } = mountSidebar();
+    await settle();
+    expect(insertOf(target, 1)!.textContent).toContain('...');
+    expect(insertOf(target, 1)!.getAttribute('aria-label')).toBe('Insert abcdefghijklmnop-alpha-x.png, 2.0 kB');
+    expect(insertOf(target, 2)!.getAttribute('aria-label')).toBe('Insert abcdefghijklmnop-beta-x.png, 2.0 kB');
+  });
+
+  const reloadWith = async (props: { refreshKey: number }) => {
+    props.refreshKey += 1;
+    flushSync();
+    await settle();
+    await settle();
+  };
+
+  it('the only search match with focus, hidden as the search clears, gives focus to the new first row', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(9)).mockResolvedValue(pics(10));
+    const { target, props } = mountReactive();
+    await settle();
+    type(target, 'pic-1');
+    expect(rowIds(target)).toEqual([1]);
+    insertOf(target, 1)!.focus();
+    await reloadWith(props);
+    expect(rowIds(target)).toEqual([10, 9, 8, 7, 6, 5]);
+    expect(document.activeElement).toBe(insertOf(target, 10));
+  });
+
+  it('a focused search match past the new rows gives focus to the last row', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(20)).mockResolvedValue(pics(21));
+    const { target, props } = mountReactive();
+    await settle();
+    type(target, 'pic-1');
+    expect(rowIds(target).at(-1)).toBe(1);
+    insertOf(target, 1)!.focus();
+    await reloadWith(props);
+    expect(rowIds(target)).toEqual([21, 20, 19, 18, 17, 16]);
+    expect(document.activeElement).toBe(insertOf(target, 16));
+  });
+
+  it('two new assets in one reload: focus goes to the insert button now at its place', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(12));
+    const { target, props } = mountReactive();
+    await settle();
+    insertOf(target, 5)!.focus();
+    await reloadWith(props);
+    expect(rowIds(target)).toEqual([12, 11, 10, 9, 8, 7]);
+    expect(document.activeElement).toBe(insertOf(target, 7));
+  });
+
+  it('a held trash whose new row is referenced gives focus to that row\'s insert button', async () => {
+    const next = pics(11).map((a) => (a.id === 6 ? { ...a, is_referenced: true } : a));
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(next);
+    const { target, props } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.focus();
+    await reloadWith(props);
+    expect(rowIds(target)).toEqual([11, 10, 9, 8, 7, 6]);
+    expect(trashOf(target, 6)!.disabled).toBe(true);
+    expect(document.activeElement).toBe(insertOf(target, 6));
+  });
+
+  it('an idle question with focus pushed past the cap moves focus once, by the question\'s own rule', async () => {
+    const next = pics(11).map((a) => (a.id === 6 ? { ...a, is_referenced: true } : a));
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(next);
+    const { target, props } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.click();
+    await settle();
+    const moves: Element[] = [];
+    target.addEventListener('focusin', (e) => moves.push(e.target as Element));
+    await reloadWith(props);
+    expect(moves).toEqual([trashOf(target, 7)]);
+  });
+
+  it('a reload that empties the list while the search has focus gives focus to the drop zone', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue([]);
+    const { target, props } = mountReactive();
+    await settle();
+    search(target).focus();
+    await reloadWith(props);
+    expect(target.querySelector('[data-testid="asset-search"]')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="drop-zone"]'));
+  });
+
+  it('a new asset context with focus on a row gives focus to the drop zone', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValue(pics(3));
+    const { target, props } = mountReactive();
+    await settle();
+    insertOf(target, 2)!.focus();
+    const ctxB = makeStubAssetContext();
+    (ctxB.list as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<AssetItem[]>(() => {}));
+    props.assetContext = ctxB;
+    flushSync();
+    await settle();
+    expect(rowIds(target)).toEqual([]);
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="drop-zone"]'));
+  });
+
+  it('focus in a busy question pushed past the cap, while another row asks, goes to the row now there', async () => {
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(11));
+    const { target, props } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.click();
+    await settle();
+    trashOf(target, 7)!.click();
+    await settle();
+    const busy = target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!;
+    busy.focus();
+    expect(document.activeElement).toBe(busy);
+    await reloadWith(props);
+    expect(rowIds(target)).toEqual([11, 10, 9, 8, 7, 6]);
+    expect(document.activeElement).toBe(trashOf(target, 6));
+  });
+
+  it('a busy delete pushed past the cap, then settling, keeps focus where the reload put it', async () => {
+    let done!: () => void;
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { done = r; }));
+    (stubCtx.list as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(pics(10)).mockResolvedValueOnce(pics(11)).mockResolvedValue(pics(11, [5]));
+    const { target, props } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.click();
+    await settle();
+    await reloadWith(props);
+    expect(document.activeElement).toBe(trashOf(target, 6));
+    done();
+    await settle();
+    await settle();
+    await settle();
+    expect(rowIds(target)).toEqual([11, 10, 9, 8, 7, 6]);
+    expect(document.activeElement).toBe(trashOf(target, 6));
+  });
+
+  it('a busy delete with focus that settles while another row asks moves focus to the trash now at its place', async () => {
+    let done!: () => void;
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { done = r; }));
+    (stubCtx.list as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(pics(10)).mockReturnValue(new Promise<AssetItem[]>(() => {}));
+    const { target } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.click();
+    await settle();
+    trashOf(target, 7)!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.focus();
+    done();
+    await settle();
+    await settle();
+    expect(rowIds(target)).toEqual([10, 9, 8, 7, 6, 4]);
+    expect(target.querySelector('[data-testid="asset-row-7"] .inline-confirm')).not.toBeNull();
+    expect(document.activeElement).toBe(trashOf(target, 4));
+  });
+
+  it('a delete clicked by mouse in Safari (focus off the button) still lands on the trash now at its place', async () => {
+    let done!: () => void;
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockReturnValue(new Promise<void>((r) => { done = r; }));
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValueOnce(pics(10)).mockResolvedValue(pics(10, [5]));
+    const { target } = mountReactive();
+    await settle();
+    trashOf(target, 5)!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.click();
+    (document.activeElement as HTMLElement).blur();       // Safari does not focus a clicked button
+    expect(document.activeElement).toBe(document.body);
+    done();
+    await settle();
+    await settle();
+    await settle();
+    expect(rowIds(target)).toEqual([10, 9, 8, 7, 6, 4]);
+    expect(document.activeElement).toBe(trashOf(target, 4));
+  });
+
+  it('the last of two deletes settling while the search has focus gives focus to the drop zone', async () => {
+    const finish: Record<number, () => void> = {};
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockImplementation((id: number) => new Promise<void>((r) => { finish[id] = r; }));
+    (stubCtx.list as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(pics(2)).mockResolvedValueOnce(pics(2, [2])).mockResolvedValue([]);
+    const { target } = mountReactive();
+    await settle();
+    for (const id of [1, 2]) {
+      trashOf(target, id)!.click();
+      await settle();
+      target.querySelector<HTMLButtonElement>(`[data-testid="asset-row-${id}"] .inline-confirm button.confirm`)!.click();
+      await settle();
+    }
+    search(target).focus();
+    finish[2]();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(search(target));
+    finish[1]();
+    await settle();
+    await settle();
+    expect(target.querySelector('[data-testid="asset-search"]')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="drop-zone"]'));
+  });
 });
