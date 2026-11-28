@@ -856,3 +856,18 @@ def test_replace_returns_referenced_by(admin_client, db, seed_run_with_groups):
     assert resp.json()["referenced_by"] == [mp_id]
     after = db.execute(_select(RunAssetReference.id).where(RunAssetReference.run_asset_id == asset["id"])).scalars().all()
     assert after == ref_ids and len(after) == 1  # the same rows, not rebuilt ones
+
+
+def test_serve_notebook_downloads_as_attachment(admin_client, seed_run_with_groups):
+    run, _, _ = seed_run_with_groups()
+    nb = b'{"cells": [], "nbformat": 4}'
+    up = admin_client.post(f"/api/runs/{run['id']}/assets",
+                           files={"file": ("lab.ipynb", io.BytesIO(nb), "application/octet-stream")})
+    assert up.status_code == 201, up.text
+    r = admin_client.get(f"/api/runs/{run['id']}/assets/lab.ipynb")
+    assert r.status_code == 200 and r.content == nb
+    assert r.headers["content-disposition"].startswith("attachment")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    admin_client.post(f"/api/runs/{run['id']}/assets",
+                      files={"file": ("pic.png", io.BytesIO(b"PNG"), "image/png")})
+    assert admin_client.get(f"/api/runs/{run['id']}/assets/pic.png").headers["content-disposition"].startswith("inline")

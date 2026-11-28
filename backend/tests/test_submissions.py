@@ -241,3 +241,14 @@ def test_get_submission_file_hides_existence(student_client_for, db, seed_run_wi
     visibility = alice.get(f"/api/submissions/{sid}/file")
     _assert_hidden(membership, missing)
     _assert_hidden(visibility, missing)
+
+
+def test_submission_notebook_still_refused(student_client_for, seed_run_with_published_mp):
+    run, ga, _, mp = seed_run_with_published_mp()
+    student = student_client_for("alice@example.com")
+    response = student.post(
+        f"/api/mini-projects/{mp['id']}/submissions",
+        files={"file": ("lab.ipynb", io.BytesIO(b'{"cells": []}'), "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Submission must be a PDF"

@@ -107,6 +107,11 @@ describe('readExport', () => {
     expect(one.report.map((l) => l.text)).toEqual(['Archive entries with an unsafe path (“..”, a NUL character or over 1024 characters) were not read: 1 entry']);
   });
 
+  it('readExport keeps a notebook', async () => {
+    const res = await read(course([{ path: 'c/static/lab.ipynb', data: '{"cells": []}' }]));
+    expect(res.body.static).toEqual([{ path: 'lab.ipynb', size: 13, skipped: null }]);
+  });
+
   it('flags type, size and empty (0 bytes, whitespace-only < 1 MB) static files', async () => {
     const res = await read(course([
       { path: 'c/static/a.exe', data: 'MZ' },

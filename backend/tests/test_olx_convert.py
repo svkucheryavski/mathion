@@ -613,3 +613,10 @@ def test_long_app_target_is_stable():
     plan = one([graasta(name)], apps=[("a" * 251 + ".js", 10)])
     target = items(plan)[0].app_target
     assert target is not None and sanitize_filename(target) == target
+
+
+def test_server_accepts_notebook_static():
+    plan = one([page('<p><a href="/static/lab.ipynb">lab</a></p>')], static=[("lab.ipynb", 5, None)])
+    assert [u.target for u in plan.uploads] == ["lab.ipynb"] and blockers(plan) == []
+    assert "[lab](<lab.ipynb>)" in items(plan)[0].content_md
+    assert not any("type Mathion does not accept" in x for x in texts(plan))

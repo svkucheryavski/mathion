@@ -8,6 +8,9 @@ ALLOWED_EXTENSIONS = {
     "pdf", "csv", "xls", "xlsx", "ppt", "pptx",
     "r", "py", "m",
     "js",
+    "ipynb", "txt", "md", "json", "zip",
+    "doc", "docx", "odt", "ods", "odp",
+    "rmd", "qmd", "tex", "bib", "mat",
 }
 
 _EXTENSION_TO_MIME = {
@@ -25,6 +28,21 @@ _EXTENSION_TO_MIME = {
     "py": "text/plain",
     "m": "text/plain",
     "js": "application/javascript",
+    "ipynb": "application/x-ipynb+json",
+    "txt": "text/plain",
+    "md": "text/markdown",
+    "json": "application/json",
+    "zip": "application/zip",
+    "doc": "application/msword",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "odp": "application/vnd.oasis.opendocument.presentation",
+    "rmd": "text/plain",
+    "qmd": "text/plain",
+    "tex": "text/plain",
+    "bib": "text/plain",
+    "mat": "application/octet-stream",
 }
 
 

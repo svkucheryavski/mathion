@@ -16,6 +16,7 @@ from mathion.api import advisory
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_course_admin_for_run, require_run_admin_or_teacher
 from mathion.api.asset_render import reference_new_run_asset, render_with_run_assets
+from mathion.api.assets import INLINE_MIME
 from mathion.api.submission_files import run_asset_storage_dir
 from mathion.assets import commit_delete, get_mime_type, sanitize_filename, validate_extension
 from mathion.database import get_db
@@ -303,7 +304,8 @@ def serve_run_asset(
         filepath,
         media_type=asset.mime_type,
         filename=filename,
-        content_disposition_type="inline",
+        # The course files' rule: only PDFs and pictures open in the browser.
+        content_disposition_type="inline" if asset.mime_type in INLINE_MIME else "attachment",
         headers={"X-Content-Type-Options": "nosniff"},  # Polish 3 C12
     )
 

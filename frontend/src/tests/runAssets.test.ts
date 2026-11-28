@@ -252,12 +252,10 @@ describe('runAssets wrappers', () => {
 
 describe('pre-validation constants', () => {
   it('ALLOWED_EXTENSIONS mirrors backend assets.py exactly (no leading dots)', () => {
-    expect(ALLOWED_EXTENSIONS).toEqual(
-      new Set([
-        'png', 'jpg', 'jpeg', 'gif', 'pdf',
-        'csv', 'xls', 'xlsx', 'ppt', 'pptx',
-        'r', 'py', 'm', 'js',
-      ]),
-    );
+    const src = process.getBuiltinModule('node:fs').readFileSync('../backend/mathion/assets.py', 'utf8');
+    const block = /ALLOWED_EXTENSIONS = \{([^}]*)\}/.exec(src)![1];
+    const backend = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    expect([...ALLOWED_EXTENSIONS].sort()).toEqual(backend);
+    expect(ALLOWED_EXTENSIONS.has('ipynb')).toBe(true);
   });
 });

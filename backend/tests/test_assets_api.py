@@ -944,3 +944,17 @@ def test_upload_duplicate_name_still_409(admin_client, asset_tmpdir):
     assert _upload(admin_client, version).status_code == 201
     r = _upload(admin_client, version)
     assert r.status_code == 409 and "already exists" in r.json()["detail"]
+
+
+def test_upload_notebook_downloads_as_attachment(admin_client, asset_tmpdir):
+    _, version = _create_published_version(admin_client)
+    nb = b'{"cells": [], "nbformat": 4}'
+    r = admin_client.post(f"/api/versions/{version['id']}/assets",
+                          files={"file": ("Lab 1.IPYNB", io.BytesIO(nb), "application/octet-stream")})
+    assert r.status_code == 201, r.text
+    assert r.json()["filename"] == "lab-1.ipynb"
+    assert r.json()["mime_type"] == "application/x-ipynb+json"
+    got = admin_client.get(f"/assets/{version['id']}/lab-1.ipynb")
+    assert got.status_code == 200 and got.content == nb
+    assert got.headers["content-disposition"].startswith("attachment")
+    assert got.headers["x-content-type-options"] == "nosniff"

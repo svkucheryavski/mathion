@@ -155,6 +155,17 @@ def test_feedback_file_rejects_non_pdf_content(admin_client, student_client_for,
     assert resp.json()["detail"] == "feedback_file is not a valid PDF (missing %PDF- header)"
 
 
+def test_feedback_notebook_still_refused(admin_client, student_client_for, db, seed_run_with_groups):
+    _, _, _, sub = _make_submitted(admin_client, student_client_for, db, seed_run_with_groups)
+    resp = admin_client.post(
+        f"/api/submissions/{sub['id']}/evaluation",
+        data={"result": "minor_revision", "feedback_text": "x"},
+        files={"file": ("fb.ipynb", io.BytesIO(b'{"cells": []}'), "application/octet-stream")},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "feedback_file must be a PDF"
+
+
 def test_get_evaluation_hides_existence(admin_client, student_client_for, db, seed_run_with_groups):
     from mathion.models import Run
     run, ga, mp, sub = _make_submitted(admin_client, student_client_for, db, seed_run_with_groups)
