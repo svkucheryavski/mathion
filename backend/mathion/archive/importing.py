@@ -1,22 +1,27 @@
 """Upload of a course archive: check its document and file list, then write it into an empty draft."""
+import contextlib
 import json
+import math
+import os
 import re
+import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, BinaryIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
-from mathion.api.asset_render import (BLOCK_DATA_URL_REFUSAL, render_with_assets, sync_asset_references,
-                                     sync_script_reference)
+from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
 from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
 from mathion.api.olx_import import MAX_ERRORS
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
-from mathion.assets import ALLOWED_EXTENSIONS, sanitize_filename
+from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
+from mathion.config import settings
 from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.apply import ApplyRefused, lock_empty_draft
@@ -29,17 +34,25 @@ NEWER = "This archive was made by a newer Mathion. Update this server first."
 NOT_ARCHIVE = "This file is not a Mathion course archive."
 DATA_URLS = "The course holds images pasted as data: URLs, which an upload cannot keep; upload them as files instead."
 UNFINISHED_ARCHIVE = "This archive holds an unfinished import, not a course."
+NOT_ARCHIVE_DRAFT = "This draft is not an unfinished archive import."
+DRAFT_TOO_LARGE = "The draft's files would add up to more than 5 GB."
+WRITE_FAILED = "Failed to write asset to disk"
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ITEM_TYPES = {"static_page", "video", "quiz", "interactive_app"}
 QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer"}
 TEN_PLACES = Decimal(1).scaleb(-10)
 MB = 1024 * 1024
+ARCHIVE_FILE_MAX = 55 * MB                                 # above the Settings maximum, below the bundled proxy's limit
+UNPACKED_MAX = 5 * 1024 * MB
+TEXT_MAX = 40 * MB
+_NAME_SHAPE = re.compile(r"[a-z0-9-]+\.[a-z0-9]+")       # use fullmatch; file_name_reason is the one door
+EMPTY_FILE = "The file {name} is empty."
 _LEVELS = {"blocks": "Block", "sequences": "Sequence", "items": "Item", "questions": "Question", "options": "Option"}
 
 
 class ArchiveFileEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00/\\]+$")
+    name: str                                               # any other name becomes a reason; MAX_BODY bounds it
     size: int = Field(ge=0, le=2 ** 53 - 1)                # what a browser can count exactly
 
 
@@ -53,6 +66,7 @@ class ImportBody(BaseModel):
 class Checked:
     doc: ArchiveDoc | None
     reasons: list[str]
+    notes: list[str] = field(default_factory=list)
     summary: dict[str, int] = field(default_factory=lambda: dict.fromkeys(
         ("blocks", "sequences", "items", "videos", "pages", "apps", "quizzes", "files", "bytes"), 0))
     course_name: str = ""
@@ -90,11 +104,12 @@ def _line(loc: tuple, text: str) -> str:
 
 
 class _Reasons:
-    """Keeps the first MAX_ERRORS reasons and only counts the rest."""
+    """Keeps the first MAX_ERRORS lines and only counts the rest."""
 
-    def __init__(self) -> None:
+    def __init__(self, word: str = "problems") -> None:
         self.lines: list[str] = []
         self.total = 0
+        self.word = word
 
     def append(self, line: str) -> None:
         self.total += 1
@@ -106,7 +121,7 @@ class _Reasons:
 
     def shown(self) -> list[str]:
         extra = self.total - len(self.lines)
-        return self.lines + ([f"… and {extra} more problems"] if extra else [])
+        return self.lines + ([f"… and {extra} more {self.word}"] if extra else [])
 
 
 def _bad_text(value: Any, loc: tuple, out: _Reasons) -> None:
@@ -139,7 +154,7 @@ def _slug(slug: str, loc: tuple, seen: set[str], out: _Reasons) -> None:
     seen.add(slug)
 
 
-def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons) -> None:
+def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons, notes: _Reasons) -> None:
     if item.type not in ITEM_TYPES:
         out.append(_line((*loc, "type"), f"{_q(item.type)} is not an item type"))
     app = item.type == "interactive_app"
@@ -179,14 +194,15 @@ def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons) -> None
         if q.options and q.type in ("numeric_answer", "text_answer"):
             out.append(_line((*qloc, "options"), "only a choice question has options"))
         if q.type == "single_choice" and sum(o.is_correct for o in q.options) > 1:
-            out.append(_line((*qloc, "options"), "a single-choice question has one correct option"))
+            notes.append(_line((*qloc, "options"),
+                               "a single-choice question with several correct options; publishing asks for one"))
         for on, o in enumerate(q.options):
             if not 1 <= len(o.text) <= 500:
                 out.append(_line((*qloc, "options", on, "text"), "must be 1 to 500 characters"))
 
 
-def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons) -> bool:
-    """The save rules of a draft, not of publishing."""
+def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons, notes: _Reasons) -> None:
+    """The save rules of a draft, not of publishing; editor policy the platform once let through is a note."""
     if not 1 <= len(doc.version.label.strip()) <= 200:
         out.append(_line(("version", "label"), "must be 1 to 200 characters"))
     if not 1 <= doc.version.max_quiz_attempts <= 10:
@@ -196,20 +212,21 @@ def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons) -> bool:
     if len(doc.made_by) > 100:
         out.append(_line(("made_by",), "must be at most 100 characters"))
     if len(doc.blocks) > MAX_BLOCKS:
-        out.append(f"The course has {len(doc.blocks)} blocks; Mathion allows {MAX_BLOCKS} per version.")
-        return False
-    over = [(bn, b) for bn, b in enumerate(doc.blocks) if len(b.sequences) > MAX_SEQUENCES]
-    for bn, b in over:
-        out.append(_line(("blocks", bn), f"it has {len(b.sequences)} sequences; Mathion allows {MAX_SEQUENCES} per block"))
-    if over:
-        return False
+        notes.append(f"The course has {len(doc.blocks)} blocks; the editor allows {MAX_BLOCKS} per version, "
+                     f"so a block can be added only once fewer than {MAX_BLOCKS} remain.")
+    for bn, b in enumerate(doc.blocks):
+        if len(b.sequences) > MAX_SEQUENCES:
+            notes.append(_line(("blocks", bn), f"it has {len(b.sequences)} sequences; the editor allows "
+                               f"{MAX_SEQUENCES} per block, so a sequence can be added to it only once fewer than "
+                               f"{MAX_SEQUENCES} remain"))
     block_slugs: set[str] = set()
     for bn, b in enumerate(doc.blocks):
         bloc = ("blocks", bn)
         _title(b.title, bloc, out)
         _slug(b.slug, bloc, block_slugs, out)
         if any(is_data_url(r) for r in extract_asset_filenames(b.info)):
-            out.append(_line((*bloc, "info"), BLOCK_DATA_URL_REFUSAL))
+            notes.append(_line((*bloc, "info"),
+                               "holds an image pasted as a data: URL, which is kept in the text but not shown"))
         seq_slugs: set[str] = set()
         for sn, s in enumerate(b.sequences):
             sloc = (*bloc, "sequences", sn)
@@ -220,27 +237,54 @@ def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons) -> bool:
                 iloc = (*sloc, "items", n)
                 _title(item.title, iloc, out)
                 _slug(item.slug, iloc, item_slugs, out)
-                _item(item, iloc, names, out)
-    return True
+                _item(item, iloc, names, out, notes)
 
 
-def _files(files: list[ArchiveFileEntry], limits: Limits, out: _Reasons) -> None:
+def file_name_reason(name: str) -> str | None:
+    """Why a file name cannot be stored: every stored name has had this shape."""
+    if len(name) > 255 or not _NAME_SHAPE.fullmatch(name):
+        return (f"The file {_q(name)} has a name Mathion never stores "
+                "(lowercase letters, digits and hyphens, then a dot and an extension).")
+    if name.rsplit(".", 1)[1] not in ALLOWED_EXTENSIONS:
+        return f"The file {_q(name)} is of a type the server does not accept."
+    return None
+
+
+def file_size_reason(name: str, size: int) -> str | None:
+    """Why a file of this size cannot be in an archive."""
+    if size == 0:
+        return EMPTY_FILE.format(name=_q(name))
+    if size > ARCHIVE_FILE_MAX:
+        return (f"The file {_q(name)} is {math.ceil(size / MB)} MB; "
+                f"an archive can carry files up to {ARCHIVE_FILE_MAX // MB} MB.")
+    return None
+
+
+def _files(files: list[ArchiveFileEntry], limits: Limits, out: _Reasons, notes: _Reasons) -> None:
     seen: set[str] = set()
+    twice = {n for n, c in Counter(f.name for f in files).items() if c > 1}
+    over = total = 0
     for f in files:
-        ext = f.name.rsplit(".", 1)[1] if "." in f.name else ""
-        if sanitize_filename(f.name) != f.name:
-            out.append(f"The file {_q(f.name)} does not have a stored file name; the upload would rename it.")
-        elif ext not in ALLOWED_EXTENSIONS:
-            out.append(f"The file {_q(f.name)} is of a type the server does not accept.")
+        refused = [r for r in (file_name_reason(f.name), file_size_reason(f.name, f.size)) if r]
         if f.name in seen:
-            out.append(f"The file {_q(f.name)} is listed twice.")
+            refused.append(f"The file {_q(f.name)} is listed twice.")
         seen.add(f.name)
-        if f.size == 0:
-            out.append(f"The file {_q(f.name)} is empty.")
-        elif f.size > limits.max_file_bytes:
-            out.append(f"The file {_q(f.name)} is larger than the site's limit of {limits.max_file_bytes // MB} MB per file.")
-    if sum(f.size for f in files) > limits.max_total_bytes:
-        out.append(f"The archive's files add up to more than the course version limit of {limits.max_total_bytes // MB} MB.")
+        for r in refused:
+            out.append(r)
+        if refused or f.name in twice:                   # never "imported anyway" beside a refusal
+            continue
+        if sanitize_filename(f.name) != f.name:
+            notes.append(f"The file {_q(f.name)} has a name an upload today would change; it keeps its name.")
+        over += f.size > limits.max_file_bytes
+        total += f.size
+    if over:
+        mb = limits.max_file_bytes // MB
+        notes.append(f"1 file is over this site's limit of {mb} MB per file; it will be imported anyway." if over == 1
+                     else f"{over} files are over this site's limit of {mb} MB per file; they will be imported anyway.")
+    if total > limits.max_total_bytes:
+        notes.append(f"The archive's files add up to more than this site's limit of {limits.max_total_bytes // MB} MB "
+                     "per course version; they will be imported anyway, but the version cannot be duplicated, "
+                     "and no file can be added to it, until the limit is raised or files are removed.")
 
 
 def _linked(doc: ArchiveDoc) -> set[str]:
@@ -267,7 +311,7 @@ def _summary(doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> dict[str, int]:
 
 
 def check_archive(body: ImportBody, limits: Limits) -> Checked:
-    """Everything an editor would refuse, and every linked file present; no database."""
+    """What would break the draft as reasons, editor policy as notes; no database."""
     fmt = body.document.get("format")
     if type(fmt) is not int or fmt < 1:
         return Checked(None, [NOT_ARCHIVE])
@@ -286,9 +330,9 @@ def check_archive(body: ImportBody, limits: Limits) -> Checked:
         errors = exc.errors(include_url=False, include_context=False, include_input=False)
         return Checked(None, [_line(tuple(e["loc"]), e["msg"]) for e in errors])
     names = {f.name for f in body.files}
-    if not _rules(doc, names, reasons):                  # past the caps, nothing more is read
-        return Checked(None, reasons.shown())
-    _files(body.files, limits, reasons)
+    notes = _Reasons("notes")
+    _rules(doc, names, reasons, notes)
+    _files(body.files, limits, reasons, notes)
     linked = _linked(doc)
     if any(is_data_url(n) for n in linked):
         reasons.append(DATA_URLS)
@@ -299,10 +343,11 @@ def check_archive(body: ImportBody, limits: Limits) -> Checked:
                        + ", ".join(_q(n) for n in missing[:MAX_ERRORS]) + more + ".")
     label = doc.version.label.strip()
     if label.startswith((ARCHIVE_UNFINISHED, OLX_UNFINISHED)):
-        # the build keeps the label, so the draft would read as an unfinished import
-        reasons.append(UNFINISHED_ARCHIVE if not doc.blocks else
-                       f"The label {_q(label)} marks an unfinished import; rename the version and download it again.")
-    return Checked(doc, reasons.shown(), _summary(doc, body.files), doc.course.name[:200],
+        if doc.blocks:                                   # a draft with blocks reads as built
+            notes.append(f"The label {_q(label)} starts like an unfinished import; the draft keeps it.")
+        else:
+            reasons.append(UNFINISHED_ARCHIVE)
+    return Checked(doc, reasons.shown(), notes.shown(), _summary(doc, body.files), doc.course.name[:200],
                    doc.version.label.strip()[:200], doc.made_by[:100], doc.version.max_quiz_attempts)
 
 
@@ -334,9 +379,68 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
 
 
 def lock_archive_draft(db: Session, version_id: int) -> CourseVersion:
-    """Lock the empty draft as authoring writes do: the advisory lock, then the row."""
+    """Lock the empty archive draft as authoring writes do: the advisory lock, then the row."""
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)
-    return lock_empty_draft(db, version_id)
+    version = lock_empty_draft(db, version_id)
+    if not version.label.startswith(ARCHIVE_UNFINISHED):
+        raise ApplyRefused(409, NOT_ARCHIVE_DRAFT)
+    return version
+
+
+def store_archive_file(db: Session, version_id: int, name: str, src: BinaryIO, user_id: int) -> Asset:
+    """Store one archive file under its own name in the locked draft; written to disk before the commit."""
+    src.seek(0, os.SEEK_END)
+    size = src.tell()
+    src.seek(0)
+    reason = file_name_reason(name) or file_size_reason(name, size)
+    if reason:
+        raise ApplyRefused(400, reason)
+    lock_archive_draft(db, version_id)
+    if db.scalar(select(exists().where(Asset.version_id == version_id, Asset.filename == name))):
+        raise ApplyRefused(409, f"Asset '{name}' already exists in this version")
+    held = db.scalar(select(func.coalesce(func.sum(Asset.file_size), 0)).where(Asset.version_id == version_id))
+    if held + size > UNPACKED_MAX:
+        raise ApplyRefused(400, DRAFT_TOO_LARGE)
+    folder = os.path.join(settings.asset_path, "courses", str(version_id))
+    tmp = None
+    try:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=".upload-", suffix=".tmp")
+            written, solid = 0, False
+            with os.fdopen(fd, "wb") as out:
+                while chunk := src.read(MB):
+                    written += len(chunk)
+                    if written > ARCHIVE_FILE_MAX:        # the spooled file grew after it was measured
+                        raise ApplyRefused(400, file_size_reason(name, written))
+                    solid = solid or bool(chunk.strip())
+                    out.write(chunk)
+        except OSError:
+            raise ApplyRefused(500, WRITE_FAILED) from None
+        if not solid:
+            raise ApplyRefused(400, EMPTY_FILE.format(name=_q(name)))
+        asset = Asset(version_id=version_id, filename=name, file_size=written,
+                      mime_type=get_mime_type(name.rsplit(".", 1)[1]), uploaded_by=user_id)
+        db.add(asset)
+        db.flush()                                       # the row lock keeps other inserts out until the commit
+        try:
+            os.replace(tmp, os.path.join(folder, name))
+        except OSError:
+            raise ApplyRefused(500, WRITE_FAILED) from None
+        tmp = None
+    finally:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+    asset_id = asset.id
+    db.commit()
+    db.expire_all()
+    if db.get(CourseVersion, version_id) is None:        # deleted right after the commit
+        raise ApplyRefused(404, "Version not found")
+    fresh = db.get(Asset, asset_id)
+    if fresh is None:
+        raise ApplyRefused(404, "Asset not found")
+    return fresh
 
 
 def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:

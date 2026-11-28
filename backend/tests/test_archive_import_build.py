@@ -1,4 +1,5 @@
 """Part 2 Task 2: building an uploaded course archive into a draft."""
+import copy
 import io
 import json
 import os
@@ -10,6 +11,7 @@ from mathion.archive.export import build_document
 from mathion.config import settings
 from mathion.models import (AnswerOption, Asset, AssetReference, Block, Course, CourseVersion, Item, Question,
                             Sequence)
+from tests.conftest import set_site
 from tests.test_version_clone import _build_full_source
 
 NEWER = "This archive was made by a newer Mathion. Update this server first."
@@ -251,13 +253,55 @@ def test_a_failed_build_leaves_the_draft_empty_and_unfinished(admin_client, db, 
     assert admin_client.get(f"/api/versions/{vid}/olx-import/status").json() == {"state": "empty"}
 
 
-def test_an_unfinished_label_is_refused_at_build(admin_client, db):
+def test_a_prefixed_label_with_blocks_builds(admin_client, db):
     _, doc, blobs = _archive(admin_client, db)
     target = _course(admin_client)
     doc["version"]["label"] = "Archive (unfinished): Old"
     vid, r = _import(admin_client, target, doc, blobs)
-    assert r.status_code == 409 and r.json()["detail"].startswith("The import is blocked: The label “Archive (unfinished): Old”")
-    assert db.query(Block).filter(Block.version_id == vid).count() == 0
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(CourseVersion, vid).label == "Archive (unfinished): Old"
+    assert db.query(Block).filter(Block.version_id == vid).count() == 1
+    assert admin_client.get(f"/api/versions/{vid}/olx-import/status").json() == {"state": "built"}
+
+
+def test_old_content_builds_as_it_is(admin_client, db):
+    """What Check notes, Build writes unchanged."""
+    _, doc, blobs = _archive(admin_client, db)
+    first = doc["blocks"][0]
+    blocks = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
+    blocks[0]["sequences"] = [dict(copy.deepcopy(first["sequences"][0]), slug=f"s{i}") for i in range(9)]
+    blocks[1]["info"] = "![x](data:image/png;base64,AAAA)"
+    doc["blocks"] = blocks
+    quiz = next(i for i in blocks[0]["sequences"][0]["items"] if i["type"] == "quiz")
+    single = next(q for q in quiz["questions"] if q["type"] == "single_choice")
+    for o in single["options"][:2]:
+        o["is_correct"] = True
+    target = _course(admin_client)
+    vid, r = _import(admin_client, target, doc, blobs)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    rows = db.query(Block).filter(Block.version_id == vid).order_by(Block.order).all()
+    assert len(rows) == 9 and db.query(Sequence).filter(Sequence.block_id == rows[0].id).count() == 9
+    assert rows[1].info == "![x](data:image/png;base64,AAAA)" and "data:" not in rows[1].info_html
+    q = (db.query(Question).join(Item).join(Sequence).filter(Sequence.block_id == rows[0].id, Sequence.order == 1,
+                                                             Question.type == "single_choice").first())
+    options = db.query(AnswerOption).filter(AnswerOption.question_id == q.id).order_by(AnswerOption.order)
+    marks = [o.is_correct for o in options]
+    assert marks[:2] == [True, True]
+    assert admin_client.get(f"/api/versions/{vid}/olx-import/status").json() == {"state": "built"}
+
+
+def test_build_ignores_site_limits(admin_client, db):
+    """Files uploaded under the limits, then limits lowered: the build still goes ahead."""
+    _, doc, blobs = _archive(admin_client, db, {"big.csv": b"1," * (1024 * 1024)})
+    target = _course(admin_client)
+    vid = _draft(admin_client, target, "Archive (unfinished): " + doc["version"]["label"], attempts=1)
+    _upload(admin_client, vid, blobs)
+    set_site(db, max_file_mb=1, max_total_mb=1)
+    r = _build(admin_client, vid, _body(doc, blobs))
+    assert r.status_code == 200, r.text
+    assert db.query(Block).filter(Block.version_id == vid).count() == 1
 
 
 def test_build_holds_the_draft_lock_while_it_checks(admin_client, db, monkeypatch):

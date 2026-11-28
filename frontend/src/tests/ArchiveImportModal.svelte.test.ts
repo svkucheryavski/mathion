@@ -28,15 +28,13 @@ import { settle } from './support/settle';
 type Reply = { status: number; body?: unknown } | 'network';
 type Queued = Reply | (() => Promise<Response>);
 
-const MB = 1024 * 1024;
-const CONFIG = { send_pin_enabled: true, longest_sign_in_days: 30, max_file_mb: 20, max_total_mb: 200, branding: {} };
-const CONFIG_URL = 'GET /api/auth/config';
 const CHECK_URL = 'POST /api/courses/3/archive-import/check';
 const DRAFT_URL = 'POST /api/courses/3/versions';
-const UP = 'POST /api/versions/9/assets';
+const UP = 'POST /api/versions/9/archive-import/files';
 const LIST = 'GET /api/versions/9/assets';
 const BUILD = 'POST /api/versions/9/archive-import/build';
 const discardUrl = (id: number) => `POST /api/versions/${id}/olx-import/discard`;
+const statusUrl = (id: number) => `GET /api/versions/${id}/olx-import/status`;
 const TRUST = "Import archives only from people you trust: interactive apps in them run in your students' browsers.";
 
 let routes: Record<string, Queued[]>;
@@ -96,7 +94,6 @@ type Props = {
 };
 let props: Props;
 async function render(over: Partial<Props> = {}) {
-  routes[CONFIG_URL] = [{ status: 200, body: CONFIG }, { status: 200, body: CONFIG }];
   target = document.createElement('div');
   document.body.appendChild(target);
   props = { courseId: 3, courseSlug: 'c', versions: [], onClose: vi.fn(), onBusyChange: vi.fn(), registerAsk: vi.fn(), ...over };
@@ -117,7 +114,7 @@ function readResult(): ArchiveRead {
 }
 const SUMMARY = { blocks: 2, sequences: 3, items: 9, videos: 1, pages: 4, apps: 1, quizzes: 3, files: 2, bytes: 6 };
 function checkResponse(over: Partial<ArchiveCheck> = {}): ArchiveCheck {
-  return { blocking: false, reasons: [], summary: SUMMARY, course_name: 'Calculus', label: 'L', made_by: 'cli-v0.9.1', max_quiz_attempts: 4, ...over };
+  return { blocking: false, reasons: [], notes: [], summary: SUMMARY, course_name: 'Calculus', label: 'L', made_by: 'cli-v0.9.1', max_quiz_attempts: 4, ...over };
 }
 
 const asset = (filename: string, size = 3) => ({
@@ -146,11 +143,29 @@ describe('ArchiveImportModal', () => {
     expect(act('check')!.disabled).toBe(true);
   });
 
-  it('reads the limits again when Check is pressed', async () => {
+  it('never reads the site limits: the check notes them', async () => {
     await render();
-    routes[CONFIG_URL] = [{ status: 200, body: { ...CONFIG, max_file_mb: 5 } }];
+    expect(document.activeElement).toBe(panel().querySelector('input[data-role="archive"]'));
     await pickAndCheck();
-    expect(vi.mocked(readArchive).mock.calls[0][1]).toEqual({ maxFileBytes: 5 * MB, maxTotalBytes: 200 * MB });
+    expect(vi.mocked(readArchive).mock.calls[0]).toHaveLength(1);
+    expect(calls.map((c) => c.key)).toEqual([CHECK_URL]);
+  });
+
+  it('lists notes under the summary and keeps Import enabled', async () => {
+    await render();
+    await pickAndCheck(checkResponse({ notes: ["1 file is over this site's limit of 20 MB per file; it will be imported anyway.",
+      'Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only once fewer than 8 remain'] }));
+    expect([...panel().querySelectorAll('.arc-notes li')].map((l) => l.textContent)).toEqual([
+      "1 file is over this site's limit of 20 MB per file; it will be imported anyway.",
+      'Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only once fewer than 8 remain']);
+    expect(panel().querySelector('.arc-notes')!.getAttribute('role')).toBeNull();   // information, not an alert
+    expect(act('import')!.disabled).toBe(false);
+  });
+
+  it('shows no notes list when there are none', async () => {
+    await render();
+    await pickAndCheck();
+    expect(panel().querySelector('.arc-notes')).toBeNull();
   });
 
   it('a good check shows the summary and where the archive came from, and enables Import', async () => {
@@ -196,20 +211,6 @@ describe('ArchiveImportModal', () => {
     await render();
     await pickAndCheck(checkResponse({ made_by: 'unknown' }));
     expect(text('.arc-from')).toBe('From “Calculus”, label “L”.');
-  });
-
-  it('a failed limits read at Check is shown under the field', async () => {
-    await render();
-    routes[CONFIG_URL] = [{ status: 500, body: {} }];
-    vi.mocked(readArchive).mockResolvedValue(readResult());
-    const input = panel().querySelector<HTMLInputElement>('input[data-role="archive"]')!;
-    Object.defineProperty(input, 'files', { value: [new File(['x'], 'c.tar.gz')], configurable: true });
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await settle();
-    act('check')!.click();
-    await settle();
-    expect(text('.arc-error')).toBe("Could not read the site's file limits. Try again.");
-    expect(readArchive).not.toHaveBeenCalled();
   });
 
   it('a build still running offers Check again, which ends on Done', async () => {
@@ -306,6 +307,7 @@ describe('ArchiveImportModal', () => {
   });
 
   it('lists only unfinished archive drafts', async () => {
+    routes[statusUrl(4)] = [{ status: 200, body: { state: 'empty' } }];
     await render({
       versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' }), mkVersion({ id: 5, label: 'Open edX (unfinished): B' }),
         mkVersion({ id: 6, label: 'Archive (unfinished): P', state: 'published' }), mkVersion({ id: 7, label: 'Plain' })],
@@ -315,6 +317,29 @@ describe('ArchiveImportModal', () => {
     panel().querySelector<HTMLButtonElement>('[aria-label="Delete Archive (unfinished): A"]')!.click();
     await settle();
     expect(text('.arc-drafts-note')).toBe('“Archive (unfinished): A” was deleted.');
+  });
+
+  it('lists a draft only once its status has answered', async () => {
+    const status = deferred();
+    routes[statusUrl(4)] = [status.item];
+    await render({ versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' })] });
+    expect(panel().querySelector('.arc-drafts')).toBeNull();   // a built one would flash Delete, then vanish
+    status.release({ status: 200, body: { state: 'running' } });
+    await settle();
+    expect([...panel().querySelectorAll('.arc-draft-label')].map((e) => e.textContent)).toEqual(['Archive (unfinished): A']);
+  });
+
+  it('does not list a built draft that kept the archive prefix', async () => {
+    routes[statusUrl(4)] = [{ status: 200, body: { state: 'empty' } }];
+    routes[statusUrl(8)] = [{ status: 200, body: { state: 'built' } }];
+    routes[statusUrl(10)] = [{ status: 500, body: {} }];
+    await render({
+      versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' }), mkVersion({ id: 8, label: 'Archive (unfinished): Old' }),
+        mkVersion({ id: 10, label: 'Archive (unfinished): Unknown' })],
+    });
+    // a failed status call keeps the draft listed: discard refuses a built draft anyway
+    expect([...panel().querySelectorAll('.arc-draft-label')].map((e) => e.textContent))
+      .toEqual(['Archive (unfinished): A', 'Archive (unfinished): Unknown']);
   });
 
   it('asks before leaving while the import runs', async () => {

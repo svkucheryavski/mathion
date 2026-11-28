@@ -1,6 +1,6 @@
 // The import's network steps: check, draft, uploads with retries, build, status and discard.
 import { api, ApiError, failureText, REQUEST_ERROR_MESSAGE, SERVER_ERROR_MESSAGE } from '../api';
-import { listAssets, uploadAsset } from '../assets';
+import { listAssets, uploadAsset, type AssetResponse } from '../assets';
 import { scanAppSource } from '../appSourceScan';
 import type { Version } from '../types';
 import { blobKey, type BuildBody, type CheckBody, type CheckResponse, type PlannedUpload, type ReportLine } from './types';
@@ -45,6 +45,9 @@ const sentence = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
 // "Press Retry" follows, so a closing "Try again." would say it twice.
 const withoutTryAgain = (s: string): string => s.replace(/\s*Try again\.$/, '') || s;
 
+// The name as the server quotes it: backend/mathion/archive/importing.py _q, MAX_ECHO 100 code points.
+const echoed = (name: string): string => ([...name].length <= 100 ? name : `${[...name].slice(0, 99).join('')}…`);
+
 const REFUSAL_REASON: Record<number, string> = {
   400: 'the server refused it', 413: 'the file is too large for the server',
   415: 'the file type is not accepted', 422: 'the file was not accepted',
@@ -66,14 +69,16 @@ async function present(versionId: number, upload: PlannedUpload): Promise<'yes' 
   }
 }
 
+export type Send = (versionId: number, file: File) => Promise<AssetResponse>;
+
 async function uploadOne(versionId: number, upload: PlannedUpload, blob: Blob, linked: Set<string>, progress: UploadProgress,
-                         wait: (ms: number) => Promise<void>, beforeAttempt: () => void): Promise<UploadResult | 'refused' | 'done'> {
+                         wait: (ms: number) => Promise<void>, beforeAttempt: () => void, send: Send): Promise<UploadResult | 'refused' | 'done'> {
   const file = new File([blob], upload.target);
   for (let attempt = 1; ; attempt++) {
     beforeAttempt(); // may throw to stop; outside the catch so it is never retried
     let stored: string;
     try {
-      stored = (await uploadAsset(versionId, file)).filename;
+      stored = (await send(versionId, file)).filename;
     } catch (e) {
       const status = statusOf(e);
       if (status === 0 || status >= 500 || status === 429) {
@@ -85,7 +90,7 @@ async function uploadOne(versionId: number, upload: PlannedUpload, blob: Blob, l
         return { kind: 'retry', message: `The file “${upload.target}” could not be uploaded after ${ATTEMPTS} tries: ${sentence(withoutTryAgain(detailOf(e)))} Press Retry to go on.` };
       }
       const unchecked: UploadResult = { kind: 'retry', message: `Could not check whether “${upload.target}” is already in the draft. Press Retry.` };
-      if (status === 409) {
+      if (status === 409 && detailOf(e).endsWith(' already exists in this version')) { // other 409s refuse the draft
         const found = await present(versionId, upload);
         if (found === 'yes') return 'done';
         return found === 'unknown' ? unchecked
@@ -101,7 +106,10 @@ async function uploadOne(versionId: number, upload: PlannedUpload, blob: Blob, l
           text: `The file “${upload.source}” was refused by the server (${refusalReason(e, status)}), so it was not uploaded; upload it by hand if a page needs it` });
         return 'refused';
       }
-      return { kind: 'failed', message: `The file “${upload.target}” could not be uploaded: ${detailOf(e)}` };
+      const own = detailOf(e);
+      const why = status === 413 && own === REQUEST_ERROR_MESSAGE ? `${REFUSAL_REASON[413]}.` : own; // a proxy's 413 has no sentence
+      if (why.startsWith(`The file “${echoed(upload.target)}”`)) return { kind: 'failed', message: why }; // names the file already
+      return { kind: 'failed', message: `The file “${upload.target}” could not be uploaded: ${why}` };
     }
     if (stored !== upload.target) {
       return { kind: 'failed', message: `The file “${upload.target}” was stored as “${stored}”, so links to it would break.` };
@@ -113,7 +121,8 @@ async function uploadOne(versionId: number, upload: PlannedUpload, blob: Blob, l
 /** Upload the planned files in order, skipping targets already in progress.outcome. */
 export async function uploadAll(versionId: number, plan: PlannedUpload[], blobs: Map<string, Blob>,
                                 linked: Set<string>, progress: UploadProgress, onProgress: (done: number, total: number) => void,
-                                wait: (ms: number) => Promise<void> = sleep, beforeAttempt: () => void = () => {}): Promise<UploadResult> {
+                                wait: (ms: number) => Promise<void> = sleep, beforeAttempt: () => void = () => {},
+                                send: Send = uploadAsset): Promise<UploadResult> {
   const total = plan.length;
   const count = () => plan.filter((u) => progress.outcome.has(u.target)).length;
   onProgress(count(), total);
@@ -132,7 +141,7 @@ export async function uploadAll(versionId: number, plan: PlannedUpload[], blobs:
         addOnce(progress, { level: 'note', where: '', text: `${upload.target}: ${warning}` });
       }
     }
-    const result = await uploadOne(versionId, upload, blob, linked, progress, wait, beforeAttempt);
+    const result = await uploadOne(versionId, upload, blob, linked, progress, wait, beforeAttempt, send);
     if (typeof result !== 'string') return result;
     progress.outcome.set(upload.target, result);
     onProgress(count(), total);
@@ -180,6 +189,15 @@ export async function buildStatus(versionId: number): Promise<BuildOutcome> {
     if (statusOf(e) === 404) return { kind: 'failed', message: GONE, canDiscard: false };
     if (statusOf(e) === 403) return { kind: 'failed', message: detailOf(e), canDiscard: false }; // discard would be refused too
     return { kind: 'running' }; // never offer Delete on a guess
+  }
+}
+
+/** True only when the status says built; anything else keeps the draft listed, since discard refuses a built one. */
+export async function draftIsBuilt(versionId: number): Promise<boolean> {
+  try {
+    return (await api.get<{ state?: unknown }>(`/api/versions/${versionId}/olx-import/status`)).state === 'built';
+  } catch {
+    return false;
   }
 }
 

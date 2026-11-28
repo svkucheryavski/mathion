@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ARCHIVE_UNFINISHED, buildArchiveImport, checkArchiveImport, plannedUploads, unfinishedLabel, uploadArchive,
 } from '../lib/archive/importRun';
-import { type UploadProgress } from '../lib/olx/run';
+import { draftIsBuilt, type UploadProgress } from '../lib/olx/run';
 import { blobKey } from '../lib/olx/types';
 
 type Reply = { status: number; body?: unknown } | 'network';
@@ -31,6 +31,9 @@ afterEach(() => {
 const BODY = { document: { format: 1 }, files: [{ name: 'a.png', size: 4 }] };
 const BUILD = 'POST /api/versions/7/archive-import/build';
 const STATUS = 'GET /api/versions/7/olx-import/status';
+const FILES = 'POST /api/versions/7/archive-import/files';
+const asset = (filename: string) => ({ id: 1, version_id: 7, filename, file_size: 4, mime_type: 'image/png',
+                                       uploaded_at: '2026-11-28T00:00:00Z', uploaded_by: 1, is_referenced: false });
 
 describe('archive import run', () => {
   it('unfinishedLabel fits 200 code points and never splits a surrogate pair', () => {
@@ -44,10 +47,16 @@ describe('archive import run', () => {
   });
 
   it('checkArchiveImport posts the body to the course check', async () => {
-    const answer = { blocking: false, reasons: [], summary: {}, course_name: 'C', label: 'L', made_by: 'x', max_quiz_attempts: 3 };
+    const answer = { blocking: false, reasons: [], notes: ['n'], summary: {}, course_name: 'C', label: 'L', made_by: 'x', max_quiz_attempts: 3 };
     routes['POST /api/courses/3/archive-import/check'] = [{ status: 200, body: answer }];
     expect(await checkArchiveImport(3, BODY)).toEqual(answer);
     expect(calls[0].body).toEqual(BODY);
+  });
+
+  it('checkArchiveImport reads a missing notes list as none', async () => {
+    const { notes: _, ...older } = { blocking: false, reasons: [], notes: [], summary: {}, course_name: 'C', label: 'L', made_by: 'x', max_quiz_attempts: 3 };
+    routes['POST /api/courses/3/archive-import/check'] = [{ status: 200, body: older }];
+    expect((await checkArchiveImport(3, BODY)).notes).toEqual([]);
   });
 
   it('plannedUploads names every file as itself', () => {
@@ -74,11 +83,71 @@ describe('archive import run', () => {
   });
 
   it('a refused archive file fails the upload instead of being skipped', async () => {
-    routes['POST /api/versions/7/assets'] = [{ status: 415, body: { detail: 'File type not allowed' } }];
+    routes[FILES] = [{ status: 400, body: { detail: 'The file “a.png” is empty.' } }];
     const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
     const blobs = new Map([[blobKey('static', 'a.png'), new Blob(['PNG!'])]]);
     const res = await uploadArchive(7, [{ name: 'a.png', size: 4 }], blobs, progress, () => {});
-    expect(res.kind).toBe('failed');
+    expect(res).toEqual({ kind: 'failed', message: 'The file “a.png” is empty.' });   // the sentence names the file once
     expect(progress.outcome.size).toBe(0);
+  });
+
+  it('a long name the server shortens is still named once', async () => {
+    const long = `${'a'.repeat(116)}.png`;
+    const shown = `${'a'.repeat(99)}…`;
+    routes[FILES] = [{ status: 400, body: { detail: `The file “${shown}” is empty.` } }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', long), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: long, size: 4 }], blobs, progress, () => {}))
+      .toEqual({ kind: 'failed', message: `The file “${shown}” is empty.` });
+  });
+
+  it('uploads archive files through the archive route', async () => {
+    routes[FILES] = [{ status: 201, body: asset('a-.png') }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', 'a-.png'), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: 'a-.png', size: 4 }], blobs, progress, () => {})).toEqual({ kind: 'done' });
+    expect(calls.map((c) => c.key)).toEqual([FILES]);
+    expect(progress.outcome.get('a-.png')).toBe('done');
+  });
+
+  it('a name already in the draft counts as done when the listing shows the same size', async () => {
+    routes[FILES] = [{ status: 409, body: { detail: "Asset 'a.png' already exists in this version" } }];
+    routes['GET /api/versions/7/assets'] = [{ status: 200, body: [asset('a.png')] }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', 'a.png'), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: 'a.png', size: 4 }], blobs, progress, () => {})).toEqual({ kind: 'done' });
+  });
+
+  it('a draft refusal says what it is, not that another file has the name', async () => {
+    routes[FILES] = [{ status: 409, body: { detail: 'This draft already has content; import into a new draft' } }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', 'a.png'), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: 'a.png', size: 4 }], blobs, progress, () => {})).toEqual({
+      kind: 'failed', message: 'The file “a.png” could not be uploaded: This draft already has content; import into a new draft' });
+    expect(calls.map((c) => c.key)).toEqual([FILES]);
+  });
+
+  it('a draft deleted meanwhile fails the upload with the server sentence', async () => {
+    routes[FILES] = [{ status: 404, body: { detail: 'Version not found' } }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', 'a.png'), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: 'a.png', size: 4 }], blobs, progress, () => {})).toEqual({
+      kind: 'failed', message: 'The file “a.png” could not be uploaded: Version not found' });
+  });
+
+  it('a proxy 413 without a sentence says the file is too large for the server', async () => {
+    routes[FILES] = [{ status: 413 }];
+    const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
+    const blobs = new Map([[blobKey('static', 'a.png'), new Blob(['PNG!'])]]);
+    expect(await uploadArchive(7, [{ name: 'a.png', size: 4 }], blobs, progress, () => {})).toEqual({
+      kind: 'failed', message: 'The file “a.png” could not be uploaded: the file is too large for the server.' });
+  });
+
+  it('draftIsBuilt is true only when the status says built', async () => {
+    routes[STATUS] = [{ status: 200, body: { state: 'built' } }, { status: 200, body: { state: 'empty' } },
+                      { status: 200, body: { state: 'running' } }, { status: 500 }, 'network'];
+    const answers = [];
+    for (let i = 0; i < 5; i++) answers.push(await draftIsBuilt(7));
+    expect(answers).toEqual([true, false, false, false, false]);
   });
 });

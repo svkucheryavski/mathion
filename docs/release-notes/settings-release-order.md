@@ -90,5 +90,9 @@ nothing to do.
   than the largest file you'll allow, then raise the limit in the panel. Raise
   its timeouts too (reproxy `--timeout.resp-header=30s --timeout.write=15m`,
   as in `docs/self-hosting.md`), or a slow email test and a large upload are cut off.
+- A course archive upload keeps each file whatever this site's limit is, and a
+  file in an archive can be up to 55 MB. So that every archive Download makes
+  uploads again, let your own proxy allow request bodies of at least 56 MB
+  (the bundled proxy allows 60 MB).
 
 The release itself is the maintainer's step; nothing here is automated.

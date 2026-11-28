@@ -33,13 +33,14 @@ export async function uploadAsset(
   versionId: number,
   file: File,
   signal?: AbortSignal,
+  path = 'assets', // the archive import posts to 'archive-import/files'
 ): Promise<AssetResponse> {
   const formData = new FormData();
   formData.append('file', file);
 
   let res: Response;
   try {
-    res = await fetch(`/api/versions/${versionId}/assets`, {
+    res = await fetch(`/api/versions/${versionId}/${path}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'X-Requested-With': 'mathion' },
