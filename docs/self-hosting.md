@@ -312,6 +312,9 @@ Alternative — **Caddy** (no low default body limit; auto-manages 80/443 + ACME
 A **containerized** proxy cannot reach the loopback-only `127.0.0.1:8000` publish —
 join the compose network and target `http://app:8000`, or use host networking.
 
+Don't make your proxy send `X-Frame-Options: DENY` or `frame-ancestors 'none'`: the editor
+downloads course archives through a hidden frame of the same site. `SAMEORIGIN` is fine.
+
 ## Operations
 
 - **Rate limits:** PIN requests and wrong PIN tries are limited per email per hour;

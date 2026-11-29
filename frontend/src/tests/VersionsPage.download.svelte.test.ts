@@ -77,7 +77,7 @@ describe('VersionsPage — Download', () => {
     download(7)!.click();
     await settle();
     expect(checkMock).toHaveBeenCalledWith(7);
-    expect(startMock).toHaveBeenCalledWith('/api/versions/7/archive');
+    expect(startMock).toHaveBeenCalledWith('/api/versions/7/archive', expect.any(Function));
     expect(toasts.list).toEqual([]);
   });
 
@@ -128,7 +128,7 @@ describe('VersionsPage — Download', () => {
     download(8)!.click();
     await settle();
     expect(checkMock.mock.calls.map((c) => c[0])).toEqual([7, 8]);
-    expect(startMock).toHaveBeenCalledWith('/api/versions/8/archive');
+    expect(startMock).toHaveBeenCalledWith('/api/versions/8/archive', expect.any(Function));
   });
 
   it('a failure that is not the server\'s says "Could not download this version"', async () => {
@@ -138,6 +138,20 @@ describe('VersionsPage — Download', () => {
     await settle();
     expect(startMock).not.toHaveBeenCalled();
     expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([['Could not download this version', 'error']]);
+  });
+
+  it('a refusal the browser gets after the check shows a toast and lets the next click try again', async () => {
+    checkMock.mockResolvedValue(undefined);
+    await render();
+    download(7)!.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    await settle();
+    const onRefused = startMock.mock.calls[0][1];
+    onRefused('A file of this version is missing.');
+    await settle();
+    expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([['A file of this version is missing.', 'error']]);
+    download(7)!.dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+    await settle();
+    expect(checkMock).toHaveBeenCalledTimes(2);
   });
 
   it('a quick second click after a refusal tries again', async () => {

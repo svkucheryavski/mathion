@@ -10,7 +10,7 @@
   import EmptyState from '../../components/ui/EmptyState.svelte';
   import VersionBadges from '../../components/editor/VersionBadges.svelte';
   import { deleteVersionReason, duplicateVersionReason } from '../../lib/editorReasons';
-  import { archiveUrl, checkArchive, startDownload } from '../../lib/versionArchive';
+  import { DOWNLOAD_FAILED, archiveUrl, checkArchive, startDownload } from '../../lib/versionArchive';
   import { pushToast } from '../../stores/toasts.svelte';
   import AskSlot from '../../components/ui/AskSlot.svelte';
   import DirtyGuard from '../../components/editor/DirtyGuard.svelte';
@@ -321,10 +321,10 @@
     try {
       await checkArchive(v.id);
       started.add(v.id);
-      startDownload(archiveUrl(v.id));
+      startDownload(archiveUrl(v.id), (msg) => { started.delete(v.id); pushToast(msg, 'error'); });
     } catch (e) {
       started.delete(v.id);
-      pushToast(failureText(e, 'Could not download this version'), 'error');
+      pushToast(failureText(e, DOWNLOAD_FAILED), 'error');
     } finally {
       checking.delete(v.id);
     }
