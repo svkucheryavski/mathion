@@ -89,6 +89,20 @@ func TestPruneSameSecondOrder(t *testing.T) {
 	}
 }
 
+func TestPruneVersionEndingInANumber(t *testing.T) {
+	dir := t.TempDir()
+	older := "mathion-backup-20271201T000000Z-beta-10.tar.gz"
+	newer := "mathion-backup-20271201T000000Z-beta-10-2.tar.gz"
+	mkBackup(t, dir, older, t0.Add(time.Second)) // mtimes swapped, as after a copy
+	mkBackup(t, dir, newer, t0)
+	if _, _, _, err := PruneBackups(context.Background(), dir, 1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{newer}; !reflect.DeepEqual(names(t, dir), want) {
+		t.Fatalf("left=%v want %v", names(t, dir), want)
+	}
+}
+
 func TestPruneLeavesOtherFiles(t *testing.T) {
 	dir := t.TempDir()
 	for d := 1; d <= 4; d++ {

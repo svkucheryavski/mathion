@@ -23,6 +23,7 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
   `removed 1 old backup, kept the newest 3:` followed by one `  removed <file name>` line per file. Nothing extra prints when nothing was removed. If a deletion fails: `could not remove <name>: <reason>`.
 - The count 3 is fixed; there's no flag or setting (builder's call: add one only when someone needs it).
 - *Rev 5 (whole-branch review):* the update says before it starts that only the newest 3 are kept (owner's call). A same-second pair is ordered by its `-2`/`-3` counter before file times, in pruning and `restore --latest`. When newer-dated backups push this update's own backup below the newest 3, the summary says `kept the newest 3 and this update's backup`.
+- *Rev 6 (Codex, whole branch):* a trailing `-<number>` counts as the collision counter only when another backup shares the name without it, so a version tag ending in a number (`beta-10`) is not read as a counter.
 - Docs: `docs/self-hosting.md`, the "Disk" paragraph and the command table, says update keeps the newest 3 and that `sudo mathion backup --out <path>` keeps a copy outside the folder that is never removed. A release note goes in `docs/release-notes/`.
 
 ## 2. Safari no longer saves a refused download (`archive-download-409-saved-as-file`)

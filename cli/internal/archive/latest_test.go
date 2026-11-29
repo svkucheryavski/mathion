@@ -57,3 +57,29 @@ func TestSelectLatestSameSecondUsesTheCounter(t *testing.T) {
 		t.Fatalf("got %s", filepath.Base(got))
 	}
 }
+
+func TestSelectLatestVersionEndingInANumber(t *testing.T) {
+	base := time.Date(2026, 8, 6, 14, 15, 30, 0, time.UTC)
+	for _, tc := range []struct {
+		files []string // oldest first; mtimes run the other way, as after a copy
+		want  string
+	}{
+		{[]string{"mathion-backup-20260806T141530Z-beta-10.tar.gz", "mathion-backup-20260806T141530Z-beta-10-2.tar.gz"}, "mathion-backup-20260806T141530Z-beta-10-2.tar.gz"},
+		{[]string{"mathion-backup-20260806T141530Z-beta-10-2.tar.gz", "mathion-backup-20260806T141530Z-beta-10-3.tar.gz"}, "mathion-backup-20260806T141530Z-beta-10-3.tar.gz"},
+	} {
+		dir := t.TempDir()
+		for i, name := range tc.files {
+			p := filepath.Join(dir, name)
+			os.WriteFile(p, []byte("x"), 0o600)
+			mt := base.Add(-time.Duration(i) * time.Second)
+			os.Chtimes(p, mt, mt)
+		}
+		got, err := archive.SelectLatest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(got) != tc.want {
+			t.Fatalf("files %v: got %s, want %s", tc.files, filepath.Base(got), tc.want)
+		}
+	}
+}
