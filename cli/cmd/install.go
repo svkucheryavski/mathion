@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -96,9 +97,11 @@ func (a *App) runInstall(ctx context.Context, o installOpts) error {
 			return fmt.Errorf(".env is incomplete or inconsistent (%w); repair it or run `mathion uninstall --purge`", err)
 		}
 		warnDivergentFlags(a, o, st) // domain/email/version are ignored on resume
+		fmt.Fprintln(a.Out, "\n  Starting Mathion … (this can take a few minutes)")
 		if err := a.resume(ctx, st); err != nil {
 			return fmt.Errorf("finishing the setup failed (%w). Fix the problem shown above, then run sudo mathion install again", err)
 		}
+		fmt.Fprintln(a.Out, "  Starting Mathion … ok")
 		return a.rerunHTTPS(ctx, st.AdminEmail, o)
 	}
 
@@ -227,7 +230,7 @@ func (a *App) resume(ctx context.Context, st config.State) error {
 		present = true // fail closed
 	}
 	if !present {
-		if err := a.compose(ctx, "pull"); err != nil {
+		if err := a.composeQuiet(ctx, "pull"); err != nil {
 			return err
 		}
 	}
@@ -237,20 +240,24 @@ func (a *App) resume(ctx context.Context, st config.State) error {
 	// absent. Bounded best-effort targeted pull first; the up stays authoritative.
 	if a.tlsEnabled {
 		pctx, pcancel := context.WithTimeout(ctx, tlsProxyPullTimeout)
-		if err := a.compose(pctx, "pull", "--policy", "missing", "proxy", "proxy-init"); err != nil {
-			fmt.Fprintf(a.Err, "note: could not pre-pull the bundled proxy images (%v); continuing with cached images\n", err)
+		if err := a.Runner.Stream(pctx, io.Discard, a.composeArgs("pull", "--policy", "missing", "proxy", "proxy-init")...); err != nil {
+			reason := lastErrLine(err)
+			if pctx.Err() != nil {
+				reason = "it took too long"
+			}
+			fmt.Fprintf(a.Err, "note: could not pre-pull the bundled proxy images (%s); continuing with cached images\n", reason)
 		}
 		pcancel()
 	}
-	if err := a.compose(ctx, "up", "-d", "--wait", "--pull", "never"); err != nil {
+	if err := a.composeQuiet(ctx, "up", "-d", "--wait", "--pull", "never"); err != nil {
 		return err
 	}
 	// Always run the idempotent migrate: a crash between `up` and migrate leaves the
 	// schema un-upgraded, and `alembic upgrade head` is a no-op when already current.
-	if err := a.compose(ctx, "exec", "-T", "app", "alembic", "upgrade", "head"); err != nil {
+	if err := a.composeNotes(ctx, "exec", "-T", "app", "alembic", "upgrade", "head"); err != nil {
 		return err
 	}
-	if err := a.compose(ctx, "exec", "-T", "app", "python", "-m", "mathion.superuser", "create-superuser", "--", st.AdminEmail); err != nil {
+	if err := a.composeQuiet(ctx, "exec", "-T", "app", "python", "-m", "mathion.superuser", "create-superuser", "--", st.AdminEmail); err != nil {
 		return err
 	}
 	return config.WriteState(a.CfgDir, config.State{Schema: 2, AdminEmail: st.AdminEmail, Complete: true})
@@ -303,17 +310,22 @@ func (a *App) runInstallFresh(ctx context.Context, o installOpts) error {
 	}
 
 	// 5-7. Pull, up, migrate, create superuser.
-	fmt.Fprintln(a.Out, "\n  Starting Mathion …")
+	fmt.Fprintln(a.Out, "\n  Starting Mathion … (this can take a few minutes)")
 	for _, s := range []struct {
 		doing string
 		args  []string
+		notes bool // migrations print notices the admin must see
 	}{
-		{"downloading Mathion", []string{"pull"}},
-		{"starting its containers", []string{"up", "-d", "--wait"}},
-		{"preparing the database", []string{"exec", "-T", "app", "alembic", "upgrade", "head"}},
-		{"creating your account", []string{"exec", "-T", "app", "python", "-m", "mathion.superuser", "create-superuser", "--", email}},
+		{"downloading Mathion", []string{"pull"}, false},
+		{"starting its containers", []string{"up", "-d", "--wait"}, false},
+		{"preparing the database", []string{"exec", "-T", "app", "alembic", "upgrade", "head"}, true},
+		{"creating your account", []string{"exec", "-T", "app", "python", "-m", "mathion.superuser", "create-superuser", "--", email}, false},
 	} {
-		if err := a.compose(ctx, s.args...); err != nil {
+		step := a.composeQuiet
+		if s.notes {
+			step = a.composeNotes
+		}
+		if err := step(ctx, s.args...); err != nil {
 			return fmt.Errorf("starting Mathion failed while %s (%w). Fix the problem shown above, then run sudo mathion install again; it continues where it stopped", s.doing, err)
 		}
 	}

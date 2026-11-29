@@ -265,7 +265,7 @@ This stands up a bundled, network-segmented reproxy (it shares no network with t
 database), obtains and auto-renews the certificate, and serves the app over HTTPS.
 Check state any time with `mathion tls status`; stop it with `mathion tls disable`.
 
-**Requirements:** DNS for the domain must point at this host, and the firewall must
+**Requirements:** DNS for the domain must point at this server, and the firewall must
 allow inbound TCP 80 (ACME HTTP-01 challenge + redirect) and 443 (HTTPS).
 
 **Production is HTTPS-only.** `mathion tls disable` stops the bundled proxy but does

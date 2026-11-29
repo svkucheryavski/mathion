@@ -54,6 +54,7 @@ func newHTTPSWorld(t *testing.T, answers string, interactive bool) *httpsWorld {
 			return "", nil
 		},
 	}
+	mirrorRun(fr)
 	w.app = &App{CfgDir: dir, Project: "mathion_prod", Runner: fr, Out: w.out, Err: w.out,
 		Prompt: prompt.New(strings.NewReader(answers), w.out, interactive)}
 	t.Cleanup(swapBindable(func(addr string) error {

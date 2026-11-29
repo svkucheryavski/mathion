@@ -334,6 +334,7 @@ func TestResumeSuperuserFailLeavesIncomplete(t *testing.T) {
 		}
 		return nil
 	}}
+	mirrorRun(f)
 	app := &App{CfgDir: dir, Project: "mathion_prod", Runner: f, Out: os.Stdout, Err: os.Stderr}
 	err := app.runInstall(context.Background(), installOpts{Domain: "ignored", AdminEmail: "ignored@x.edu", Version: "v9"})
 	if !errors.Is(err, errSuperuserBoom) {

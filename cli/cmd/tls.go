@@ -204,19 +204,19 @@ func (a *App) tlsEnable(ctx context.Context, o tlsEnableOpts) error {
 	}
 	// 6. DNS preflight (warn, non-blocking; dnsLookup is a seam for hermetic tests).
 	if _, err := dnsLookup(o.Domain); err != nil {
-		fmt.Fprintf(a.Err, "warning: DNS lookup for %s failed (%v); Let's Encrypt issuance waits until DNS points at this host.\n", o.Domain, err)
+		fmt.Fprintf(a.Out, "  Could not look up %s (%v). The certificate waits until the domain points at this server.\n", o.Domain, err)
 	}
 	// 7-8. Save the TLS settings and bring the proxy up.
 	if err := a.turnOnTLS(ctx, o.Domain, email); err != nil {
 		return err
 	}
-	// Readiness (non-fatal): the container has no healthcheck.
-	a.reportHTTPSReadiness()
-	// 9. Report.
-	fmt.Fprintf(a.Out, "bundled TLS enabled for https://%s.\n"+
-		"A Let's Encrypt certificate is obtained automatically shortly after start.\n"+
-		"Ensure the firewall opens ports 80 and 443 and DNS points at this host.\n"+
-		"If HTTPS is not up yet, check `mathion tls status` / `mathion logs`.\n", o.Domain)
+	// 9. Wait for the certificate, then report as install does.
+	if !a.waitForCertificate(ctx, o.Domain, "run the same command again to check") {
+		fmt.Fprintln(a.Out, "  If your provider has a firewall, it must allow ports 80 and 443.")
+		fmt.Fprintf(a.Out, "  HTTPS is turned on; https://%s will work once the certificate arrives.\n", o.Domain)
+		return nil
+	}
+	fmt.Fprintf(a.Out, "  HTTPS is on: https://%s\n", o.Domain)
 	return nil
 }
 
@@ -238,7 +238,12 @@ func (a *App) turnOnTLS(ctx context.Context, domain, email string) error {
 	}
 	a.tlsEnabled = true
 	// Pull is allowed so the proxy images are fetched on first enable.
-	return a.compose(ctx, "up", "-d", "--wait")
+	fmt.Fprintln(a.Out, "  Turning on HTTPS …")
+	if err := a.composeQuiet(ctx, "up", "-d", "--wait"); err != nil {
+		return err
+	}
+	fmt.Fprintln(a.Out, "  Turning on HTTPS … ok")
+	return nil
 }
 
 // requirePrivateEnv verifies .env exists, is a regular file, and is owner-only

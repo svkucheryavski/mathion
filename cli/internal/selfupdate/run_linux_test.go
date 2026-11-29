@@ -284,3 +284,23 @@ func TestRun_DurabilityUncertain_NoNudge(t *testing.T) {
 		t.Fatalf("a durability-uncertain self-update must NOT print the reconcile nudge; got %q", out.String())
 	}
 }
+
+func TestRunConfirmedPrintsVersionOnce(t *testing.T) {
+	for _, yes := range []bool{false, true} {
+		p, _, _, done := harness(t, "cli-v0.2.0")
+		p.Yes = yes
+		var out bytes.Buffer
+		p.Out = &out
+		if err := Run(context.Background(), p); err != nil {
+			done()
+			t.Fatalf("yes=%v run: %v", yes, err)
+		}
+		done()
+		if n := strings.Count(out.String(), "cli-v0.2.0 → cli-v0.9.0"); n != 1 {
+			t.Fatalf("yes=%v: the version line must print once; got %d in %q", yes, n, out.String())
+		}
+		if !strings.Contains(out.String(), "self-update complete") {
+			t.Fatalf("yes=%v: want the completion line; got %q", yes, out.String())
+		}
+	}
+}

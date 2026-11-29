@@ -152,7 +152,9 @@ func Run(ctx context.Context, p Params) error {
 		// rename failed -> target unchanged; surface any cleanup failure alongside err
 		return errors.Join(err, cleanupTemp(parentFD, tempName))
 	}
-	fmt.Fprintf(p.Out, "%s → %s\n", p.CurrentVersion, tag)
+	if p.Yes { // no question was asked, so show the versions
+		fmt.Fprintf(p.Out, "%s → %s\n", p.CurrentVersion, tag)
+	}
 	// Neutral, honest guidance (NOT a byte-compare): this process is still the OLD binary
 	// (commitSwap renamed the staged temp over the target; the running process stays on
 	// its pre-swap inode), so it cannot know whether the new release changed the stack.

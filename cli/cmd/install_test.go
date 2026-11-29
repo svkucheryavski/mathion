@@ -25,6 +25,7 @@ func TestResumePullsProxyImagesWhenTLSEnabled(t *testing.T) {
 		RunFunc:    func(a []string) error { calls = append(calls, a); return nil },
 		OutputFunc: func(a []string) (string, error) { return "present\n", nil }, // pgdata present => skip app pull
 	}
+	mirrorRun(fr)
 	app := &App{CfgDir: dir, Project: "mathion_prod", Runner: fr, Out: os.Stderr, Err: os.Stderr, tlsEnabled: true}
 	// resume runs migrate+superuser via compose exec; the FakeRunner returns nil for those.
 	_ = app.resume(context.Background(), config.State{Schema: 1, AdminEmail: "admin@example.edu"})
@@ -222,6 +223,7 @@ func TestFreshInstallStartFailureSaysRunAgain(t *testing.T) {
 			}
 			return nil
 		}}
+		mirrorRun(f)
 		app := &App{CfgDir: t.TempDir(), Project: "mathion_prod", Runner: f, Out: io.Discard, Err: io.Discard}
 		err := app.runInstallFresh(context.Background(), installOpts{Domain: "learn.example.edu", AdminEmail: "you@example.edu", NoTLS: true})
 		if err == nil || !strings.Contains(err.Error(), words) || !strings.Contains(err.Error(), "run sudo mathion install again; it continues where it stopped") {

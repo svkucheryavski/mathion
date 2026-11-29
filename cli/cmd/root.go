@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -96,6 +99,48 @@ func tlsEnabledFromEnv(cfgDir string) bool {
 
 func (a *App) compose(ctx context.Context, sub ...string) error {
 	return a.Runner.Run(ctx, a.composeArgs(sub...)...)
+}
+
+// composeQuiet runs a compose step silently; on failure it shows Docker's output.
+func (a *App) composeQuiet(ctx context.Context, sub ...string) error {
+	var out bytes.Buffer
+	return a.quietStep(ctx, &out, &out, sub)
+}
+
+// composeNotes is composeQuiet but lets the step's stdout through (migration notices).
+func (a *App) composeNotes(ctx context.Context, sub ...string) error {
+	var none bytes.Buffer
+	return a.quietStep(ctx, a.Out, &none, sub)
+}
+
+func (a *App) quietStep(ctx context.Context, stdout io.Writer, held *bytes.Buffer, sub []string) error {
+	err := a.Runner.Stream(ctx, stdout, a.composeArgs(sub...)...)
+	if err == nil {
+		return nil
+	}
+	var ee *compose.ExitError
+	if !errors.As(err, &ee) {
+		return err
+	}
+	_, _ = a.Err.Write(held.Bytes())
+	_, _ = a.Err.Write(ee.Stderr)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return fmt.Errorf("exit code %d", ee.Code)
+}
+
+// lastErrLine gives a compose failure's last stderr line, or the error itself.
+func lastErrLine(err error) string {
+	var ee *compose.ExitError
+	if errors.As(err, &ee) {
+		lines := strings.Split(strings.TrimSpace(string(ee.Stderr)), "\n")
+		if l := strings.TrimSpace(lines[len(lines)-1]); l != "" {
+			return l
+		}
+		return fmt.Sprintf("exit code %d", ee.Code)
+	}
+	return err.Error()
 }
 
 func resolveCfgDir() string {

@@ -92,6 +92,7 @@ func TestFreshInstallSuperuserFailLeavesIncomplete(t *testing.T) {
 		}
 		return nil
 	}}
+	mirrorRun(f)
 	app := &App{CfgDir: dir, Project: "mathion_prod", Runner: f, Out: os.Stdout, Err: os.Stderr}
 	if err := app.runInstallFresh(context.Background(), installOpts{
 		Domain: "learn.example.edu", AdminEmail: "you@example.edu", Version: "v0.1.1",

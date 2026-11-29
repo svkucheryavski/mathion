@@ -18,12 +18,12 @@ const guideURL = "https://github.com/svkucheryavski/mathion/blob/main/docs/self-
 
 // pinRunner answers the pin command with out/err and records every call.
 func pinRunner(out string, err error) *compose.FakeRunner {
-	return &compose.FakeRunner{OutputFunc: func(a []string) (string, error) {
+	return mirrorRun(&compose.FakeRunner{OutputFunc: func(a []string) (string, error) {
 		if strings.Contains(strings.Join(a, " "), "mathion.superuser pin --") {
 			return out, err
 		}
 		return "", nil
-	}}
+	}})
 }
 
 func pinCalled(f *compose.FakeRunner) bool {

@@ -279,8 +279,8 @@ func TestTLSEnableHappyPath(t *testing.T) {
 		RunFunc:    func(args []string) error { calls = append(calls, args); return nil },
 		OutputFunc: func(args []string) (string, error) { return "", nil }, // ps -q proxy => not running
 	}
+	mirrorRun(fr)
 	app := &App{CfgDir: dir, Project: "mathion_prod", Runner: fr, Out: &out, Err: &out}
-	defer swapProbe(func() bool { return true })()
 	defer swapBindable(func(string) error { return nil })()                                // don't touch real 80/443 in tests
 	defer swapLookup(func(string) ([]string, error) { return []string{"1.2.3.4"}, nil })() // no live DNS in unit tests
 	if err := app.tlsEnable(context.Background(), tlsEnableOpts{Domain: "learn.example.edu", Email: "admin@example.edu"}); err != nil {
