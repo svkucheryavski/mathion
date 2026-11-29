@@ -49,6 +49,8 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 
 **Owner's call:** swap the test-only `httpx` for `httpx2`, one for one; that doesn't count as a new package. Change the `dev` list in `backend/pyproject.toml` and the pin in `backend/constraints.txt`. The test client picks `httpx2` on its own, so test code doesn't change. Done when the deprecation warning no longer appears in a full backend run. The production image is unaffected.
 
+*Rev 3 (review):* httpx2 brings its own helpers, so the swap is three pins for three: `httpx`, `httpcore`, `certifi` out; `httpx2`, `httpcore2`, `truststore` in. All are test-only.
+
 ## 5. Quieter install, tls enable and self-update (`install-output-noise`)
 
 - `sudo mathion install` and `sudo mathion tls enable` stop printing Docker's `[+] pull` / `[+] up` progress and the `INFO [alembic…]` migration lines. Their output is captured and printed only when that step fails.
