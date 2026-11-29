@@ -1,5 +1,5 @@
 ---
-worth: later
+worth: yes
 where: backend/mathion/database.py:24
 added: 2026-11-24
 ---
@@ -15,3 +15,5 @@ slow disk. Surfaced in the beta gate round's whole-branch review (Fable minor 4)
 The unknown that settles the value: how long a save should wait. One answer is a
 `lock_timeout` on the lock call with a 409 "the course is being published, try again"; the
 other is to keep the long holds short (copy files outside the lock).
+
+Owner 2026-11-29: fix in the pre-beta round with a wait limit on the lock and a 409 "being published, try again".
