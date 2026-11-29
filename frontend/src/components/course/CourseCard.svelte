@@ -88,13 +88,14 @@
 {/if}
 
 <style>
-  .card { display: block; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; color: var(--text); }
+  /* a flex column: a card stretched by its grid row keeps the footer at the bottom */
+  .card { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; color: var(--text); }
   /* Svelte scopes `.card-link` to `.card-link.svelte-<hash>` (0,2,0), which
      already outranks the global `a:hover` (0,1,1, base.css:13) — so the card
      text does not underline on hover; no extra hover override is needed. */
   .card-link { text-decoration: none; }
   .card-link:hover { border-color: var(--primary); }
-  .body { padding: 14px; /* ref 2044 */ display: flex; flex-direction: column; gap: 10px; /* ref 2044 */ }
+  .body { flex: 1; padding: 14px; /* ref 2044 */ display: flex; flex-direction: column; gap: 10px; /* ref 2044 */ }
   .title { font-size: 14.5px; /* ref 2045 */ font-weight: 600; line-height: 1.3; color: var(--text); }
   .title-link { color: inherit; text-decoration: none; }
   .title-link:hover { text-decoration: underline; }

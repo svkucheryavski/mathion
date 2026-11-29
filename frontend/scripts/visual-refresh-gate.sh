@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3167
+EXPECTED_CHECKS=3169
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -976,6 +976,11 @@ if [[ ${#cc[@]} -ne 1 || ${#ccsrc[@]} -ne 1 || ${ccsrc[1]:t} != 'CourseCard.svel
 fi
 check "CourseCard .count (a RATIO) still 11.5px" \
       "\.count\.${cc[1]}\{([^}]*;)?font-size:11\.5px[;}]"
+# A shorter card in a grid row keeps its footer at the bottom (owner, 2026-11-29).
+check "CourseCard .card is a flex column" \
+      "\.card\.${cc[1]}\{([^}]*;)?display:flex;flex-direction:column[;}]"
+check "CourseCard .body takes the free height" \
+      "\.body\.${cc[1]}\{([^}]*;)?flex:1[;}]"
 
 # --- the 480px answer-control edge -------------------------------------------
 # Count alone is not identity: a third component gaining `.opts` while Single
