@@ -16,7 +16,7 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 - After a **successful** update (the success message is about to print), keep the 3 newest managed backups in the folder, counting the one this update just made, and delete the older ones.
 - "Managed backup" means a file whose name matches the existing `mathion-backup-<ts>-<ver>.tar.gz` pattern (`cli/internal/archive/latest.go`). Order them the same way `SelectLatest` does: by timestamp, then by `-2`/`-3` suffix. Every other file in the folder is left alone, and so is any `--out` copy elsewhere.
 - Never delete the backup this update just made. Never delete a backup that a recovery journal (breadcrumb) names.
-- Nothing is pruned after a failed update, a rollback, `--no-rollback`, an interrupt or an exit-2 outcome. `mathion backup` and `mathion restore` never prune.
+- Nothing is pruned when the update does not succeed: a failed update, whether rolled back or left as-is by `--no-rollback`, or an exit-2 outcome. An interrupt (Ctrl-C) before pruning starts skips it, and one during pruning stops it (files already removed stay removed). A successful update prunes even when `--no-rollback` was given, because that flag only changes what a failure does. `mathion backup` and `mathion restore` never prune.
 - Pruning runs while the update still holds its operation lock.
 - A file that cannot be deleted is a warning line, never a failed update: the update itself already succeeded.
 - The success message replaces "prune old backups manually" with what happened:

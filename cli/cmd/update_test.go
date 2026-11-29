@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1263,5 +1264,242 @@ func TestUpdateRealUpgradeNoReconcileDefersWithReminder(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "was NOT applied (--no-reconcile)") {
 		t.Fatalf("want the deferred-apply reminder; got %q", out.String())
+	}
+}
+
+// --- pruning old backups after a successful update ---
+
+// seedOldBackups writes n backups older than any this run makes, oldest first.
+func seedOldBackups(t *testing.T, n int) []string {
+	t.Helper()
+	var out []string
+	for i := 1; i <= n; i++ {
+		name := fmt.Sprintf("mathion-backup-2020010%dT000000Z-v0.0.%d.tar.gz", i, i)
+		if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func backupExists(name string) bool {
+	_, err := os.Stat(filepath.Join(varlib.BackupsDir(), name))
+	return err == nil
+}
+
+func TestUpdateSuccessPrunesOldBackups(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	o := out.String()
+	if !strings.Contains(o, "removed 2 old backups, kept the newest 3:\n  removed "+old[1]+"\n  removed "+old[0]+"\n") {
+		t.Fatalf("want the prune lines; got %q", o)
+	}
+	if strings.Contains(o, "prune old backups manually") {
+		t.Fatalf("the manual-prune hint must be gone; got %q", o)
+	}
+	if backupExists(old[0]) || backupExists(old[1]) || !backupExists(old[2]) || !backupExists(old[3]) {
+		t.Fatal("the two oldest go, the next two stay")
+	}
+	latest, err := os.ReadDir(varlib.BackupsDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := 0
+	for _, e := range latest {
+		if strings.HasPrefix(e.Name(), "mathion-backup-") && !strings.HasPrefix(e.Name(), "mathion-backup-2020") {
+			fresh++
+		}
+	}
+	if fresh != 1 {
+		t.Fatalf("this run's own backup must remain; folder=%v", latest)
+	}
+}
+
+func TestUpdateSuccessNothingToPrune(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	o := out.String()
+	if strings.Contains(o, "removed") || strings.Contains(o, "prune old backups manually") {
+		t.Fatalf("nothing to prune must print nothing extra; got %q", o)
+	}
+	if !strings.Contains(o, "updated v0.1.1 → v2.0.0 (backup: ") {
+		t.Fatalf("want the success line; got %q", o)
+	}
+}
+
+func TestUpdateFailureDoesNotPrune(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	strictDiscriminatingGate(t)
+	app, _, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err == nil {
+		t.Fatal("a failed gate must fail the update")
+	}
+	for _, n := range old {
+		if !backupExists(n) {
+			t.Fatalf("a failed update must not prune; %s is gone", n)
+		}
+	}
+}
+
+func TestUpdateCommittedPendingDoesNotPrune(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	if err := os.WriteFile(composePath(&App{CfgDir: cfg}), []byte("DRIFTED\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	f.RunFunc = func(args []string) error {
+		if failsApplyUp(args) {
+			return errors.New("apply up failed")
+		}
+		return nil
+	}
+	captureGate(t, nil)
+	app, out, errb := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); exitCode(err) != 2 {
+		t.Fatalf("want exit 2; got %v", err)
+	}
+	for _, n := range old {
+		if !backupExists(n) {
+			t.Fatalf("an exit-2 update must not prune; %s is gone", n)
+		}
+	}
+	if strings.Contains(out.String(), "removed") || strings.Contains(errb.String(), "could not remove") {
+		t.Fatalf("no prune output on exit 2; out=%q err=%q", out.String(), errb.String())
+	}
+}
+
+func TestUpdateNoRollbackDoesNotPrune(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	f.RunFunc = func(args []string) error {
+		if strings.Contains(strings.Join(args, " "), "alembic upgrade head") {
+			return errors.New("migrate boom")
+		}
+		return nil
+	}
+	app, _, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true, NoRollback: true}); err == nil {
+		t.Fatal("a failed migrate must fail the update")
+	}
+	for _, n := range old {
+		if !backupExists(n) {
+			t.Fatalf("a --no-rollback failure must not prune; %s is gone", n)
+		}
+	}
+}
+
+func TestUpdateKeepsOwnBackupBehindFutureDatedOnes(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	for i := 1; i <= 3; i++ {
+		name := fmt.Sprintf("mathion-backup-2099010%dT000000Z-v9.9.%d.tar.gz", i, i)
+		if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), name), []byte("future"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	m := regexp.MustCompile(`\(backup: ([^)]+)\)`).FindStringSubmatch(out.String())
+	if m == nil {
+		t.Fatalf("no backup path in %q", out.String())
+	}
+	if _, err := os.Stat(m[1]); err != nil {
+		t.Fatalf("this run's backup must survive future-dated ones: %v", err)
+	}
+}
+
+func TestPruneAfterUpdateSkipsWhileJournalPresent(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 5)
+	if err := varlib.WriteJournal(varlib.Journal{Schema: 1, Kind: "update", TargetTag: "v2.0.0", BackupPath: filepath.Join(varlib.BackupsDir(), old[0])}); err != nil {
+		t.Fatal(err)
+	}
+	app, out, errb := engineApp(cfg, &compose.FakeRunner{}, "")
+	app.pruneAfterUpdate(context.Background(), filepath.Join(varlib.BackupsDir(), old[4]))
+	for _, n := range old {
+		if !backupExists(n) {
+			t.Fatalf("a present breadcrumb must stop pruning; %s is gone (out=%q)", n, out.String())
+		}
+	}
+	if !strings.Contains(errb.String(), "old backups were not removed: a recovery breadcrumb is present\n") {
+		t.Fatalf("want the skip warning; got %q", errb.String())
+	}
+}
+
+func TestUpdateApplyBranchPrunesOldBackups(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	if err := os.WriteFile(composePath(&App{CfgDir: cfg}), []byte("DRIFTED\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := seedOldBackups(t, 3)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	o := out.String()
+	if !strings.Contains(o, "applied this release's stack definition") || strings.Contains(o, "prune old backups manually") {
+		t.Fatalf("want the applied line without the manual hint; got %q", o)
+	}
+	if !strings.Contains(o, "removed 1 old backup, kept the newest 3:\n  removed "+old[0]+"\n") || backupExists(old[0]) {
+		t.Fatalf("want the oldest removed; got %q", o)
+	}
+}
+
+func TestUpdateInterruptedAfterGateDoesNotPrune(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prev := gateFn
+	gateFn = func(context.Context, *App, string, string, bool) error {
+		cancel() // the admin's Ctrl-C lands just after the health check passes
+		return nil
+	}
+	t.Cleanup(func() { gateFn = prev })
+	app, _, errb := engineApp(cfg, f, "")
+	_ = runUpdate(ctx, app, updateOpts{Version: "v2.0.0", Yes: true})
+	for _, n := range old {
+		if !backupExists(n) {
+			t.Fatalf("an interrupt must stop pruning; %s is gone", n)
+		}
+	}
+	if !strings.Contains(errb.String(), "old backups were not removed: the command was asked to stop\n") {
+		t.Fatalf("want the interrupt note; got %q", errb.String())
+	}
+}
+
+func TestUpdateNoRollbackSuccessStillPrunes(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true, NoRollback: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if backupExists(old[0]) || backupExists(old[1]) || !strings.Contains(out.String(), "removed 2 old backups") {
+		t.Fatalf("a successful --no-rollback update prunes like any other; got %q", out.String())
 	}
 }

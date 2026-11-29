@@ -30,9 +30,21 @@ type candidate struct {
 // wins; a same-second tie is broken by file mtime (newest), then by filename
 // (deterministic). It errors when dir cannot be read or holds no backup.
 func SelectLatest(dir string) (string, error) {
-	entries, err := os.ReadDir(dir)
+	cands, err := listBackups(dir)
 	if err != nil {
 		return "", err
+	}
+	if len(cands) == 0 {
+		return "", fmt.Errorf("no backups matching mathion-backup-*.tar.gz in %s", dir)
+	}
+	return filepath.Join(dir, cands[0].name), nil
+}
+
+// listBackups returns dir's regular backup files, newest first (SelectLatest's order).
+func listBackups(dir string) ([]candidate, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	var cands []candidate
@@ -51,9 +63,6 @@ func SelectLatest(dir string) (string, error) {
 		}
 		cands = append(cands, candidate{ts: ts, mtime: info.ModTime(), name: e.Name()})
 	}
-	if len(cands) == 0 {
-		return "", fmt.Errorf("no backups matching mathion-backup-*.tar.gz in %s", dir)
-	}
 
 	sort.Slice(cands, func(i, j int) bool {
 		a, b := cands[i], cands[j]
@@ -65,5 +74,5 @@ func SelectLatest(dir string) (string, error) {
 		}
 		return a.name > b.name
 	})
-	return filepath.Join(dir, cands[0].name), nil
+	return cands, nil
 }

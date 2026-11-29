@@ -498,14 +498,57 @@ func runUpdate(ctx context.Context, a *App, opts updateOpts) error {
 			}
 			return committedPendingError{err: fmt.Errorf("updated to %s (database committed and NOT rolled back), but applying this release's stack definition failed (%w) AND restoring the previous definition also failed; the runtime may be degraded — run `mathion status`, then `sudo mathion reconcile`", target, applyErr)}
 		}
-		fmt.Fprintf(a.Out, "updated %s → %s and applied this release's stack definition (%s) (backup: %s; prune old backups manually)\n", oldTag, target, buildVersion, backupPath)
+		fmt.Fprintf(a.Out, "updated %s → %s and applied this release's stack definition (%s) (backup: %s)\n", oldTag, target, buildVersion, backupPath)
+		a.pruneAfterUpdate(ctx, backupPath)
 		return nil
 	}
 	if opts.NoReconcile && drift {
 		fmt.Fprintln(a.Out, "note: this release's stack definition was NOT applied (--no-reconcile); apply it later with: sudo mathion reconcile")
 	}
-	fmt.Fprintf(a.Out, "updated %s → %s (backup: %s; prune old backups manually)\n", oldTag, target, backupPath)
+	fmt.Fprintf(a.Out, "updated %s → %s (backup: %s)\n", oldTag, target, backupPath)
+	a.pruneAfterUpdate(ctx, backupPath)
 	return nil
+}
+
+// KeepBackups is how many managed backups a successful update leaves.
+const KeepBackups = 3
+
+// pruneAfterUpdate removes old backups after a committed update; it never fails the update.
+func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
+	if ctx.Err() != nil {
+		fmt.Fprintln(a.Err, "old backups were not removed: the command was asked to stop")
+		return
+	}
+	_, present, err := varlib.ReadJournal()
+	if err != nil {
+		fmt.Fprintf(a.Err, "could not check old backups: %v\n", err)
+		return
+	}
+	if present {
+		fmt.Fprintln(a.Err, "old backups were not removed: a recovery breadcrumb is present")
+		return
+	}
+	removed, failed, err := archive.PruneBackups(ctx, varlib.BackupsDir(), KeepBackups, backupPath)
+	if err != nil && ctx.Err() == nil {
+		fmt.Fprintf(a.Err, "could not check old backups: %v\n", err)
+		return
+	}
+	if n := len(removed); n > 0 {
+		noun := "backups"
+		if n == 1 {
+			noun = "backup"
+		}
+		fmt.Fprintf(a.Out, "removed %d old %s, kept the newest %d:\n", n, noun, KeepBackups)
+		for _, name := range removed {
+			fmt.Fprintf(a.Out, "  removed %s\n", name)
+		}
+	}
+	for _, f := range failed {
+		fmt.Fprintf(a.Err, "could not remove %s: %v\n", f.Name, f.Err)
+	}
+	if err != nil {
+		fmt.Fprintln(a.Err, "stopped removing old backups: the command was asked to stop")
+	}
 }
 
 // startAppOnAbort best-effort restarts app after a pre-mutation abort in steps 5-6b,

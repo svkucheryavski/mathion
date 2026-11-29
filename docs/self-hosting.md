@@ -27,9 +27,12 @@ not yet been run on a 1 GB or a single-core server.
   The rest is your data: the database, uploaded files, and the backups in
   `/var/lib/mathion/backups`. Each backup is a full copy of the database and
   the uploaded files, and while it is being made it briefly needs about twice
-  that space. Mathion never deletes backups, and every `mathion update` makes
-  one before it updates the database, so delete old backups from that folder now
-  and then and keep the newest. An update also leaves the previous app image
+  that space. Every `mathion update` makes one before it updates the database.
+  After a successful update, Mathion keeps the 3 newest backups in that folder
+  and deletes the older ones; a backup you made with `sudo mathion backup`
+  counts among them. To keep a backup for good, copy its file out of the
+  folder, or make one with `sudo mathion backup --out <path>`: files outside
+  the folder are never deleted. An update also leaves the previous app image
   on disk.
 - **CPU:** the app runs as one process, so it uses about one core. A second
   core leaves room for the database, backups and system updates next to it.
@@ -200,7 +203,7 @@ or read root-owned config):
 | `mathion tls enable --domain <fqdn> --email <email>` / `tls status` / `tls disable` | Bundled HTTPS with a Let's Encrypt certificate (see [Bundled HTTPS](#bundled-https-mathion-tls--the-easy-path)). |
 | `mathion backup [--out <path>]` | Back up the database and uploaded files to an archive in `/var/lib/mathion/backups` (`--out` also copies it to a new file). |
 | `mathion restore <archive> [--yes]` or `mathion restore --latest [--yes]` | Restore the database and uploaded files from a backup archive (`--latest`: the newest backup in `/var/lib/mathion/backups`). **Replaces the current data.** |
-| `mathion update [--version <tag>] [--yes] [--no-rollback] [--no-reconcile]` | Update the deployment: pull and check the new image, back up, migrate, check health, and roll back on failure. |
+| `mathion update [--version <tag>] [--yes] [--no-rollback] [--no-reconcile]` | Update the deployment: pull and check the new image, back up, migrate, check health, and roll back on failure. After a successful update it keeps the 3 newest backups in `/var/lib/mathion/backups` and deletes older ones. |
 | `mathion reconcile [--yes]` | Apply this CLI's bundled stack definition to the running deployment (see [Applying a stack-definition change](#applying-a-stack-definition-change-after-a-cli-upgrade)). |
 | `mathion self-update [--check] [--yes]` | Update the `mathion` command itself (see [Updating the CLI](#updating-the-cli-mathion-self-update)). |
 | `mathion version` | Print CLI + pinned image version. |
