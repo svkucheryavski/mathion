@@ -8,7 +8,7 @@ from sqlalchemy import delete as sa_delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from mathion.api import advisory
+from mathion.api.draft_lock import lock_draft
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_pinned_to_version, require_course_admin
 from mathion.archive.format import ARCHIVE_DRAFT_UPLOAD, ARCHIVE_UNFINISHED
@@ -222,7 +222,8 @@ def delete_asset(
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, asset.version_id)   # as publish, before links
+    version_id, filename = asset.version_id, asset.filename
+    lock_draft(db, version_id)                         # as publish, before links
 
     if not force:
         ref_count = db.scalar(
@@ -231,10 +232,10 @@ def delete_asset(
         if ref_count > 0:
             raise HTTPException(
                 status_code=409,
-                detail=f"Asset '{asset.filename}' is referenced by {ref_count} item(s). Use ?force=true to delete.",
+                detail=f"Asset '{filename}' is referenced by {ref_count} item(s). Use ?force=true to delete.",
             )
 
-    filepath = os.path.join(_asset_dir(asset.version_id), asset.filename)
+    filepath = os.path.join(_asset_dir(version_id), filename)
     # links before the asset row, the order every save takes
     db.execute(sa_delete(AssetReference).where(AssetReference.asset_id == asset_id))
     if db.execute(sa_delete(Asset).where(Asset.id == asset_id).returning(Asset.id)).first() is None:

@@ -43,6 +43,8 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 
 **Chosen** (the owner approved it in the backlog walk): `lock_draft` (`backend/mathion/api/draft_lock.py`), the one helper all 24 callers use, sets a transaction-local `lock_timeout` of 20 s, below the 30 s statement limit, before taking the advisory lock. If the lock isn't granted in that time, the answer is **409** with the detail "This version is being published or copied — try again in a moment." The editor already shows a server detail through `failureText`/`displayMessage`. The lock timeout must not stay set for the rest of the transaction's statements (builder's call how: reset it after the lock, or scope it).
 
+*Rev 2 (review):* the version settings save, Publish and asset delete took the same lock directly, so they now use `lock_draft` too (27 callers). The import dialogs' discard tells its own "kept" 409 by `error_code: "import_kept"`, so a busy 409 there reads as "could not delete, try again".
+
 ## 4. The tests use httpx2 (`starlette-testclient-wants-httpx2`)
 
 **Owner's call:** swap the test-only `httpx` for `httpx2`, one for one; that doesn't count as a new package. Change the `dev` list in `backend/pyproject.toml` and the pin in `backend/constraints.txt`. The test client picks `httpx2` on its own, so test code doesn't change. Done when the deprecation warning no longer appears in a full backend run. The production image is unaffected.

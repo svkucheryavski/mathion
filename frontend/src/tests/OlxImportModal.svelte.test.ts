@@ -237,7 +237,7 @@ describe('OlxImportModal — opening', () => {
   it('Delete in the drafts list uses discard; a 409 keeps the draft and says so', async () => {
     routes[statusUrl(5)] = [{ status: 200, body: { state: 'empty' } }];
     routes[statusUrl(8)] = [{ status: 200, body: { state: 'empty' } }];
-    routes[discardUrl(5)] = [{ status: 409, body: { detail: 'kept' } }];
+    routes[discardUrl(5)] = [{ status: 409, body: { detail: 'kept', error_code: 'import_kept' } }];
     routes[discardUrl(8)] = [{ status: 500, body: { detail: 'Boom' } }];
     await render({ versions: [mkVersion({ id: 5, label: 'Open edX (unfinished): Chem' }), mkVersion({ id: 8, label: 'Open edX (unfinished): Phys' })] });
     panel().querySelector<HTMLButtonElement>('button[aria-label="Delete Open edX (unfinished): Chem"]')!.click();
@@ -445,7 +445,7 @@ describe('OlxImportModal — import', () => {
   it('a Delete answered 409 shows the draft as built', async () => {
     await toCheck();
     await startImport({ [BUILD]: [{ status: 409, body: { detail: 'The import is blocked: x', blockers: [] } }] });
-    routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept' } }];
+    routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept', error_code: 'import_kept' } }];
     act('delete-draft')!.click();
     await settle();
     expect(text('.olx-done-note')).toBe('The draft was built, but its report could not be loaded.');

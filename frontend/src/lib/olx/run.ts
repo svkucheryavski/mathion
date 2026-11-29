@@ -207,7 +207,7 @@ export async function discardDraft(versionId: number): Promise<'deleted' | 'buil
     return 'deleted';
   } catch (e) {
     const status = statusOf(e);
-    if (status === 409) return 'built';
+    if (status === 409 && e instanceof ApiError && e.errorCode === 'import_kept') return 'built'; // a busy 409 is a failure
     return status === 404 ? 'deleted' : 'failed';
   }
 }

@@ -154,7 +154,7 @@ def update_version(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # before the version is read
+    lock_draft(db, version_id)                         # before the version is read
     version = get_or_404(db, CourseVersion, version_id)
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
@@ -238,7 +238,7 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
 
 @router.post("/api/versions/{version_id}/publish", response_model=VersionResponse)
 def publish_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # before the version is read
+    lock_draft(db, version_id)                         # before the version is read
     version = get_or_404(db, CourseVersion, version_id)
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:

@@ -215,7 +215,7 @@ def discard(version_id: int, user: User = Depends(get_current_user), db: Session
     built = db.scalar(select(exists().where(Block.version_id == version_id)))
     if version.state != "created" or not version.label.startswith(UNFINISHED_PREFIXES) or built:
         db.rollback()
-        raise HTTPException(status_code=409, detail=KEPT)
+        return JSONResponse(status_code=409, content={"detail": KEPT, "error_code": "import_kept"})
     db.delete(version)
     db.commit()
     shutil.rmtree(os.path.join(settings.asset_path, "courses", str(version_id)), ignore_errors=True)

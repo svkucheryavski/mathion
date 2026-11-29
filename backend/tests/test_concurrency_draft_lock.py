@@ -223,3 +223,83 @@ def test_a_write_that_waited_sees_the_version_published_meanwhile(concurrency, a
     probe.rollback()
     assert probe.execute(text("SELECT count(*) FROM items WHERE id = :id"), {"id": t["page"]}).scalar() == 1
     probe.rollback()
+
+
+def test_a_save_behind_a_held_draft_lock_gets_409(concurrency, admin_client, monkeypatch):
+    from mathion.api import draft_lock
+    t = _page_tree(admin_client)
+    monkeypatch.setattr(draft_lock, "DRAFT_LOCK_WAIT", "300ms")
+    (holder,) = concurrency.make_sessions(1)
+    advisory.advisory_xact_lock(holder, advisory.LOCK_NS_VERSION_INFO, t["v"])
+    try:
+        started = time.monotonic()
+        r = admin_client.patch(f"/api/items/{t['page']}", json={"content_md": "new"})
+        assert time.monotonic() - started < 5
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"] == draft_lock.DRAFT_BUSY
+        assert "error_code" not in r.json()
+        (probe,) = concurrency.make_sessions(1)
+        assert probe.execute(text("SELECT content_md FROM items WHERE id = :id"), {"id": t["page"]}).scalar() == "old"
+        probe.rollback()
+    finally:
+        holder.rollback()
+    r = admin_client.patch(f"/api/items/{t['page']}", json={"content_md": "new"})
+    assert r.status_code == 200, r.text
+    (probe,) = concurrency.make_sessions(1)
+    assert probe.execute(text("SELECT content_md FROM items WHERE id = :id"), {"id": t["page"]}).scalar() == "new"
+    probe.rollback()
+
+
+def test_lock_timeout_does_not_outlive_the_lock(concurrency, admin_client):
+    from mathion.api.draft_lock import lock_draft
+    t = _page_tree(admin_client)
+    (s,) = concurrency.make_sessions(1)
+    s.execute(text("SET lock_timeout = '7s'"))
+    lock_draft(s, t["v"])
+    assert s.execute(text("SHOW lock_timeout")).scalar() == "7s"
+    s.rollback()
+
+
+def _asset(admin_client, v):
+    import io
+    r = admin_client.post(f"/api/versions/{v}/assets", files={"file": ("a.csv", io.BytesIO(b"1,2"), "text/csv")})
+    assert r.status_code in (200, 201), r.text
+    return r.json()["id"]
+
+
+OTHER_SAVES = {
+    "version_settings": lambda c, t: c.patch(f"/api/versions/{t['v']}", json={"label": "N"}),
+    "publish": lambda c, t: c.post(f"/api/versions/{t['v']}/publish"),
+    "asset_delete": lambda c, t: c.delete(f"/api/assets/{t['asset']}"),
+}
+
+
+@pytest.mark.parametrize("name", list(OTHER_SAVES))
+def test_other_version_saves_behind_a_held_lock_get_409(concurrency, admin_client, monkeypatch, name, asset_tmpdir):
+    from mathion.api import draft_lock
+    t = _page_tree(admin_client)
+    t["asset"] = _asset(admin_client, t["v"])
+    monkeypatch.setattr(draft_lock, "DRAFT_LOCK_WAIT", "300ms")
+    (holder,) = concurrency.make_sessions(1)
+    advisory.advisory_xact_lock(holder, advisory.LOCK_NS_VERSION_INFO, t["v"])
+    try:
+        r = OTHER_SAVES[name](admin_client, t)
+        assert (r.status_code, r.json().get("detail")) == (409, draft_lock.DRAFT_BUSY), r.text
+    finally:
+        holder.rollback()
+    r = OTHER_SAVES[name](admin_client, t)
+    assert r.status_code in (200, 204), r.text
+
+
+def test_other_lock_errors_are_not_turned_into_409(admin_client, monkeypatch, db):
+    from sqlalchemy.exc import OperationalError
+    from mathion.api import draft_lock
+
+    class Orig(Exception):
+        sqlstate = "57014"                             # statement timeout, not a lock wait
+
+    def boom(*a, **k):
+        raise OperationalError("SELECT pg_advisory_xact_lock", {}, Orig())
+    monkeypatch.setattr(advisory, "advisory_xact_lock", boom)
+    with pytest.raises(OperationalError):
+        draft_lock.lock_draft(db, 1)

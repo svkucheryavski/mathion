@@ -424,13 +424,19 @@ describe('drafts and builds', () => {
   });
 
   it('discardDraft maps 204, 409 and other statuses', async () => {
-    routes[DISCARD] = [{ status: 204 }, err(409), err(500), err(403), 'network', err(404)];
+    const kept: Reply = { status: 409, body: { detail: 'This import finished; the draft was kept.', error_code: 'import_kept' } };
+    routes[DISCARD] = [{ status: 204 }, kept, err(500), err(403), 'network', err(404)];
     expect(await discardDraft(VID)).toBe('deleted');
     expect(await discardDraft(VID)).toBe('built');
     expect(await discardDraft(VID)).toBe('failed');
     expect(await discardDraft(VID)).toBe('failed');
     expect(await discardDraft(VID)).toBe('failed');
     expect(await discardDraft(VID)).toBe('deleted');
+  });
+
+  it('discardDraft treats a busy 409 as a failure, not as built', async () => {
+    routes[DISCARD] = [err(409, 'This version is being published or copied — try again in a moment.')];
+    expect(await discardDraft(VID)).toBe('failed');
   });
 });
 

@@ -517,6 +517,7 @@ def test_discard_refuses_built_or_relabelled(auth_client, db, test_user):
     assert _build(auth_client, version.id).status_code == 200
     r = auth_client.post(f"/api/versions/{version.id}/olx-import/discard")
     assert (r.status_code, r.json()["detail"]) == (409, "This import finished; the draft was kept.")
+    assert r.json()["error_code"] == "import_kept"                  # the editor tells it from a busy 409
     relabelled = _new_version(db, course, label="My own draft")
     published = _new_version(db, course)
     published.state = "published"

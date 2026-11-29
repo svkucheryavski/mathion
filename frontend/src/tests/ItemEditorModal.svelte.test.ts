@@ -947,6 +947,33 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
     expect(panel().querySelector('.field-err')).not.toBeNull();
   });
 
+  it('a clean-up that failed is retried before the next upload, so the retry does not hit "already exists"', async () => {
+    let patches = 0;
+    let deletes = 0;
+    serveUpload((u, init) => {
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH') {
+        patches += 1;
+        return patches === 1 ? jres({ detail: 'This version is being published or copied — try again in a moment.' }, 409) : jres({});
+      }
+      if (/\/api\/assets\/5$/.test(u) && init?.method === 'DELETE') {
+        deletes += 1;
+        return deletes === 1 ? jres({ detail: 'This version is being published or copied — try again in a moment.' }, 409) : Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return undefined;
+    });
+    await render({ item: { type: 'interactive_app', script_url: null } });
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => deletes === 1);
+    await settle();
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => uploadPosts().length === 2);
+    await settle();
+    const order = (fetchSpy.mock.calls as Call[])
+      .filter(([u, init]) => /\/api\/(assets\/5|versions\/1\/assets)$/.test(String(u)) && init?.method !== undefined && init.method !== 'GET')
+      .map(([, init]) => init!.method);
+    expect(order).toEqual(['POST', 'DELETE', 'DELETE', 'POST']);
+  });
+
   it('a linked asset is kept when only the tree refresh fails', async () => {
     serveUpload();
     const load = vi.spyOn(editorStore, 'loadAdminTree').mockRejectedValue(new Error('refresh down'));

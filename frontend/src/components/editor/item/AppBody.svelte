@@ -85,6 +85,7 @@
   });
 
   let uploadBusy = $state(false);
+  let stranded: number | null = null; // an uploaded asset whose clean-up failed; retried before the next upload
   // Set by this body's own refused request: its sentence outlives the read-only flip the reload brings.
   let keepError = $state(false);
   let warnings = $state<string[]>([]);
@@ -125,6 +126,10 @@
     let uploaded: AssetResponse | null = null;
     let linked = false;
     try {
+      if (stranded !== null) {
+        // the last clean-up failed (e.g. the version was busy): retry it so this upload does not hit "already exists"
+        try { await deleteAsset(stranded); stranded = null; } catch (e) { if (e instanceof ApiError && e.status === 404) stranded = null; }
+      }
       const text = await readText(file);
       if (text.trim() === '') {
         if (alive) uploadError = 'The file is empty — choose a non-empty .js file.';
@@ -139,9 +144,8 @@
       else pushToast('App uploaded', 'success');
     } catch (err) {
       if (uploaded && !linked) {
-        // Best-effort: a failed clean-up leaves the orphan removable in the
-        // asset manager; never surface a clean-up error.
-        try { await deleteAsset(uploaded.id); } catch { /* ignore */ }
+        // Best-effort and silent; a failed clean-up is retried before the next upload.
+        try { await deleteAsset(uploaded.id); } catch { stranded = uploaded.id; }
       }
       // VR-B: a 403, or a 409 on the link PATCH, means rights changed elsewhere; the reload catches up.
       if (err instanceof ApiError && (err.status === 403 || (uploaded && err.status === 409)) && stillOnVid(savedVid)) {

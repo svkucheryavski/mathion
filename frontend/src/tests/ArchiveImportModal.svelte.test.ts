@@ -236,7 +236,7 @@ describe('ArchiveImportModal', () => {
     routes[UP] = [{ status: 415, body: { detail: 'File type not allowed' } }];
     act('import')!.click();
     await settle();
-    routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept' } }];
+    routes[discardUrl(9)] = [{ status: 409, body: { detail: 'kept', error_code: 'import_kept' } }];
     act('delete-draft')!.click();
     await settle();
     expect(text('.arc-done-note')).toBe('The draft was built or changed meanwhile, so it was kept.');
