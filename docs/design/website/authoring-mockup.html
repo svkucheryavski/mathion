@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mathion authoring mockup</title>
+<style>
+  :root { --bg:#F2F3F6; --surface:#fff; --text:#16181D; --ink:#3A3F48; --muted:#5A616E; --border:#E3E5EA; --primary:#3F5C77; --primary-soft:#EAEFF4; --gold:#E8A317;
+          --sans:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,sans-serif; --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,monospace; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--surface); color:var(--text); font-family:var(--sans); line-height:1.6; }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 24px; }
+  .note { background:#FFF6E0; border-bottom:1px solid #F1DDA8; font-size:13px; padding:8px 0; color:#6B4E00; }
+  nav { border-bottom:1px solid var(--border); }
+  nav .wrap { display:flex; align-items:center; gap:28px; height:76px; }
+  .brand { display:flex; align-items:center; gap:12px; font-weight:600; font-size:23px; color:var(--ink); }
+  .links { display:flex; gap:22px; margin-left:auto; font-size:14px; color:var(--muted); }
+  .links .on { color:var(--primary); font-weight:600; border-bottom:2px solid var(--primary); padding-bottom:3px; }
+  .gh { border:1px solid var(--border); border-radius:6px; padding:5px 12px; font-size:13.5px; }
+  .page { display:grid; grid-template-columns:210px 1fr; gap:48px; padding:44px 0 80px; }
+  .toc { position:sticky; top:20px; align-self:start; font-size:14px; }
+  .toc b { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:8px; }
+  .toc a { display:block; padding:4px 0 4px 12px; border-left:2px solid var(--border); color:var(--muted); text-decoration:none; }
+  .toc a.on { border-color:var(--primary); color:var(--primary); font-weight:500; }
+  main { max-width:720px; }
+  h1 { font-size:34px; line-height:1.2; }
+  .intro { color:var(--ink); font-size:17px; margin-top:12px; }
+  h2 { font-size:24px; margin:56px 0 12px; padding-top:8px; }
+  h3 { font-size:17px; margin:24px 0 6px; }
+  p { color:var(--ink); margin:8px 0; }
+  .terms { display:grid; grid-template-columns:120px 1fr; gap:10px 18px; margin:16px 0; font-size:15px; }
+  .terms dt { font-weight:600; color:var(--primary); }
+  .terms dd { color:var(--ink); margin:0; }
+  .tree { border:1px solid var(--border); border-radius:10px; background:var(--bg); padding:18px; font-size:13.5px; margin:16px 0; }
+  .box { border:1px solid #C9D5E1; background:var(--surface); border-radius:7px; padding:8px 10px; margin-top:8px; }
+  .box .box { background:#FAFBFC; }
+  .k { font-family:var(--mono); font-size:11px; color:var(--primary); text-transform:uppercase; letter-spacing:.05em; margin-right:6px; }
+  .items { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .it { font-size:12px; border:1px solid var(--border); border-radius:99px; padding:1px 9px; background:#fff; }
+  .states { display:flex; align-items:center; gap:10px; margin:14px 0; font-size:14px; flex-wrap:wrap; }
+  .st { border:1px solid var(--border); border-radius:6px; padding:6px 12px; background:var(--bg); }
+  .shot { border:1px solid var(--border); border-radius:10px; background:var(--bg); display:grid; place-items:center; text-align:center; color:var(--muted); font-size:13.5px; margin:16px 0; box-shadow:0 6px 18px rgba(22,24,29,.06); }
+  .shot em { display:block; font-style:normal; font-family:var(--mono); font-size:11px; color:var(--primary); }
+  .cap { font-size:13px; color:var(--muted); text-align:center; margin-top:-8px; }
+  .types { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:16px 0; }
+  .type { border:1px solid var(--border); border-radius:8px; padding:14px; }
+  .type b { display:block; margin-bottom:4px; }
+  .type span { font-size:14px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin:14px 0; }
+  th, td { border-bottom:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:500; }
+  td code { font-family:var(--mono); font-size:12.5px; background:var(--bg); padding:1px 5px; border-radius:4px; }
+  .dl { display:flex; gap:16px; align-items:center; border:1px solid #C9D5E1; background:var(--primary-soft); border-radius:10px; padding:16px 18px; margin:18px 0; }
+  .dl .btn { margin-left:auto; background:var(--primary); color:#fff; border-radius:6px; padding:8px 14px; font-size:14px; white-space:nowrap; }
+  .dl p { margin:0; font-size:14.5px; }
+  footer { border-top:1px solid var(--border); padding:28px 0; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="note"><div class="wrap">Authoring mockup v1: one long page, contents on the left (it stays in view while you scroll). Text is a first draft for you to correct; grey areas become screenshots of the made-up course.</div></div>
+
+<nav><div class="wrap">
+  <div class="brand"><svg width="46" height="46" viewBox="0 0 100 100" fill="none"><path d="M29 75L56.9861 25L91 75" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" stroke="#F5A709"/><path d="M10 75L33.4839 33L62 75" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" stroke="#3F5C77"/></svg>Mathion</div>
+  <div class="links"><span class="on">Authoring</span><span>Teaching</span><span>Taking a course</span><span>Developing</span></div>
+  <span class="gh">GitHub ↗</span>
+</div></nav>
+
+<div class="wrap page">
+  <aside class="toc">
+    <b>On this page</b>
+    <a class="on">How a course is built</a>
+    <a>Versions</a>
+    <a>Blocks and sequences</a>
+    <a>Items</a>
+    <a>Writing pages</a>
+    <a>Quizzes</a>
+    <a>Interactive apps</a>
+    <a>Files</a>
+    <a>Moving courses</a>
+  </aside>
+
+  <main>
+    <h1>Authoring a course</h1>
+    <p class="intro">This page is for course admins: the people who write and change a course. It explains how a course is organised and how to add each kind of content.</p>
+
+    <h2>How a course is built</h2>
+    <dl class="terms">
+      <dt>Course</dt><dd>A subject, for example "Applied statistics". It has a name and one or more versions.</dd>
+      <dt>Version</dt><dd>One edition of the course content. Students always take a particular version.</dd>
+      <dt>Block</dt><dd>A part of the course, for example "Descriptive statistics". A course usually has 4–8 blocks.</dd>
+      <dt>Sequence</dt><dd>A lesson inside a block: the items a student goes through in order.</dd>
+      <dt>Item</dt><dd>One page, video, quiz or interactive app.</dd>
+    </dl>
+    <div class="tree">
+      <div class="box"><span class="k">Version 2</span> Applied statistics
+        <div class="box"><span class="k">Block 1</span> Descriptive statistics
+          <div class="box"><span class="k">Sequence 1</span> Quantiles and percentiles
+            <div class="items"><span class="it">Page: introduction</span><span class="it">Video: lecture</span><span class="it">Quiz: check yourself</span><span class="it">App: quantile explorer</span></div>
+          </div>
+          <div class="box"><span class="k">Sequence 2</span> Distributions</div>
+        </div>
+        <div class="box"><span class="k">Block 2</span> Inferential statistics</div>
+      </div>
+    </div>
+
+    <h2>Versions</h2>
+    <p>A new version is a draft. You can change anything in it. When it is ready, you publish it, and teachers can start runs with it. After that you can still fix text, but not add, remove or move blocks, sequences and items: for that you make a new version, which starts as a copy of the latest one.</p>
+    <div class="states"><span class="st">Draft</span>→<span class="st">Published</span>→<span class="st">Archived</span></div>
+    <div class="shot" style="aspect-ratio:16/7"><div><em>screenshot</em>The course's versions page</div></div>
+    <p>Live preview opens a version as a student would see it, without saving anything.</p>
+
+    <h2>Blocks and sequences</h2>
+    <div class="shot" style="aspect-ratio:16/8"><div><em>screenshot</em>The editor with a block open</div></div>
+
+    <h2>Items</h2>
+    <div class="types">
+      <div class="type"><b>Page</b><span>Text written in Markdown, with equations, pictures and links to files.</span></div>
+      <div class="type"><b>Video</b><span>A link to a video on YouTube, Vimeo or another site.</span></div>
+      <div class="type"><b>Quiz</b><span>One or more questions, checked when the student submits.</span></div>
+      <div class="type"><b>Interactive app</b><span>A JavaScript file that runs inside the lesson.</span></div>
+    </div>
+
+    <h2>Writing pages</h2>
+    <p>Pages use Markdown. Equations use LaTeX between dollar signs.</p>
+    <table>
+      <tr><th>You write</th><th>Students see</th></tr>
+      <tr><td><code>**mean**</code></td><td><b>mean</b></td></tr>
+      <tr><td><code>[slides](lecture-1.pdf)</code></td><td>a link to the uploaded file</td></tr>
+      <tr><td><code>$\bar{x} = \frac{1}{n}\sum x_i$</code></td><td>the typeset formula</td></tr>
+    </table>
+
+    <h2>Quizzes</h2>
+    <p>Four kinds of question: single choice, multiple choice, a number, and an exact text answer.</p>
+    <div class="shot" style="aspect-ratio:16/7"><div><em>screenshot</em>The quiz editor with one question of each kind</div></div>
+
+    <h2>Interactive apps</h2>
+    <p>An app is one JavaScript file. Mathion shows it in a frame inside the lesson. The rules for apps are short: one file, no network, fill the frame.</p>
+    <div class="dl"><p><b>Instructions for AI assistants.</b> Download this file, give it to an AI assistant together with a description of the app you want, and it writes an app that follows the rules.</p><span class="btn">Download .md</span></div>
+    <div class="shot" style="aspect-ratio:16/8"><div><em>screenshot</em>An app in a lesson</div></div>
+
+    <h2>Files</h2>
+    <p>Each version has its own files: PDFs, pictures, datasets, app files. Pages link to them by name.</p>
+
+    <h2>Moving courses</h2>
+    <p>A version can be downloaded as one archive and uploaded on another Mathion site. Courses from Open edX can be imported from their export file.</p>
+  </main>
+</div>
+
+<footer><div class="wrap">Mathion is open source (license). Source code and bug reports: GitHub.</div></footer>
+</body>
+</html>
