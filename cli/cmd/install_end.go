@@ -100,7 +100,11 @@ func (a *App) rerunHTTPS(ctx context.Context, email string, o installOpts) error
 	}
 	domain := config.NormalizeSiteAddress(strings.TrimPrefix(strings.TrimPrefix(m["MATHION_BASE_URL"], "https://"), "http://"))
 	if a.tlsEnabled {
-		a.printRerunEnding(domain, email, httpsResult{On: true, Pending: !a.waitForCertificate(ctx, domain, installRecheck)})
+		ok, err := a.waitForCertificate(ctx, domain, installRecheck)
+		if err != nil {
+			return err
+		}
+		a.printRerunEnding(domain, email, httpsResult{On: true, Pending: !ok})
 		return nil
 	}
 	if probeDomainHTTPS(ctx, domain) { // HTTPS already served, e.g. by the admin's own proxy

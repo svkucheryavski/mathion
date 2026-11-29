@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/svkucheryavski/mathion/cli/internal/compose"
 	"github.com/svkucheryavski/mathion/cli/internal/config"
@@ -215,6 +216,24 @@ func TestResumeWithTLSOnChecksCertificate(t *testing.T) {
 	wantAll(t, out.String(), "The certificate is still on its way.", "check that your provider's firewall allows ports 80 and 443")
 	if strings.Contains(out.String(), "First PIN") {
 		t.Fatalf("out %q", out.String())
+	}
+}
+
+func TestResumeWithTLSOnStoppedWhileWaitingIsAnError(t *testing.T) {
+	app, out := endApp(pinRunner("", nil))
+	app.CfgDir = seedInstalled(t, true)
+	app.tlsEnabled = true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prevProbe, prevWait := probeDomainHTTPS, certWait
+	probeDomainHTTPS = func(context.Context, string) bool { cancel(); return false }
+	certWait = time.Minute
+	t.Cleanup(func() { probeDomainHTTPS, certWait = prevProbe, prevWait })
+	if err := app.runInstall(ctx, installOpts{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a Ctrl-C during the certificate wait must fail the re-run; got %v", err)
+	}
+	if strings.Contains(out.String(), "firewall") {
+		t.Fatalf("a stopped wait must not print the normal ending; got %q", out.String())
 	}
 }
 

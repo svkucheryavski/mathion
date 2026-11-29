@@ -11,6 +11,7 @@ import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import type { PageAsk } from '../lib/askInPlace.svelte';
 import { uploadLimit, resetUploadLimit } from '../lib/uploadLimit.svelte';
 import { navigate } from '../lib/router.svelte';
+import { DRAFT_BUSY } from '../lib/api';
 import { structureReason } from '../lib/editorReasons';
 import { settle, until } from './support/settle';
 
@@ -972,6 +973,37 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
       .filter(([u, init]) => /\/api\/(assets\/5|versions\/1\/assets)$/.test(String(u)) && init?.method !== undefined && init.method !== 'GET')
       .map(([, init]) => init!.method);
     expect(order).toEqual(['POST', 'DELETE', 'DELETE', 'POST']);
+  });
+
+  it('a clean-up the server refuses for good (the file is now used) is not retried again', async () => {
+    const busy = DRAFT_BUSY;
+    let patches = 0;
+    let deletes = 0;
+    serveUpload((u, init) => {
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH') {
+        patches += 1;
+        return patches === 1 ? jres({ detail: busy }, 409) : jres({});
+      }
+      if (/\/api\/assets\/5$/.test(u) && init?.method === 'DELETE') {
+        deletes += 1;
+        return deletes === 1 ? jres({ detail: busy }, 409) : jres({ detail: "Asset 'new.js' is referenced by 1 item(s). Use ?force=true to delete." }, 409);
+      }
+      return undefined;
+    });
+    await render({ item: { type: 'interactive_app', script_url: null } });
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => deletes === 1);
+    await settle();
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => uploadPosts().length === 2);
+    await settle();
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => uploadPosts().length === 3);
+    await settle();
+    const order = (fetchSpy.mock.calls as Call[])
+      .filter(([u, init]) => /\/api\/(assets\/5|versions\/1\/assets)$/.test(String(u)) && init?.method !== undefined && init.method !== 'GET')
+      .map(([, init]) => init!.method);
+    expect(order).toEqual(['POST', 'DELETE', 'DELETE', 'POST', 'POST']);
   });
 
   it('a linked asset is kept when only the tree refresh fails', async () => {

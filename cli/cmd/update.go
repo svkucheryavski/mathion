@@ -352,7 +352,10 @@ func runUpdate(ctx context.Context, a *App, opts updateOpts) error {
 	}
 
 	// 3. Confirm (plan + a failure clause branched on --no-rollback; --yes skips).
-	if !opts.Yes {
+	pruneNote := fmt.Sprintf("After a successful update only the newest %d backups are kept; older ones are removed.", KeepBackups)
+	if opts.Yes {
+		fmt.Fprintln(a.Out, pruneNote)
+	} else {
 		fmt.Fprintf(a.Out, "Update %s → %s: pull-verified → stop → back up → migrate → health-check\n", oldTag, target)
 		if opts.NoRollback {
 			fmt.Fprintln(a.Out, "on failure the stack is left as-is; recover with mathion restore -- <backup>")
@@ -362,6 +365,7 @@ func runUpdate(ctx context.Context, a *App, opts updateOpts) error {
 		if composeDiffers && !opts.NoReconcile {
 			fmt.Fprintln(a.Out, "This release also updates the stack definition; it is applied after the update completes (brief HTTPS interruption if the bundled proxy changed).")
 		}
+		fmt.Fprintln(a.Out, pruneNote)
 		fmt.Fprint(a.Out, "Brief downtime during the update; block external traffic first. Continue? [y/N] ")
 		line, _ := bufio.NewReader(a.In).ReadString('\n')
 		if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != "yes" {
@@ -528,7 +532,7 @@ func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
 		fmt.Fprintln(a.Err, "old backups were not removed: a recovery breadcrumb is present")
 		return
 	}
-	removed, failed, err := archive.PruneBackups(ctx, varlib.BackupsDir(), KeepBackups, backupPath)
+	removed, failed, extra, err := archive.PruneBackups(ctx, varlib.BackupsDir(), KeepBackups, backupPath)
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintf(a.Err, "could not check old backups: %v\n", err)
 		return
@@ -538,7 +542,11 @@ func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
 		if n == 1 {
 			noun = "backup"
 		}
-		fmt.Fprintf(a.Out, "removed %d old %s, kept the newest %d:\n", n, noun, KeepBackups)
+		also := ""
+		if len(extra) > 0 {
+			also = " and this update's backup" // newer-dated backups pushed it below the newest 3
+		}
+		fmt.Fprintf(a.Out, "removed %d old %s, kept the newest %d%s:\n", n, noun, KeepBackups, also)
 		for _, name := range removed {
 			fmt.Fprintf(a.Out, "  removed %s\n", name)
 		}

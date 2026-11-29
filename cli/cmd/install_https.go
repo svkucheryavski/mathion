@@ -100,7 +100,8 @@ func (a *App) httpsApply(ctx context.Context, p *httpsPlan) (httpsResult, error)
 	if err := a.turnOnTLS(ctx, p.domain, p.email); err != nil {
 		return httpsResult{}, fmt.Errorf("Mathion is running, but HTTPS could not be started (%w). Run sudo mathion install again to try once more", err)
 	}
-	return httpsResult{On: true, Pending: !a.waitForCertificate(ctx, p.domain, installRecheck)}, nil
+	ok, err := a.waitForCertificate(ctx, p.domain, installRecheck)
+	return httpsResult{On: true, Pending: !ok}, err
 }
 
 // httpsDecide asks the HTTPS questions and runs the checks; a nil plan means HTTPS stays off as h says.
@@ -344,19 +345,19 @@ func publicOrAll(ips []net.IP) []net.IP {
 // installRecheck is install's hint for checking the certificate again.
 const installRecheck = "run sudo mathion install again to check"
 
-// waitForCertificate polls the site over HTTPS until it answers or certWait passes.
-func (a *App) waitForCertificate(ctx context.Context, domain, recheck string) bool {
+// waitForCertificate polls the site over HTTPS until it answers or certWait passes; err is set when ctx ended.
+func (a *App) waitForCertificate(ctx context.Context, domain, recheck string) (bool, error) {
 	fmt.Fprint(a.Out, "  Getting the certificate …")
 	deadline := time.Now().Add(certWait)
 	for {
 		if probeDomainHTTPS(ctx, domain) {
 			fmt.Fprintln(a.Out, " ok")
-			return true
+			return true, nil
 		}
 		if ctx.Err() != nil || !time.Now().Before(deadline) {
 			fmt.Fprintln(a.Out)
 			fmt.Fprintf(a.Out, "  The certificate is still on its way. Open https://%s in a few minutes, or %s.\n", domain, recheck)
-			return false
+			return false, ctx.Err()
 		}
 		fmt.Fprint(a.Out, ".")
 		select {

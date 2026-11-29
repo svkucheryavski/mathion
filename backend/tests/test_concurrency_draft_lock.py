@@ -1,5 +1,6 @@
 """Authoring writes on a draft take the per-version lock first, as publish does (beta gate Task 3c)."""
 import re
+from pathlib import Path
 import threading
 import time
 from contextlib import contextmanager
@@ -303,3 +304,12 @@ def test_other_lock_errors_are_not_turned_into_409(admin_client, monkeypatch, db
     monkeypatch.setattr(advisory, "advisory_xact_lock", boom)
     with pytest.raises(OperationalError):
         draft_lock.lock_draft(db, 1)
+
+
+def test_frontend_knows_the_busy_sentence():
+    # The app editor retries a clean-up only on this exact sentence.
+    from mathion.api import draft_lock
+
+    api_ts = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "api.ts"
+    m = re.search(r"export const DRAFT_BUSY = '([^']*)';", api_ts.read_text(encoding="utf-8"))
+    assert m and m.group(1) == draft_lock.DRAFT_BUSY

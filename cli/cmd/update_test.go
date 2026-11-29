@@ -1331,7 +1331,7 @@ func TestUpdateSuccessNothingToPrune(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	o := out.String()
-	if strings.Contains(o, "removed") || strings.Contains(o, "prune old backups manually") {
+	if strings.Contains(o, "kept the newest") || strings.Contains(o, "  removed ") || strings.Contains(o, "prune old backups manually") {
 		t.Fatalf("nothing to prune must print nothing extra; got %q", o)
 	}
 	if !strings.Contains(o, "updated v0.1.1 → v2.0.0 (backup: ") {
@@ -1378,7 +1378,7 @@ func TestUpdateCommittedPendingDoesNotPrune(t *testing.T) {
 			t.Fatalf("an exit-2 update must not prune; %s is gone", n)
 		}
 	}
-	if strings.Contains(out.String(), "removed") || strings.Contains(errb.String(), "could not remove") {
+	if strings.Contains(out.String(), "kept the newest") || strings.Contains(errb.String(), "could not remove") {
 		t.Fatalf("no prune output on exit 2; out=%q err=%q", out.String(), errb.String())
 	}
 }
@@ -1424,6 +1424,54 @@ func TestUpdateKeepsOwnBackupBehindFutureDatedOnes(t *testing.T) {
 	}
 	if _, err := os.Stat(m[1]); err != nil {
 		t.Fatalf("this run's backup must survive future-dated ones: %v", err)
+	}
+}
+
+const pruneNote = "After a successful update only the newest 3 backups are kept; older ones are removed."
+
+func TestUpdatePromptSaysOnlyTheNewestThreeAreKept(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "n\n")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0"}); err == nil || err.Error() != "update cancelled" {
+		t.Fatalf("want update cancelled, got %v", err)
+	}
+	o := out.String()
+	if i, j := strings.Index(o, pruneNote), strings.Index(o, "Continue? [y/N]"); i < 0 || j < 0 || i > j {
+		t.Fatalf("the backup note must come before the question; got %q", o)
+	}
+}
+
+func TestUpdateWithYesStillSaysOnlyTheNewestThreeAreKept(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if o := out.String(); strings.Count(o, pruneNote) != 1 || strings.Index(o, pruneNote) > strings.Index(o, "updated v0.1.1") {
+		t.Fatalf("--yes must print the backup note once, before the update; got %q", o)
+	}
+}
+
+func TestUpdateSaysWhenItKeepsItsOwnBackupBeyondThree(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := "mathion-backup-20200101T000000Z-v0.0.1.tar.gz"
+	for _, name := range []string{old, "mathion-backup-20990101T000000Z-v9.9.1.tar.gz", "mathion-backup-20990102T000000Z-v9.9.2.tar.gz", "mathion-backup-20990103T000000Z-v9.9.3.tar.gz"} {
+		if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if o := out.String(); !strings.Contains(o, "removed 1 old backup, kept the newest 3 and this update's backup:\n  removed "+old+"\n") {
+		t.Fatalf("summary must count this update's backup; got %q", o)
 	}
 }
 

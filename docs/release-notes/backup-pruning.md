@@ -16,3 +16,9 @@ want to keep, copy it somewhere else first. That first successful update removes
 every backup beyond the newest 3. A copy made with
 `sudo mathion backup --out <path>`, or any file outside the folder, is never
 touched.
+
+The update says this before it starts, also with `--yes`.
+
+When two backups were made in the same second, the one whose name ends in `-2`
+is the newer one. `sudo mathion restore --latest` now uses the same rule, so it
+still picks the right one after the folder was copied to another disk.

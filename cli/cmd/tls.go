@@ -211,7 +211,11 @@ func (a *App) tlsEnable(ctx context.Context, o tlsEnableOpts) error {
 		return err
 	}
 	// 9. Wait for the certificate, then report as install does.
-	if !a.waitForCertificate(ctx, o.Domain, "run the same command again to check") {
+	ok, err := a.waitForCertificate(ctx, o.Domain, "run the same command again to check")
+	if err != nil {
+		return err
+	}
+	if !ok {
 		fmt.Fprintln(a.Out, "  If your provider has a firewall, it must allow ports 80 and 443.")
 		fmt.Fprintf(a.Out, "  HTTPS is turned on; https://%s will work once the certificate arrives.\n", o.Domain)
 		return nil

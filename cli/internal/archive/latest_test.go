@@ -34,3 +34,26 @@ func TestSelectLatest(t *testing.T) {
 		t.Fatalf("empty dir must error")
 	}
 }
+
+func TestSelectLatestSameSecondUsesTheCounter(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 8, 6, 14, 15, 30, 0, time.UTC)
+	// A copy without -p gives the files new mtimes in copy order; the counter still decides.
+	for i, name := range []string{
+		"mathion-backup-20260806T141530Z-v0.1.1-10.tar.gz",
+		"mathion-backup-20260806T141530Z-v0.1.1-2.tar.gz",
+		"mathion-backup-20260806T141530Z-v0.1.1.tar.gz",
+	} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, []byte("x"), 0o600)
+		mt := base.Add(time.Duration(i) * time.Second)
+		os.Chtimes(p, mt, mt)
+	}
+	got, err := archive.SelectLatest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(got) != "mathion-backup-20260806T141530Z-v0.1.1-10.tar.gz" {
+		t.Fatalf("got %s", filepath.Base(got))
+	}
+}

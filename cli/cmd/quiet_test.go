@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/svkucheryavski/mathion/cli/internal/compose"
 	"github.com/svkucheryavski/mathion/cli/internal/config"
@@ -287,5 +288,20 @@ func TestComposeNotesShowsStderrOnFailure(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "ProgrammingError: boom") {
 		t.Fatalf("a failed migration shows its stderr; got %q", errb.String())
+	}
+}
+
+func TestTLSEnableStoppedWhileWaitingIsNotSuccess(t *testing.T) {
+	app, out := tlsEnableWorld(t, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	probeDomainHTTPS = func(context.Context, string) bool { cancel(); return false }
+	certWait = time.Minute
+	err := app.tlsEnable(ctx, tlsEnableOpts{Domain: "learn.example.edu", Email: "admin@example.edu"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("a Ctrl-C during the certificate wait must fail the command; got %v", err)
+	}
+	if strings.Contains(out.String(), "will work once the certificate arrives") {
+		t.Fatalf("a stopped wait must not print the normal ending; got %q", out.String())
 	}
 }

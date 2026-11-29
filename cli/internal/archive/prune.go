@@ -13,11 +13,12 @@ type PruneFailure struct {
 }
 
 // PruneBackups removes all but the keep newest backups in dir, never a protect path.
-// removed holds base names, newest first; err means dir could not be listed or ctx ended.
-func PruneBackups(ctx context.Context, dir string, keep int, protect ...string) (removed []string, failed []PruneFailure, err error) {
+// removed holds base names, newest first; extra names protected backups kept beyond keep;
+// err means dir could not be listed or ctx ended.
+func PruneBackups(ctx context.Context, dir string, keep int, protect ...string) (removed []string, failed []PruneFailure, extra []string, err error) {
 	cands, err := listBackups(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	kept := map[string]bool{}
 	for _, p := range protect {
@@ -25,11 +26,15 @@ func PruneBackups(ctx context.Context, dir string, keep int, protect ...string) 
 	}
 	for i, c := range cands {
 		path := filepath.Join(dir, c.name)
-		if i < keep || kept[path] {
+		if i < keep {
+			continue
+		}
+		if kept[path] {
+			extra = append(extra, c.name)
 			continue
 		}
 		if ctx.Err() != nil {
-			return removed, failed, ctx.Err()
+			return removed, failed, extra, ctx.Err()
 		}
 		if rmErr := os.Remove(path); rmErr != nil {
 			failed = append(failed, PruneFailure{Name: c.name, Err: rmErr})
@@ -37,5 +42,5 @@ func PruneBackups(ctx context.Context, dir string, keep int, protect ...string) 
 		}
 		removed = append(removed, c.name)
 	}
-	return removed, failed, nil
+	return removed, failed, extra, nil
 }

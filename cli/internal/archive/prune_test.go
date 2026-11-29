@@ -52,7 +52,7 @@ func TestPruneKeepsNewestThree(t *testing.T) {
 	for d := 1; d <= 5; d++ {
 		mkBackup(t, dir, bname(d), t0)
 	}
-	removed, failed, err := PruneBackups(context.Background(), dir, 3)
+	removed, failed, _, err := PruneBackups(context.Background(), dir, 3)
 	if err != nil || len(failed) != 0 {
 		t.Fatalf("err=%v failed=%v", err, failed)
 	}
@@ -76,12 +76,12 @@ func TestPruneSameSecondOrder(t *testing.T) {
 		return dir
 	}
 	dir := setup()
-	removed, _, err := PruneBackups(context.Background(), dir, 3)
+	removed, _, _, err := PruneBackups(context.Background(), dir, 3)
 	if err != nil || !reflect.DeepEqual(removed, []string{bname(1)}) {
 		t.Fatalf("keep=3: removed=%v err=%v", removed, err)
 	}
 	dir = setup()
-	if _, _, err := PruneBackups(context.Background(), dir, 1); err != nil {
+	if _, _, _, err := PruneBackups(context.Background(), dir, 1); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{b}; !reflect.DeepEqual(names(t, dir), want) {
@@ -108,7 +108,7 @@ func TestPruneLeavesOtherFiles(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, bname(4)), filepath.Join(dir, link)); err != nil {
 		t.Fatal(err)
 	}
-	removed, _, err := PruneBackups(context.Background(), dir, 3)
+	removed, _, _, err := PruneBackups(context.Background(), dir, 3)
 	if err != nil || !reflect.DeepEqual(removed, []string{bname(1)}) {
 		t.Fatalf("removed=%v err=%v", removed, err)
 	}
@@ -130,7 +130,7 @@ func TestPruneFewerThanKeep(t *testing.T) {
 	dir := t.TempDir()
 	mkBackup(t, dir, bname(1), t0)
 	mkBackup(t, dir, bname(2), t0)
-	removed, failed, err := PruneBackups(context.Background(), dir, 3)
+	removed, failed, _, err := PruneBackups(context.Background(), dir, 3)
 	if err != nil || len(removed) != 0 || len(failed) != 0 {
 		t.Fatalf("removed=%v failed=%v err=%v", removed, failed, err)
 	}
@@ -148,9 +148,12 @@ func TestPruneProtect(t *testing.T) {
 			oldest = p
 		}
 	}
-	removed, _, err := PruneBackups(context.Background(), dir, 3, oldest)
+	removed, _, extra, err := PruneBackups(context.Background(), dir, 3, oldest)
 	if err != nil || !reflect.DeepEqual(removed, []string{bname(2)}) {
 		t.Fatalf("removed=%v err=%v", removed, err)
+	}
+	if want := []string{bname(1)}; !reflect.DeepEqual(extra, want) {
+		t.Fatalf("extra=%v want %v", extra, want)
 	}
 	if want := []string{bname(1), bname(3), bname(4), bname(5)}; !reflect.DeepEqual(names(t, dir), want) {
 		t.Fatalf("left=%v want %v", names(t, dir), want)
@@ -169,7 +172,7 @@ func TestPruneReportsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	removed, failed, err := PruneBackups(context.Background(), dir, 3)
+	removed, failed, _, err := PruneBackups(context.Background(), dir, 3)
 	if err != nil || len(removed) != 0 || len(failed) != 1 || failed[0].Name != bname(1) || failed[0].Err == nil {
 		t.Fatalf("removed=%v failed=%v err=%v", removed, failed, err)
 	}
@@ -179,7 +182,7 @@ func TestPruneReportsFailure(t *testing.T) {
 }
 
 func TestPruneUnreadableDir(t *testing.T) {
-	if _, _, err := PruneBackups(context.Background(), filepath.Join(t.TempDir(), "missing"), 3); err == nil {
+	if _, _, _, err := PruneBackups(context.Background(), filepath.Join(t.TempDir(), "missing"), 3); err == nil {
 		t.Fatal("a missing folder must be an error")
 	}
 }
@@ -191,7 +194,7 @@ func TestPruneStopsWhenCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	removed, failed, err := PruneBackups(ctx, dir, 3)
+	removed, failed, _, err := PruneBackups(ctx, dir, 3)
 	if err == nil || len(removed) != 0 || len(failed) != 0 {
 		t.Fatalf("a cancelled prune removes nothing and says so; removed=%v failed=%v err=%v", removed, failed, err)
 	}

@@ -12,7 +12,7 @@
   import Button from '../../ui/Button.svelte';
   import { fetchAssetSource, uploadAsset, deleteAsset, type AssetResponse } from '../../../lib/assets';
   import { scanAppSource } from '../../../lib/appSourceScan';
-  import { api, ApiError, failureText } from '../../../lib/api';
+  import { api, ApiError, DRAFT_BUSY, failureText } from '../../../lib/api';
   import { overUploadLimit, overLimitSentence, tooLargeSentence } from '../../../lib/uploadLimit.svelte';
   import { patchItem, reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
@@ -128,7 +128,10 @@
     try {
       if (stranded !== null) {
         // the last clean-up failed (e.g. the version was busy): retry it so this upload does not hit "already exists"
-        try { await deleteAsset(stranded); stranded = null; } catch (e) { if (e instanceof ApiError && e.status === 404) stranded = null; }
+        try { await deleteAsset(stranded); stranded = null; } catch (e) {
+          // only a busy version or an unreachable server is worth another try
+          if (e instanceof ApiError && e.status < 500 && e.detail !== DRAFT_BUSY) stranded = null;
+        }
       }
       const text = await readText(file);
       if (text.trim() === '') {

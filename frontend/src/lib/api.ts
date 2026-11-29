@@ -1,6 +1,9 @@
 import type { ValidationErrorDetail } from './types';
 import { emitUnauthorized } from './events';
 
+// The server's busy answer while a publish or copy holds the version (draft_lock.DRAFT_BUSY).
+export const DRAFT_BUSY = 'This version is being published or copied — try again in a moment.';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,

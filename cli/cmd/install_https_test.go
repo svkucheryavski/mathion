@@ -268,6 +268,17 @@ func TestHTTPSCertReadyAfterRetries(t *testing.T) {
 	}
 }
 
+func TestHTTPSStoppedWhileWaitingIsAnError(t *testing.T) {
+	w := newHTTPSWorld(t, "y\n", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	probeDomainHTTPS = func(context.Context, string) bool { cancel(); return false }
+	certWait = time.Minute
+	if _, err := w.app.httpsStep(ctx, httpsDomain, httpsEmail, installOpts{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a Ctrl-C during the certificate wait must fail install; got %v", err)
+	}
+}
+
 func TestHTTPSNormalisesTheAddress(t *testing.T) {
 	for _, d := range []string{"Learn.Example.EDU.", "learn.example.edu/"} {
 		w := newHTTPSWorld(t, "y\n", true)

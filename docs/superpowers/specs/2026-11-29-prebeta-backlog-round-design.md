@@ -22,6 +22,7 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 - The success message replaces "prune old backups manually" with what happened:
   `removed 1 old backup, kept the newest 3:` followed by one `  removed <file name>` line per file. Nothing extra prints when nothing was removed. If a deletion fails: `could not remove <name>: <reason>`.
 - The count 3 is fixed; there's no flag or setting (builder's call: add one only when someone needs it).
+- *Rev 5 (whole-branch review):* the update says before it starts that only the newest 3 are kept (owner's call). A same-second pair is ordered by its `-2`/`-3` counter before file times, in pruning and `restore --latest`. When newer-dated backups push this update's own backup below the newest 3, the summary says `kept the newest 3 and this update's backup`.
 - Docs: `docs/self-hosting.md`, the "Disk" paragraph and the command table, says update keeps the newest 3 and that `sudo mathion backup --out <path>` keeps a copy outside the folder that is never removed. A release note goes in `docs/release-notes/`.
 
 ## 2. Safari no longer saves a refused download (`archive-download-409-saved-as-file`)
@@ -37,6 +38,8 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 - The check-first step (`/archive/check`) and the double-click guard in `VersionsPage.svelte` stay.
 - Verify in Chrome myself and in Safari with the owner: refused → no file saved and a toast; allowed → the `.tar.gz` downloads.
 
+*Rev 4 (review):* one hidden frame per archive address, so two quick downloads don't cancel each other. Each attempt adds `?attempt=N` and navigates with `location.replace`, so refusals add no history entries. A page from an earlier attempt never answers a new one. An unreadable page, or a same-site page a redirect led to, answers with "Could not download this version". After answering, the frame goes back to a blank page. Checked in Chrome, Firefox and Safari. `docs/self-hosting.md` says an own proxy must not send `X-Frame-Options: DENY`.
+
 ## 3. A save waiting behind a long publish gets a clear answer (`draft-lock-wait-hits-statement-timeout`)
 
 **Why:** a save that waits on the version's write lock while a publish, duplicate or copy runs for more than 30 s hits the database's `statement_timeout` and gets a raw 500.
@@ -44,6 +47,8 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 **Chosen** (the owner approved it in the backlog walk): `lock_draft` (`backend/mathion/api/draft_lock.py`), the one helper all 24 callers use, sets a transaction-local `lock_timeout` of 20 s, below the 30 s statement limit, before taking the advisory lock. If the lock isn't granted in that time, the answer is **409** with the detail "This version is being published or copied — try again in a moment." The editor already shows a server detail through `failureText`/`displayMessage`. The lock timeout must not stay set for the rest of the transaction's statements (builder's call how: reset it after the lock, or scope it).
 
 *Rev 2 (review):* the version settings save, Publish and asset delete took the same lock directly, so they now use `lock_draft` too (27 callers). The import dialogs' discard tells its own "kept" 409 by `error_code: "import_kept"`, so a busy 409 there reads as "could not delete, try again".
+
+*Rev 5 (whole-branch review):* the app editor retries a failed clean-up of its uploaded file only while the version is busy or the server can't be reached; any other refusal (the file is now used, gone, or forbidden) ends the retry.
 
 ## 4. The tests use httpx2 (`starlette-testclient-wants-httpx2`)
 
@@ -56,6 +61,7 @@ The owner's rule is that the backlog must be empty before the first beta. On 202
 - `sudo mathion install` and `sudo mathion tls enable` stop printing Docker's `[+] pull` / `[+] up` progress and the `INFO [alembic…]` migration lines. Their output is captured and printed only when that step fails.
 - `tls enable`'s closing text follows install's style: commands written as `sudo mathion …` without backticks, and "this server" instead of "this host". It says whether the certificate arrived, using install's existing certificate wait and wording.
 - `sudo mathion self-update` prints `cli-vX → cli-vY` once. The line after the `Proceed?` answer goes when the question was asked (`cli/internal/selfupdate/run_linux.go:121`/`:155`).
+- *Rev 5 (whole-branch review):* the certificate wait hands a cancelled run back to its callers as an error, so install and `tls enable` skip their normal ending then. Today only `update` catches Ctrl-C; in install and `tls enable` Ctrl-C ends the process, and HTTPS stays on. A release note says `tls enable` now waits up to 2 minutes.
 
 ## Non-goals
 
