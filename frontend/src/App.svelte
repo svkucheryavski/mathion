@@ -56,6 +56,13 @@
     if (leavePreview) fullLoad(leaveTo);
   });
 
+  // The leave frame's link loads its address as a new page; modifier clicks stay the browser's.
+  function leaveClick(e: MouseEvent): void {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    fullLoad(leaveTo);
+  }
+
   // C6: plain same-origin links (authored content, the course page's rows) route in-app.
   $effect(() => installLinkRouter());
 
@@ -96,7 +103,7 @@
     {#if session.loading}
       <div class="loading"><Spinner /></div>
     {:else if leavePreview}
-      <div class="loading"><a href={leaveTo}>Continue to {leaveTo}</a></div>
+      <div class="loading"><a href={leaveTo} onclick={leaveClick}>Continue to {leaveTo}</a></div>
     {:else if matched}
       {@const Comp = componentMap[matched.route.component]}
       <Comp {...matched.params} />

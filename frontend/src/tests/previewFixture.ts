@@ -6,7 +6,7 @@ export const VID = 5;
 export const UID = 1;
 
 export function content(): PreviewContent {
-  return {
+  const c: PreviewContent = {
     course: { name: 'Algebra', slug: 'alg' },
     version: { id: VID, state: 'created', info_html: '', max_quiz_attempts: 2 },
     preview_label: 'L',
@@ -29,6 +29,12 @@ export function content(): PreviewContent {
       }],
     }],
   };
+  // As the server sends them: numeric and text questions carry an empty options list.
+  for (const it of c.blocks.flatMap((b) => b.sequences.flatMap((s) => s.items))) {
+    if (it.type !== 'quiz') continue;
+    for (const q of it.questions) if (!('options' in q)) (q as unknown as { options: unknown[] }).options = [];
+  }
+  return c;
 }
 
 export function snapshot(items: Record<string, ItemStateEntry> = {}) {

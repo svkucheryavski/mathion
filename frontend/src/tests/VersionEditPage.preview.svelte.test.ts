@@ -90,6 +90,9 @@ describe('VersionEditPage: the Live preview link', () => {
     const svg = a.querySelector('svg')!;
     expect(svg).not.toBeNull();
     expect(svg.getAttribute('aria-hidden')).toBe('true');
+    // The new-tab symbol sits in front of the words (spec).
+    expect(a.firstElementChild).toBe(svg);
+    expect(a.firstChild).toBe(svg);
     expect(a.textContent).not.toMatch(/[←-⇿⤀-⥿⬀-⯿]/);
   });
 });

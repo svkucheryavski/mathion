@@ -15,13 +15,15 @@ function contentFailure(e: unknown): 'disabled' | 'unavailable' | 'retry' {
   return e.status === 403 || e.status === 404 || e.status === 422 ? 'unavailable' : 'retry';
 }
 
-// False when a saved choice id is no longer among that question's options.
-function optionsStillThere(quiz: QuizItem, answers: Record<string, number[] | string>): boolean {
+// False when a saved answer no longer fits its question: a choice gone, or the wrong kind of answer.
+function answersStillFit(quiz: QuizItem, answers: Record<string, number[] | string>): boolean {
   return Object.entries(answers).every(([qid, ans]) => {
     const q = quiz.questions.find((x) => String(x.id) === qid);
-    if (!q || !Array.isArray(ans)) return true;
-    const shown = 'options' in q ? q.options.map((o) => o.id) : [];
-    return ans.every((id) => shown.includes(id));
+    if (!q) return true;
+    // By type: the server sends numeric and text questions with an empty options list.
+    if (q.type !== 'single_choice' && q.type !== 'multiple_choice') return !Array.isArray(ans);
+    const shown = q.options.map((o) => o.id);
+    return Array.isArray(ans) && ans.every((id) => shown.includes(id));
   });
 }
 
@@ -73,7 +75,7 @@ async function load(versionId: number, userId: number, mine: Load): Promise<Cold
     const quiz = quizIn(content.blocks, Number(k));
     const answers = entry.last_answers;
     if (!quiz || !answers) return 'ok';
-    const result = optionsStillThere(quiz, answers) ? await remark(k, entry, answers) : 'clear';
+    const result = answersStillFit(quiz, answers) ? await remark(k, entry, answers) : 'clear';
     if (result === 'clear') {
       delete items[k];
       return 'ok';

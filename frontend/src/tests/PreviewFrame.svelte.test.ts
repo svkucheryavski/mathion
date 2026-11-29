@@ -62,6 +62,14 @@ describe('preview frame', () => {
     expect(currentCourse.value).toBeNull();
   });
 
+  it('a malformed preview address in an ordinary document loads as a page of its own too', async () => {
+    el = await open('/preview/v/abc', { previewDocument: false });
+    expect(reloadHere).toHaveBeenCalledTimes(1);
+    expect(buttons()).toEqual(['Open the preview']);
+    expect(text()).not.toContain('This preview is not available');
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
   it('a cancelled replace leaves only the Open the preview button', async () => {
     serve();
     el = await open('/preview/v/5', { previewDocument: false });
@@ -91,6 +99,7 @@ describe('preview frame', () => {
       ['/preview/v/5', new ApiError(404, 'Version not found'), 'This preview is not available. Close this tab.'],
       ['/preview/v/abc', null, 'This preview is not available. Close this tab.'],
       ['/preview/v/0', null, 'This preview is not available. Close this tab.'],
+      ['/preview/v/3000000000', null, 'This preview is not available. Close this tab.'],
     ];
     for (const [path, err, sentence] of cases) {
       fail(err);

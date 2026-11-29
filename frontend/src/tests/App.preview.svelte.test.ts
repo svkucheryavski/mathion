@@ -69,6 +69,24 @@ describe('App in a preview document', () => {
     expect(el.querySelector('a[href="/courses"]')).not.toBeNull();
   });
 
+  it('the leave link loads its address, even a lesson of the previewed course', async () => {
+    serve();
+    el = await open('/preview/v/5/seq/2#item=11');
+    await navigate('/courses/alg/seq/2#item=11');
+    await settle();
+    flushSync();
+    expect(vi.mocked(fullLoad).mock.calls).toEqual([['/courses/alg/seq/2#item=11']]);
+    // The reader cancelled the leave prompt and follows the link instead.
+    const a = el.querySelector<HTMLAnchorElement>('a[href="/courses/alg/seq/2#item=11"]')!;
+    a.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(a.getAttribute('href')).toBe('/courses/alg/seq/2#item=11');
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    await settle();
+    flushSync();
+    expect(vi.mocked(fullLoad).mock.calls).toEqual([['/courses/alg/seq/2#item=11'], ['/courses/alg/seq/2#item=11']]);
+    expect(location.pathname).toBe('/courses/alg/seq/2');
+  });
+
   it('the sign-in page is the one in-app exit', async () => {
     serve();
     el = await open('/preview/v/5');

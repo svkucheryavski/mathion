@@ -83,6 +83,27 @@ describe('preview cold load', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('keeps a saved numeric or text answer: its question has an empty options list', async () => {
+    const quiz = content().blocks[0]!.sequences[0]!.items[1]!;
+    if (quiz.type !== 'quiz') throw new Error('fixture');
+    expect(quiz.questions[1]).toMatchObject({ type: 'numeric_answer', options: [] });
+    save({ '12': entry({ attempt_count: 1, last_answers: { '101': [1002], '102': '4' } }) });
+    vi.mocked(api.get).mockResolvedValueOnce(content());
+    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2 });
+    expect(await coldLoad(VID, UID)).toEqual({ ok: true });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(items()['12']).toMatchObject({ attempt_count: 1, last_answers: { '101': [1002], '102': '4' } });
+  });
+
+  it('clears a quiz whose saved answer is of the wrong kind for its question', async () => {
+    // A text answer saved before the question became a choice question.
+    save({ '12': entry({ attempt_count: 1, last_answers: { '101': '3', '102': '4' } }), '11': entry({ time_spent: 2 }) });
+    vi.mocked(api.get).mockResolvedValueOnce(content());
+    expect(await coldLoad(VID, UID)).toEqual({ ok: true });
+    expect(items()).toEqual({ '11': entry({ time_spent: 2 }) });
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('clears a quiz the check refuses with 422', async () => {
     save({ '12': entry({ attempt_count: 1, last_answers: { '101': [1001] } }) });
     vi.mocked(api.get).mockResolvedValueOnce(content());

@@ -29,9 +29,10 @@
   let failure = $state<{ vid: number; kind: 'disabled' | 'unavailable' | 'retry' } | null>(null);
   // Mirrors the page-wide flag, so the view updates when this frame wires the page.
   let wired = $state(registered);
-  let replacedFor: number | null = null;
+  let replacedFor: string | null = null;
 
-  const vid = $derived(/^[1-9]\d*$/.test(versionId) ? Number(versionId) : null);
+  // A positive id that fits the database's integer column.
+  const vid = $derived(/^[1-9]\d{0,9}$/.test(versionId) && Number(versionId) <= 2147483647 ? Number(versionId) : null);
   const userId = $derived(session.user?.id ?? null);
   const loaded = $derived(
     vid !== null && userId !== null && wired === vid &&
@@ -39,9 +40,10 @@
     previewMeta.value?.versionId === vid && previewMeta.value.userId === userId,
   );
   const shown = $derived(
-    vid === null ? 'unavailable'
     // An ordinary page, or a page already wired to another version: load this address afresh.
-    : !isPreviewDocument() || (wired !== null && wired !== vid) ? 'outside'
+    !isPreviewDocument() ? 'outside'
+    : vid === null ? 'unavailable'
+    : wired !== null && wired !== vid ? 'outside'
     : loaded ? 'ready'
     : failure?.vid === vid ? failure.kind : 'loading',
   );
@@ -65,8 +67,8 @@
   }
 
   $effect(() => {
-    if (shown === 'outside' && replacedFor !== vid) {
-      replacedFor = vid;
+    if (shown === 'outside' && replacedFor !== versionId) {
+      replacedFor = versionId;
       reloadHere();
     }
     if (shown === 'loading' && vid !== null && userId !== null) load(vid, userId);

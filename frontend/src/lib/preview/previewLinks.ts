@@ -50,7 +50,8 @@ function linkOf(e: Event): HTMLAnchorElement | null {
 }
 
 async function onClick(e: MouseEvent): Promise<void> {
-  if (!current || e.defaultPrevented || e.button !== 0) return;
+  // Off the preview pages (the leave frame, sign-in) links behave as App decides.
+  if (!current || !isPreviewPath(location.pathname) || e.defaultPrevented || e.button !== 0) return;
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = linkOf(e);
   if (!a || a.hasAttribute('download')) return;
@@ -74,7 +75,7 @@ async function onClick(e: MouseEvent): Promise<void> {
 // The browser's own ⌘-click, middle-click and status bar read the attribute.
 function rewrite(e: Event): void {
   const a = current && linkOf(e);
-  if (!current || !a) return;
+  if (!current || !a || !isPreviewPath(location.pathname)) return;
   const inPreview = previewHref(a.getAttribute('href') ?? '', current.slug, current.vid);
   if (inPreview !== null) a.setAttribute('href', inPreview);
 }
