@@ -38,7 +38,7 @@
    "height": 800,
    "element": null,
    "online": false,
-   "caption": "A quiz after checking: the answers and the score."
+   "caption": "A quiz after checking: the score and the attempts left."
   },
   {
    "file": "gallery-app.png",

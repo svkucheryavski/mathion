@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mathion: online courses on your own server</title>
+<meta name="description" content="Mathion is a free, open-source platform for online courses that you install on your own Linux server.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script type="module" src="assets/gallery.js"></script>
+</head>
+<body>
+
+<header class="site-head"><div class="wrap">
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <nav class="top" aria-label="Site">
+    <ul>
+      <li><a href="authoring.html">Authoring</a></li>
+      <li><a href="teaching.html">Teaching</a></li>
+      <li><a href="learning.html">Taking a course</a></li>
+      <li><a href="running.html">Running a server</a></li>
+      <li><a href="developing.html">Developing</a></li>
+      <li><a class="gh" href="https://github.com/svkucheryavski/mathion">GitHub ↗</a></li>
+    </ul>
+  </nav>
+</div></header>
+
+<main>
+
+<section class="hero"><div class="wrap">
+  <h1 class="visually-hidden">Mathion</h1>
+  <p class="lead">Mathion is a free, open-source platform for online courses. You install it on your own Linux server. A course consists of pages, videos, quizzes and interactive apps, grouped in blocks, and a block can end with a mini-project done in groups. Teachers follow each student's progress.</p>
+  <div class="cmd">
+    <pre id="cmd-hero"><code>curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh</code></pre>
+    <button class="copy" type="button" data-copy="cmd-hero" aria-label="Copy the install command">Copy</button>
+  </div>
+  <p class="more"><a href="#install">Installation guide</a></p>
+</div></section>
+
+<section class="gallery" aria-label="Screenshots"><div class="wrap" data-gallery>
+  <div class="frame">
+    <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="viewport">
+      <ul class="slides">
+        <li data-caption="A student's course page: blocks, progress and the next deadline."><img src="img/gallery-course.png" alt="The course page of Applied statistics as a student sees it: three blocks with progress bars and quiz scores, the next deadline, the teachers and the course description." width="1280" height="800"></li>
+        <li data-caption="A page written in Markdown, with equations."><img src="img/gallery-page.png" alt="A lesson page with text and two typeset equations, the formulas for the sample mean and standard deviation." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="A video lecture inside a lesson."><img src="img/gallery-video.png" alt="A lesson with an embedded YouTube video about the sugar content of apples." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="A quiz after checking: the score and the attempts left."><img src="img/gallery-quiz.png" alt="A quiz with two questions after checking, showing the score 1 of 2 and a Try again button." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="An interactive app in a lesson."><img src="img/gallery-app.png" alt="An interactive app in a lesson: a histogram of a sample with a boxplot and a percentile plot, and controls to take a new sample." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="The course editor: blocks, sequences and items."><img src="img/gallery-editor.png" alt="The course editor showing version 2026 with its blocks, a sequence opened to show its four items, and buttons to archive, revert and disable." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="A run's progress: every student, every block."><img src="img/gallery-progress.png" alt="The progress table of a run: twelve students in two groups, with the share of items covered in every sequence of every block." width="1280" height="800" loading="lazy"></li>
+      </ul>
+    </div>
+    <button class="arrow prev" type="button" aria-label="Previous screenshot">‹</button>
+    <button class="arrow next" type="button" aria-label="Next screenshot">›</button>
+  </div>
+  <p class="caption" aria-live="polite">A student's course page: blocks, progress and the next deadline.</p>
+  <div class="dots"></div>
+  <p class="hint">← → keys work too</p>
+</div></section>
+
+<section class="section"><div class="wrap">
+  <h2>Features</h2>
+
+  <div class="row">
+    <figure class="zoom"><img src="img/feat-equations.png" alt="A page paragraph with two typeset equations." width="652" height="348" loading="lazy"></figure>
+    <div><h3>Pages in Markdown</h3><p>Pages are written in Markdown. Equations are written in LaTeX and shown as typeset formulas. A page can link to files of the course, such as slides or data sets.</p></div>
+  </div>
+
+  <div class="row flip">
+    <figure class="zoom"><img src="img/feat-quiz.png" alt="A checked quiz: a single-choice question and a numeric question with the score." width="1064" height="497" loading="lazy"></figure>
+    <div><h3>Quizzes</h3><p>Single choice, multiple choice, numeric and text questions. Answers are checked when the student submits them. The number of attempts is set for each course version; once a student has used them all, they can see the correct answers with the author's explanations.</p></div>
+  </div>
+
+  <div class="row">
+    <figure class="zoom"><img src="img/feat-app.png" alt="An interactive app showing a boxplot of a small sample with its quartiles and a table of the values." width="1064" height="574" loading="lazy"></figure>
+    <div><h3>Interactive apps</h3><p>An app is one JavaScript file shown inside a lesson. You can write it yourself, or describe it to an AI assistant together with the instructions file from the <a href="authoring.html">Authoring</a> page.</p></div>
+  </div>
+
+  <div class="row flip">
+    <figure class="zoom"><img src="img/feat-progress.png" alt="The progress table of a run, with coverage of every sequence for each student." width="1108" height="529" loading="lazy"></figure>
+    <div><h3>Runs and progress</h3><p>Each class takes the course in its own run, with its own teachers, students, groups and dates. Teachers see which items each student has covered and their quiz scores, and can download the table as a CSV file.</p></div>
+  </div>
+
+  <div class="row">
+    <figure class="zoom"><img src="img/feat-miniproject.png" alt="A group's mini-project: the assignment, the group members, the first submission with the teacher's feedback, and a box to submit a revision." width="1108" height="473" loading="lazy"></figure>
+    <div><h3>Mini-projects</h3><p>A block can end with a mini-project done in groups. Students download the assignment and upload their report as a PDF file. The teacher reads it, writes feedback, and accepts it, asks for a revision or rejects it.</p></div>
+  </div>
+
+  <div class="row flip">
+    <figure class="zoom tall"><img src="img/feat-phone.png" alt="The course page on a phone: the next deadline, the blocks with progress and quiz scores." width="400" height="800" loading="lazy"></figure>
+    <div><h3>On a phone</h3><p>Students can follow a course on a phone. Interactive apps need a larger screen, and on a phone the lesson says so.</p></div>
+  </div>
+</div></section>
+
+<section class="section tinted"><div class="wrap">
+  <h2>Why I made Mathion</h2>
+  <div class="placeholder">Placeholder for the author's own text: ten years of online courses, flipped classrooms and blended learning with Open edX and other platforms; what to keep, and what was too heavy to install and run.</div>
+</div></section>
+
+<section class="section" id="install"><div class="wrap">
+  <h2>Installation</h2>
+  <p class="intro">Mathion runs on a Linux server with Docker. On Ubuntu 22.04 or later and Debian 12 or later, the <code>mathion</code> tool offers to install Docker for you. You also need a domain name that points at the server. The full guide is <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">docs/self-hosting.md</a> on GitHub, and <a href="running.html">Running a server</a> gives an overview.</p>
+
+  <div class="cmd">
+    <pre id="cmd-install"><code>curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh</code></pre>
+    <button class="copy" type="button" data-copy="cmd-install" aria-label="Copy the install command">Copy</button>
+  </div>
+
+  <h3>Read it, then run it</h3>
+  <p>The command above downloads the latest release, verifies its signature and checksum, and installs <code>mathion</code> to <code>/usr/local/bin</code>. To read the script before you run it:</p>
+  <div class="cmd">
+    <pre id="cmd-read"><code>curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh -o install.sh
+less install.sh          <span class="note"># review what it does</span>
+sudo sh install.sh</code></pre>
+    <button class="copy" type="button" data-copy="cmd-read" aria-label="Copy the commands to read, then run the script">Copy</button>
+  </div>
+
+  <div class="keycard" id="verify">
+    <h3>Verify the release key</h3>
+    <p>The installer carries Mathion's release key. To see which key it accepts, run the command below on the script you downloaded; the first fingerprint it prints must be this one.</p>
+    <p class="fplabel">Primary key fingerprint</p>
+    <div class="fp">F006&nbsp;02DF&nbsp;E1BF&nbsp;8CD2&nbsp;B321&nbsp; FC72&nbsp;AD21&nbsp;D4AD&nbsp;294C&nbsp;31A0</div>
+    <p class="fpraw">Without spaces: <code>F00602DFE1BF8CD2B321FC72AD21D4AD294C31A0</code></p>
+    <div class="cmd">
+      <pre id="cmd-verify"><code>sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' install.sh | gpg --show-keys</code></pre>
+      <button class="copy" type="button" data-copy="cmd-verify" aria-label="Copy the key check command">Copy</button>
+    </div>
+    <p class="warn">If it prints a different fingerprint, stop. This shows the key the installer trusts, not that the rest of the script is honest: read it before you run it.</p>
+  </div>
+</div></section>
+
+</main>
+
+<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+
+</body>
+</html>
