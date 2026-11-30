@@ -75,7 +75,7 @@ Same layout. For teachers. What a run is; creating a run; a run with and without
 
 ### Taking a course (`learning.html`)
 
-Same layout. For students. Signing in with the code sent by email; the course page and progress; items and when they count as covered; quizzes; interactive apps need a larger screen than a phone; mini-projects in a group: downloading the assignment, uploading the report, reading the feedback, resubmitting. Shows phone-width screenshots where students use phones.
+Same layout. For students. Signing in with the code sent by email; the course page and progress; items and when they count as covered; quizzes; interactive apps need a larger screen than a phone; mini-projects in a group: downloading the assignment, uploading the report, reading the feedback, resubmitting. All its screenshots show the laptop layout (owner, 2026-11-30); the text says most of a course also works on a phone, without featuring it.
 
 Students see **one** mini-project deadline. The page never mentions a second or "hard" deadline (owner's rule).
 

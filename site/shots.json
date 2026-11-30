@@ -334,41 +334,21 @@
    "file": "learn-signin.png",
    "as": "grace.mensah@example.org",
    "path": "/login",
-   "width": 400,
-   "height": 700,
+   "width": 1280,
+   "height": 800,
    "element": null,
    "online": false,
    "caption": "Signing in with an email code."
   },
   {
-   "file": "learn-course-phone.png",
-   "as": "grace.mensah@example.org",
-   "path": "/courses/applied-statistics",
-   "width": 400,
-   "height": 900,
-   "element": null,
-   "online": false,
-   "caption": "The course page on a phone."
-  },
-  {
-   "file": "learn-page-phone.png",
-   "as": "grace.mensah@example.org",
-   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/introduction}",
-   "width": 400,
-   "height": 900,
-   "element": null,
-   "online": false,
-   "caption": "A page on a phone."
-  },
-  {
-   "file": "learn-app-phone.png",
+   "file": "learn-app.png",
    "as": "grace.mensah@example.org",
    "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/quantiles-quartiles-percentiles}",
-   "width": 400,
-   "height": 900,
+   "width": 1280,
+   "height": 800,
    "element": null,
    "online": false,
-   "caption": "Apps need a larger screen."
+   "caption": "An app in a lesson."
   },
   {
    "file": "learn-miniproject.png",
@@ -381,11 +361,11 @@
    "caption": "A mini-project: assignment, report and feedback."
   },
   {
-   "file": "learn-miniproject-phone.png",
+   "file": "learn-miniproject-2.png",
    "as": "grace.mensah@example.org",
    "path": "/courses/applied-statistics/blocks/inferential-statistics/mini-project",
-   "width": 400,
-   "height": 900,
+   "width": 1280,
+   "height": 800,
    "element": null,
    "online": false,
    "caption": "A report waiting for a teacher."

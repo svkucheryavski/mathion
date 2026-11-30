@@ -212,6 +212,17 @@ test('the long pages keep the side gutters and the top padding', () => {
   for (const r of wraps.slice(1)) assert.doesNotMatch(r.body, /padding\s*:/, `a later .wrap must not reset all padding: ${r.body}`);
 });
 
+test('Taking a course shows the desktop layout only', () => {
+  for (const tag of read('learning.html').match(/<img src="img\/[^>]*>/g)) {
+    assert.ok(Number(attrs(tag, 'width')[0]) >= 1024, `not a desktop picture: ${tag.slice(0, 60)}`);
+  }
+});
+
+test('every picture in img/ is shown on a page', () => {
+  const html = pages.map(read).join('\n');
+  for (const f of readdirSync(join(site, 'img'))) assert.ok(html.includes(`img/${f}"`), `${f} is not used`);
+});
+
 test('every class in the stylesheet is used', () => {
   const sheet = css().replace(/url\([^)]*\)/g, '');
   const html = pages.map(read).join('\n');
