@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const site = fileURLToPath(new URL('..', import.meta.url));
-const NAV = ['authoring.html', 'teaching.html', 'learning.html', 'running.html', 'developing.html'];
+const NAV = ['index.html', 'authoring.html', 'teaching.html', 'learning.html', 'running.html', 'developing.html'];
 const GITHUB = 'https://github.com/svkucheryavski/mathion';
 const FOOTER = 'Mathion is open source (Apache License 2.0). Source code and bug reports: GitHub.';
 
@@ -70,7 +70,7 @@ function between(html, from, to) {
 const srcset = (html) => attrs(html, 'srcset').flatMap((v) => v.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean));
 
 test('all six pages exist', () => {
-  for (const p of ['index.html', ...NAV]) assert.ok(pages.includes(p), `no ${p}`);
+  for (const p of NAV) assert.ok(pages.includes(p), `no ${p}`);
 });
 
 for (const page of pages) {
@@ -84,7 +84,8 @@ for (const page of pages) {
     for (const p of NAV) assert.ok(nav[0].includes(`href="${p}"`), `nav lacks ${p}`);
     assert.ok(nav[0].includes(`href="${GITHUB}"`), 'nav lacks GitHub');
     const marked = [...nav[0].matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map((m) => attrs(m[0], 'href')[0]);
-    assert.deepEqual(marked, NAV.includes(page) ? [page] : [], 'the current page is marked, and only it');
+    assert.deepEqual(marked, [page], 'the current page is marked, and only it');
+    assert.equal(attrs(nav[0], 'href')[0], 'index.html', 'Home comes first');
   });
 
   test(`${page}: local links and pictures exist`, () => {
