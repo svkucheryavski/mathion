@@ -52,7 +52,8 @@ PINs for the made-up site; it stays out of git and out of the published site.
 
 The first checks every page, the shot list against `img/` (nothing missing,
 nothing extra, under 8 MB together) and the gallery logic. The second runs the
-publish script in a throwaway repo.
+publish script in a throwaway repo, built from the current files (stage a
+deleted file before running it).
 
 ## Publish
 
@@ -60,8 +61,9 @@ publish script in a throwaway repo.
     sh site/tools/publish.sh
 
 It publishes the last commit, not the working tree, so commit first: it stops
-while files it publishes or checks have uncommitted changes (changes in
-`tests/`, `tools/`, this file and `.gitignore` are fine). It runs
+while files it publishes or its checks read have uncommitted changes (changes
+to this file and `.gitignore` are fine), and while Home still has a
+placeholder (remove its `.placeholder` style with it). It runs
 `node --test site/tests/` and stops if a check fails. Then it commits `site/`
 without `tests/`, `tools/`, `shots.json`, `.gitignore`, `.work/` and this file
 on top of `origin/gh-pages` into the local branch `gh-pages-site`. The new

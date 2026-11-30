@@ -29,6 +29,20 @@ const attrs = (html, name) =>
     (m) => m[1] ?? m[2] ?? m[3],
   );
 const local = (ref) => !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(ref);
+// GitHub Pages is case-sensitive, macOS is not: compare each name exactly.
+function existsExact(rel) {
+  let dir = site;
+  for (const part of rel.split('/')) {
+    if (!existsSync(dir) || !readdirSync(dir).includes(part)) return false;
+    dir = join(dir, part);
+  }
+  return true;
+}
+// The release key's fingerprint, as deploy/install.sh pins it.
+const FPR = readFileSync(join(site, '..', 'deploy/install.sh'), 'utf8').match(/^EXPECTED_PRIMARY_FPR="([0-9A-F]{40})"/m)[1];
+// The stylesheet without comments, so selectors read cleanly.
+const css = () => read('assets/site.css').replace(/\/\*[\s\S]*?\*\//g, '');
+const FPR_SPACED = (() => { const g = FPR.match(/.{4}/g); return `${g.slice(0, 5).join(' ')}  ${g.slice(5).join(' ')}`; })();
 // The inner html of the element whose id is given, up to its closing tag.
 function byId(html, id) {
   const open = html.match(new RegExp(`<(\\w+)[^>]*\\sid="${id}"[^>]*>`));
@@ -78,7 +92,7 @@ for (const page of pages) {
       if (/^(https?:|mailto:)/.test(ref)) continue;
       const [file, anchor] = ref.split('#');
       const target = file || page;
-      assert.ok(existsSync(join(site, target)), `${ref}: no ${target}`);
+      assert.ok(existsExact(target), `${ref}: no ${target} (names are case-sensitive)`);
       if (anchor) assert.ok(ids(read(target)).has(anchor), `${ref}: no id ${anchor} in ${target}`);
       if (file.startsWith('img/')) assert.ok(shotFiles.has(file.slice(4)), `${ref} is not in shots.json`);
     }
@@ -116,6 +130,22 @@ for (const page of pages) {
     for (const li of slides) assert.ok((attrs(li, 'data-caption')[0] ?? '').trim(), li);
   });
 
+  test(`${page}: table headers and labels work for screen readers`, () => {
+    assert.doesNotMatch(html, /<th>\s*<\/th>/, 'an empty header cell');
+    for (const body of html.match(/<tbody>[\s\S]*?<\/tbody>/g) ?? []) {
+      for (const th of body.match(/<th\b[^>]*>/g) ?? []) assert.match(th, /scope="row"/, th);
+    }
+    for (const tag of html.match(/<[a-z]+\b[^>]*\saria-label=[^>]*>/g) ?? []) {
+      assert.match(tag, /^<(a|button|nav|section)\b|\srole=/, `aria-label has no effect here: ${tag}`);
+    }
+  });
+
+  if (page !== 'index.html') {
+    test(`${page}: the install command and key are only on Home`, () => {
+      assert.doesNotMatch(html, new RegExp(`\\bcurl\\s|${FPR.slice(0, 4)}\\s*${FPR.slice(4, 8)}`));
+    });
+  }
+
   test(`${page}: footer text`, () => {
     const footer = html.match(/<footer[\s\S]*?<\/footer>/);
     assert.ok(footer, 'no footer');
@@ -136,7 +166,7 @@ test('running links to the install, the key check and the self-hosting guide', (
     assert.ok(refs.includes(r), `running.html lacks a link to ${r}`);
   }
   // Linked, not repeated.
-  assert.doesNotMatch(html, /install\.sh|\bcurl\s|F006\s*02DF|F00602DF/);
+  assert.doesNotMatch(html, /install\.sh/);
 });
 
 // The package names each dependency list declares.
@@ -173,6 +203,28 @@ test('developing names the license, links to the issues and declines pull reques
   assert.match(text(main), /pull requests are not accepted/i);
 });
 
+test('the long pages keep the side gutters and the top padding', () => {
+  const rules = [...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  for (const r of rules.filter((r) => r.sel === '.doc')) {
+    assert.doesNotMatch(r.body, /padding(-left|-right)?\s*:/, `.doc must not set side padding: ${r.body}`);
+  }
+  const wraps = rules.filter((r) => r.sel === '.wrap');
+  for (const r of wraps.slice(1)) assert.doesNotMatch(r.body, /padding\s*:/, `a later .wrap must not reset all padding: ${r.body}`);
+});
+
+test('every class in the stylesheet is used', () => {
+  const sheet = css().replace(/url\([^)]*\)/g, '');
+  const html = pages.map(read).join('\n');
+  const js = read('assets/gallery.js');
+  const names = new Set([
+    ...[...html.matchAll(/\sclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)),
+    ...[...js.matchAll(/className = '([^']*)'|classList\.add\('([^']*)'\)/g)].flatMap((m) => (m[1] ?? m[2]).split(/\s+/)),
+  ]);
+  for (const name of new Set([...sheet.matchAll(/\.([a-z][a-z0-9-]*)/g)].map((m) => m[1]))) {
+    assert.ok(names.has(name), `.${name} is not used`);
+  }
+});
+
 test('the stylesheet loads nothing from elsewhere', () => {
   for (const [, ref] of read('assets/site.css').matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.ok(local(ref), ref);
   assert.doesNotMatch(read('assets/site.css'), /@import/);
@@ -189,10 +241,12 @@ test('home keeps the install and key check of the live page', () => {
   ]) assert.ok(install.includes(s), `#install lacks: ${s}`);
   for (const s of [
     "sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' install.sh | gpg --show-keys",
-    'F006 02DF E1BF 8CD2 B321  FC72 AD21 D4AD 294C 31A0',
-    'F00602DFE1BF8CD2B321FC72AD21D4AD294C31A0',
+    FPR_SPACED,
+    FPR,
     'If it prints a different fingerprint, stop.',
   ]) assert.ok(verify.includes(s), `#verify lacks: ${s}`);
+  assert.equal(text(byId(html, 'cmd-hero')).trim(),
+    'curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh', 'the hero command');
   for (const tag of byId(html, 'install').match(/<[^>]+>/g) ?? []) {
     assert.doesNotMatch(tag, /\shidden(?=[\s>=\/])|display:\s*none|visually-hidden/, `install text is hidden: ${tag}`);
   }

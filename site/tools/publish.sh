@@ -36,10 +36,15 @@ if git worktree list --porcelain | grep -Fqx "branch refs/heads/$branch"; then
   die "'$branch' is checked out; name another branch"
 fi
 
-# Published files, and shots.json the checks read, must match the commit.
+# Published files, and every file the checks read, must match the commit.
 head=$(git rev-parse HEAD)
-[ -z "$(GIT_OPTIONAL_LOCKS=0 git status --porcelain -- site ':!site/tests' ':!site/tools' ':!site/README.md' ':!site/.gitignore')" ] ||
-  die "site/ has uncommitted changes; commit them first"
+checked="site deploy/install.sh backend/pyproject.toml frontend/package.json cli/go.mod"
+dirty=$(GIT_OPTIONAL_LOCKS=0 git status --porcelain -- $checked ':!site/README.md' ':!site/.gitignore')
+[ -z "$dirty" ] || die "site/ or a file its checks read has uncommitted changes; commit them first:
+$dirty"
+if git grep -q 'class="placeholder"' "$head" -- site/index.html; then
+  die "Home still has a placeholder; write that text first"
+fi
 
 echo "Checking the pages…"
 node --test site/tests/ > /dev/null 2>&1 || die "the page checks fail; run 'node --test site/tests/' to see why"

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { step, shouldHandleKey } from '../assets/gallery.js';
+import { step, shouldHandleKey, inView } from '../assets/gallery.js';
 
 test('step wraps both ways', () => {
   assert.equal(step(0, -1, 6), 5);
@@ -21,4 +21,13 @@ test('typing, other keys and browser shortcuts are left alone', () => {
   assert.equal(shouldHandleKey({ key: 'Enter', target: { tagName: 'DIV' } }), false);
   assert.equal(shouldHandleKey({ key: 'ArrowLeft', altKey: true, target: { tagName: 'DIV' } }), false);
   assert.equal(shouldHandleKey({ key: 'ArrowRight', metaKey: true, target: { tagName: 'DIV' } }), false);
+  assert.equal(shouldHandleKey({ key: 'ArrowRight', ctrlKey: true, target: { tagName: 'DIV' } }), false);
+  assert.equal(shouldHandleKey({ key: 'ArrowLeft', shiftKey: true, target: { tagName: 'DIV' } }), false);
+});
+
+test('arrow keys move the gallery only while it is on screen', () => {
+  assert.equal(inView({ top: 100, bottom: 700 }, 900), true);
+  assert.equal(inView({ top: -500, bottom: 50 }, 900), true);
+  assert.equal(inView({ top: -900, bottom: -10 }, 900), false);
+  assert.equal(inView({ top: 950, bottom: 1500 }, 900), false);
 });

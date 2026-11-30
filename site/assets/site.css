@@ -56,7 +56,6 @@ nav.top a.gh { border: 1px solid var(--border); border-radius: 6px; padding: 5px
 /* Commands */
 .cmd { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); padding: 10px 10px 10px 16px; margin: 14px 0; text-align: left; }
 .cmd pre { flex: 1; min-width: 0; margin: 0; padding: 3px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
-.cmd .prompt { color: var(--muted); user-select: none; }
 .cmd .note { color: var(--muted); }
 .copy { flex: none; font: 12px var(--sans); border: 1px solid var(--border); border-radius: 5px; padding: 3px 9px; color: var(--muted); background: var(--page); cursor: pointer; }
 .copy:hover { color: var(--primary); border-color: var(--primary-line); }
@@ -84,7 +83,7 @@ nav.top a.gh { border: 1px solid var(--border); border-radius: 6px; padding: 5px
 .dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
 /* A 24 px target around a small dot. */
 .dot { display: grid; place-items: center; min-width: 24px; height: 24px; border: 0; padding: 0; background: none; cursor: pointer; }
-.dot::before { content: ''; width: 9px; height: 9px; border-radius: 99px; background: #C9CFD8; }
+.dot::before { content: ''; width: 9px; height: 9px; border-radius: 99px; background: #7A8391; }
 .dot[aria-current="true"]::before { width: 24px; background: var(--primary); }
 .hint { text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px; font-family: var(--mono); }
 /* Without the script only the first picture shows; on touch screens there are no keys. */
@@ -113,7 +112,7 @@ nav.top a.gh { border: 1px solid var(--border); border-radius: 6px; padding: 5px
 .warn { font-weight: 500; }
 
 /* Long pages: contents on the left, text on the right */
-.doc { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 48px; padding: 44px 0 80px; }
+.doc { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 48px; padding-top: 44px; padding-bottom: 80px; }
 nav.toc { position: sticky; top: 20px; align-self: start; font-size: 14px; }
 nav.toc b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
 nav.toc ol { list-style: none; margin: 0; padding: 0; }
@@ -134,6 +133,7 @@ nav.toc a:hover { color: var(--primary); }
 .doc table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14.5px; }
 .doc th, .doc td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .doc th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.doc tbody th { font-size: inherit; text-transform: none; letter-spacing: normal; color: var(--text); font-weight: 600; }
 .doc td code { overflow-wrap: anywhere; }
 .terms, .types { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 16px 0; }
 .terms dt, .types dt { font-weight: 600; }
@@ -162,7 +162,7 @@ nav.toc a:hover { color: var(--primary); }
 }
 
 @media (max-width: 540px) {
-  .wrap { padding: 0 16px; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
   .hero { padding: 40px 0 28px; }
   .hero .lead { font-size: 18px; }
   .section { padding: 48px 0; }

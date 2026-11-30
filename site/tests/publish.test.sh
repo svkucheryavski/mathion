@@ -38,13 +38,18 @@ setup() {
     git -c user.name=t -c user.email=t@example.org commit -q -m plain
     git push -q "$SCRATCH/remote.git" plain
   )
-  git archive HEAD site backend/pyproject.toml frontend/package.json cli/go.mod README.md .gitignore | tar -x -C "$SCRATCH/repo"
+  # The working tree's files (tracked or new, not ignored), so the test sees what is about to be committed.
+  git ls-files -z -co --exclude-standard -- site backend/pyproject.toml frontend/package.json cli/go.mod deploy/install.sh README.md .gitignore |
+    tar --null -T - -cf - | tar -x -C "$SCRATCH/repo"
   (
     cd "$SCRATCH/repo"
     # Root files that share names with left-out site files.
     mkdir -p tests tools
     echo root > tests/x.txt
     echo root > tools/x.txt
+    # The author's text is written, so the placeholder is gone.
+    sed 's|<div class="placeholder">[^<]*</div>|<p>Text.</p>|' site/index.html > site/index.tmp && mv site/index.tmp site/index.html
+    sed '/^\.placeholder /d' site/assets/site.css > site/site.tmp && mv site/site.tmp site/assets/site.css
     git init -q -b main
     git config user.name t
     git config user.email t@example.org
@@ -117,15 +122,30 @@ check "runs with committed .work" 'publish --base origin/gh-pages --branch site-
 check "no .work in the tree" '! git ls-tree -r --name-only site-test | grep -q "^\.work/"'
 check "no PIN in the tree" '! git grep -q "PIN 123456" site-test'
 
-# 5. Uncommitted changes in published files stop it; in tests/ or tools/ they do not.
+# 5. Uncommitted changes in what is published or checked stop it; in site/README.md they do not.
 setup
 echo '<!-- edit -->' >> site/index.html
 check "stops on uncommitted changes" '! publish --base origin/gh-pages --branch site-test && said "uncommitted changes"'
 check "no branch with uncommitted changes" '! git rev-parse -q --verify site-test > /dev/null'
 git checkout -q -- site/index.html
-echo '# note' >> site/tools/capture.py
 echo 'note' >> site/README.md
-check "runs with tools/ and README changes" 'publish --base origin/gh-pages --branch site-test'
+check "runs with README changes" 'publish --base origin/gh-pages --branch site-test'
+git checkout -q -- site
+echo '# note' >> site/tools/capture.py
+check "stops on uncommitted tools/ changes" '! publish --base origin/gh-pages --branch site-test3 && said "uncommitted changes"'
+git checkout -q -- site
+echo '# note' >> deploy/install.sh
+check "stops on uncommitted install.sh changes" '! publish --base origin/gh-pages --branch site-test4 && said "uncommitted changes"'
+git checkout -q -- deploy
+echo '// weakened' >> site/tests/pages.test.mjs
+check "stops on uncommitted test changes" '! publish --base origin/gh-pages --branch site-test2 && said "uncommitted changes"'
+
+# 5b. A placeholder left on Home stops it.
+setup
+echo '<div class="placeholder">To do</div>' >> site/index.html
+git commit -q -am placeholder
+check "stops on a placeholder" '! publish --base origin/gh-pages --branch site-test && said "placeholder"'
+check "no branch with a placeholder" '! git rev-parse -q --verify site-test > /dev/null'
 
 # 6. Failing page checks stop it.
 setup

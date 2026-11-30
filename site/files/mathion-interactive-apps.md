@@ -26,7 +26,7 @@ Mathion puts the file into a page of its own, inside a sandboxed frame. That pag
 What follows from this:
 
 - The file runs as a **classic script**, not as a module, at the end of `<body>`. `#app-root` already exists when it runs.
-- The frame is sandboxed with scripts allowed and nothing else. The app has no access to Mathion, the student's account or the rest of the page. `localStorage`, `sessionStorage` and cookies are not available (using them throws an error), and so are `alert`, `confirm`, `prompt`, pop-up windows, downloads, form submission and web workers.
+- The frame is sandboxed with scripts allowed and nothing else. The app has no access to Mathion, the student's account or the rest of the page. `localStorage`, `sessionStorage` and cookies are not available (using them throws an error), and neither are `alert`, `confirm`, `prompt`, pop-up windows, downloads, form submission and web workers.
 - The app starts fresh every time the page opens. It cannot save anything.
 
 ## The rules

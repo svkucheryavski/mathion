@@ -67,10 +67,11 @@
     <p>Mini-projects and groups belong to runs, not to versions; they are set up for each run, as described on the <a href="teaching.html">Teaching</a> page.</p>
 
     <h2 id="versions">Versions</h2>
-    <div class="states" aria-label="The states of a version"><span>created</span>→<span>published</span>→<span>archived</span></div>
+    <div class="states" role="img" aria-label="The states of a version: created, published, archived"><span>created</span>→<span>published</span>→<span>archived</span></div>
     <p>A new version starts as <b>created</b>: a draft. In a draft you can change everything: add, remove and reorder blocks, sequences and items, and change the version's label, description and number of quiz attempts.</p>
     <p>When the draft is ready, you <b>publish</b> it. A new run always uses the newest published version of the course. In a published version you can still correct content: the titles of blocks, sequences and items, the text of pages, a video's address, an app's file, and the text, options, correct answers and explanations of quiz questions. You can no longer add, remove or reorder anything. As long as no students have joined a run on it, a published version can be <b>reverted</b> to a draft.</p>
     <p>An <b>archived</b> version cannot be changed at all. Only a published version can be archived.</p>
+    <p><b>Disable</b> takes a version out of use: nobody can open its content, change it, copy it or start a run on it until <b>Enable</b> brings it back. A version with a published run that is still going cannot be disabled.</p>
     <p>For bigger changes you make a new version. <b>Add version</b> starts an empty one; <b>Duplicate</b> on a version's row makes a new draft that is a full copy of it, files included. A draft can be deleted; a published or archived version cannot.</p>
     <figure><img src="img/auth-versions.png" alt="The versions page of Applied statistics: version 2026 is published and version 2025 is archived. Each row has buttons to open, duplicate, download, disable and delete it. Below are the links Add version, Import from Open edX and Import a Mathion archive." width="1280" height="300" loading="lazy"><figcaption>A course's versions.</figcaption></figure>
     <figure class="narrow"><img src="img/auth-settings.png" alt="The Version settings dialog of a published version: label 2026, a two-sentence description, and Max quiz attempts 3. A note says only a created version can change its info." width="640" height="243" loading="lazy"><figcaption>Version settings: label, description and quiz attempts.</figcaption></figure>
@@ -79,7 +80,7 @@
 
     <h2 id="blocks">Blocks and sequences</h2>
     <p>The editor shows a version as a list of blocks. Open a block to see its sequences, and open a sequence to see its items in order. The pencil on a block or sequence lets you change its title in place; the pencil on an item opens it for editing in a dialog.</p>
-    <figure><img src="img/auth-editor.png" alt="The editor for version 2026 of Applied statistics. Block 1, Descriptive statistics, is open, and its first sequence shows four items: Introduction, How much sugar in apples?, Quantiles, quartiles, percentiles, and Check yourself with 2 questions. At the bottom are the buttons Archive, Revert and Disable." width="1280" height="800" loading="lazy"><figcaption>Editing a version: blocks, sequences, items.</figcaption></figure>
+    <figure><img src="img/gallery-editor.png" alt="The editor for version 2026 of Applied statistics. Block 1, Descriptive statistics, is open, and its first sequence shows four items: Introduction, How much sugar in apples?, Quantiles, quartiles, percentiles, and Check yourself with 2 questions. At the bottom are the buttons Archive, Revert and Disable." width="1280" height="800" loading="lazy"><figcaption>Editing a version: blocks, sequences, items.</figcaption></figure>
 
     <h2 id="items">Items</h2>
     <dl class="types">

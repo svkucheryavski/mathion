@@ -109,7 +109,8 @@ def site_env(work: Path) -> dict:
     env = dict(os.environ)
     # Debug logs PINs and sends no mail.
     env.update(MATHION_DATABASE_URL=DB_URL, MATHION_ASSET_PATH=str(work / "assets"), MATHION_DEBUG="true",
-               MATHION_EMAIL_MODE="smtp", PYTHONPATH=str(BACKEND))
+               MATHION_EMAIL_MODE="smtp", MATHION_BASE_URL="https://learn.example.org",
+               PYTHONPATH=str(BACKEND))
     for key in ("MATHION_SECRET_KEY", "MATHION_EMAIL_OUTBOX"):  # one key for seed and app; no outbox
         env.pop(key, None)
     return env

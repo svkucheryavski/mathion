@@ -45,7 +45,7 @@
         <li data-caption="A student's course page: blocks, progress and the next deadline."><img src="img/gallery-course.png" alt="The course page of Applied statistics as a student sees it: three blocks with progress bars and quiz scores, the next deadline, the teachers and the course description." width="1280" height="800"></li>
         <li data-caption="A page written in Markdown, with equations."><img src="img/gallery-page.png" alt="A lesson page with text and two typeset equations, the formulas for the sample mean and standard deviation." width="1280" height="800" loading="lazy"></li>
         <li data-caption="A video lecture inside a lesson."><img src="img/gallery-video.png" alt="A lesson with an embedded YouTube video about the sugar content of apples." width="1280" height="800" loading="lazy"></li>
-        <li data-caption="A quiz after checking: the score and the attempts left."><img src="img/gallery-quiz.png" alt="A quiz with two questions after checking, showing the score 1 of 2 and a Try again button." width="1280" height="800" loading="lazy"></li>
+        <li data-caption="A quiz after checking: the score and the attempt count."><img src="img/gallery-quiz.png" alt="A quiz with two questions after checking, showing the score 1 of 2 and a Try again button." width="1280" height="800" loading="lazy"></li>
         <li data-caption="An interactive app in a lesson."><img src="img/gallery-app.png" alt="An interactive app in a lesson: a histogram of a sample with a boxplot and a percentile plot, and controls to take a new sample." width="1280" height="800" loading="lazy"></li>
         <li data-caption="The course editor: blocks, sequences and items."><img src="img/gallery-editor.png" alt="The course editor showing version 2026 with its blocks, a sequence opened to show its four items, and buttons to archive, revert and disable." width="1280" height="800" loading="lazy"></li>
         <li data-caption="A run's progress: every student, every block."><img src="img/gallery-progress.png" alt="The progress table of a run: twelve students in two groups, with the share of items covered in every sequence of every block." width="1280" height="800" loading="lazy"></li>
@@ -100,7 +100,7 @@
 
 <section class="section" id="install"><div class="wrap">
   <h2>Installation</h2>
-  <p class="intro">Mathion runs on a Linux server with Docker. On Ubuntu 22.04 or later and Debian 12 or later, the <code>mathion</code> tool offers to install Docker for you. You also need a domain name that points at the server. The full guide is <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">docs/self-hosting.md</a> on GitHub, and <a href="running.html">Running a server</a> gives an overview.</p>
+  <p class="intro">Mathion runs on a Linux server with Docker. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, the <code>mathion</code> tool offers to install Docker for you. You also need a domain name that points at the server, and an email account the site can send from, because people sign in with codes sent by email. The full guide is <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">docs/self-hosting.md</a> on GitHub, and <a href="running.html">Running a server</a> gives an overview.</p>
 
   <div class="cmd">
     <pre id="cmd-install"><code>curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh</code></pre>

@@ -11,6 +11,6 @@ An interactive app is one JavaScript file that an admin uploads to an app item. 
 5. **No network.** The sandbox blocks every request: no `fetch`, no external scripts, styles, fonts or images. Data the app needs goes in the file.
 6. **Background.** The frame is white where the app paints nothing; paint your own background if you need another.
 
-Students whose window is narrower than 800 px (phones, very small windows) do not get the app at all. They see "This app needs a larger screen. Open this page on a laptop or desktop computer." and the item is not marked covered until they open it on a larger screen.
+Where the lesson is narrower than 800 px (phones, very small windows), students do not get the app at all. They see "This app needs a larger screen. Open this page on a laptop or desktop computer." and the item is not marked covered until they open it on a larger screen.
 
 The Graasta apps in `graasta-mathion/` already follow these rules: `prelude.js` mounts Graasta's container inside `#app-root` and sets graasta.com's font sizes.

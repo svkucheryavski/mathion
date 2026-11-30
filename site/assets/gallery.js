@@ -13,6 +13,11 @@ export function shouldHandleKey(event) {
   return !TYPING.has(target.tagName) && !target.isContentEditable;
 }
 
+// The gallery's box against the window: any part on screen counts.
+export function inView(rect, height) {
+  return rect.bottom > 0 && rect.top < height;
+}
+
 export function initGallery(root) {
   const track = root.querySelector('.slides');
   const slides = [...track.children];
@@ -45,7 +50,9 @@ export function initGallery(root) {
   root.querySelector('.prev').addEventListener('click', () => show(step(index, -1, slides.length)));
   root.querySelector('.next').addEventListener('click', () => show(step(index, 1, slides.length)));
   document.addEventListener('keydown', (e) => {
-    if (shouldHandleKey(e)) show(step(index, e.key === 'ArrowLeft' ? -1 : 1, slides.length));
+    if (shouldHandleKey(e) && inView(root.getBoundingClientRect(), window.innerHeight)) {
+      show(step(index, e.key === 'ArrowLeft' ? -1 : 1, slides.length));
+    }
   });
   // Load the later pictures once the page is in, so switching shows them at once.
   window.addEventListener('load', () => {

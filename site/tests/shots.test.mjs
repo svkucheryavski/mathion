@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,4 +51,18 @@ test('img holds exactly the listed pictures', () => {
 test('the pictures stay under 8 MB together', () => {
   const total = readdirSync(imgDir).reduce((n, f) => n + statSync(join(imgDir, f)).size, 0);
   assert.ok(total < 8 * 1024 * 1024, `img is ${(total / 1048576).toFixed(1)} MB`);
+});
+
+test('no two pictures are the same', () => {
+  const seen = new Map();
+  for (const f of readdirSync(imgDir)) {
+    const sum = createHash('sha256').update(readFileSync(join(imgDir, f))).digest('hex');
+    assert.ok(!seen.has(sum), `${f} is the same picture as ${seen.get(sum)}`);
+    seen.set(sum, f);
+  }
+});
+
+test('capture gives the made-up site an https address', () => {
+  const py = readFileSync(join(site, 'tools', 'capture.py'), 'utf8');
+  assert.match(py, /MATHION_BASE_URL="https:\/\/[a-z.-]+\.example\.org"/);
 });
