@@ -49,11 +49,11 @@ The layout reference is `docs/design/website/home-mockup.html` and `docs/design/
 
 ### Home (`index.html`)
 
-1. **Opening paragraph**, centred, no headline above it: Mathion is free and open source, runs on your own Linux server, and what a course consists of. Under it the install command with a copy button and a link "Installation guide" to the Installation section below.
+1. **Opening paragraph**, centred, no headline above it: Mathion is free and open source, runs on your own Linux server, and what a course consists of. No install command here (owner, 2026-11-30): it lives on Running a server.
 2. **Gallery**: one wide screenshot at a time in a frame, a one-line caption under it, dots to switch, side arrows, and the ← → keys while the gallery has focus or the page is not in a text field. About 6 screenshots: a student's course page, a page with equations and a video, a quiz after checking, an interactive app in a lesson, the course editor, a run's progress. No autoplay.
 3. **Features**: rows of a small zoomed-in picture (one element of a screen, not the whole page) and a short text, picture side alternating. At least: pages in Markdown with equations, quizzes, interactive apps, runs and progress; the builder may add mini-projects and phone view.
 4. **Why I made Mathion**: the owner's own text, first person: ten years with Open edX and other platforms in online courses, flipped classrooms and blended learning; what to keep, what was too heavy to install and run.
-5. **Installation**: the install command, the "read it, then run it" variant, and the release-key check, carried over **exactly** from today's live page, `index.html` on `origin/gh-pages` (`110805ef`), not the stale local `gh-pages` branch (command, fingerprint, the `sed … | gpg --show-keys` line and the "if it prints a different fingerprint, stop" warning). This section gets the anchor `#install`; the key part keeps a stable anchor (`#verify`) for links.
+5. **Installation**: a short section (owner, 2026-11-30): what a server needs, and a link to Running a server for the install command, the "read it, then run it" variant and the release-key check. It keeps the anchors `#install` and `#verify` (the latter a line linking to `running.html#verify`), so old links to the live page still lead to the key check.
 
 ### Authoring (`authoring.html`)
 
@@ -81,7 +81,7 @@ Students see **one** mini-project deadline. The page never mentions a second or 
 
 ### Running a server (`running.html`)
 
-Same layout. For the people who install and run a site, such as a company owner or a school's IT person. Install; HTTPS; the first sign-in and the Set up steps; the superuser panel: users, courses and their admins, settings (email is required), branding; backups, updates and restore; where to read more (`docs/self-hosting.md` on GitHub, linked for every detail the page leaves out). The install command and key check stay on Home and are linked from here, not repeated. Screenshots of the panel come from the made-up site, so the seed also sets up a superuser and site settings (no real mail server: the email settings screenshot shows made-up values).
+Same layout. For the people who install and run a site, such as a company owner or a school's IT person. Install; HTTPS; the first sign-in and the Set up steps; the superuser panel: users, courses and their admins, settings (email is required), branding; backups, updates and restore; where to read more (`docs/self-hosting.md` on GitHub, linked for every detail the page leaves out). The Installing section holds the install command, the "read it, then run it" variant and the release-key check, carried over **exactly** from the live page, `index.html` on `origin/gh-pages` (`110805ef`): command, fingerprint, the `sed … | gpg --show-keys` line and the "if it prints a different fingerprint, stop" warning. The key check has the stable anchor `#verify`; `docs/self-hosting.md` names `running.html#verify` as where the fingerprint is published (owner moved these from Home, 2026-11-30). Screenshots of the panel come from the made-up site, so the seed also sets up a superuser and site settings (no real mail server: the email settings screenshot shows made-up values).
 
 ### Developing (`developing.html`)
 

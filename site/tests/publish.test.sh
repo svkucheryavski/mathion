@@ -39,7 +39,7 @@ setup() {
     git push -q "$SCRATCH/remote.git" plain
   )
   # The working tree's files (tracked or new, not ignored), so the test sees what is about to be committed.
-  git ls-files -z -co --exclude-standard -- site backend/pyproject.toml frontend/package.json cli/go.mod deploy/install.sh README.md .gitignore |
+  git ls-files -z -co --exclude-standard -- site backend/pyproject.toml frontend/package.json cli/go.mod deploy/install.sh docs/self-hosting.md README.md .gitignore |
     tar --null -T - -cf - | tar -x -C "$SCRATCH/repo"
   (
     cd "$SCRATCH/repo"
@@ -137,6 +137,9 @@ git checkout -q -- site
 echo '# note' >> deploy/install.sh
 check "stops on uncommitted install.sh changes" '! publish --base origin/gh-pages --branch site-test4 && said "uncommitted changes"'
 git checkout -q -- deploy
+echo 'note' >> docs/self-hosting.md
+check "stops on uncommitted guide changes" '! publish --base origin/gh-pages --branch site-test5 && said "uncommitted changes"'
+git checkout -q -- docs
 echo '// weakened' >> site/tests/pages.test.mjs
 check "stops on uncommitted test changes" '! publish --base origin/gh-pages --branch site-test2 && said "uncommitted changes"'
 

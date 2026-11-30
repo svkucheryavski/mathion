@@ -63,8 +63,6 @@ nav.top a.gh { border: 1px solid var(--border); border-radius: 6px; padding: 5px
 /* Home: opening */
 .hero { text-align: center; padding: 64px 0 36px; background: linear-gradient(var(--page), var(--ground)); }
 .hero .lead { max-width: 720px; margin: 0 auto; font-size: 21px; line-height: 1.5; color: var(--ink); }
-.hero .cmd { max-width: 900px; margin: 28px auto 0; }
-.hero .more { margin-top: 12px; font-size: 14px; }
 
 /* Home: gallery */
 .gallery { background: var(--ground); padding: 8px 0 56px; }
@@ -105,7 +103,7 @@ nav.top a.gh { border: 1px solid var(--border); border-radius: 6px; padding: 5px
 .row p { color: var(--muted); }
 .placeholder { border: 2px dashed var(--primary-line); border-radius: 10px; padding: 18px 20px; color: var(--muted); background: var(--page); max-width: 720px; }
 .keycard { margin-top: 22px; border: 1px solid var(--border); border-radius: 10px; padding: 22px; background: var(--ground); }
-.keycard h3 { margin: 0 0 8px; font-size: 18px; }
+.keycard h3, .doc .keycard h3 { margin: 0 0 8px; font-size: 18px; }
 .fplabel { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
 .fp { font-family: var(--mono); font-size: 17px; font-weight: 500; background: var(--primary-soft); border: 1px solid var(--primary-line); border-radius: 8px; padding: 10px 14px; overflow-wrap: anywhere; }
 .fpraw { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }

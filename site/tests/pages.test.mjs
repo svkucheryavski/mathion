@@ -140,8 +140,8 @@ for (const page of pages) {
     }
   });
 
-  if (page !== 'index.html') {
-    test(`${page}: the install command and key are only on Home`, () => {
+  if (page !== 'running.html') {
+    test(`${page}: the install command and key are only on Running a server`, () => {
       assert.doesNotMatch(html, new RegExp(`\\bcurl\\s|${FPR.slice(0, 4)}\\s*${FPR.slice(4, 8)}`));
     });
   }
@@ -159,14 +159,28 @@ test('students read of only one mini-project deadline', () => {
   for (const word of [/hard\s+deadline/i, /soft\s+deadline/i, /\bgrace\b(?!\s+mensah)/i]) assert.doesNotMatch(html, word);
 });
 
-test('running links to the install, the key check and the self-hosting guide', () => {
-  const html = read('running.html');
-  const refs = attrs(html, 'href');
-  for (const r of ['index.html#install', 'index.html#verify', `${GITHUB}/blob/main/docs/self-hosting.md`]) {
-    assert.ok(refs.includes(r), `running.html lacks a link to ${r}`);
+test('running links to the self-hosting guide', () => {
+  assert.ok(attrs(read('running.html'), 'href').includes(`${GITHUB}/blob/main/docs/self-hosting.md`));
+});
+
+test('home points to the install and the key check on Running a server', () => {
+  const html = read('index.html');
+  assert.doesNotMatch(html, /class="cmd"/, 'Home has a command block');
+  assert.ok(attrs(byId(html, 'install'), 'href').includes('running.html#installing'), '#install lacks the link');
+  // Old links to /#verify still lead to the key check.
+  assert.ok(attrs(byId(html, 'verify'), 'href').includes('running.html#verify'), '#verify lacks the link');
+});
+
+test('every page with copy buttons loads their script', () => {
+  for (const page of pages) {
+    const html = read(page);
+    if (html.includes('data-copy=')) assert.match(html, /<script type="module" src="assets\/gallery\.js"><\/script>/, page);
   }
-  // Linked, not repeated.
-  assert.doesNotMatch(html, /install\.sh/);
+});
+
+test('the self-hosting guide names where the fingerprint is published', () => {
+  const md = readFileSync(join(site, '..', 'docs/self-hosting.md'), 'utf8');
+  assert.ok(md.includes('https://svkucheryavski.github.io/mathion/running.html#verify'));
 });
 
 // The package names each dependency list declares.
@@ -241,9 +255,10 @@ test('the stylesheet loads nothing from elsewhere', () => {
   assert.doesNotMatch(read('assets/site.css'), /@import/);
 });
 
-test('home keeps the install and key check of the live page', () => {
-  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
-  const install = text(byId(html, 'install'));
+test('running keeps the install and key check of the live page', () => {
+  const html = read('running.html').replace(/<!--[\s\S]*?-->/g, '');
+  const section = between(html, 'installing', 'https');
+  const install = text(section);
   const verify = text(byId(html, 'verify'));
   for (const s of [
     'curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh',
@@ -256,9 +271,15 @@ test('home keeps the install and key check of the live page', () => {
     FPR,
     'If it prints a different fingerprint, stop.',
   ]) assert.ok(verify.includes(s), `#verify lacks: ${s}`);
-  assert.equal(text(byId(html, 'cmd-hero')).trim(),
-    'curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh', 'the hero command');
-  for (const tag of byId(html, 'install').match(/<[^>]+>/g) ?? []) {
+  assert.equal(text(byId(html, 'cmd-install')).trim(),
+    'curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh', 'the install command');
+  assert.equal(text(byId(html, 'cmd-read')).trim(), [
+    'curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh -o install.sh',
+    '# review what it does',
+    'less install.sh',
+    'sudo sh install.sh',
+  ].join('\n'), 'the read-it commands, line for line');
+  for (const tag of section.match(/<[^>]+>/g) ?? []) {
     assert.doesNotMatch(tag, /\shidden(?=[\s>=\/])|display:\s*none|visually-hidden/, `install text is hidden: ${tag}`);
   }
 });

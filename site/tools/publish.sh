@@ -38,7 +38,7 @@ fi
 
 # Published files, and every file the checks read, must match the commit.
 head=$(git rev-parse HEAD)
-checked="site deploy/install.sh backend/pyproject.toml frontend/package.json cli/go.mod"
+checked="site deploy/install.sh docs/self-hosting.md backend/pyproject.toml frontend/package.json cli/go.mod"
 dirty=$(GIT_OPTIONAL_LOCKS=0 git status --porcelain -- $checked ':!site/README.md' ':!site/.gitignore')
 [ -z "$dirty" ] || die "site/ or a file its checks read has uncommitted changes; commit them first:
 $dirty"
