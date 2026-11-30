@@ -8,8 +8,6 @@ const site = fileURLToPath(new URL('..', import.meta.url));
 const NAV = ['authoring.html', 'teaching.html', 'learning.html', 'running.html', 'developing.html'];
 const GITHUB = 'https://github.com/svkucheryavski/mathion';
 const FOOTER = 'Mathion is open source (Apache License 2.0). Source code and bug reports: GitHub.';
-// Pages the nav links to before their task writes them; Task 6 empties this list.
-const NOT_YET = new Set(NAV.filter((p) => !existsSync(join(site, p))));
 
 const pages = readdirSync(site).filter((f) => f.endsWith('.html'));
 const read = (f) => readFileSync(join(site, f), 'utf8');
@@ -46,10 +44,20 @@ function byId(html, id) {
   return '';
 }
 const ids = (html) => new Set(attrs(html, 'id'));
+// The page's own text, without the shared nav and footer.
+const mainOf = (html) => html.match(/<main[\s\S]*?<\/main>/)?.[0] ?? '';
+// The html from the element with id `from` up to the element with id `to`.
+function between(html, from, to) {
+  const a = html.indexOf(`id="${from}"`);
+  const b = html.indexOf(`id="${to}"`, a);
+  return a < 0 || b < 0 ? '' : html.slice(a, b);
+}
 // The picture addresses in every srcset.
 const srcset = (html) => attrs(html, 'srcset').flatMap((v) => v.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean));
 
-test('there is a home page', () => assert.ok(pages.includes('index.html')));
+test('all six pages exist', () => {
+  for (const p of ['index.html', ...NAV]) assert.ok(pages.includes(p), `no ${p}`);
+});
 
 for (const page of pages) {
   const html = read(page);
@@ -69,7 +77,6 @@ for (const page of pages) {
     for (const ref of [...attrs(html, 'href'), ...attrs(html, 'src'), ...srcset(html)]) {
       if (/^(https?:|mailto:)/.test(ref)) continue;
       const [file, anchor] = ref.split('#');
-      if (NOT_YET.has(file)) continue;
       const target = file || page;
       assert.ok(existsSync(join(site, target)), `${ref}: no ${target}`);
       if (anchor) assert.ok(ids(read(target)).has(anchor), `${ref}: no id ${anchor} in ${target}`);
@@ -116,14 +123,54 @@ for (const page of pages) {
   });
 }
 
-test('the Teaching and Taking a course pages exist', () => {
-  for (const p of ['teaching.html', 'learning.html']) assert.ok(pages.includes(p), `no ${p}`);
-});
-
 test('students read of only one mini-project deadline', () => {
   // Raw html, so alt text and attributes count too.
   const html = read('learning.html');
   for (const word of [/hard\s+deadline/i, /soft\s+deadline/i, /\bgrace\b(?!\s+mensah)/i]) assert.doesNotMatch(html, word);
+});
+
+test('running links to the install, the key check and the self-hosting guide', () => {
+  const html = read('running.html');
+  const refs = attrs(html, 'href');
+  for (const r of ['index.html#install', 'index.html#verify', `${GITHUB}/blob/main/docs/self-hosting.md`]) {
+    assert.ok(refs.includes(r), `running.html lacks a link to ${r}`);
+  }
+  // Linked, not repeated.
+  assert.doesNotMatch(html, /install\.sh|\bcurl\s|F006\s*02DF|F00602DF/);
+});
+
+// The package names each dependency list declares.
+function dependencies() {
+  const repo = join(site, '..');
+  const py = readFileSync(join(repo, 'backend/pyproject.toml'), 'utf8').match(/^dependencies\s*=\s*\[([\s\S]*?)^\]/m)[1];
+  const python = [...py.matchAll(/"([A-Za-z0-9._-]+)/g)].map((m) => m[1]);
+  const npm = Object.keys(JSON.parse(readFileSync(join(repo, 'frontend/package.json'), 'utf8')).dependencies ?? {});
+  const mod = readFileSync(join(repo, 'cli/go.mod'), 'utf8');
+  const go = [...mod.matchAll(/^require\s*\(([\s\S]*?)^\)/gm)]
+    .flatMap((m) => m[1].split('\n'))
+    .concat([...mod.matchAll(/^require\s+([^\s(].*)$/gm)].map((m) => m[1]))
+    .filter((l) => l.trim() && !l.includes('// indirect'))
+    .map((l) => l.trim().split(/\s+/)[0]);
+  return { python, npm, go };
+}
+
+test('developing thanks every direct dependency with a link', () => {
+  const thanks = between(read('developing.html'), 'thanks', 'forking');
+  const links = [...thanks.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
+  const linked = links.filter((a) => /^https:\/\/\S+$/.test(attrs(a, 'href')[0] ?? '')).map((a) => text(a).trim().toLowerCase());
+  const { python, npm, go } = dependencies();
+  assert.ok(python.length > 5 && npm.length > 0 && go.length > 2, 'dependency lists not read');
+  for (const name of [...python, ...npm, ...go]) {
+    assert.ok(linked.includes(name.toLowerCase()), `no link names ${name}`);
+  }
+});
+
+test('developing names the license, links to the issues and declines pull requests', () => {
+  const main = mainOf(read('developing.html'));
+  assert.ok(text(main).includes('Apache License 2.0'), 'the license is not named outside the footer');
+  assert.ok(attrs(main, 'href').includes(`${GITHUB}/blob/main/LICENSE`), 'no link to the license');
+  assert.ok(attrs(main, 'href').includes(`${GITHUB}/issues`), 'no link to GitHub Issues');
+  assert.match(text(main), /pull requests are not accepted/i);
 });
 
 test('the stylesheet loads nothing from elsewhere', () => {

@@ -129,6 +129,7 @@ nav.toc a:hover { color: var(--primary); }
 .doc figure img { border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
 .doc figure.narrow { max-width: 560px; }
 .doc figure.phone { max-width: 260px; }
+.doc ul.libs { columns: 2; padding-left: 20px; }
 .doc figcaption { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
 .doc table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14.5px; }
 .doc th, .doc td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
@@ -172,6 +173,7 @@ nav.toc a:hover { color: var(--primary); }
   .fp { font-size: 15px; }
   .keycard { padding: 16px; }
   .fpraw code { font-size: 12px; }
+  .doc ul.libs { columns: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

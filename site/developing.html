@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Developing Mathion · Mathion</title>
+<meta name="description" content="How Mathion is built, the open-source projects it uses, forking it, and sending feedback.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="site-head"><div class="wrap">
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <nav class="top" aria-label="Site">
+    <ul>
+      <li><a href="authoring.html">Authoring</a></li>
+      <li><a href="teaching.html">Teaching</a></li>
+      <li><a href="learning.html">Taking a course</a></li>
+      <li><a href="running.html">Running a server</a></li>
+      <li><a href="developing.html" aria-current="page">Developing</a></li>
+      <li><a class="gh" href="https://github.com/svkucheryavski/mathion">GitHub ↗</a></li>
+    </ul>
+  </nav>
+</div></header>
+
+<div class="wrap doc">
+  <nav class="toc" aria-label="On this page">
+    <b>On this page</b>
+    <ol>
+      <li><a href="#built">How Mathion is built</a></li>
+      <li><a href="#thanks">Acknowledgements</a></li>
+      <li><a href="#forking">Forking</a></li>
+      <li><a href="#feedback">Feedback</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <h1>Developing Mathion</h1>
+    <p class="intro">Mathion's source code is on <a href="https://github.com/svkucheryavski/mathion">GitHub</a> under the Apache License 2.0. This page says how it is built, which open-source projects it stands on, and how to make your own version.</p>
+
+    <h2 id="built">How Mathion is built</h2>
+    <dl class="terms">
+      <dt>Backend</dt><dd>Python with FastAPI and SQLAlchemy, on a PostgreSQL database; Alembic keeps the database's tables up to date. Pages are written in Markdown and turned into HTML on the server. LaTeX formulas are turned into MathML by Mathion's own small converter, so the browser shows them without a JavaScript maths library.</dd>
+      <dt>Frontend</dt><dd>Svelte 5 and TypeScript, built with Vite. No other libraries run in the browser.</dd>
+      <dt>Command-line tool</dt><dd>The <code>mathion</code> command, written in Go. It installs a site, turns on HTTPS, makes backups, updates and restores, and updates itself. Its releases are signed.</dd>
+      <dt>Server</dt><dd>Mathion runs in Docker: one image with the app, the official PostgreSQL image, and reproxy as the HTTPS proxy that gets Let's Encrypt certificates, with a small helper container that prepares its certificate folder.</dd>
+    </dl>
+    <p>To set up a development copy, start with <a href="https://github.com/svkucheryavski/mathion/blob/main/DEVELOPER.md">DEVELOPER.md</a>: what to install, how to run the app and the tests, and where things are in the repository.</p>
+
+    <h2 id="thanks">Acknowledgements</h2>
+    <p>Mathion is small because these projects do the hard work. Thank you to their authors.</p>
+    <h3>Backend</h3>
+    <ul class="libs">
+      <li><a href="https://fastapi.tiangolo.com">FastAPI</a></li>
+      <li><a href="https://starlette.dev">Starlette</a></li>
+      <li><a href="https://uvicorn.dev">Uvicorn</a></li>
+      <li><a href="https://www.sqlalchemy.org">SQLAlchemy</a></li>
+      <li><a href="https://alembic.sqlalchemy.org">Alembic</a></li>
+      <li><a href="https://docs.pydantic.dev">Pydantic</a></li>
+      <li><a href="https://github.com/pydantic/pydantic-settings">pydantic-settings</a></li>
+      <li><a href="https://www.psycopg.org">psycopg</a></li>
+      <li><a href="https://github.com/executablebooks/markdown-it-py">markdown-it-py</a></li>
+      <li><a href="https://github.com/executablebooks/mdit-py-plugins">mdit-py-plugins</a></li>
+      <li><a href="https://github.com/messense/nh3">nh3</a></li>
+      <li><a href="https://github.com/Kludex/python-multipart">python-multipart</a></li>
+      <li><a href="https://www.postgresql.org">PostgreSQL</a></li>
+    </ul>
+    <h3>Frontend</h3>
+    <ul class="libs">
+      <li><a href="https://svelte.dev">Svelte</a></li>
+      <li><a href="https://vite.dev">Vite</a></li>
+      <li><a href="https://www.typescriptlang.org">TypeScript</a></li>
+    </ul>
+    <h3>Tests</h3>
+    <ul class="libs">
+      <li><a href="https://pytest.org">pytest</a></li>
+      <li><a href="https://vitest.dev">Vitest</a></li>
+      <li><a href="https://github.com/jsdom/jsdom">jsdom</a></li>
+      <li><a href="https://github.com/go-yaml/yaml">gopkg.in/yaml.v3</a></li>
+    </ul>
+    <h3>Command-line tool</h3>
+    <ul class="libs">
+      <li><a href="https://go.dev">Go</a></li>
+      <li><a href="https://github.com/spf13/cobra">github.com/spf13/cobra</a></li>
+      <li><a href="https://github.com/ProtonMail/go-crypto">github.com/ProtonMail/go-crypto</a></li>
+      <li><a href="https://pkg.go.dev/golang.org/x/mod">golang.org/x/mod</a></li>
+      <li><a href="https://pkg.go.dev/golang.org/x/sys">golang.org/x/sys</a></li>
+    </ul>
+    <h3>Server and fonts</h3>
+    <ul class="libs">
+      <li><a href="https://www.docker.com">Docker</a></li>
+      <li><a href="https://github.com/umputun/reproxy">reproxy</a></li>
+      <li><a href="https://github.com/IBM/plex">IBM Plex</a></li>
+      <li><a href="https://www.stixfonts.org">STIX Two Math</a></li>
+    </ul>
+    <p>On a server, <code>mathion licenses</code> prints the licenses of the <code>mathion</code> command and the Go libraries built into it.</p>
+
+    <h2 id="forking">Forking</h2>
+    <p>Mathion is released under the <a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>. You may use it, change it and run your own version, also for commercial teaching. When you share your version with others, keep the license and copyright notices and mark the files you changed.</p>
+    <p>A fork that publishes its own releases has to change three things, because they point at this project:</p>
+    <ul>
+      <li><b>The image registry.</b> The app's Docker image is published as <code>ghcr.io/svkucheryavski/mathion</code>; the <code>mathion</code> command and <code>docker-compose.prod.yml</code> name it.</li>
+      <li><b>The release signing key.</b> The installer and the <code>mathion</code> command accept only releases signed with this project's key. A fork makes its own key and puts it everywhere this one is: <code>deploy/keys/mathion-pubkey.asc</code>, the copy built into the command (<code>cli/internal/selfupdate/</code>), and the key and its two fingerprints inside <code>deploy/install.sh</code>. <a href="https://github.com/svkucheryavski/mathion/blob/main/deploy/keys/README.md">deploy/keys/README.md</a> describes the steps. The fork's own website then shows its own key's fingerprint.</li>
+      <li><b>The install script's address and the releases.</b> The install command downloads <code>deploy/install.sh</code> from this repository, the script downloads the <code>mathion</code> command from this repository's releases, and <code>mathion self-update</code> looks for new releases there.</li>
+    </ul>
+    <p>Searching the repository for <code>svkucheryavski</code> finds these addresses. It also finds the Go code's module path, which a fork can keep as it is.</p>
+
+    <h2 id="feedback">Feedback</h2>
+    <p>Feedback, questions and bug reports are welcome on <a href="https://github.com/svkucheryavski/mathion/issues">GitHub Issues</a>. A good bug report says what you did, what you expected and what happened, with the Mathion version (<code>mathion version</code> on the server).</p>
+    <p>Pull requests are not accepted. Mathion is a small project with a clear idea of what it should be and should not be, and every addition has to be looked after for years. If you want something significant that Mathion does not do, the simplest way is to fork it and make it your own. That is what the open license is for, and it is fine.</p>
+  </main>
+</div>
+
+<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+
+</body>
+</html>

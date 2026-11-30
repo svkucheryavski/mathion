@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running a server · Mathion</title>
+<meta name="description" content="Installing and running a Mathion site: the server, HTTPS, the first sign-in, the superuser panel, backups and updates.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="site-head"><div class="wrap">
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <nav class="top" aria-label="Site">
+    <ul>
+      <li><a href="authoring.html">Authoring</a></li>
+      <li><a href="teaching.html">Teaching</a></li>
+      <li><a href="learning.html">Taking a course</a></li>
+      <li><a href="running.html" aria-current="page">Running a server</a></li>
+      <li><a href="developing.html">Developing</a></li>
+      <li><a class="gh" href="https://github.com/svkucheryavski/mathion">GitHub ↗</a></li>
+    </ul>
+  </nav>
+</div></header>
+
+<div class="wrap doc">
+  <nav class="toc" aria-label="On this page">
+    <b>On this page</b>
+    <ol>
+      <li><a href="#server">What you need</a></li>
+      <li><a href="#installing">Installing</a></li>
+      <li><a href="#https">HTTPS</a></li>
+      <li><a href="#setup">First sign-in and Set up</a></li>
+      <li><a href="#panel">The superuser panel</a></li>
+      <li><a href="#backups">Backups, updates, restore</a></li>
+      <li><a href="#more">More detail</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <h1>Running a server</h1>
+    <p class="intro">This page is for the person who installs and looks after a Mathion site, for example a school's IT person or the owner of a small company. It gives the main steps; the <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">self-hosting guide</a> on GitHub has every detail.</p>
+
+    <h2 id="server">What you need</h2>
+    <p>A Linux server with a domain name pointing at it, for example <code>learn.school.edu</code>, and the ports 80 and 443 open to the internet. Mathion runs in Docker. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, setting up offers to install Docker for you; on other systems you install Docker and Docker Compose yourself first.</p>
+    <table>
+      <thead><tr><th></th><th>Minimum</th><th>Recommended</th></tr></thead>
+      <tbody>
+        <tr><td>CPU</td><td>1 core</td><td>2 cores</td></tr>
+        <tr><td>Memory</td><td>1 GB, with a swap file</td><td>2 GB</td></tr>
+        <tr><td>Disk</td><td>10 GB</td><td>20 GB or more</td></tr>
+      </tbody>
+    </table>
+    <p>These sizes are recommendations, not tested limits. The disk holds the database, the uploaded files and the backups, so give it more room if your courses have many large files.</p>
+    <p>The site also needs an email account it can send from (a mail server address, usually with a login and a password). Students and teachers sign in with codes that Mathion sends by email, so a site without email cannot be used.</p>
+
+    <h2 id="installing">Installing</h2>
+    <p>The install command and the check of the release key are on the home page: <a href="index.html#install">Installation</a> and <a href="index.html#verify">checking the release key</a>. The installer downloads the <code>mathion</code> command, checks its signature, and asks whether to set up Mathion on this server now. Setting up asks only for what it needs:</p>
+    <ol>
+      <li>whether to install Docker, when it is missing;</li>
+      <li>the site's address, a domain name such as <code>learn.school.edu</code>;</li>
+      <li>your email address, which becomes the first superuser's;</li>
+      <li>whether to turn on HTTPS with a free Let's Encrypt certificate.</li>
+    </ol>
+    <p>It then starts Mathion, prepares the database and creates the superuser. With HTTPS on, it ends by printing the site's address, your sign-in email and a first sign-in code; without HTTPS, it says why and how to turn it on later. Running <code>sudo mathion install</code> again finishes an install that was interrupted; it never makes a second site.</p>
+
+    <h2 id="https">HTTPS</h2>
+    <p>Mathion works only over HTTPS. The easy way is the HTTPS proxy that comes with Mathion: answer yes during the install, or later run <code>sudo mathion tls enable --domain &lt;domain&gt; --email &lt;email&gt;</code>. It gets a Let's Encrypt certificate and renews it by itself. It needs the domain to point at the server and the ports 80 and 443 to be open. If you already run your own web server or proxy in front of other sites, install with <code>--no-tls</code> and point your proxy at Mathion; the self-hosting guide shows how.</p>
+
+    <h2 id="setup">First sign-in and Set up</h2>
+    <p>Open the site's address and sign in with your email and the code the installer printed (or one from <code>sudo mathion pin &lt;email&gt;</code>). Then run <code>sudo mathion panel</code> on the server. It prints a link to the superuser panel; open it in the same browser. The link stops working after 30 minutes without use, and running the command again gives a new one.</p>
+    <p>The first time, the panel opens on <b>Set up</b>, four steps that each can be skipped and done later:</p>
+    <dl class="terms">
+      <dt>Email</dt><dd>the mail server, the login and the sender address, with a test email;</dd>
+      <dt>Site name and logo</dt><dd>shown in every page's header and in emails;</dd>
+      <dt>First course</dt><dd>a course and the person who will build it, its course admin;</dd>
+      <dt>Sign-in and limits</dt><dd>how long a code lasts, how often it can be asked for, how long people stay signed in, and the largest file.</dd>
+    </dl>
+    <figure><img src="img/run-setup.png" alt="The Set up page of the superuser panel: the steps Email, Site name and logo, First course, and Sign-in and limits on the left, with Email and First course done, and the Site name and logo step open on the right." width="1280" height="800" loading="lazy"><figcaption>Set up steps.</figcaption></figure>
+    <p><code>sudo mathion pin &lt;email&gt;</code> on the server makes one new sign-in code for the person with that email. It is only for getting a site started (the superuser's first sign-in, or a course admin's while email is not set up yet) and for rescue, for example when someone is locked out after too many wrong codes. It is not how people sign in day to day: that needs email.</p>
+
+    <h2 id="panel">The superuser panel</h2>
+    <p>The panel is where the site is run. Courses are not written or taught here: course admins and teachers do that in the app itself. The superuser can be a course's admin too, by giving their own email.</p>
+    <dl class="terms">
+      <dt>Dashboard</dt><dd>the number of users and courses, the space used by files, and how many people were active in the last day and week.</dd>
+      <dt>Users</dt><dd>every account with its roles and when it was last active. Make new accounts, change a name or email address, disable or enable an account, and delete an account that has no data yet. A superuser's name can be changed here, but not their email, and a superuser cannot be disabled or deleted.</dd>
+      <dt>Courses</dt><dd>make a course with its address and its course admin, change them, or delete a course that has no runs.</dd>
+      <dt>Settings</dt><dd>email; the largest file (up to 50 MB) and the total for each course version or run; how long a sign-in code lasts, how many codes and wrong tries are allowed per hour, and the longest time people stay signed in (1, 7 or 30 days).</dd>
+      <dt>Branding</dt><dd>the site's name, its logo, the browser tab icon, and the colours. For the colours, download the current theme, change the colour values in it, and upload it again.</dd>
+    </dl>
+    <figure><img src="img/run-dashboard.png" alt="The Dashboard of the superuser panel: 17 users, 1 course, 246.6 kB of storage, 3 people active in the last 24 hours and 3 in the last 7 days." width="1280" height="800" loading="lazy"><figcaption>The superuser panel.</figcaption></figure>
+    <figure><img src="img/run-users.png" alt="The Users page: filters All, Admins, Teachers, Students and Disabled, a search field, the button New account, and a list of people with email, role and last activity, each with an edit and a disable button." width="1280" height="800" loading="lazy"><figcaption>Users.</figcaption></figure>
+    <figure><img src="img/run-courses.png" alt="The Courses page: one course, Applied statistics, at the address applied-statistics, with its admin Ingrid Halvorsen, 2 versions and 1 run, and the button New course." width="1280" height="800" loading="lazy"><figcaption>Courses and their admins.</figcaption></figure>
+    <figure><img src="img/run-settings.png" alt="The Settings page: Email on, with a made-up mail server, login and sender; file limits of 20 MB per file and 500 MB per course version or run; sign-in rules of 10 minutes per code, 3 code requests and 5 wrong tries per hour, and 30 days at most; and the site's address, which is set on the server." width="1280" height="800" loading="lazy"><figcaption>Settings: email, sign-in, file limits.</figcaption></figure>
+    <figure><img src="img/run-branding.png" alt="The Branding page: site name Mathion, the default logo in the header, the default tab icon, and the default colour theme with a button to download it." width="1280" height="800" loading="lazy"><figcaption>Branding.</figcaption></figure>
+
+    <h2 id="backups">Backups, updates, restore</h2>
+    <p>All commands run on the server with <code>sudo</code>.</p>
+    <dl class="terms">
+      <dt><code>mathion backup</code></dt><dd>saves the database and all uploaded files in one archive in <code>/var/lib/mathion/backups</code>. Copy backups to another machine to keep them safe.</dd>
+      <dt><code>mathion self-update</code></dt><dd>updates the <code>mathion</code> command itself to the newest release, after checking the release's signature.</dd>
+      <dt><code>mathion update</code></dt><dd>updates the site to the release this <code>mathion</code> command was made for, so to get the newest release run <code>mathion self-update</code> first. It makes a backup first, updates the database, checks that the site works, and goes back to the old release if it does not. After a successful update it keeps the three newest backups in the backup folder, including ones you made yourself; to keep a backup for good, copy it out of the folder or make it with <code>mathion backup --out &lt;path&gt;</code>.</dd>
+      <dt><code>mathion restore</code></dt><dd>puts a backup back, given the archive's path or <code>--latest</code>. It replaces everything on the site with the backup.</dd>
+    </dl>
+
+    <h2 id="more">More detail</h2>
+    <p>The <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">self-hosting guide</a> covers everything this page leaves out: all commands and their options, installing without questions, your own HTTPS proxy, a swap file for small servers, how backups are kept, and the manual setup with Docker Compose.</p>
+  </main>
+</div>
+
+<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+
+</body>
+</html>
