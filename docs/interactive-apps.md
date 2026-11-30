@@ -1,5 +1,7 @@
 # Rules for interactive apps
 
+To have an AI assistant write an app, give it [site/files/mathion-interactive-apps.md](../site/files/mathion-interactive-apps.md) (also downloadable from the project website's Authoring page) with a description of the app you want.
+
 An interactive app is one JavaScript file that an admin uploads to an app item. Mathion runs it in a sandboxed frame on the student page and in the editor preview. Apps that follow these rules look right in both places.
 
 1. **One file.** Everything the app needs (code, styles, images as data URLs, fonts) is inside the one `.js` file.
