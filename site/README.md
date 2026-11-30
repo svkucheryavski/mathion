@@ -12,7 +12,8 @@ taken by a script; never edit them by hand.
 - `tools/capture.py`: takes the pictures. `tools/publish.sh`: builds the
   `gh-pages` commit.
 - `tests/`: checks for the pages, the shot list and the publish script.
-- `.work/`: the capture script's scratch folder (git-ignored).
+- `.work/`: scratch folder for the capture script and the publish test
+  (git-ignored).
 
 ## Take the pictures
 
@@ -47,14 +48,27 @@ PINs for the made-up site; it stays out of git and out of the published site.
 ## Check
 
     node --test site/tests/
+    sh site/tests/publish.test.sh
 
-Checks every page, the shot list against `img/` (nothing missing, nothing
-extra, under 8 MB together) and the gallery logic.
+The first checks every page, the shot list against `img/` (nothing missing,
+nothing extra, under 8 MB together) and the gallery logic. The second runs the
+publish script in a throwaway repo.
 
 ## Publish
 
+    git fetch origin
     sh site/tools/publish.sh
 
-Runs the checks, then commits `site/` (without `tests/`, `tools/`, `shots.json`
-and this file) on top of `origin/gh-pages` into the local branch
-`gh-pages-site`. It never pushes; it prints the command to push.
+It publishes the last commit, not the working tree, so commit first: it stops
+while files it publishes or checks have uncommitted changes (changes in
+`tests/`, `tools/`, this file and `.gitignore` are fine). It runs
+`node --test site/tests/` and stops if a check fails. Then it commits `site/`
+without `tests/`, `tools/`, `shots.json`, `.gitignore`, `.work/` and this file
+on top of `origin/gh-pages` into the local branch `gh-pages-site`. The new
+commit replaces everything else on gh-pages, except `.nojekyll` and `CNAME`: it
+keeps those from gh-pages unless `site/` has its own, and adds an empty
+`.nojekyll` when there is none. A second run moves `gh-pages-site` and names
+its old commit; when nothing changed, it makes no commit.
+
+It never pushes; it prints how to push. `--base <ref>` and `--branch <name>`
+change the two branches.
