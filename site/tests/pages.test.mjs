@@ -238,6 +238,16 @@ test('every picture in img/ is shown on a page', () => {
   for (const f of readdirSync(join(site, 'img'))) assert.ok(html.includes(`img/${f}"`), `${f} is not used`);
 });
 
+test('the stylesheet sizes in em; px only for thin lines', () => {
+  // The screen-reader helper keeps its 1px box.
+  for (const [, prop, value] of css().replace(/\.visually-hidden\s*\{[^}]*\}/, '').matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)) {
+    if (!/\dpx\b/.test(value)) continue;
+    assert.match(prop, /^(border(-(top|right|bottom|left))?(-width)?|outline(-offset)?)$/, `${prop}: ${value.trim()}`);
+  }
+  const body = css().match(/(^|\})\s*body\s*\{([^}]*)\}/)[2];
+  assert.match(body, /font-size\s*:\s*[\d.]+(em|%|rem)\s*;/, 'body sets the base font size');
+});
+
 test('every class in the stylesheet is used', () => {
   const sheet = css().replace(/url\([^)]*\)/g, '');
   const html = pages.map(read).join('\n');
