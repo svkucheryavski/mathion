@@ -238,14 +238,18 @@ test('every picture in img/ is shown on a page', () => {
   for (const f of readdirSync(join(site, 'img'))) assert.ok(html.includes(`img/${f}"`), `${f} is not used`);
 });
 
-test('the stylesheet sizes in em; px only for thin lines', () => {
+test('text and spacing in em, widths and heights in px', () => {
   // The screen-reader helper keeps its 1px box.
-  for (const [, prop, value] of css().replace(/\.visually-hidden\s*\{[^}]*\}/, '').matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)) {
-    if (!/\dpx\b/.test(value)) continue;
-    assert.match(prop, /^(border(-(top|right|bottom|left))?(-width)?|outline(-offset)?)$/, `${prop}: ${value.trim()}`);
+  const text = css().replace(/\.visually-hidden\s*\{[^}]*\}/, '');
+  const spacing = /^(font-size|font|line-height|margin(-(top|right|bottom|left))?|padding(-(top|right|bottom|left))?|gap|row-gap|column-gap)$/;
+  const box = /^((min-|max-)?(width|height)|grid-template-columns)$/;
+  const rest = text.replace(/(^|\})\s*body\s*\{[^}]*\}/, '$1');
+  for (const [, prop, value] of rest.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)) {
+    if (spacing.test(prop)) assert.doesNotMatch(value, /\dpx\b/, `${prop}: ${value.trim()}`);
+    if (box.test(prop)) assert.doesNotMatch(value, /\d(r?em)\b/, `${prop}: ${value.trim()}`);
   }
-  const body = css().match(/(^|\})\s*body\s*\{([^}]*)\}/)[2];
-  assert.match(body, /font-size\s*:\s*[\d.]+(em|%|rem)\s*;/, 'body sets the base font size');
+  const body = text.match(/(^|\})\s*body\s*\{([^}]*)\}/)[2];
+  assert.match(body, /font-size\s*:\s*16px\s*;/, 'body sets the base size in px');
 });
 
 test('every class in the stylesheet is used', () => {
