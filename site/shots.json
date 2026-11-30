@@ -1,0 +1,465 @@
+{
+ "shots": [
+  {
+   "file": "gallery-course.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "A student's course page: blocks, progress and the next deadline."
+  },
+  {
+   "file": "gallery-page.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/introduction}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "A page written in Markdown, with equations."
+  },
+  {
+   "file": "gallery-video.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/how-much-sugar-in-apples}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": true,
+   "caption": "A video lecture inside a lesson."
+  },
+  {
+   "file": "gallery-quiz.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/check-yourself}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "A quiz after checking: the answers and the score."
+  },
+  {
+   "file": "gallery-app.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:inferential-statistics/sampling-distributions}#item={item:inferential-statistics/sampling-distributions/samples-and-populations}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "An interactive app in a lesson."
+  },
+  {
+   "file": "gallery-editor.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "The course editor: blocks, sequences and items."
+  },
+  {
+   "file": "gallery-progress.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "A run's progress: every student, every block.",
+   "click": [
+    "tab:Progress"
+   ]
+  },
+  {
+   "file": "feat-equations.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/introduction}",
+   "width": 1280,
+   "height": 800,
+   "element": "article.page-item",
+   "online": false,
+   "caption": "Equations in a page."
+  },
+  {
+   "file": "feat-quiz.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/check-yourself}",
+   "width": 1280,
+   "height": 800,
+   "element": "article.quiz",
+   "online": false,
+   "caption": "A checked quiz."
+  },
+  {
+   "file": "feat-app.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/quantiles-quartiles-percentiles}",
+   "width": 1280,
+   "height": 800,
+   "element": "article.interactive-app",
+   "online": false,
+   "caption": "An interactive app."
+  },
+  {
+   "file": "feat-progress.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=tabpanel]",
+   "online": false,
+   "caption": "Progress of a run.",
+   "click": [
+    "tab:Progress"
+   ]
+  },
+  {
+   "file": "feat-miniproject.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/blocks/descriptive-statistics/mini-project",
+   "width": 1280,
+   "height": 800,
+   "element": ".sheet",
+   "online": false,
+   "caption": "A group's mini-project with feedback."
+  },
+  {
+   "file": "feat-phone.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics",
+   "width": 400,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "The course page on a phone."
+  },
+  {
+   "file": "auth-versions.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit",
+   "width": 1280,
+   "height": 300,
+   "element": null,
+   "online": false,
+   "caption": "A course's versions."
+  },
+  {
+   "file": "auth-editor.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Editing a version: blocks, sequences, items."
+  },
+  {
+   "file": "auth-page-edit.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/introduction}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "Writing a page in Markdown."
+  },
+  {
+   "file": "auth-page-preview.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/introduction}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "The same page in preview.",
+   "click": [
+    "button:Preview"
+   ]
+  },
+  {
+   "file": "auth-video-edit.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/how-much-sugar-in-apples}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "A video item."
+  },
+  {
+   "file": "auth-quiz-edit.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/check-yourself}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "Editing a quiz."
+  },
+  {
+   "file": "auth-app-edit.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/quantiles-quartiles-percentiles}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "An interactive app item."
+  },
+  {
+   "file": "auth-settings.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit/v/{version}",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "Version settings.",
+   "click": [
+    "button:Version settings"
+   ]
+  },
+  {
+   "file": "auth-preview.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/preview/v/{version}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Live preview: the version as a student sees it."
+  },
+  {
+   "file": "auth-import.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "Uploading a course archive.",
+   "click": [
+    "button:Import a Mathion archive"
+   ]
+  },
+  {
+   "file": "teach-runs.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching",
+   "width": 1280,
+   "height": 340,
+   "element": null,
+   "online": false,
+   "caption": "A teacher's runs."
+  },
+  {
+   "file": "teach-overview.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 600,
+   "element": null,
+   "online": false,
+   "caption": "A run's overview."
+  },
+  {
+   "file": "teach-roster.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Students in a run.",
+   "click": [
+    "tab:Roster"
+   ]
+  },
+  {
+   "file": "teach-groups.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 400,
+   "element": null,
+   "online": false,
+   "caption": "Groups.",
+   "click": [
+    "tab:Groups"
+   ]
+  },
+  {
+   "file": "teach-miniprojects.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 420,
+   "element": null,
+   "online": false,
+   "caption": "Mini-projects and deadlines.",
+   "click": [
+    "tab:Mini-projects"
+   ]
+  },
+  {
+   "file": "teach-submissions.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 460,
+   "element": null,
+   "online": false,
+   "caption": "Reports to check.",
+   "click": [
+    "tab:Submissions"
+   ]
+  },
+  {
+   "file": "teach-teachers.png",
+   "as": "tomas.berg@example.org",
+   "path": "/teaching/applied-statistics/runs/{run}",
+   "width": 1280,
+   "height": 420,
+   "element": null,
+   "online": false,
+   "caption": "The run's teachers.",
+   "click": [
+    "tab:Teachers"
+   ]
+  },
+  {
+   "file": "teach-run-list.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/teaching/applied-statistics",
+   "width": 1280,
+   "height": 340,
+   "element": null,
+   "online": false,
+   "caption": "Runs of a course."
+  },
+  {
+   "file": "learn-signin.png",
+   "as": "grace.mensah@example.org",
+   "path": "/login",
+   "width": 400,
+   "height": 700,
+   "element": null,
+   "online": false,
+   "caption": "Signing in with an email code."
+  },
+  {
+   "file": "learn-course-phone.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics",
+   "width": 400,
+   "height": 900,
+   "element": null,
+   "online": false,
+   "caption": "The course page on a phone."
+  },
+  {
+   "file": "learn-page-phone.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/introduction}",
+   "width": 400,
+   "height": 900,
+   "element": null,
+   "online": false,
+   "caption": "A page on a phone."
+  },
+  {
+   "file": "learn-app-phone.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/seq/{seq:descriptive-statistics/quantiles-and-percentiles}#item={item:descriptive-statistics/quantiles-and-percentiles/quantiles-quartiles-percentiles}",
+   "width": 400,
+   "height": 900,
+   "element": null,
+   "online": false,
+   "caption": "Apps need a larger screen."
+  },
+  {
+   "file": "learn-miniproject.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/blocks/descriptive-statistics/mini-project",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "A mini-project: assignment, report and feedback."
+  },
+  {
+   "file": "learn-miniproject-phone.png",
+   "as": "grace.mensah@example.org",
+   "path": "/courses/applied-statistics/blocks/inferential-statistics/mini-project",
+   "width": 400,
+   "height": 900,
+   "element": null,
+   "online": false,
+   "caption": "A report waiting for a teacher."
+  },
+  {
+   "file": "run-dashboard.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "The superuser panel."
+  },
+  {
+   "file": "run-users.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}/users",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Users."
+  },
+  {
+   "file": "run-courses.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}/courses",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Courses and their admins."
+  },
+  {
+   "file": "run-settings.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}/settings",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Settings: email, sign-in, file limits."
+  },
+  {
+   "file": "run-branding.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}/branding",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Branding."
+  },
+  {
+   "file": "run-setup.png",
+   "as": "nils.eriksen@example.org",
+   "path": "/superuser/{panel}/setup",
+   "width": 1280,
+   "height": 800,
+   "element": null,
+   "online": false,
+   "caption": "Set up steps.",
+   "wizard": true
+  }
+ ]
+}

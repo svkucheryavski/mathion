@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const site = fileURLToPath(new URL('..', import.meta.url));
+const imgDir = join(site, 'img');
+const KEYS = ['file', 'as', 'path', 'width', 'height', 'element', 'online', 'caption'];
+
+function shots() {
+  return JSON.parse(readFileSync(join(site, 'shots.json'), 'utf8')).shots;
+}
+
+test('every shot has the keys, a unique .png file and a known width', () => {
+  const list = shots();
+  assert.ok(list.length > 0);
+  for (const s of list) {
+    for (const k of KEYS) assert.ok(k in s, `${s.file}: missing ${k}`);
+    assert.match(s.file, /^[a-z0-9-]+\.png$/);
+    assert.ok([1280, 400].includes(s.width), `${s.file}: width ${s.width}`);
+    assert.ok(Number.isInteger(s.height) && s.height > 0, `${s.file}: height`);
+    assert.ok(s.element === null || typeof s.element === 'string', `${s.file}: element`);
+    assert.equal(typeof s.caption, 'string');
+  }
+  const files = list.map((s) => s.file);
+  assert.equal(new Set(files).size, files.length, 'file names repeat');
+});
+
+test('every shot is a made-up account and an app address', () => {
+  for (const s of shots()) {
+    assert.match(s.as, /@example\.org$/, s.file);
+    assert.ok(s.path.startsWith('/'), s.file);
+  }
+});
+
+test('only the video shot needs the internet', () => {
+  const online = shots().filter((s) => s.online === true);
+  assert.equal(online.length, 1);
+  assert.match(online[0].path, /\{item:[^}]*\/how-much-sugar-in-apples\}/);
+  assert.ok(shots().every((s) => typeof s.online === 'boolean'));
+});
+
+test('img holds exactly the listed pictures', () => {
+  const listed = shots().map((s) => s.file).sort();
+  const present = readdirSync(imgDir).filter((f) => !f.startsWith('.')).sort();
+  assert.deepEqual(present, listed);
+});
+
+test('the pictures stay under 8 MB together', () => {
+  const total = readdirSync(imgDir).reduce((n, f) => n + statSync(join(imgDir, f)).size, 0);
+  assert.ok(total < 8 * 1024 * 1024, `img is ${(total / 1048576).toFixed(1)} MB`);
+});
