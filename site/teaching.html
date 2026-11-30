@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teaching a course · Mathion</title>
+<meta name="description" content="How runs, students, groups, progress and mini-projects work in Mathion, and who does each step.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="site-head"><div class="wrap">
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <nav class="top" aria-label="Site">
+    <ul>
+      <li><a href="authoring.html">Authoring</a></li>
+      <li><a href="teaching.html" aria-current="page">Teaching</a></li>
+      <li><a href="learning.html">Taking a course</a></li>
+      <li><a href="running.html">Running a server</a></li>
+      <li><a href="developing.html">Developing</a></li>
+      <li><a class="gh" href="https://github.com/svkucheryavski/mathion">GitHub ↗</a></li>
+    </ul>
+  </nav>
+</div></header>
+
+<div class="wrap doc">
+  <nav class="toc" aria-label="On this page">
+    <b>On this page</b>
+    <ol>
+      <li><a href="#runs">What a run is</a></li>
+      <li><a href="#creating">Creating a run</a></li>
+      <li><a href="#people">Teachers and students</a></li>
+      <li><a href="#groups">Groups</a></li>
+      <li><a href="#progress">Following progress</a></li>
+      <li><a href="#miniprojects">Mini-projects</a></li>
+      <li><a href="#reports">Checking reports</a></li>
+      <li><a href="#who">Who does what</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <h1>Teaching a course</h1>
+    <p class="intro">This page is for teachers and course admins: how a course is taught to a group of students. Course admins create and publish runs; teachers and course admins add students, set up groups and mini-projects, follow progress and check the students' work. The pictures come from a made-up course, Applied statistics.</p>
+
+    <h2 id="runs">What a run is</h2>
+    <p>A run is one course taught to one set of students over a period of time, for example "Autumn 2026". It has a title, a start date and an end date, one version of the course, its teachers, its students and, if it uses them, groups. A course can have many runs, one after another or at the same time; each run keeps its own students, progress and reports.</p>
+    <p>The <b>Teaching</b> page lists the runs you teach, and course admins also see the runs of their courses, with filters for active, upcoming, finished and draft runs. A run is a draft until a course admin publishes it; after that it is upcoming before its start date, active until its end date, and finished afterwards.</p>
+    <figure><img src="img/teach-runs.png" alt="The Teaching page of the teacher Tomas Berg: filters Active, Upcoming, Finished, Draft and All, and one active run, Autumn 2026 of Applied statistics, with 12 students." width="1280" height="340" loading="lazy"><figcaption>A teacher's runs.</figcaption></figure>
+
+    <h2 id="creating">Creating a run</h2>
+    <p>A course admin opens the course's runs, with the <b>Runs</b> link on the course's card (under <b>Authoring</b> in the app's top bar), and adds a run with the <b>+</b> button. The new run gets a title, a start date and an end date, and a choice whether students work in groups. It uses the newest published version of the course; that cannot be changed later, so a new version of the course does not change a run that has already started.</p>
+    <figure><img src="img/teach-run-list.png" alt="The runs of Applied statistics as the course admin sees them: one active run, Autumn 2026, on version 2026 · v. 2, from 15 Sep 2026 to 07 Feb 2027, and a plus button to add a run." width="1280" height="340" loading="lazy"><figcaption>Runs of a course, as a course admin sees them.</figcaption></figure>
+    <p>A run opens on its <b>Overview</b>. Teachers and course admins can change the title and the dates there. On the right, <b>Publish readiness</b> lists what has to be true before the run can be published: at least one teacher, the course version enabled, every student in a group, and no group with more than 10 students (the last two only when groups are on). Publishing is also refused while a student on the roster is in another published run of the same course. When all of them are met, a course admin publishes the run. Until then students cannot see it. Only a course admin can unpublish a run, and only an unpublished run can be deleted, together with its students, groups and reports.</p>
+    <figure><img src="img/teach-overview.png" alt="The Overview of the run Autumn 2026: run details with title, start, end and version, a Settings card with Groups enabled, locked while the run is published, and Publish readiness with four checks met and the line Published, students have access." width="1280" height="600" loading="lazy"><figcaption>A run's overview.</figcaption></figure>
+
+    <h2 id="people">Teachers and students</h2>
+    <p>A course admin adds teachers to a run by email on the <b>Teachers</b> tab. Each one gets an email from Mathion with a link to the run.</p>
+    <figure><img src="img/teach-teachers.png" alt="The Teachers tab of Autumn 2026, as a teacher sees it: three teachers, Tomas Berg, Amara Okafor and Lucia Romano, with their email addresses." width="1280" height="420" loading="lazy"><figcaption>The run's teachers.</figcaption></figure>
+    <p>Students are added on the <b>Roster</b> tab, by teachers or course admins, once the run is published. Add one student with the <b>+</b> button, or many at once with <b>Import roster</b>: paste rows from a spreadsheet such as Excel or Google Sheets, with the columns name, email and group in that order, or email and group only. With a first row that names the columns, any order works. Only the email is required; a group that does not exist yet is created. Rows that cannot be read are skipped and listed, so you can fix them in the sheet and paste them again.</p>
+    <p>Every student added gets an email with a link to the course. Students sign in with their email address and a code that Mathion sends them; they need no password. A student can be on the roster of only one published run of the same course.</p>
+    <figure><img src="img/teach-roster.png" alt="The Roster tab of Autumn 2026: a search field, the buttons Import roster and plus, and twelve students with email, full name and a group menu showing A or B with 6 of 10 places taken." width="1280" height="800" loading="lazy"><figcaption>Students in a run.</figcaption></figure>
+
+    <h2 id="groups">Groups</h2>
+    <p>Groups are for runs with mini-projects: students hand in one report per group. Whether a run uses groups is chosen when it is created and can be changed on the Overview only while the run is unpublished. Teachers and course admins create, rename and delete groups on the <b>Groups</b> tab and move students between them on the Roster. A group holds up to 10 students. A group can be deleted only when it has no students and has handed in no reports.</p>
+    <figure><img src="img/teach-groups.png" alt="The Groups tab of Autumn 2026: two groups, A and B, each with 6 of 10 places taken, a rename button and a greyed-out delete button." width="1280" height="400" loading="lazy"><figcaption>Groups.</figcaption></figure>
+
+    <h2 id="progress">Following progress</h2>
+    <p>The <b>Progress</b> tab shows every student against every sequence of the course. In the Coverage view a cell shows how many of the sequence's items the student has covered, for example 2/3, and darker cells mean more. The Quiz view shows quiz scores instead. You can show one group, search for a student, sort by any column, and download the table as a CSV file. Clicking a cell shows that student's items in the sequence.</p>
+    <p>An item counts as covered when the student has read a page for about half a minute, marked a video as watched, submitted a quiz, or opened an interactive app on a large enough screen.</p>
+    <figure><img src="img/gallery-progress.png" alt="The Progress tab of Autumn 2026 in the Coverage view: twelve students with their groups, and for blocks B1 to B3 one column per sequence with the number of covered items, such as 4/4, 1/3 or 0/2, shaded from light to dark." width="1280" height="800" loading="lazy"><figcaption>A run's progress: every student, every sequence.</figcaption></figure>
+
+    <h2 id="miniprojects">Mini-projects</h2>
+    <p>A mini-project is group work at the end of a block: an assignment, a report from each group, and feedback from a teacher. A run can have one mini-project per block, and only if it uses groups. Teachers and course admins set them up on the <b>Mini-projects</b> tab.</p>
+    <p>The assignment is written in Markdown and can link to files uploaded on the run's <b>Assets</b> tab, for example a PDF with the task and a data set. A mini-project has three deadlines:</p>
+    <dl class="terms">
+      <dt>Soft</dt><dd>The deadline students see. It may be left empty.</dd>
+      <dt>Hard</dt><dd>The last moment a group can hand in its first report, or a new one after a rejection. Reports that come after the soft deadline are marked late. Students do not see this deadline, unless there is no soft one.</dd>
+      <dt>Resubmission</dt><dd>The last moment a group can hand in a revised report after a teacher asked for a revision.</dd>
+    </dl>
+    <p>A mini-project starts as a draft and is published once the run is published and its hard and resubmission deadlines are set: the hard one still ahead and not before the soft one, the resubmission one not before the hard one, and both no later than the run's end date. Publishing sends every student of the run an email. When the first report arrives, the mini-project is locked: the assignment cannot change and the deadlines can only be moved later.</p>
+    <figure><img src="img/teach-miniprojects.png" alt="The Mini-projects tab of Autumn 2026: one mini-project for each of the three blocks, each with soft, hard and resubmission deadlines; the first two are locked and the third is a draft." width="1280" height="420" loading="lazy"><figcaption>Mini-projects and deadlines.</figcaption></figure>
+
+    <h2 id="reports">Checking reports</h2>
+    <p>Any member of a group can upload the group's report, as one PDF file. The <b>Submissions</b> tab shows each group's latest report for each mini-project: not submitted, awaiting evaluation, needs revision, accepted or rejected. Clicking a cell opens the group's reports, and from there a teacher writes the evaluation:</p>
+    <dl class="terms">
+      <dt>Result</dt><dd>Accepted, needs revision (minor), needs revision (major), or rejected.</dd>
+      <dt>Score</dt><dd>Optional, a whole number from 0 to 100.</dd>
+      <dt>Feedback</dt><dd>A text and a PDF file with comments. Both are required for every result except accepted.</dd>
+    </dl>
+    <p>When the evaluation is saved, the group's members get an email and see the result, the score, the text and the file on their mini-project page. After a revision request, the group uploads a revised report before the resubmission deadline, and it is accepted when it arrives; no second check is needed. After a rejection, the group can hand in a new report before the hard deadline, and it is evaluated like the first one. The table can be downloaded as a CSV file.</p>
+    <figure><img src="img/teach-submissions.png" alt="The Submissions tab of Autumn 2026: groups A and B against the three blocks. Group A needs a revision in block 1 and awaits evaluation in block 2; group B is accepted in block 1; nothing is submitted for block 3." width="1280" height="460" loading="lazy"><figcaption>Reports to check.</figcaption></figure>
+    <p>The page <a href="learning.html">Taking a course</a> shows the same mini-project as the students see it.</p>
+
+    <h2 id="who">Who does what</h2>
+    <p>The site's superuser creates courses and names their course admins. Course admins write the course (see <a href="authoring.html">Authoring</a>) and can do everything a teacher can do in its runs.</p>
+    <table>
+      <thead><tr><th>Step</th><th>Who</th></tr></thead>
+      <tbody>
+        <tr><td>Create, publish, unpublish or delete a run</td><td>Course admin</td></tr>
+        <tr><td>Add or remove teachers</td><td>Course admin</td></tr>
+        <tr><td>Change a run's title and dates</td><td>Course admin or teacher</td></tr>
+        <tr><td>Add, import, move and remove students</td><td>Course admin or teacher</td></tr>
+        <tr><td>Create, rename and delete groups</td><td>Course admin or teacher</td></tr>
+        <tr><td>Set up and publish mini-projects</td><td>Course admin or teacher</td></tr>
+        <tr><td>Follow progress, evaluate reports</td><td>Course admin or teacher</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+
+</body>
+</html>

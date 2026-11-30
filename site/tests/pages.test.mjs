@@ -116,6 +116,16 @@ for (const page of pages) {
   });
 }
 
+test('the Teaching and Taking a course pages exist', () => {
+  for (const p of ['teaching.html', 'learning.html']) assert.ok(pages.includes(p), `no ${p}`);
+});
+
+test('students read of only one mini-project deadline', () => {
+  // Raw html, so alt text and attributes count too.
+  const html = read('learning.html');
+  for (const word of [/hard\s+deadline/i, /soft\s+deadline/i, /\bgrace\b(?!\s+mensah)/i]) assert.doesNotMatch(html, word);
+});
+
 test('the stylesheet loads nothing from elsewhere', () => {
   for (const [, ref] of read('assets/site.css').matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.ok(local(ref), ref);
   assert.doesNotMatch(read('assets/site.css'), /@import/);
