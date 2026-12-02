@@ -292,6 +292,11 @@ def main() -> None:
         if unknown:
             fail(f"not in shots.json: {', '.join(sorted(unknown))}")
         shots = [s for s in shots if s["file"] in args.only]
+    # The owner's own pictures are never retaken.
+    for s in shots:
+        if s.get("own"):
+            print(f"kept {s['file']} (the owner's own picture)")
+    shots = [s for s in shots if not s.get("own")]
     # Signed-out shots first, then one sign-in per person (few PINs an hour), Set up last.
     people = list(dict.fromkeys(s["as"] for s in shots))
     shots.sort(key=lambda s: (bool(s.get("wizard")), s["path"] != "/login", people.index(s["as"])))

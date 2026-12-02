@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mathion: online courses on your own server</title>
+<title>Mathion: open-source platform for online courses</title>
 <meta name="description" content="Mathion is a free, open-source platform for online courses that you install on your own Linux server.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/site.css">
@@ -12,7 +12,7 @@
 <body>
 
 <header class="site-head"><div class="wrap">
-  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="62" height="40">Mathion</a>
   <nav class="top" aria-label="Site">
     <ul>
       <li><a href="index.html" aria-current="page">Home</a></li>
@@ -30,7 +30,8 @@
 
 <section class="hero"><div class="wrap">
   <h1 class="visually-hidden">Mathion</h1>
-  <p class="lead">Mathion is a free, open-source platform for online courses. You install it on your own Linux server. A course consists of pages, videos, quizzes and interactive apps, grouped in blocks, and a block can end with a mini-project done in groups. Teachers follow each student's progress.</p>
+  <p class="lead"><strong>Mathion is a free, open-source platform for creating, hosting and running online courses</strong>. A&nbsp;course consists of learning sequences combined into blocks. Every learning sequence is a series of pages, videos, quizzes and interactive apps. Courses are offered to students in the form of runs. Every run is guided by teachers, who can invite students and follow their progress.
+</p>
 </div></section>
 
 <section class="gallery" aria-label="Screenshots"><div class="wrap" data-gallery>
@@ -59,18 +60,18 @@
   <h2>Features</h2>
 
   <div class="row">
-    <figure class="zoom"><img src="img/feat-equations.png" alt="A page paragraph with two typeset equations." width="652" height="348" loading="lazy"></figure>
-    <div><h3>Pages in Markdown</h3><p>Pages are written in Markdown. Equations are written in LaTeX and shown as typeset formulas. A page can link to files of the course, such as slides or data sets.</p></div>
+    <figure class="zoom"><img src="img/feat-equations.png" alt="A page, Normal distribution: text, the typeset formula of the normal density, and links to two handout files." width="1404" height="712" loading="lazy"></figure>
+    <div><h3>Pages in Markdown</h3><p>Pages are written in Markdown and are converted to HTML when you save them. Equations can be added using LaTeX syntax and are shown as typeset formulas. A page can link to files of the course, such as slides or data sets.</p></div>
   </div>
 
   <div class="row flip">
-    <figure class="zoom"><img src="img/feat-quiz.png" alt="A checked quiz: a single-choice question and a numeric question with the score." width="1064" height="497" loading="lazy"></figure>
-    <div><h3>Quizzes</h3><p>Single choice, multiple choice, numeric and text questions. Answers are checked when the student submits them. The number of attempts is set for each course version; once a student has used them all, they can see the correct answers with the author's explanations.</p></div>
+    <figure class="zoom"><img src="img/feat-quiz.png" alt="A quiz, Check yourself, being answered: a single-choice question about the median with one option chosen, and a numeric question about the mean with an answer typed in." width="1494" height="774" loading="lazy"></figure>
+    <div><h3>Quizzes</h3><p>Single choice, multiple choice, numeric and text questions. Answers are checked when the student submits them. The number of attempts is set for each course version; once a student has used them all, they can see the correct answers with the author's explanations. Question text and explanations can be written in Markdown with LaTeX equations as well.</p></div>
   </div>
 
   <div class="row">
     <figure class="zoom"><img src="img/feat-app.png" alt="An interactive app showing a boxplot of a small sample with its quartiles and a table of the values." width="1064" height="574" loading="lazy"></figure>
-    <div><h3>Interactive apps</h3><p>An app is one JavaScript file shown inside a lesson. You can write it yourself, or describe it to an AI assistant together with the instructions file from the <a href="authoring.html">Authoring</a> page.</p></div>
+    <div><h3>Interactive apps</h3><p>An app is one JavaScript file shown as an element of a learning sequence. You can write it yourself, or describe it to an AI assistant together with the instructions file from the <a href="authoring.html">Authoring</a> page. As soon as the app file is ready, just upload it in the course editor, and it will be built into a learning sequence.</p></div>
   </div>
 
   <div class="row flip">
@@ -80,29 +81,30 @@
 
   <div class="row">
     <figure class="zoom"><img src="img/feat-miniproject.png" alt="A group's mini-project: the assignment, the group members, the first submission with the teacher's feedback, and a box to submit a revision." width="1108" height="473" loading="lazy"></figure>
-    <div><h3>Mini-projects</h3><p>A block can end with a mini-project done in groups. Students download the assignment and upload their report as a PDF file. The teacher reads it, writes feedback, and accepts it, asks for a revision or rejects it.</p></div>
+    <div><h3>Mini-projects</h3><p>A block can end with a mini-project done in groups. Students download the assignment and upload their report as a PDF file. The teacher reads it, writes feedback and evaluates it. The teacher can also ask for a revision or reject it.</p></div>
   </div>
 
-  <div class="row flip">
-    <figure class="zoom tall"><img src="img/feat-phone.png" alt="The course page on a phone: the next deadline, the blocks with progress and quiz scores." width="400" height="800" loading="lazy"></figure>
-    <div><h3>On a phone</h3><p>Students can follow a course on a phone. Interactive apps need a larger screen, and on a phone the lesson says so.</p></div>
-  </div>
+
 </div></section>
 
 <section class="section tinted"><div class="wrap">
-  <h2>Why I made Mathion</h2>
-  <div class="placeholder">Placeholder for the author's own text: ten years of online courses, flipped classrooms and blended learning with Open edX and other platforms; what to keep, and what was too heavy to install and run.</div>
+  <h2 class="story-title">Why I made Mathion</h2>
+  <div class="story">
+  <p>In 2016 I started embedding <a href="https://en.wikipedia.org/wiki/Blended_learning">blended learning</a> elements into my everyday teaching. I quickly found out that following <a href="https://en.wikipedia.org/wiki/Massive_open_online_course">MOOC</a> principles &mdash; in particular, providing video content in small pieces and mixing them with quizzes and interactive apps &mdash; makes this implementation more efficient. Since then I have tried several MOOC platforms, including <a href="https://openedx.org/">Open edX</a> and several others, for providing the online part of my courses.
+  </p><p>However, most of these platforms are built for MOOCs &mdash; massive courses with thousands to tens of thousands of students. I wanted to make something that can run with fewer resources and is fast, simple, and easy to install and administer. I started to write down notes, ideas and possible implementation details for such a hypothetical platform, which would fit my needs. I kept them in a backlog without much hope that I would ever have time to implement them all. However, with LLMs and coding agents becoming mature enough at the beginning of 2026, this became possible, and after six months of work the first release of Mathion was ready.
+  </p>
+  <p>Why <em>mathion</em>? In Greek, the word behind "math" is μάθημα (máthēma). It literally means "that which is learned," "what one gets to know," or "lesson".</p>
+  </div>
 </div></section>
 
 <section class="section" id="install"><div class="wrap">
   <h2>Installation</h2>
-  <p class="intro">Mathion runs on a Linux server with Docker. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, the <code>mathion</code> tool offers to install Docker for you. You also need a domain name that points at the server, and an email account the site can send from, because people sign in with codes sent by email. <a href="running.html#installing">Running a server</a> has the install command and the steps after it; the full guide is <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">docs/self-hosting.md</a> on GitHub.</p>
-  <p id="verify">To read the install script before you run it and to check the release key it carries, see <a href="running.html#verify">Verify the release key</a>.</p>
+  <p class="intro">Mathion runs on a Linux server. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, all you need is to run a single shell script, which installs the command-line utility <code>mathion</code>; you then use it to install, update and back up Mathion, among other operations. You need access to a Linux server, a domain name (e.g. <code>myschool.com</code>) pointing to the server's address, and an email account that the server can use to send emails with PIN codes to users. More details are in the <a href="running.html#installing">Running a server</a> section.</p>
 </div></section>
 
 </main>
 
-<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+<footer class="site-foot"><div class="wrap">Author: <a href="https://github.com/svkucheryavski">Sergey Kucheryavskiy</a>. Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
 
 </body>
 </html>

@@ -81,7 +81,8 @@
    "height": 800,
    "element": "article.page-item",
    "online": false,
-   "caption": "Equations in a page."
+   "caption": "Equations in a page.",
+   "own": true
   },
   {
    "file": "feat-quiz.png",
@@ -91,7 +92,8 @@
    "height": 800,
    "element": "article.quiz",
    "online": false,
-   "caption": "A checked quiz."
+   "caption": "A quiz.",
+   "own": true
   },
   {
    "file": "feat-app.png",
@@ -125,16 +127,6 @@
    "element": ".sheet",
    "online": false,
    "caption": "A group's mini-project with feedback."
-  },
-  {
-   "file": "feat-phone.png",
-   "as": "grace.mensah@example.org",
-   "path": "/courses/applied-statistics",
-   "width": 400,
-   "height": 800,
-   "element": null,
-   "online": false,
-   "caption": "The course page on a phone."
   },
   {
    "file": "auth-versions.png",

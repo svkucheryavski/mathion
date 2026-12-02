@@ -66,3 +66,11 @@ test('capture gives the made-up site an https address', () => {
   const py = readFileSync(join(site, 'tools', 'capture.py'), 'utf8');
   assert.match(py, /MATHION_BASE_URL="https:\/\/[a-z.-]+\.example\.org"/);
 });
+
+test("capture keeps the owner's own pictures", () => {
+  const own = shots().filter((s) => s.own === true).map((s) => s.file).sort();
+  assert.deepEqual(own, ['feat-equations.png', 'feat-quiz.png']);
+  for (const s of shots()) assert.ok(!('own' in s) || s.own === true, `${s.file}: own is true or absent`);
+  const py = readFileSync(join(site, 'tools', 'capture.py'), 'utf8');
+  assert.match(py, /if not s\.get\("own"\)/, 'capture.py skips own pictures');
+});

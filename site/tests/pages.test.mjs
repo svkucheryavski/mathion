@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const site = fileURLToPath(new URL('..', import.meta.url));
 const NAV = ['index.html', 'authoring.html', 'teaching.html', 'learning.html', 'running.html', 'developing.html'];
 const GITHUB = 'https://github.com/svkucheryavski/mathion';
-const FOOTER = 'Mathion is open source (Apache License 2.0). Source code and bug reports: GitHub.';
+const FOOTER = 'Author: Sergey Kucheryavskiy. Mathion is open source (Apache License 2.0). Source code and bug reports: GitHub.';
 
 const pages = readdirSync(site).filter((f) => f.endsWith('.html'));
 const read = (f) => readFileSync(join(site, f), 'utf8');
@@ -164,12 +164,46 @@ test('running links to the self-hosting guide', () => {
   assert.ok(attrs(read('running.html'), 'href').includes(`${GITHUB}/blob/main/docs/self-hosting.md`));
 });
 
-test('home points to the install and the key check on Running a server', () => {
+test('home points to the install on Running a server', () => {
   const html = read('index.html');
   assert.doesNotMatch(html, /class="cmd"/, 'Home has a command block');
   assert.ok(attrs(byId(html, 'install'), 'href').includes('running.html#installing'), '#install lacks the link');
-  // Old links to /#verify still lead to the key check.
-  assert.ok(attrs(byId(html, 'verify'), 'href').includes('running.html#verify'), '#verify lacks the link');
+});
+
+test('ids are unique on every page', () => {
+  for (const page of pages) {
+    const all = attrs(read(page), 'id');
+    const twice = all.filter((id, i) => all.indexOf(id) !== i);
+    assert.deepEqual(twice, [], `${page}: ids used twice`);
+  }
+});
+
+test('the contents menu follows the order of the sections', () => {
+  for (const page of pages) {
+    const html = read(page);
+    const toc = html.match(/<nav class="toc"[\s\S]*?<\/nav>/);
+    if (!toc) continue;
+    const listed = attrs(toc[0], 'href').map((h) => h.slice(1));
+    const sections = [...mainOf(html).matchAll(/<h2\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(listed, sections, `${page}: menu order`);
+  }
+});
+
+test('pictures state the shape of their files', () => {
+  for (const page of pages) {
+    for (const tag of read(page).match(/<img\b[^>]*>/g) ?? []) {
+      const src = attrs(tag, 'src')[0];
+      let w, h;
+      if (src.endsWith('.png')) {
+        const png = readFileSync(join(site, src));
+        [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      } else if (src.endsWith('.svg')) {
+        [, , w, h] = read(src).match(/viewBox="([^"]+)"/)[1].trim().split(/[\s,]+/).map(Number);
+      } else continue;
+      const [aw, ah] = [Number(attrs(tag, 'width')[0]), Number(attrs(tag, 'height')[0])];
+      assert.ok(Math.abs(aw / ah - w / h) < 0.01 * (w / h), `${page}: ${src} is ${w}x${h}, the page says ${aw}x${ah}`);
+    }
+  }
 });
 
 test('every page with copy buttons loads their script', () => {
@@ -235,7 +269,7 @@ test('Taking a course shows the desktop layout only', () => {
 
 test('every picture in img/ is shown on a page', () => {
   const html = pages.map(read).join('\n');
-  for (const f of readdirSync(join(site, 'img'))) assert.ok(html.includes(`img/${f}"`), `${f} is not used`);
+  for (const f of readdirSync(join(site, 'img')).filter((f) => !f.startsWith('.'))) assert.ok(html.includes(`img/${f}"`), `${f} is not used`);
 });
 
 test('text and spacing in em, widths and heights in px', () => {

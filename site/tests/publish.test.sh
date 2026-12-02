@@ -47,9 +47,6 @@ setup() {
     mkdir -p tests tools
     echo root > tests/x.txt
     echo root > tools/x.txt
-    # The author's text is written, so the placeholder is gone.
-    sed 's|<div class="placeholder">[^<]*</div>|<p>Text.</p>|' site/index.html > site/index.tmp && mv site/index.tmp site/index.html
-    sed '/^\.placeholder /d' site/assets/site.css > site/site.tmp && mv site/site.tmp site/assets/site.css
     git init -q -b main
     git config user.name t
     git config user.email t@example.org

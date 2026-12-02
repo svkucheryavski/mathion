@@ -12,7 +12,7 @@
 <body>
 
 <header class="site-head"><div class="wrap">
-  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="46" height="46">Mathion</a>
+  <a class="brand" href="index.html" aria-label="Mathion home page"><img src="assets/logo.svg" alt="Mathion logo" width="62" height="40">Mathion</a>
   <nav class="top" aria-label="Site">
     <ul>
       <li><a href="index.html">Home</a></li>
@@ -45,7 +45,10 @@
     <p class="intro">This page is for the person who installs and looks after a Mathion site, for example a school's IT person or the owner of a small company. It gives the main steps; the <a href="https://github.com/svkucheryavski/mathion/blob/main/docs/self-hosting.md">self-hosting guide</a> on GitHub has every detail.</p>
 
     <h2 id="server">What you need</h2>
-    <p>A Linux server with a domain name pointing at it, for example <code>learn.school.edu</code>, and the ports 80 and 443 open to the internet. Mathion runs in Docker. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, setting up offers to install Docker for you; on other systems you install Docker and Docker Compose yourself first.</p>
+    <p>A Linux server with a domain name pointing at it, for example <code>learn.school.edu</code>, and the ports 80 and 443 open to the internet. You also need an email account that the server will use to send emails (e.g. with PIN codes, service messages, etc.). 
+</p>
+<p>Mathion runs in Docker. On 64-bit Ubuntu 22.04 or later and Debian 12 or later, the installer offers to install Docker for you; just answer yes. On other Linux systems you need to install Docker and Docker Compose yourself first.</p>
+<p>Here are recommendations regarding the server's hardware:</p>
     <table>
       <thead><tr><td></td><th scope="col">Minimum</th><th scope="col">Recommended</th></tr></thead>
       <tbody>
@@ -55,7 +58,6 @@
       </tbody>
     </table>
     <p>These sizes are recommendations, not tested limits. The disk holds the database, the uploaded files and the backups, so give it more room if your courses have many large files.</p>
-    <p>The site also needs an email account it can send from (a mail server address, usually with a login and a password). Students and teachers sign in with codes that Mathion sends by email, so a site without email cannot be used.</p>
 
     <h2 id="installing">Installing</h2>
     <p>On the server, run:</p>
@@ -71,10 +73,12 @@
       <li>your email address, which becomes the first superuser's;</li>
       <li>whether to turn on HTTPS with a free Let's Encrypt certificate.</li>
     </ol>
-    <p>It then starts Mathion, prepares the database and creates the superuser. With HTTPS on, it ends by printing the site's address, your sign-in email and a first sign-in code; without HTTPS, it says why and how to turn it on later. Running <code>sudo mathion install</code> again finishes an install that was interrupted; it never makes a second site.</p>
+    <p>It then starts Mathion, prepares the database and creates the superuser. With HTTPS on, it ends by printing the site's address, your sign-in email and a first sign-in code. Without HTTPS, it says why and how to turn it on later.
+    </p>
+    <p>If you interrupted the installation process, run <code>sudo mathion install</code> again to finish the installation.</p>
 
     <h3 id="read">Read it, then run it</h3>
-    <p>To read the script before you run it:</p>
+    <p>If you want to read and check the script before you run it, do the following:</p>
     <div class="cmd">
       <pre id="cmd-read"><code>curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/<wbr>install.sh -o install.sh
 <span class="note"># review what it does</span>
@@ -97,10 +101,22 @@ sudo sh install.sh</code></pre>
     </div>
 
     <h2 id="https">HTTPS</h2>
-    <p>Mathion works only over HTTPS. The easy way is the HTTPS proxy that comes with Mathion: answer yes during the install, or later run <code>sudo mathion tls enable --domain &lt;domain&gt; --email &lt;email&gt;</code>. It gets a Let's Encrypt certificate and renews it by itself. It needs the domain to point at the server and the ports 80 and 443 to be open. If you already run your own web server or proxy in front of other sites, install with <code>--no-tls</code> and point your proxy at Mathion; the self-hosting guide shows how.</p>
+    <p>Mathion works only over HTTPS. The easy way is the HTTPS proxy that comes with Mathion: answer yes during the install, or later run <code>sudo mathion tls enable --domain &lt;domain&gt; --email &lt;email&gt;</code>. It gets a <a href="https://letsencrypt.org/getting-started/">Let's Encrypt certificate</a> and renews it by itself. It needs the domain to point at the server and the ports 80 and 443 to be open. If you already run your own web server or proxy in front of other sites, install with <code>--no-tls</code> and point your proxy at Mathion; the self-hosting guide shows how.</p>
 
     <h2 id="setup">First sign-in and Set up</h2>
-    <p>Open the site's address and sign in with your email and the code the installer printed (or one from <code>sudo mathion pin &lt;email&gt;</code>). Then run <code>sudo mathion panel</code> on the server. It prints a link to the superuser panel; open it in the same browser. The link stops working after 30 minutes without use, and running the command again gives a new one.</p>
+    <p>Open the site's address and sign in with your email and the PIN code printed by the installer. If you need a new PIN code, just run this, with your email in place of <code>&lt;email&gt;</code>:</p>
+
+    <div class="cmd">
+      <pre id="cmd-pin"><code>sudo mathion pin &lt;email&gt;</code></pre>
+      <button class="copy" type="button" data-copy="cmd-pin" aria-label="Copy the PIN command">Copy</button>
+    </div>
+    <p>This command is only for getting a site started (the superuser's first sign-in, or a course admin's while email is not set up yet) and for rescue, for example when someone is locked out after too many wrong codes. It is not how people sign in day to day: that needs email.</p>
+    <p>Then run the following command on the server:</p>
+    <div class="cmd">
+      <pre id="cmd-panel"><code>sudo mathion panel</code></pre>
+      <button class="copy" type="button" data-copy="cmd-panel" aria-label="Copy the panel command">Copy</button>
+    </div>
+    <p>It prints a link to the superuser panel; open it in the same browser. The link stops working after 30 minutes without use, and running the command again gives a new one.</p>
     <p>The first time, the panel opens on <b>Set up</b>, four steps that each can be skipped and done later:</p>
     <dl class="terms">
       <dt>Email</dt><dd>the mail server, the login and the sender address, with a test email;</dd>
@@ -109,7 +125,6 @@ sudo sh install.sh</code></pre>
       <dt>Sign-in and limits</dt><dd>how long a code lasts, how often it can be asked for, how long people stay signed in, and the largest file.</dd>
     </dl>
     <figure><img src="img/run-setup.png" alt="The Set up page of the superuser panel: the steps Email, Site name and logo, First course, and Sign-in and limits on the left, with Email and First course done, and the Site name and logo step open on the right." width="1280" height="800" loading="lazy"><figcaption>Set up steps.</figcaption></figure>
-    <p><code>sudo mathion pin &lt;email&gt;</code> on the server makes one new sign-in code for the person with that email. It is only for getting a site started (the superuser's first sign-in, or a course admin's while email is not set up yet) and for rescue, for example when someone is locked out after too many wrong codes. It is not how people sign in day to day: that needs email.</p>
 
     <h2 id="panel">The superuser panel</h2>
     <p>The panel is where the site is run. Courses are not written or taught here: course admins and teachers do that in the app itself. The superuser can be a course's admin too, by giving their own email.</p>
@@ -140,7 +155,7 @@ sudo sh install.sh</code></pre>
   </main>
 </div>
 
-<footer class="site-foot"><div class="wrap">Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
+<footer class="site-foot"><div class="wrap">Author: <a href="https://github.com/svkucheryavski">Sergey Kucheryavskiy</a>. Mathion is open source (<a href="https://github.com/svkucheryavski/mathion/blob/main/LICENSE">Apache License 2.0</a>). Source code and bug reports: <a href="https://github.com/svkucheryavski/mathion">GitHub</a>.</div></footer>
 
 </body>
 </html>

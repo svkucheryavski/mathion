@@ -158,8 +158,8 @@ p {
 }
 
 .brand img {
-  width: 46px;
-  height: 46px;
+  width: 62px;
+  height: 40px;
 }
 
 nav.top {
@@ -174,7 +174,7 @@ nav.top ul {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.875em;
+  font-size: 1em;
 }
 
 nav.top a {
@@ -207,6 +207,7 @@ nav.top a.gh {
   padding: 2.154em 0;
   font-size: 0.8125em;
   color: var(--muted);
+  text-align: center;
 }
 
 /* Commands */
@@ -256,12 +257,12 @@ nav.top a.gh {
 /* Home: opening */
 .hero {
   text-align: center;
-  padding: 4em 0 2.25em;
+  padding: 2em 0 2.25em;
   background: linear-gradient(var(--page), var(--ground));
 }
 
 .hero .lead {
-  max-width: 720px;
+  max-width: 900px;
   margin: 0 auto;
   font-size: 1.312em;
   line-height: 1.5;
@@ -420,12 +421,12 @@ nav.top a.gh {
 }
 
 .section h2 {
-  font-size: 2em;
+  font-size: 1.75em;
   margin: 0 0 0.375em;
 }
 
 .section .intro {
-  max-width: 640px;
+  font-size: 1.25rem;
   color: var(--muted);
 }
 
@@ -459,12 +460,6 @@ nav.top a.gh {
   background: var(--page);
 }
 
-.zoom.tall img {
-  max-height: 460px;
-  width: auto;
-  margin: 0 auto;
-}
-
 .row h3 {
   font-size: 1.375em;
   margin: 0 0 0.364em;
@@ -474,13 +469,17 @@ nav.top a.gh {
   color: var(--muted);
 }
 
-.placeholder {
+.section h2.story-title {
+  margin-left: 0.9em;
+}
+
+.story {
   border: 2px dashed var(--primary-line);
   border-radius: 0.625em;
   padding: 1.125em 1.25em;
   color: var(--muted);
   background: var(--page);
-  max-width: 720px;
+  font-size: 1.25em;
 }
 
 .keycard {
@@ -580,7 +579,7 @@ nav.toc a:hover {
 
 .doc h2 {
   font-size: 1.5em;
-  margin: 2.333em 0 0.5em;
+  margin: 1.5em 0 0.5em;
   padding-top: 0.333em;
 }
 
@@ -622,6 +621,7 @@ nav.toc a:hover {
   font-size: 0.844em;
   color: var(--muted);
   margin-top: 0.593em;
+  text-align: center;
 }
 
 .doc table {

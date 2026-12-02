@@ -62,8 +62,8 @@ deleted file before running it).
 
 It publishes the last commit, not the working tree, so commit first: it stops
 while files it publishes or its checks read have uncommitted changes (changes
-to this file and `.gitignore` are fine), and while Home still has a
-placeholder (remove its `.placeholder` style with it). It runs
+to this file and `.gitignore` are fine), and while Home has a box with
+`class="placeholder"`. It runs
 `node --test site/tests/` and stops if a check fails. Then it commits `site/`
 without `tests/`, `tools/`, `shots.json`, `.gitignore`, `.work/` and this file
 on top of `origin/gh-pages` into the local branch `gh-pages-site`. The new

@@ -51,9 +51,9 @@ The layout reference is `docs/design/website/home-mockup.html` and `docs/design/
 
 1. **Opening paragraph**, centred, no headline above it: Mathion is free and open source, runs on your own Linux server, and what a course consists of. No install command here (owner, 2026-11-30): it lives on Running a server.
 2. **Gallery**: one wide screenshot at a time in a frame, a one-line caption under it, dots to switch, side arrows, and the ← → keys while the gallery has focus or the page is not in a text field. About 6 screenshots: a student's course page, a page with equations and a video, a quiz after checking, an interactive app in a lesson, the course editor, a run's progress. No autoplay.
-3. **Features**: rows of a small zoomed-in picture (one element of a screen, not the whole page) and a short text, picture side alternating. At least: pages in Markdown with equations, quizzes, interactive apps, runs and progress; the builder may add mini-projects and phone view.
+3. **Features**: rows of a small zoomed-in picture (one element of a screen, not the whole page) and a short text, picture side alternating. At least: pages in Markdown with equations, quizzes, interactive apps, runs and progress; the builder may add mini-projects (the owner later removed the phone view, 2026-12-02).
 4. **Why I made Mathion**: the owner's own text, first person: ten years with Open edX and other platforms in online courses, flipped classrooms and blended learning; what to keep, what was too heavy to install and run.
-5. **Installation**: a short section (owner, 2026-11-30): what a server needs, and a link to Running a server for the install command, the "read it, then run it" variant and the release-key check. It keeps the anchors `#install` and `#verify` (the latter a line linking to `running.html#verify`), so old links to the live page still lead to the key check.
+5. **Installation**: a short section (owner, 2026-11-30): what a server needs, and a link to Running a server for the install command, the "read it, then run it" variant and the release-key check. It keeps the anchor `#install`; the `#verify` line was removed by the owner (2026-12-02), since Running a server has the key check.
 
 ### Authoring (`authoring.html`)
 
