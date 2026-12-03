@@ -279,6 +279,31 @@ describe('MiniProjectModal — Save keeps the editor open (D19)', () => {
     expect(document.activeElement).toBe(btn('publish'));
   });
 
+  it('a text-only save sends no deadlines, so a stored value with seconds is not re-sent (beta pass F3)', async () => {
+    patchOk();
+    open({ initial: mp({ hard_deadline: '2027-06-15T10:00:42.123456Z' }) });
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    const body = JSON.parse((fetchSpy.mock.calls.find(isPatch)![1] as RequestInit).body as string);
+    expect(body).toEqual({ assignment_md: 'new text' });
+  });
+
+  it('a changed deadline is the only one sent (beta pass F3)', async () => {
+    patchOk();
+    open();
+    await settle();
+    hardInput().value = '2027-06-16T10:00';
+    hardInput().dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    btn('save')!.click();
+    await settle();
+    const body = JSON.parse((fetchSpy.mock.calls.find(isPatch)![1] as RequestInit).body as string);
+    expect(Object.keys(body).sort()).toEqual(['assignment_md', 'hard_deadline']);
+  });
+
   it('a busy Save stays enabled as "Saving…" and keeps focus; a second click sends nothing (R20, Review Focus 1)', async () => {
     let resolvePatch!: (v: unknown) => void;
     fetchSpy.mockImplementation((_u: string, init?: RequestInit) =>
@@ -438,6 +463,21 @@ describe('MiniProjectModal — Discard and failed saves (D12, R20)', () => {
     await settle();
     expect(panel().querySelector('.banner-error')!.getAttribute('role')).toBe('alert');
     expect(document.activeElement).toBe(btn('save'));
+  });
+
+  it('a refused date (422, plain message) shows that message with no refresh hint (beta pass F3)', async () => {
+    fetchSpy.mockImplementation((_u: string, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? jres({ detail: 'Hard deadline must be before run end (2026-07-31)' }, 422)
+        : jres([]));
+    open();
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expect(panel().querySelector('.banner-error')!.textContent!.trim())
+      .toBe('Hard deadline must be before run end (2026-07-31)');
   });
 });
 

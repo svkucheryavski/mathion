@@ -41,6 +41,8 @@ describe('PageItem authored content (Polish 2)', () => {
     const ext = target.querySelector('a[href="https://example.org/x"]')!;
     expect(ext.getAttribute('target')).toBe('_blank');
     expect(ext.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(ext.hasAttribute('data-new-tab')).toBe(true);
+    expect(ext.textContent).toBe('ext');
     const page = target.querySelector(`a[href="${location.origin}/courses/x"]`)!;
     expect(page.hasAttribute('target')).toBe(false);
   });

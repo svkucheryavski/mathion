@@ -24,13 +24,14 @@ export const MIN_APP_WIDTH = 800;
 /** Once shown, an app stays until the width drops this much more (a classic scrollbar's width). */
 export const APP_WIDTH_SLACK = 24;
 
+// The default focus ring sits in its own layer, so an app outline rule added after it wins.
 export function buildAppSrcdoc(scriptSource: string): string {
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
-<style>html,body{margin:0;height:100%}#app-root{width:100%;height:100%}</style>
+<style>html,body{margin:0;height:100%}#app-root{width:100%;height:100%}@layer mathion-host{:where(:focus-visible){outline:2px solid #1d4ed8;outline-offset:2px}}</style>
 </head>
 <body>
 <div id="app-root"></div>

@@ -22,7 +22,7 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - CHECK: the mini-project file input's name is the label's text, then the picked filename. Does it read sensibly?
 - Re-test: Try again and Show correct answers read the score and attempt line after the button name. Is there a pause between "Score: 2 / 3" and "Attempt 1 of 3"? "/" read as "out of" or "slash" passes; a missing pause is a finding.
 - CHECK: what is said on the result card after Show correct answers. Pre-existing; record only.
-- Re-test: an authored link reads "(opens in a new tab)". Is it one VoiceOver stop or two?
+- Re-test: an authored link reads "(opens in a new tab)", now CSS alt text on `::after` (beta pass F4). Is it read at all, and is it one VoiceOver stop or two? Safari before 17.4 drops the rule, so there it is silent; record only.
 - Re-test: a question input or legend named by a prompt with a new-tab link reads sensibly, with the note once.
 - Re-test: the strip's current item is announced as current (`aria-current="step"`).
 - CHECK: the 404 announces itself once, title then message, and not again on re-render.

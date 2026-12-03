@@ -34,6 +34,10 @@ Chrome's emulation was read on every screen. Only a real theme settles the colou
 
 - The quiz editor's always-shown answer controls (D8) on a phone or tablet: ↑, ↓ and delete show on every answer row without a tap.
 
+## A real video in Safari (on the deployed beta)
+
+- **YouTube player at 1.15 zoom:** Safari, window at least 1400px wide, a video item with a real, playable video (the dev demo videos are unavailable). Start and pause it: the whole control bar shows, with the full-screen button at the right. If its bottom or right edge is cut off, VideoFrame needs the same counter-zoom as the app frame (beta pass F6).
+
 ## Kept on purpose
 
 - Esc in a clean title edit while #19's question asks focuses that question's Cancel instead of cancelling the edit: R53, one question per place.

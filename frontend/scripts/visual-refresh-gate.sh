@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3169
+EXPECTED_CHECKS=3174
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -545,6 +545,7 @@ else:
 # (b2efbc30), after the focus rules. +1 rule (52 -> 53).
 # Beta round T6: `.live-slot:empty`, a status region mounted empty that takes no box. +1 rule (53 -> 54).
 # Beta round T8: `.new-tab-note`, the hidden "(opens in a new tab)", left out of copied text. +1 rule (54 -> 55).
+# Beta pass F4: `.new-tab-note` -> `a[data-new-tab]::after`, the note as CSS alt text (c24b8404 -> e18b0ad6); count unchanged.
 # Beta round T9: forced colours grey a disabled field (GrayText); the components' own greys are dropped there. +1 rule (55 -> 56).
 # Math plan T7: content.css gains the 12 maths rules (font, display, error, lines, accents); the four spacing lists add div.math-display/div.math-error with unchanged declarations. +12 rules (56 -> 68).
 # Math plan T8: a display formula that opens a list item is an inline-block (WebKit marker). +1 rule (68 -> 69).
@@ -553,7 +554,6 @@ WANT_FULL = [
     ('', '*,*:before,*:after', '8d5d6c83'), ('', '.live-slot:empty', 'bb6a43fd'),
     ('', '.math-display', 'e509f3e9'), ('', '.math-display>math', '6e31cced'), ('', '.math-error', '380f2da4'),
     ('', '.mono,code,kbd', '84a226e9'),
-    ('', '.new-tab-note', 'c24b8404'),
     ('', '.prose', '115422ed'),
     ('', '.prose :is(h1,h2,h3,h4,h5,h6)', '9dabc362'),
     ('', '.prose :where(h1,h2,h3,h4,h5,h6)', '8f770fc2'),
@@ -590,6 +590,7 @@ WANT_FULL = [
     ('', ':root', '44b2fe29'),
     ('', '[tabindex="-1"]:focus-visible', 'f9b4dcdb'),
     ('', 'a', '1cdc0f83'), ('', 'a', '7bb41747'), ('', 'a:hover', '36ec7417'),
+    ('', 'a[data-new-tab]:after', 'e18b0ad6'),
     ('', 'body', '0c999c4b'), ('', 'body', '77e2fef1'), ('', 'button', 'd50dfcde'),
     ('', 'button,input,select,textarea', '790e37af'), ('', 'h1', '778e3e41'),
     ('', 'h1,h2,h3,h4,h5,h6', '610dd856'), ('', 'h2', 'a8b134e8'),
@@ -621,7 +622,7 @@ WANT_ORDER = [
     ('', '[tabindex="-1"]:focus-visible'),
     ('@media (forced-colors:active)', ':focus-visible:not([tabindex="-1"])'),
     ('@media (forced-colors:active)', ':is(input,select,textarea):disabled'),
-    ('', '.vh'), ('', '.live-slot:empty'), ('', '.new-tab-note'),
+    ('', '.vh'), ('', '.live-slot:empty'), ('', 'a[data-new-tab]:after'),
     ('', '.prose'), ('', '.prose :is(h1,h2,h3,h4,h5,h6)'),
     ('', '.prose h1'), ('', '.prose h2'), ('', '.prose h3'), ('', '.prose h4'),
     ('', '.prose h5'), ('', '.prose h6'), ('', '.prose.compact h1'), ('', '.prose.compact h2'),
@@ -4463,6 +4464,8 @@ if [[ ${#VFH[@]} -eq 1 && ${#IFH[@]} -eq 1 ]]; then
   N=VideoFrame; chk "\.frame\.fill\.${VFH[1]}" 'padding-bottom:0' 'height:100%' 'margin-bottom:0'
   none "InteractiveFrame has no fill switch" "\.frame\.fill\.${IFH[1]}"
   N=InteractiveFrame; chk "\.frame\.${IFH[1]} iframe:where\(\.${IFH[1]}\)" 'background:#fff'
+  # Beta pass F6: the frame undoes the page zoom, so the app renders at 100% in both engines.
+  chk "\.frame\.${IFH[1]} iframe:where\(\.${IFH[1]}\)" 'zoom:calc\(1 ?/ ?var\(--app-zoom, ?1\)\)'
 else
   echo "FAIL  frame defaults not unique (VideoFrame ${#VFH[@]}, InteractiveFrame ${#IFH[@]})"; fail=1
 fi
@@ -5168,9 +5171,9 @@ own assets-table RunAssetsTab.svelte
 uniq1 assets-table
 if [[ -n $REPLY ]]; then
   N=RunAssetsTab; H=$REPLY
-  # Beta round: a long name keeps 12rem beside a long email, and confirm rows keep ring room.
+  # Beta round: a long name keeps 12rem and a long email 11rem, and confirm rows keep ring room.
   d '\.a-name' '' 'min-width:12rem' 'overflow-wrap:anywhere'
-  d '\.num\.a-by' '' 'white-space:normal' 'overflow-wrap:anywhere'
+  d '\.num\.a-by' '' 'min-width:11rem' 'white-space:normal' 'overflow-wrap:anywhere'
   chk "\.delete-row\.${H} td:where\(\.${H}\)" 'padding:4px 10px 10px'
   d '\.bulk-strip' '' 'background:var\(--surface-2\)'
   # Polish 3 Task 7 (table corners): the outer border and radius sit on a scroll
@@ -6051,11 +6054,13 @@ if [[ -n $REPLY ]]; then
 fi
 # Ruling (Task 3 review m2): the scanner's attachOn and the src_count rows pin
 # the attachment's TEXT, not what it does. The attachment may only set a link's
-# target and rel, and every content surface takes it from the lib, once, with no
-# local binding that could shadow it. Beta round T8: it also adds one hidden
-# "(opens in a new tab)" note. Every code line of the file (whole-line //
-# comments and blank lines aside) is pinned exactly; no /* comment and no line
-# break grep can't see (CR, U+2028, U+2029) may hide code from the pin.
+# target, rel and data-new-tab, and every content surface takes it from the
+# lib, once, with no local binding that could shadow it. Beta pass F4: the
+# data-new-tab mark lets base.css say the note as ::after alt text; the
+# attachment also drops an old note span. Every code line of the file
+# (whole-line // comments and blank lines aside) is pinned exactly; no /*
+# comment and no line break grep can't see (CR, U+2028, U+2029) may hide code
+# from the pin.
 WANT_ATTACH=$(cat <<'XL'
 export function opensInNewTab(href: string): boolean {
   let u: URL;
@@ -6074,11 +6079,8 @@ export function externalLinks(_html: string) {
       if (!opensInNewTab(a.getAttribute('href') ?? '')) continue;
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
-      if (a.querySelector(':scope > .new-tab-note')) continue;
-      const note = document.createElement('span');
-      note.className = 'vh new-tab-note';
-      note.textContent = ' (opens in a new tab)';
-      a.append(note);
+      a.setAttribute('data-new-tab', '');
+      a.querySelector(':scope > .new-tab-note')?.remove();
     }
   };
 }
@@ -6087,7 +6089,7 @@ XL
 got_attach=$(grep -vE '^[[:space:]]*(//|$)' src/lib/externalLinks.ts)
 nhide=$(LC_ALL=C grep -cE $'\r|\xe2\x80[\xa8\xa9]|/\\*' src/lib/externalLinks.ts)
 if [[ "$got_attach" == "$WANT_ATTACH" && $nhide -eq 0 ]]; then
-  echo "PASS  externalLinks sets only a new-tab link's target and rel and adds the hidden note (every code line pinned)"
+  echo "PASS  externalLinks sets only a new-tab link's target, rel and data-new-tab mark (every code line pinned)"
 else echo "FAIL  externalLinks.ts changed: every code line is pinned, with no /* comment or hidden line break ($nhide)"; fail=1; fi
 nbind=0
 for f in $CONTENT_SURFACES; do
@@ -6259,7 +6261,9 @@ uniq1 u-table
 if [[ -n $REPLY ]]; then
   N=SuperuserUsers; H=$REPLY
   # Beta round T6: the chips' list tooltip, fixed so the scroll box can't clip it, one line per item.
-  d '\.u-tip' '' 'position:fixed' 'white-space:pre-line' 'pointer-events:none' 'max-width:min\(320px,calc\(100% - 16px\)\)'
+  d '\.u-tip' '' 'position:fixed' 'white-space:pre-line' 'max-width:min\(320px,calc\(100% - 16px\)\)' 'overflow-wrap:anywhere' 'overflow-y:auto' 'overscroll-behavior:contain'
+  # Beta pass: the pointer can move onto the tip, so it takes pointer events.
+  none "SuperuserUsers .u-tip takes the pointer" "\.u-tip(\.below)?\.${H}\{[^}]*pointer-events:"
   d '\.u-tools' '' 'display:flex' 'justify-content:space-between' 'flex-wrap:wrap' 'margin:0 0 12px'
   d '\.u-search' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)'
   d '\.table-scroll' '' 'overflow-x:auto' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'position:relative'

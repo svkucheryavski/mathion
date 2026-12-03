@@ -12,6 +12,7 @@ from starlette.datastructures import UploadFile
 from mathion.api import advisory, submissions
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.submission_files import submission_storage_dir
+from mathion.api import mini_projects
 from mathion.api.mini_projects import patch_mini_project
 from mathion.api.submissions import create_submission
 from mathion.models import MiniProject, RunStudent, Submission
@@ -283,6 +284,8 @@ def test_stale_mp_submit_side_reproduces_without_refetch_block(
     run, ga, gb, mp = seed_run_with_published_mp()
     alice = db.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
     admin = db.execute(select(User).where(User.email == "admin@example.com")).scalar_one()
+    # The race needs a past deadline, which the save's date rules refuse (beta pass F3).
+    monkeypatch.setattr(mini_projects, "_date_violations", lambda *a: [])
 
     # Lock removed so A (parked at submission_pending) does not hold MINIPROJECT and
     # B's patch can proceed without blocking.
@@ -351,6 +354,8 @@ def test_stale_mp_submit_side_blocked_by_refetch(
     and would accept; only the under-lock refetch rejects. The try/finally unlinks B's
     pre-lock temp on the 409."""
     run, ga, gb, mp = seed_run_with_published_mp()
+    # The race needs a past deadline, which the save's date rules refuse (beta pass F3).
+    monkeypatch.setattr(mini_projects, "_date_violations", lambda *a: [])
 
     sa, sb, sc = concurrency.make_sessions(3)  # sc is a dedicated blocking-poll probe
     sa_pid, sb_pid = _pid(sa), _pid(sb)

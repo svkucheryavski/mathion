@@ -42,6 +42,14 @@ it('the app document sets no background of its own, so the app\'s html or body c
   expect(buildAppSrcdoc('x')).not.toContain('background');   // the white sits on the host's <iframe>
 });
 
+it('buildAppSrcdoc gives focus a default ring the app can override (beta pass F5)', () => {
+  const doc = buildAppSrcdoc('x');
+  // Its own layer, so app rules added after it win, layered (e.g. Tailwind v4) or not.
+  const ring = '@layer mathion-host{:where(:focus-visible){outline:2px solid #1d4ed8;outline-offset:2px}}';
+  expect(doc).toContain(ring);
+  expect(doc.indexOf(ring)).toBeLessThan(doc.indexOf('<script>'));
+});
+
 it('an app source containing </script> yields exactly one raw terminator', () => {
   const doc = buildAppSrcdoc("var s = '</script><script>evil()</script>';");
   expect(doc.match(/<\/script/gi)?.length).toBe(1);   // no trailing `>` → also counts a `</script `-style variant

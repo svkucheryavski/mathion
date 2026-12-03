@@ -41,6 +41,7 @@ describe('externalLinks (Polish 2 D58, D59)', () => {
     const a = attach(href);
     expect(a.hasAttribute('target')).toBe(false);
     expect(a.hasAttribute('rel')).toBe(false);
+    expect(a.hasAttribute('data-new-tab')).toBe(false);
   });
 
   it('leaves an anchor without href alone', () => {
@@ -57,29 +58,33 @@ describe('externalLinks (Polish 2 D58, D59)', () => {
   });
 });
 
-describe('externalLinks — the new tab is said', () => {
-  it('a new-tab link ends with hidden "(opens in a new tab)"', () => {
+describe('externalLinks — the new tab is said by CSS (beta pass F4)', () => {
+  it('externalLinks marks the link and adds no text node', () => {
     const a = attach('https://example.org/x');
-    const vh = a.querySelectorAll('.vh');
-    expect(vh).toHaveLength(1);
-    expect(vh[0].textContent).toBe(' (opens in a new tab)');
-    expect(a.lastChild).toBe(vh[0]);
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.getAttribute('data-new-tab')).toBe('');
+    expect(a.textContent).toBe('x');
+    expect(a.childNodes).toHaveLength(1);
   });
-  it('running twice on the same node adds it once', () => {
+  it('externalLinks run twice marks once', () => {
     const el = document.createElement('div');
     el.innerHTML = '<a href="https://example.org/x">x</a>';
     externalLinks('a')(el);
     externalLinks('b')(el);
-    expect(el.querySelectorAll('a .vh')).toHaveLength(1);
+    const a = el.querySelector('a')!;
+    expect(a.getAttribute('data-new-tab')).toBe('');
+    expect(a.textContent).toBe('x');
   });
-  it('a link that stays in the tab gets no note', () => {
+  it('a link that stays in the tab is not marked', () => {
     const a = attach('/courses/1');
-    expect(a.querySelector('.vh')).toBeNull();
+    expect(a.hasAttribute('data-new-tab')).toBe(false);
   });
-  it('a link holding another hidden span still gets its own note', () => {
+  it('an old note left by an earlier run is removed; other hidden spans stay', () => {
     const el = document.createElement('div');
-    el.innerHTML = '<a href="https://example.org/x">x<span class="vh">y</span></a>';
+    el.innerHTML = '<a href="https://example.org/x">x<span class="vh">y</span><span class="vh new-tab-note"> (opens in a new tab)</span></a>';
     externalLinks('a')(el);
-    expect(el.querySelectorAll('a .new-tab-note')).toHaveLength(1);
+    expect(el.querySelectorAll('a .new-tab-note')).toHaveLength(0);
+    expect(el.querySelector('a')!.textContent).toBe('xy');
   });
 });

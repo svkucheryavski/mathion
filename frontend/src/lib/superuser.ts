@@ -1,7 +1,6 @@
 import { api, ApiError, OFFLINE_MESSAGE, REQUEST_ERROR_MESSAGE } from './api';
 import type { BrandingPublic } from './branding.svelte';
 import { setUploadLimit } from './uploadLimit.svelte';
-import { graphemes } from './graphemes';
 
 // Every panel call passes skipAuthRedirect: the panel's shell handles 401 and
 // 404 itself (panelError), instead of the app-wide onUnauthorized redirect.
@@ -234,26 +233,12 @@ export type RoleChip = { kind: 'su' | 'ad' | 'role'; text: string; items: string
 
 const TIP_LINES = 10;
 
-// Cut by visible characters, so a cut never splits a flag, an emoji sequence or a letter from its accent.
-function cut(s: string, max: number): string {
-  const chars = graphemes(s);
-  return chars.length <= max ? s : chars.slice(0, max - 1).join('').trimEnd() + '…';
-}
-
-// D14 rev 11: a line that would repeat another, in full or as cut for the
-// tooltip, says which one it is, in the hidden list and the tooltip alike.
-function told<T>(things: T[], full: (t: T) => string, short: (t: T) => string, which: (t: T) => string):
-  { items: string[]; tips: string[] } {
-  const repeats = (lines: string[]) => {
-    const seen = new Map<string, number>();
-    for (const l of lines) seen.set(l, (seen.get(l) ?? 0) + 1);
-    return lines.map((l) => seen.get(l)! > 1);
-  };
-  const fulls = things.map(full);
-  const shorts = things.map(short);
-  const [a, b] = [repeats(fulls), repeats(shorts)];
-  const tag = (l: string, i: number) => (a[i] || b[i] ? `${l} (${which(things[i])})` : l);
-  return { items: fulls.map(tag), tips: shorts.map(tag) };
+// D14 rev 11: a line that would repeat another says which one it is, in the hidden list and the tooltip alike.
+function told<T>(things: T[], full: (t: T) => string, which: (t: T) => string): string[] {
+  const lines = things.map(full);
+  const seen = new Map<string, number>();
+  for (const l of lines) seen.set(l, (seen.get(l) ?? 0) + 1);
+  return lines.map((l, i) => (seen.get(l)! > 1 ? `${l} (${which(things[i])})` : l));
 }
 
 // D14 rev 9: "- " lines, at most ten, then "… and N more" with no bullet.
@@ -268,18 +253,16 @@ function tip(lines: string[]): string {
 export function roleChips(u: PanelUser): RoleChip[] {
   const chips: RoleChip[] = [];
   const named = (r: PanelRunRef) => `${r.course_name} · ${r.title}`;
-  // Course and run are cut apart, so a long course never hides the run title.
-  // The run id that tells two equal lines apart is added after the cut.
-  const short = (r: PanelRunRef) => `${cut(r.course_name, 24)} · ${cut(r.title, 20)}`;
   const runId = (r: PanelRunRef) => `run ${r.id}`;
+  // Beta pass: the tip lists the full lines; long ones wrap in the tip.
   const runChip = (role: string, runs: PanelRunRef[]): RoleChip => {
-    const { items, tips } = told(runs, named, short, runId);
-    return { kind: 'role', text: `${role} (${formatCount(runs.length)})`, items, tip: tip(tips) };
+    const items = told(runs, named, runId);
+    return { kind: 'role', text: `${role} (${formatCount(runs.length)})`, items, tip: tip(items) };
   };
   if (u.is_superuser) chips.push({ kind: 'su', text: 'Superuser', items: [], tip: '' });
   if (u.admin_of.length) {
-    const { items, tips } = told(u.admin_of, (c) => c.name, (c) => cut(c.name, 30), (c) => c.slug);
-    chips.push({ kind: 'ad', text: `Admin (${formatCount(items.length)})`, items, tip: tip(tips) });
+    const items = told(u.admin_of, (c) => c.name, (c) => c.slug);
+    chips.push({ kind: 'ad', text: `Admin (${formatCount(items.length)})`, items, tip: tip(items) });
   }
   if (u.teacher_runs.length) chips.push(runChip('Teacher', u.teacher_runs));
   if (u.student_runs.length) chips.push(runChip('Student', u.student_runs));

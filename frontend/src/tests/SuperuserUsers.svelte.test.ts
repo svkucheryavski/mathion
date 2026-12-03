@@ -78,7 +78,8 @@ const countLine = () => target.querySelector('.u-count')?.textContent?.trim();
 function hoverText(chip: HTMLElement): string | undefined {
   chip.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
   const text = document.querySelector('.u-tip')?.textContent ?? undefined;
-  chip.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  chip.dispatchEvent(new MouseEvent('mouseleave'));
+  document.querySelector('.u-tip')?.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
   return text;
 }
 function type(el: HTMLInputElement, v: string) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); flushSync(); }
@@ -557,12 +558,15 @@ it('a chip with a list is a tab stop with no title; its tooltip shows on hover a
   expect(admin.hasAttribute('title')).toBe(false);
   expect(su.hasAttribute('tabindex')).toBe(false);
   expect(tip()).toBeNull();
+  vi.useFakeTimers();
   teacher.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
   expect(tip()?.textContent).toBe('- Statistics 101 · Autumn 2026\n- Statistics 101 · Spring 2026');
   expect(tip()?.getAttribute('aria-hidden')).toBe('true');
   expect(target.querySelector('.table-scroll .u-tip')).toBeNull();
   teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  vi.advanceTimersByTime(200); flushSync();
   expect(tip()).toBeNull();
+  vi.useRealTimers();
   admin.focus(); flushSync();
   expect(tip()?.textContent).toBe('- Statistics 101');
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); flushSync();
@@ -583,10 +587,11 @@ async function hoverChip(r: DOMRect): Promise<HTMLElement> {
   return document.querySelector<HTMLElement>('.u-tip')!;
 }
 
-it('(a) a chip tip in the zoomed space: clamped left, above the chip', async () => {
+it('(a) a chip near the right edge: the tip ends at the chip right edge, above the chip', async () => {
   stubZoom('1.15', 115);
   const t = await hoverChip(rect(1380, 1414.5, 460, 483));
-  expect(parseFloat(t.style.left)).toBeCloseTo(1512 / 1.15 - 328);
+  expect(t.style.left).toBe('');
+  expect(parseFloat(t.style.right)).toBeCloseTo(1512 / 1.15 - 1414.5 / 1.15);
   expect(parseFloat(t.style.top)).toBeCloseTo(396);
   expect(t.classList.contains('below')).toBe(false);
 });
@@ -594,7 +599,7 @@ it('(a) a chip tip in the zoomed space: clamped left, above the chip', async () 
 it('(a) a chip tip near the right edge stays clear of a classic scrollbar', async () => {
   stubZoom('1.15', 115, 1512, 860, [1495, 860]);
   const t = await hoverChip(rect(1380, 1414.5, 460, 483));
-  expect(parseFloat(t.style.left)).toBeCloseTo(1495 / 1.15 - 328);
+  expect(parseFloat(t.style.right)).toBeCloseTo(1495 / 1.15 - 1414.5 / 1.15);
 });
 
 it('(a) a chip in the top half gets its tip below', async () => {
@@ -603,13 +608,16 @@ it('(a) a chip in the top half gets its tip below', async () => {
   expect(t.classList.contains('below')).toBe(true);
   expect(parseFloat(t.style.top)).toBeCloseTo(423 / 1.15 + 4);
   expect(parseFloat(t.style.left)).toBeCloseTo(600 / 1.15);
+  // A long list scrolls inside the room below the chip.
+  expect(parseFloat(t.style.maxHeight)).toBeCloseTo(860 / 1.15 - 423 / 1.15 - 12);
 });
 
 it('(b) a chip tip with layout-px rects', async () => {
   stubZoom('1.16', 100);
   const t = await hoverChip(rect(1200, 1230, 400, 420));
-  expect(parseFloat(t.style.left)).toBeCloseTo(1512 / 1.16 - 328);
+  expect(parseFloat(t.style.right)).toBeCloseTo(1512 / 1.16 - 1230);
   expect(t.style.top).toBe('396px');
+  expect(t.style.maxHeight).toBe('388px');
   expect(t.classList.contains('below')).toBe(false);
 });
 
@@ -637,7 +645,147 @@ it('a mouse-out from one chip puts back the tip of the chip that has keyboard fo
   admin.focus(); flushSync();
   teacher.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
   expect(document.querySelector('.u-tip')?.textContent).toContain('Autumn 2026');
+  vi.useFakeTimers();
   teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  vi.advanceTimersByTime(200); flushSync();
+  expect(document.querySelector('.u-tip')?.textContent).toBe('- Statistics 101');
+});
+
+it('a chip tip stays open while the pointer moves onto it (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  vi.useFakeTimers();
+  const teacher = row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1];
+  teacher.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  vi.advanceTimersByTime(100);
+  document.querySelector<HTMLElement>('.u-tip')!.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  vi.advanceTimersByTime(200); flushSync();
+  expect(document.querySelector('.u-tip')?.textContent).toContain('Autumn 2026');
+});
+
+it('leaving the chip tip closes it (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  vi.useFakeTimers();
+  const teacher = row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1];
+  teacher.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  vi.advanceTimersByTime(200); flushSync();
+  expect(document.querySelector('.u-tip')).not.toBeNull();
+  t.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(document.querySelector('.u-tip')).toBeNull();
+});
+
+it('a chip under the open tip takes over when the pointer reaches it (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const [admin, teacher] = [...row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')];
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter'));
+  const had = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [t, admin.firstElementChild!, admin] });
+  try {
+    t.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 10, clientY: 10 })); flushSync();
+  } finally {
+    if (had) Object.defineProperty(document, 'elementsFromPoint', had); else delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+  }
+  expect(document.querySelector('.u-tip')?.textContent).toBe('- Statistics 101');
+});
+
+it('the pointer on the tip only, no chip under it: the tip stays its own (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const teacher = row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1];
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter'));
+  t.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 10, clientY: 10 })); flushSync();
+  expect(document.querySelector('.u-tip')?.textContent).toContain('Autumn 2026');
+});
+
+it('pressing on the tip of a focused chip keeps it open (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const teacher = row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1];
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.focus(); flushSync();
+  teacher.dispatchEvent(new MouseEvent('mouseleave'));
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter'));
+  t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  teacher.blur(); flushSync();
+  expect(document.querySelector('.u-tip')?.textContent).toContain('Autumn 2026');
+  t.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(document.querySelector('.u-tip')).toBeNull();
+});
+
+it('a pointer resting on the tip does not keep it once its chip loses focus (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const teacher = row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1];
+  teacher.focus(); flushSync();
+  document.querySelector<HTMLElement>('.u-tip')!.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.blur(); flushSync();
+  expect(document.querySelector('.u-tip')).toBeNull();
+});
+
+it('no hand-over while a button is down, so a drag-select keeps its tip (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const [admin, teacher] = [...row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')];
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter'));
+  const had = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [t, admin] });
+  try {
+    t.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: 10, clientY: 10 })); flushSync();
+  } finally {
+    if (had) Object.defineProperty(document, 'elementsFromPoint', had); else delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+  }
+  expect(document.querySelector('.u-tip')?.textContent).toContain('Autumn 2026');
+});
+
+it('the tip is out of the tab order (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')[1].dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  expect(document.querySelector('.u-tip')?.getAttribute('tabindex')).toBe('-1');
+});
+
+it('a tip moved to another chip starts scrolled to the top (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  const [admin, teacher] = [...row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')];
+  admin.focus(); flushSync();
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  const t = document.querySelector<HTMLElement>('.u-tip')!;
+  t.dispatchEvent(new MouseEvent('mouseenter'));
+  Object.defineProperty(t, 'scrollTop', { configurable: true, writable: true, value: 50 });
+  t.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(document.querySelector('.u-tip')).toBe(t);
+  expect(t.textContent).toBe('- Statistics 101');
+  expect(t.scrollTop).toBe(0);
+});
+
+it('leaving one chip and entering another within the delay keeps the new tip (beta pass)', async () => {
+  routes['GET /users'] = () => [200, page([SU, ANNA])];
+  await render();
+  vi.useFakeTimers();
+  const [admin, teacher] = [...row('aho@uni.dk').querySelectorAll<HTMLElement>('.chip')];
+  teacher.dispatchEvent(new MouseEvent('mouseenter'));
+  teacher.dispatchEvent(new MouseEvent('mouseleave'));
+  vi.advanceTimersByTime(50);
+  admin.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  vi.advanceTimersByTime(200); flushSync();
   expect(document.querySelector('.u-tip')?.textContent).toBe('- Statistics 101');
 });
 

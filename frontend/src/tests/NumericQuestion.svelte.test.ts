@@ -73,6 +73,8 @@ describe('NumericQuestion structure (T3)', () => {
     expect(text.classList.contains('prose')).toBe(true);
     expect(text.classList.contains('compact')).toBe(true);
     expect(text.querySelector('a[href="https://example.org/x"]')!.getAttribute('target')).toBe('_blank');
+    expect(text.querySelector('a[href="https://example.org/x"]')!.hasAttribute('data-new-tab')).toBe(true);
+    expect(text.querySelector('a[href="https://example.org/x"]')!.textContent).toBe('ext');
     expect(text.querySelector(`a[href="${location.origin}/courses/x"]`)!.hasAttribute('target')).toBe(false);
   });
 

@@ -16,15 +16,16 @@ from datetime import datetime, timedelta, timezone
 from tempfile import SpooledTemporaryFile
 
 import psycopg
+import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from starlette.datastructures import UploadFile
 
 from mathion.api import advisory, runs as runs_module, submissions
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.submission_files import submission_storage_dir
-from mathion.api.mini_projects import delete_mini_project, patch_mini_project
+from mathion.api.mini_projects import delete_mini_project, patch_mini_project, publish_mini_project
 from mathion.api.runs import delete_run
 from mathion.api.submissions import create_submission
 from mathion.models import Block, MiniProject, Run, RunStudent, Submission
@@ -868,3 +869,75 @@ def test_delete_run_locks_all_mps_ascending_before_has_submissions(
     ]  # ascending mp_id, one per run mini-project
     read_i = events.index(("read", "has_submissions"))
     assert all(events.index(l) < read_i for l in mp_locks)  # all locks precede the guard read
+
+
+# =====================================================================================
+# Final review (beta pass): publish and patch read the dates and the run under the lock
+# =====================================================================================
+
+def _commit_before_lock(monkeypatch, session, write):
+    """Run `write` (a commit on another session) just before `session` takes MINIPROJECT."""
+    real_lock = advisory.advisory_xact_lock
+    fired = []
+
+    def lock_ctl(s, ns, *ids):
+        if ns == advisory.LOCK_NS_MINIPROJECT and s is session and not fired:
+            fired.append(1)
+            write()
+        real_lock(s, ns, *ids)
+
+    monkeypatch.setattr(advisory, "advisory_xact_lock", lock_ctl)
+    return fired
+
+
+def test_publish_rechecks_dates_a_draft_patch_committed_before_its_lock(
+    concurrency, monkeypatch, db, seed_run_with_published_mp
+):
+    """A draft save commits a hard deadline past the run end just before publish takes
+    MINIPROJECT: publish checks the fresh row and refuses, so the bad date never goes live."""
+    run, ga, gb, mp = seed_run_with_published_mp(publish=False)
+    sa, sc = concurrency.make_sessions(2)
+    end = sc.get(Run, run["id"]).end_date
+    sc.rollback()
+    bad = datetime.combine(end + timedelta(days=10), datetime.min.time(), tzinfo=timezone.utc)
+
+    def write():
+        sc.execute(update(MiniProject).where(MiniProject.id == mp["id"]).values(
+            hard_deadline=bad, resubmission_deadline=bad + timedelta(days=1)))
+        sc.commit()
+
+    fired = _commit_before_lock(monkeypatch, sa, write)
+    u = sa.execute(select(User).where(User.email == "admin@example.com")).scalar_one()
+    with pytest.raises(HTTPException) as exc:
+        publish_mini_project(mp["id"], db=sa, user=u)
+    sa.rollback()
+    assert fired, "publish never took the MINIPROJECT lock"
+    assert exc.value.status_code == 409
+    assert "hard_deadline must fall within run end_date" in exc.value.detail
+    (probe,) = concurrency.make_sessions(1)
+    assert probe.get(MiniProject, mp["id"]).is_published is False
+    probe.rollback()
+
+
+def test_patch_rechecks_run_end_a_run_edit_committed_before_its_lock(
+    concurrency, monkeypatch, db, seed_run_with_published_mp
+):
+    """A run edit lowers end_date just before a save takes MINIPROJECT: the save checks the
+    fresh run and refuses a hard deadline past the new end."""
+    run, ga, gb, mp = seed_run_with_published_mp()
+    sa, sc = concurrency.make_sessions(2)
+    hard = to_utc_aware(sc.get(MiniProject, mp["id"]).hard_deadline)
+    sc.rollback()
+    new_end = hard.date() + timedelta(days=5)
+
+    def write():
+        sc.execute(update(Run).where(Run.id == run["id"]).values(end_date=new_end))
+        sc.commit()
+
+    _commit_before_lock(monkeypatch, sa, write)
+    u = sa.execute(select(User).where(User.email == "admin@example.com")).scalar_one()
+    with pytest.raises(HTTPException) as exc:
+        patch_mini_project(mp["id"], MiniProjectUpdate(hard_deadline=hard + timedelta(days=10)), db=sa, user=u)
+    sa.rollback()
+    assert exc.value.status_code == 422
+    assert exc.value.detail == f"Hard deadline must be before run end ({new_end.isoformat()})"
