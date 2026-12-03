@@ -145,8 +145,12 @@ def test_caps_after_pruning_empty():
 
 
 def test_sequence_cap():
-    plan = build([("Big chapter", [(f"Seq {n}", [("U", [PAGE])]) for n in range(1, 10)])])
-    assert len(blockers(plan)) == 1 and "“Big chapter”" in blockers(plan)[0]
+    plan = build([("Big chapter", [(f"Seq {n}", [("U", [PAGE])]) for n in range(1, 18)])])
+    assert len(blockers(plan)) == 1, blockers(plan)
+    for part in ("“Big chapter”", "has 17 subsections", "allows 16 per chapter"):
+        assert part in blockers(plan)[0], blockers(plan)
+    plan = build([("Big chapter", [(f"Seq {n}", [("U", [PAGE])]) for n in range(1, 17)])])
+    assert blockers(plan) == []
 
 
 def test_used_app_over_file_limit_blocks():

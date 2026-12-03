@@ -103,21 +103,22 @@ def test_api_create_sequence(admin_client):
     assert response.json()["order"] == 1
 
 
-def test_api_max_8_sequences(admin_client):
+def test_api_max_16_sequences(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "S", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={
         "title": "B1", "info": "",
     }).json()
-    for i in range(8):
+    for i in range(16):
         resp = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={
             "title": f"Seq {i+1}",
         })
         assert resp.status_code == 201
     resp = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={
-        "title": "Seq 9",
+        "title": "Seq 17",
     })
     assert resp.status_code == 409
+    assert resp.json()["detail"] == "Maximum 16 sequences per block"
 
 
 def _setup_version(admin_client):

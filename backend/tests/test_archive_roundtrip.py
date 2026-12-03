@@ -118,6 +118,19 @@ def test_archive_imported_version(admin_client, db):
     assert _content(db, again) == c
 
 
+def test_sixteen_sequences_round_trip(admin_client, db):
+    _, v, _ = _build_full_source(admin_client, db)
+    first = db.query(Block).filter(Block.version_id == v["id"], Block.order == 1).one()
+    for i in range(2, 17):
+        r = admin_client.post(f"/api/blocks/{first.id}/sequences", json={"title": f"S{i}"})
+        assert r.status_code == 201, r.text
+    got = _round_trip(admin_client, v["id"], _course(admin_client))
+    db.expire_all()
+    block = db.query(Block).filter(Block.version_id == got, Block.order == 1).one()
+    assert db.query(Sequence).filter(Sequence.block_id == block.id).count() == 16
+    assert _content(db, got) == _content(db, _duplicate(admin_client, v["id"]))
+
+
 def test_old_rows(admin_client, db):
     """Rows the platform once stored: Check notes each one, and Build keeps them as they are."""
     _, v, _ = _build_full_source(admin_client, db)
@@ -132,6 +145,7 @@ def test_old_rows(admin_client, db):
     first.info = "![x](data:image/png;base64,AAAA)"
     for i in range(2, 10):
         db.add(Block(version_id=vid, title=f"B{i}", slug=f"b{i}", order=i, info="", info_html=""))
+    for i in range(2, 18):
         db.add(Sequence(block_id=first.id, title=f"S{i}", slug=f"s{i}", order=i))
     page = db.query(Item).join(Sequence).filter(Sequence.block_id == first.id, Item.type == "static_page").one()
     page.content_md = f"Page ![x](sp.png) ![y]({long})"
@@ -154,8 +168,8 @@ def test_old_rows(admin_client, db):
                  "the limit is raised or files are removed.",
                  "The course has 9 blocks; the editor allows 8 per version, so a block can be added only once "
                  "fewer than 8 remain.",
-                 "Block 1: it has 9 sequences; the editor allows 8 per block, so a sequence can be added to it only "
-                 "once fewer than 8 remain",
+                 "Block 1: it has 17 sequences; the editor allows 16 per block, so a sequence can be added to it only "
+                 "once fewer than 16 remain",
                  "Block 1: info — holds an image pasted as a data: URL",
                  "a single-choice question with several correct options; publishing asks for one",
                  "The label “Archive (unfinished): Old” starts like an unfinished import; the draft keeps it."):

@@ -271,7 +271,7 @@ def test_old_content_builds_as_it_is(admin_client, db):
     _, doc, blobs = _archive(admin_client, db)
     first = doc["blocks"][0]
     blocks = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
-    blocks[0]["sequences"] = [dict(copy.deepcopy(first["sequences"][0]), slug=f"s{i}") for i in range(9)]
+    blocks[0]["sequences"] = [dict(copy.deepcopy(first["sequences"][0]), slug=f"s{i}") for i in range(17)]
     blocks[1]["info"] = "![x](data:image/png;base64,AAAA)"
     doc["blocks"] = blocks
     quiz = next(i for i in blocks[0]["sequences"][0]["items"] if i["type"] == "quiz")
@@ -283,7 +283,7 @@ def test_old_content_builds_as_it_is(admin_client, db):
     assert r.status_code == 200, r.text
     db.expire_all()
     rows = db.query(Block).filter(Block.version_id == vid).order_by(Block.order).all()
-    assert len(rows) == 9 and db.query(Sequence).filter(Sequence.block_id == rows[0].id).count() == 9
+    assert len(rows) == 9 and db.query(Sequence).filter(Sequence.block_id == rows[0].id).count() == 17
     assert rows[1].info == "![x](data:image/png;base64,AAAA)" and "data:" not in rows[1].info_html
     q = (db.query(Question).join(Item).join(Sequence).filter(Sequence.block_id == rows[0].id, Sequence.order == 1,
                                                              Question.type == "single_choice").first())

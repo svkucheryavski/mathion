@@ -25,7 +25,7 @@ from mathion.schemas import (
 router = APIRouter(tags=["blocks"])
 
 MAX_BLOCKS = 8
-MAX_SEQUENCES = 8
+MAX_SEQUENCES = 16
 
 # ---------- Editable fields by state ----------
 _BLOCK_EDITABLE_PUBLISHED = {"title", "info"}

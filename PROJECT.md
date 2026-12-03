@@ -61,7 +61,7 @@ There should be a reasonable limitation for the maximum number of blocks in the 
 
 ### Learning sequences
 
-Learning sequence is a sequence of items, which users should go through to achive learning goals. It corresponds to what is known as a combination of lecture+seminar in traditional teaching. One block can have between 1 and 8 learning sequences (3-4 is most optimal). Here are examples of three learning sequences (LS) for Block 1 from the previous section:
+Learning sequence is a sequence of items, which users should go through to achive learning goals. It corresponds to what is known as a combination of lecture+seminar in traditional teaching. One block can have between 1 and 16 learning sequences (3-4 is most optimal). Here are examples of three learning sequences (LS) for Block 1 from the previous section:
 
 B1. Descriptive statistics and plots
    LS1. Quantiles, quartiles, percentiles.

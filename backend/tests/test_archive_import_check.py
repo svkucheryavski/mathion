@@ -75,7 +75,7 @@ def _old_content_body(admin_client, db):
     first = body["document"]["blocks"][0]
     seq = first["sequences"][0]
     blocks = [dict(copy.deepcopy(first), slug=f"b{i}") for i in range(9)]
-    blocks[0]["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(9)]
+    blocks[0]["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(17)]
     blocks[1]["info"] = "![x](data:image/png;base64,AAAA)"
     body["document"]["blocks"] = blocks
     single = next(q for q in _item(body, 2)["questions"] if q["type"] == "single_choice")
@@ -258,9 +258,9 @@ def test_check_notes_blocks_and_sequences_over_the_caps(admin_client, db):
     assert _notes(admin_client, cid, b) == [
         "The course has 9 blocks; the editor allows 8 per version, so a block can be added only once fewer than 8 remain."]
     seq = first["sequences"][0]
-    first["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(9)]
-    assert _notes(admin_client, cid, body) == ["Block 1: it has 9 sequences; the editor allows 8 per block, "
-                                               "so a sequence can be added to it only once fewer than 8 remain"]
+    first["sequences"] = [dict(copy.deepcopy(seq), slug=f"s{i}") for i in range(17)]
+    assert _notes(admin_client, cid, body) == ["Block 1: it has 17 sequences; the editor allows 16 per block, "
+                                               "so a sequence can be added to it only once fewer than 16 remain"]
 
 
 def test_check_many_shape_errors_give_one_line(admin_client, db):
@@ -365,7 +365,7 @@ def test_old_content_is_a_note_not_a_reason(admin_client, db):
     assert out["blocking"] is False and out["reasons"] == [], out["reasons"]
     notes = " | ".join(out["notes"])
     assert "The course has 9 blocks; the editor allows 8 per version" in notes
-    assert "Block 1: it has 9 sequences; the editor allows 8 per block" in notes
+    assert "Block 1: it has 17 sequences; the editor allows 16 per block" in notes
     assert "Block 2: info — holds an image pasted as a data: URL, which is kept in the text but not shown" in notes
     assert "options — a single-choice question with several correct options; publishing asks for one" in notes
     assert "The label “Archive (unfinished): L” starts like an unfinished import; the draft keeps it." in notes
