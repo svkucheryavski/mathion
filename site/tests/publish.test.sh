@@ -126,7 +126,7 @@ check "stops on uncommitted changes" '! publish --base origin/gh-pages --branch 
 check "no branch with uncommitted changes" '! git rev-parse -q --verify site-test > /dev/null'
 git checkout -q -- site/index.html
 echo 'note' >> site/README.md
-check "runs with README changes" 'publish --base origin/gh-pages --branch site-test'
+check "runs with site/README.md changes" 'publish --base origin/gh-pages --branch site-test'
 git checkout -q -- site
 echo '# note' >> site/tools/capture.py
 check "stops on uncommitted tools/ changes" '! publish --base origin/gh-pages --branch site-test3 && said "uncommitted changes"'
@@ -137,6 +137,9 @@ git checkout -q -- deploy
 echo 'note' >> docs/self-hosting.md
 check "stops on uncommitted guide changes" '! publish --base origin/gh-pages --branch site-test5 && said "uncommitted changes"'
 git checkout -q -- docs
+echo 'note' >> README.md
+check "stops on uncommitted root README.md changes" '! publish --base origin/gh-pages --branch site-test6 && said "uncommitted changes"'
+git checkout -q -- README.md
 echo '// weakened' >> site/tests/pages.test.mjs
 check "stops on uncommitted test changes" '! publish --base origin/gh-pages --branch site-test2 && said "uncommitted changes"'
 

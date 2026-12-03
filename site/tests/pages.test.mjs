@@ -215,7 +215,15 @@ test('every page with copy buttons loads their script', () => {
 
 test('the self-hosting guide names where the fingerprint is published', () => {
   const md = readFileSync(join(site, '..', 'docs/self-hosting.md'), 'utf8');
-  assert.ok(md.includes('https://svkucheryavski.github.io/mathion/running.html#verify'));
+  assert.ok(md.includes('https://mathion.org/running.html#verify'));
+});
+
+test('the readme and the guide point to the site at mathion.org', () => {
+  for (const f of ['README.md', 'docs/self-hosting.md']) {
+    const text = readFileSync(join(site, '..', f), 'utf8');
+    assert.ok(!text.includes('svkucheryavski.github.io'), f);
+  }
+  assert.ok(readFileSync(join(site, '..', 'README.md'), 'utf8').includes('https://mathion.org/'));
 });
 
 // The package names each dependency list declares.

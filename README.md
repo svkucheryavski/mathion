@@ -7,7 +7,7 @@ training teams. It hosts your courses, assignments and student work on a server
 you control. It is a simpler, lighter alternative to Open edX: one server, one
 command-line tool to install and update it, and screens that stay out of the way.
 
-Project site: https://svkucheryavski.github.io/mathion/
+Project site: https://mathion.org/
 
 ## What it does
 

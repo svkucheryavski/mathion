@@ -86,7 +86,7 @@ sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' install.sh | g
 
 The first fingerprint it prints must be
 `F00602DFE1BF8CD2B321FC72AD21D4AD294C31A0`, the one published on the project
-site (https://svkucheryavski.github.io/mathion/running.html#verify) as
+site (https://mathion.org/running.html#verify) as
 `F006 02DF E1BF 8CD2 B321  FC72 AD21 D4AD 294C 31A0`. This shows the key
 the installer trusts, not that the rest of the script is honest: read it
 before you run it. The copy in `deploy/keys/README.md` lives in this
