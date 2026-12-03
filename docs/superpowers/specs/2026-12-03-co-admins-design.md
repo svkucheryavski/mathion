@@ -1,9 +1,11 @@
 # Co-admins and overwrite protection — design
 
-Status: rev 1 (2026-12-03), for the owner's approval. The owner's decisions are marked *(owner)*; the calls I
-made are marked *(my call)* and are open to correction. Reviewed in three rounds before it was shown (two
-builder checks, a roles lane and an overwrite-protection lane; the last round 0 Critical / 0 Important from
-both lanes, every finding folded in).
+Status: rev 2 (2026-12-03). The owner approved rev 1 on 2026-12-03. The owner's decisions are marked
+*(owner)*; the calls I made are marked *(my call)* and are open to correction. Rev 1 was reviewed in three
+rounds before it was shown (two builder checks, a roles lane and an overwrite-protection lane; the last
+round 0 Critical / 0 Important from both lanes, every finding folded in). Rev 2 adds what Codex's check of
+the design and the plan's reviews found: "Roles add up" under R2, the import build's guard under P3 with its
+test in P6, and the CSS units line in Constraints.
 
 ## Intent
 
@@ -82,8 +84,9 @@ Overwrite protection:
 ## Constraints
 
 - Owner rules: no new dependencies (frontend or backend); Svelte 5; Postgres only; one-line code comments;
-  everything in the same tab; edits open modal dialogs; authoring is used on laptops only; text and spacing
-  in em/rem, widths in px.
+  everything in the same tab; edits open modal dialogs; authoring is used on laptops only.
+- New app CSS uses px, as the app's other components do and its style check pins *(my call: the em/rem
+  rule of 30 November was given for the website)*.
 - One admin per course is enforced today by the unique key `uq_course_admins_course_id`
   (`backend/mathion/models.py:27`); the superuser panel changes that one row in place
   (`api/superuser_courses.py:185-199`).
@@ -156,6 +159,13 @@ Two meanings, two checks:
 - **Main admin**: superuser or main admin. A new check, used by everything in the "main admin only" list.
 - **Run access**: superuser, main admin, or a teacher of that run. The three run functions in
   `api/authz.py` change from "any admin" to "main admin"; their callers do not change.
+- **Roles add up** *(my call; found by Codex's check)*. Being a co-admin gives nothing of runs or students.
+  A person who also holds another role keeps exactly what that role gives:
+  - A co-admin who is a student in a run keeps a student's own view of that run (their mini-projects,
+    group, submissions, evaluations and the run's files) and still reaches no staff route.
+  - A co-admin who teaches run A gets every answer a teacher of run A gets. That includes today's refusal
+    when the student they add is already active in another run of the course, which names that other run
+    (`api/roster_ops.py:142-159`).
 
 Main admin only *(owner list, plus my calls marked)*:
 
@@ -381,13 +391,26 @@ answers "changed elsewhere", with who, when and the unit's current number.
 | Publish a version, delete a version | the whole version |
 
 Not checked: adding and reordering, anywhere (blocks, sequences, items, questions, answer options);
-copying, downloading and importing a version; discarding an unfinished import's own draft; archive, revert,
-disable, enable; files. Adding destroys nothing that someone wrote, with one exception, which is in the
+copying, downloading and importing a version (except the build's own guard, below); discarding an
+unfinished import's own draft; archive, revert, disable, enable; files. Adding destroys nothing that someone wrote, with one exception, which is in the
 table: an answer added as the correct one to a single-choice question makes the server unmark the others
 (`api/questions.py:249`), and the editor marks a question's first answer correct on its own
 (`components/editor/quiz/ChoiceAnswers.svelte:277`), so two people adding the first answer at once would
 undo each other's answer key. A reorder is last-wins (non-goal). Unchecked changes still raise the numbers
 P2 names: an added question raises its item's number, so a person about to delete that item is asked.
+
+An import's build has one guard of its own *(my call; found by Codex's check)*. The draft exists, and is
+open to every author, while the import's files upload (`components/editor/ArchiveImportModal.svelte:162`),
+and the build then replaces its label, Info and quiz-attempt setting without looking
+(`archive/importing.py:467`, `olx/apply.py:100`). So the build, of an archive and of an Open edX course
+alike, asks Rule 1's question with base 0: if someone else changed the draft after it was created, the
+build is refused, nothing is changed, and the answer names that person. The importer's own change never
+refuses it (Rule 1), and uploading files raises nothing, so an importer working alone always builds. A
+build is one transaction, so a failed or blocked build leaves the number where it was and the retry builds.
+
+After a refused build the draft holds someone's change, so R2's discard rule keeps it. The import window
+then says that the draft was changed by that person and kept, and that the import has to be started again;
+it must not report the draft as built, which is how today's client reads a kept draft (`lib/olx/run.ts:208`).
 
 **A request without a base is not compared.** That keeps every existing test and script valid, and it is
 what a tab opened before the upgrade sends until it is reloaded. The editor itself sends a base with every
@@ -488,6 +511,12 @@ round trip on every open would slow every author down to spare a rare question)*
   loads again; the window's trash sends the window's number; Keep mine sends the number from the question
   and then loads the window again; Reload mounts a quiz's cards anew.
 - Server: two people each add the first answer to the same single-choice question; the second is refused.
+- Server: someone else saves the settings of an unfinished import's draft while its files upload; the build
+  (archive and Open edX) is refused, the answer names that person and those settings stay. The importer's
+  own uploads and own settings change do not refuse it. A build that failed or was blocked leaves the
+  number at 0, and the importer's retry builds.
+- Browser code: after a refused build the import window says the draft was changed by that person and
+  kept; it does not say the draft was built.
 - Browser code: the delete and publish confirms show the sentence when the last writer in the tree is
   someone else and not otherwise (an item just created by someone else included); a save that hits a
   deleted item leaves its window open with the text in it.
@@ -539,3 +568,10 @@ Work on the editor that the sections above imply and a plan should count:
   own; they are merged together.
 - The exact layout of the course admins dialog and of the panel's "+ N co-admins", within the panel's and
   the editor's existing styles.
+- Two notes on the import build's guard (P3), from the last review of rev 2, for the overwrite-protection
+  plan to settle:
+  - The window's "changed and kept" sentence should cover every case where discard keeps a draft that was
+    not built, not only a draft someone else changed. One rare case is left: the importer changes their
+    own draft's settings while the files upload, and the build is then blocked.
+  - The guard's base 0 is fixed on the server. The rule "a request without a base is not compared" does
+    not exempt the build, also for a tab opened before the upgrade.
