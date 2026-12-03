@@ -1,6 +1,7 @@
 # Co-admins and overwrite protection — design
 
-Status: rev 2 (2026-12-03). The owner approved rev 1 on 2026-12-03. The owner's decisions are marked
+Status: rev 2 (2026-12-03), approved by the owner on 2026-12-03 (rev 1, then rev 2's changes together with
+the roles plan). The owner's decisions are marked
 *(owner)*; the calls I made are marked *(my call)* and are open to correction. Rev 1 was reviewed in three
 rounds before it was shown (two builder checks, a roles lane and an overwrite-protection lane; the last
 round 0 Critical / 0 Important from both lanes, every finding folded in). Rev 2 adds what Codex's check of

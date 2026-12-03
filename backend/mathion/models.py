@@ -20,16 +20,24 @@ class Course(Base):
     versions: Mapped[list["CourseVersion"]] = relationship(back_populates="course", cascade="all, delete-orphan")
 
 
+ROLE_MAIN = "main"
+ROLE_CO = "co"
+
+
 class CourseAdmin(Base):
     __tablename__ = "course_admins"
     __table_args__ = (
-        # D6: exactly one admin per course; the unique index also serves lookups by course.
-        UniqueConstraint("course_id", name="uq_course_admins_course_id"),
+        # One main admin per course and any number of co-admins; a person has one row per course.
+        CheckConstraint("role IN ('main', 'co')", name="ck_course_admins_role"),
+        UniqueConstraint("course_id", "user_id", name="uq_course_admins_course_user"),
+        Index("uq_course_admins_one_main", "course_id", unique=True, postgresql_where=text("role = 'main'")),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # No Python default: a row written without a role is a main admin, as before roles.
+    role: Mapped[str] = mapped_column(String(8), nullable=False, server_default="main")
 
     course: Mapped["Course"] = relationship(back_populates="admins")
     user: Mapped["User"] = relationship()
