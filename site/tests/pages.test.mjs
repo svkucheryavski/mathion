@@ -340,3 +340,9 @@ test('running keeps the install and key check of the live page', () => {
     assert.doesNotMatch(tag, /\shidden(?=[\s>=\/])|display:\s*none|visually-hidden/, `install text is hidden: ${tag}`);
   }
 });
+
+test('teaching says progress belongs to the course version, not the run', () => {
+  const t = text(read('teaching.html')).replace(/\s+/g, ' ');
+  assert.ok(!t.includes('students, progress and reports'), 'a run does not own progress');
+  assert.ok(t.includes("A student's progress belongs to the course version"), 'progress belongs to the version');
+});
