@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.lookups import get_newest_published_version, get_or_404
-from mathion.api.authz import require_course_admin, require_course_admin_for_run, require_run_admin_or_teacher
+from mathion.api.authz import require_course_admin_for_run, require_main_admin, require_run_admin_or_teacher
 from mathion.api.roster_ops import find_student_active_conflicts, make_already_active_409_body
 from mathion.api.submission_files import has_submissions
 from mathion.config import settings
@@ -45,7 +45,7 @@ def _short_date(d: date) -> str:
 @router.post("/api/courses/{course_id}/runs", status_code=201, response_model=RunResponse)
 def create_run(course_id: int, data: RunCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     get_or_404(db, Course, course_id)
-    require_course_admin(db, user, course_id)
+    require_main_admin(db, user, course_id)
     version = get_newest_published_version(db, course_id)
     if version.is_disabled:
         raise HTTPException(status_code=409, detail="Cannot create run on a disabled course version")
@@ -66,7 +66,7 @@ def create_run(course_id: int, data: RunCreate, db: Session = Depends(get_db), u
 @router.get("/api/courses/{course_id}/runs", response_model=list[RunResponse])
 def list_runs(course_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     get_or_404(db, Course, course_id)
-    require_course_admin(db, user, course_id)
+    require_main_admin(db, user, course_id)
     runs = db.execute(
         select(Run).join(CourseVersion, CourseVersion.id == Run.version_id)
         .where(CourseVersion.course_id == course_id)

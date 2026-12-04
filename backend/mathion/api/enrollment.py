@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.lookups import get_newest_published_version, get_or_404, get_or_create_user
-from mathion.api.authz import require_course_admin
+from mathion.api.authz import require_main_admin
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Course, CourseVersion
@@ -82,7 +82,7 @@ def enroll_student(
     current_user: User = Depends(get_current_user),
 ):
     get_or_404(db, Course, course_id)
-    require_course_admin(db, current_user, course_id)
+    require_main_admin(db, current_user, course_id)
     version = get_newest_published_version(db, course_id)
     if not email_shape_ok(data.email):
         raise HTTPException(status_code=422, detail=BAD_EMAIL)
@@ -107,7 +107,7 @@ def enroll_batch(
     if len(data.emails) > advisory.MAX_BATCH_SIZE:
         raise HTTPException(status_code=422, detail="Batch too large (max 300); split into smaller chunks")
     get_or_404(db, Course, course_id)
-    require_course_admin(db, current_user, course_id)
+    require_main_admin(db, current_user, course_id)
     version = get_newest_published_version(db, course_id)
     unique_emails = list(dict.fromkeys(e.strip().lower() for e in data.emails))
     bad = [e for e in unique_emails if not email_shape_ok(e)]
@@ -139,7 +139,7 @@ def list_students(
     current_user: User = Depends(get_current_user),
 ):
     get_or_404(db, Course, course_id)
-    require_course_admin(db, current_user, course_id)
+    require_main_admin(db, current_user, course_id)
     enrollments = db.execute(
         select(StudentEnrollment)
         .join(CourseVersion, StudentEnrollment.version_id == CourseVersion.id)
@@ -160,7 +160,7 @@ def remove_student(
     current_user: User = Depends(get_current_user),
 ):
     get_or_404(db, Course, course_id)
-    require_course_admin(db, current_user, course_id)
+    require_main_admin(db, current_user, course_id)
     enrollments = db.execute(
         select(StudentEnrollment)
         .join(CourseVersion, StudentEnrollment.version_id == CourseVersion.id)

@@ -1,13 +1,16 @@
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from mathion.api.lookups import get_or_404
 
 if TYPE_CHECKING:
     from mathion.models_auth import User
+
+
+MAIN_ADMIN_ONLY = "Only the main admin can do this"
 
 
 def require_course_admin(db: Session, user, course_id: int):
@@ -25,63 +28,71 @@ def require_course_admin(db: Session, user, course_id: int):
         raise HTTPException(status_code=403, detail="Course admin access required")
 
 
+def is_main_admin(db: Session, user, course_id: int) -> bool:
+    """True for a superuser or the course's main admin."""
+    if user.is_superuser:
+        return True
+    from mathion.models import ROLE_MAIN, CourseAdmin
+    return db.scalar(
+        select(CourseAdmin.id).where(
+            CourseAdmin.course_id == course_id,
+            CourseAdmin.user_id == user.id,
+            CourseAdmin.role == ROLE_MAIN,
+        )
+    ) is not None
+
+
+def require_main_admin(db: Session, user, course_id: int) -> None:
+    """Verify user is the course's main admin or a superuser. Raises 403 if
+    not: MAIN_ADMIN_ONLY for a co-admin, require_course_admin's sentence for
+    a person who is no admin of the course."""
+    if is_main_admin(db, user, course_id):
+        return
+    require_course_admin(db, user, course_id)
+    raise HTTPException(status_code=403, detail=MAIN_ADMIN_ONLY)
+
+
+def main_admin_course_ids(user_id: int) -> Select:
+    """The ids of the courses the user is the main admin of, for an IN (...)."""
+    from mathion.models import ROLE_MAIN, CourseAdmin
+    return select(CourseAdmin.course_id).where(
+        CourseAdmin.user_id == user_id, CourseAdmin.role == ROLE_MAIN,
+    )
+
+
 def require_course_admin_for_run(db: Session, user, run) -> None:
-    """Verify user is course admin for the run's course (or superuser).
+    """Verify user is the main admin of the run's course (or superuser).
     Caller must have already loaded `run` (via get_or_404 etc)."""
     from mathion.models import CourseVersion
 
     version = get_or_404(db, CourseVersion, run.version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
 
 
 def require_run_admin_or_teacher(db: Session, user, run) -> None:
-    """Verify user is a course admin of the run's course OR a RunTeacher of
+    """Verify user is the main admin of the run's course OR a RunTeacher of
     the run OR a superuser. Raises 403 if no access. Caller is expected to
     have already loaded `run` (via `get_or_404` or similar)."""
-    from mathion.models import CourseAdmin, CourseVersion, RunTeacher
-
-    if user.is_superuser:
-        return
-
-    version = db.get(CourseVersion, run.version_id)
-    is_course_admin = db.execute(
-        select(CourseAdmin).where(
-            CourseAdmin.course_id == version.course_id,
-            CourseAdmin.user_id == user.id,
-        )
-    ).scalar_one_or_none() is not None
-    is_run_teacher = db.execute(
-        select(RunTeacher).where(
-            RunTeacher.run_id == run.id,
-            RunTeacher.user_id == user.id,
-        )
-    ).scalar_one_or_none() is not None
-    if not (is_course_admin or is_run_teacher):
+    if not is_run_admin_or_teacher(db, user, run):
         raise HTTPException(status_code=403, detail="Run admin or teacher access required")
 
 
 def is_run_admin_or_teacher(db: Session, user, run) -> bool:
-    """Return True if user is course admin of run.course OR run teacher OR superuser."""
-    from mathion.models import CourseAdmin, CourseVersion, RunTeacher
+    """Return True if user is the main admin of the run's course OR run teacher
+    OR superuser. A co-admin is allowed only if they teach the run."""
+    from mathion.models import CourseVersion, RunTeacher
 
     if user.is_superuser:
         return True
     version = db.get(CourseVersion, run.version_id)
-    is_admin = db.execute(
-        select(CourseAdmin).where(
-            CourseAdmin.course_id == version.course_id,
-            CourseAdmin.user_id == user.id,
-        )
-    ).scalar_one_or_none() is not None
-    if is_admin:
+    if is_main_admin(db, user, version.course_id):
         return True
-    is_teacher = db.execute(
-        select(RunTeacher).where(
+    return db.scalar(
+        select(RunTeacher.id).where(
             RunTeacher.run_id == run.id,
             RunTeacher.user_id == user.id,
         )
-    ).scalar_one_or_none() is not None
-    return is_teacher
+    ) is not None
 
 
 def has_run_teacher_on_course(db: Session, user: "User", course_id: int) -> bool:

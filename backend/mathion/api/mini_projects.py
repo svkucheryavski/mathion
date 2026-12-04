@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from mathion.api import advisory
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.lookups import get_or_404
-from mathion.api.authz import is_run_admin_or_teacher, require_course_admin, require_run_admin_or_teacher
+from mathion.api.authz import is_run_admin_or_teacher, require_main_admin, require_run_admin_or_teacher
 from mathion.api.asset_render import render_with_run_assets, sync_run_asset_references
 from mathion.api.submission_files import submission_storage_dir
 from mathion.database import get_db
@@ -281,9 +281,9 @@ def delete_mini_project(
     if is_locked and not force:
         raise HTTPException(status_code=409, detail="Mini-project is locked (has submissions); use ?force=true")
     if is_locked and force:
-        # Course-admin only for force delete
+        # Main admin only for force delete
         version = db.get(CourseVersion, run.version_id)
-        require_course_admin(db, user, version.course_id)
+        require_main_admin(db, user, version.course_id)
 
     # Pre-flight #1: collect file paths BEFORE deleting (paths come from sub.file_path / ev.feedback_file)
     submissions = db.execute(

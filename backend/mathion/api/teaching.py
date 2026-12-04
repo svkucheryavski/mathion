@@ -2,9 +2,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from mathion.api.authz import main_admin_course_ids
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Course, CourseAdmin, CourseVersion, Run, RunStudent, RunTeacher
+from mathion.models import Course, CourseVersion, Run, RunStudent, RunTeacher
 from mathion.models_auth import User
 from mathion.schemas import RunResponse, TeachingRunRow
 
@@ -18,8 +19,8 @@ def list_teaching_runs(
 ) -> list[TeachingRunRow]:
     """Return the runs the current user teaches or administers.
 
-    A run is listed when the user holds a RunTeacher row on it OR a
-    CourseAdmin row on its course. Superusers see every run. Each run appears
+    A run is listed when the user holds a RunTeacher row on it OR is the
+    main admin of its course. Superusers see every run. Each run appears
     once and its student count is not multiplied by the role join (the role
     test is a WHERE ... IN, not a join). Ordered by Run.id ASC; the frontend
     re-groups and re-sorts client-side.
@@ -41,9 +42,7 @@ def list_teaching_runs(
         stmt = stmt.where(
             or_(
                 Run.id.in_(select(RunTeacher.run_id).where(RunTeacher.user_id == user.id)),
-                CourseVersion.course_id.in_(
-                    select(CourseAdmin.course_id).where(CourseAdmin.user_id == user.id)
-                ),
+                CourseVersion.course_id.in_(main_admin_course_ids(user.id)),
             )
         )
     rows = db.execute(stmt.group_by(Run.id, Course.id).order_by(Run.id.asc())).all()

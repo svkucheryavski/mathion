@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from mathion.api import advisory
 from mathion.api.lookups import get_or_404
-from mathion.api.authz import require_course_admin_for_run, require_run_admin_or_teacher
+from mathion.api.authz import is_main_admin, require_course_admin_for_run, require_run_admin_or_teacher
 from mathion.api.asset_render import reference_new_run_asset, render_with_run_assets
 from mathion.api.assets import INLINE_MIME
 from mathion.api.submission_files import run_asset_storage_dir
@@ -22,7 +22,7 @@ from mathion.assets import commit_delete, get_mime_type, sanitize_filename, vali
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import (
-    CourseAdmin, CourseVersion, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
+    CourseVersion, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
 )
 from mathion.models_auth import User
 from mathion.schemas import RunAssetResponse
@@ -257,16 +257,11 @@ def serve_run_asset(
 ):
     run = get_or_404(db, Run, run_id)
     version = db.get(CourseVersion, run.version_id)
-    # Admin or teacher always allowed; student access requires run published.
+    # The main admin or a teacher is always allowed; student access requires run published.
     # (Phase 7b: per-mini-project visibility check is at the higher endpoint level;
     # for raw asset serve we use a coarse run.is_published check here.)
     if not user.is_superuser:
-        is_admin = db.execute(
-            select(CourseAdmin).where(
-                CourseAdmin.course_id == version.course_id,
-                CourseAdmin.user_id == user.id,
-            )
-        ).scalar_one_or_none() is not None
+        is_admin = is_main_admin(db, user, version.course_id)
         is_teacher = db.execute(
             select(RunTeacher).where(
                 RunTeacher.run_id == run_id,

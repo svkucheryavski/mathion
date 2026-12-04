@@ -624,6 +624,123 @@ def make_user(db):
 
 
 @pytest.fixture
+def co_admin_course(admin_client, db, seed_publishable_version, make_user, student_client_for):
+    """A published course with a second, unpublished version (`draft`), a main
+    admin and a co-admin, each signed in."""
+    from types import SimpleNamespace
+    from mathion.models import ROLE_CO, ROLE_MAIN, Course, CourseAdmin, CourseVersion
+
+    course, version = seed_publishable_version()
+    draft = admin_client.post(
+        f"/api/courses/{course['id']}/versions", json={"label": "Draft", "info_md": ""}
+    )
+    assert draft.status_code == 201
+    main = make_user(email="main@example.com", full_name="Main Admin")
+    co = make_user(email="co@example.com", full_name="Co Admin")
+    db.add_all([
+        CourseAdmin(course_id=course["id"], user_id=main.id, role=ROLE_MAIN),
+        CourseAdmin(course_id=course["id"], user_id=co.id, role=ROLE_CO),
+    ])
+    db.commit()
+    return SimpleNamespace(
+        course=db.get(Course, course["id"]),
+        version=db.get(CourseVersion, version["id"]),
+        draft=db.get(CourseVersion, draft.json()["id"]),
+        main=main,
+        co=co,
+        main_client=student_client_for(main.email),
+        co_client=student_client_for(co.email),
+    )
+
+
+@pytest.fixture
+def run_world(co_admin_course, db, make_user, student_client_for, asset_tmpdir):
+    """`co_admin_course` plus two published runs of the course, `a` and `b`.
+
+    Each run has a group, a student in it (enrolled), a teacher, a published
+    mini-project with one submission and its evaluation, and a run file the
+    mini-project refers to. The three files exist on disk. Each run is a
+    namespace of ids plus `student_client` and `teacher_client`; `block_id`,
+    `block_slug` and `sequence_id` are the version's, the same in both runs."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from sqlalchemy import select
+    from mathion.api.submission_files import (
+        build_feedback_filename, build_submission_filename, run_asset_storage_dir, submission_storage_dir,
+    )
+    from mathion.models import (
+        Block, Evaluation, Group, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
+        Sequence, Submission,
+    )
+    from mathion.models_auth import StudentEnrollment
+
+    world = co_admin_course
+    version_id = world.version.id
+    block = db.execute(select(Block).where(Block.version_id == version_id)).scalar_one()
+    sequence_id = db.execute(select(Sequence.id).where(Sequence.block_id == block.id)).scalar_one()
+    block_id, block_slug = block.id, block.slug
+    now = datetime.now(timezone.utc)
+
+    def _write(dirpath: str, filename: str, content: bytes) -> None:
+        os.makedirs(dirpath, exist_ok=True)
+        with open(os.path.join(dirpath, filename), "wb") as f:
+            f.write(content)
+
+    def _run(key: str) -> SimpleNamespace:
+        run = Run(version_id=version_id, title=f"Run {key.upper()}", start_date=date(2026, 1, 1),
+                  end_date=date.today() + timedelta(days=365), groups_enabled=True, is_published=True)
+        db.add(run)
+        db.flush()
+        group = Group(run_id=run.id, name=f"Group {key.upper()}")
+        db.add(group)
+        student = make_user(email=f"student-{key}@example.com", full_name=f"Student {key.upper()}")
+        teacher = make_user(email=f"teacher-{key}@example.com", full_name=f"Teacher {key.upper()}")
+        db.flush()
+        db.add_all([
+            RunStudent(run_id=run.id, user_id=student.id, group_id=group.id),
+            StudentEnrollment(user_id=student.id, version_id=version_id, is_active=True),
+            RunTeacher(run_id=run.id, user_id=teacher.id),
+        ])
+        mp = MiniProject(
+            run_id=run.id, block_id=block.id, assignment_md="Report. Use [the data](data.csv).",
+            assignment_html="<p>Report.</p>", hard_deadline=now + timedelta(days=60),
+            resubmission_deadline=now + timedelta(days=120), is_published=True, first_submitted_at=now,
+        )
+        asset = RunAsset(run_id=run.id, filename="data.csv", file_size=5, mime_type="text/csv",
+                         uploaded_by=teacher.id)
+        db.add_all([mp, asset])
+        db.flush()
+        db.add(RunAssetReference(run_asset_id=asset.id, mini_project_id=mp.id))
+        submission = Submission(
+            mini_project_id=mp.id, group_id=group.id, submission_number=1, submitted_by=student.id,
+            file_path=build_submission_filename(block.order, group.name, 1), file_size=8,
+        )
+        db.add(submission)
+        db.flush()
+        evaluation = Evaluation(
+            submission_id=submission.id, evaluated_by=teacher.id, result="minor_revision",
+            feedback_file=build_feedback_filename(block.order, group.name, 1),
+        )
+        db.add(evaluation)
+        db.commit()
+        _write(submission_storage_dir(run.id, group.id), submission.file_path, b"%PDF-1.4")
+        _write(submission_storage_dir(run.id, group.id), evaluation.feedback_file, b"%PDF-1.4")
+        _write(run_asset_storage_dir(run.id), asset.filename, b"a,b\n1")
+        return SimpleNamespace(
+            run_id=run.id, group_id=group.id,
+            student_id=student.id, student_client=student_client_for(student.email),
+            teacher_id=teacher.id, teacher_client=student_client_for(teacher.email),
+            mp_id=mp.id, submission_id=submission.id, evaluation_id=evaluation.id,
+            asset_id=asset.id, asset_filename=asset.filename, sequence_id=sequence_id,
+            block_id=block_id, block_slug=block_slug,
+        )
+
+    world.a = _run("a")
+    world.b = _run("b")
+    return world
+
+
+@pytest.fixture
 def seed_published_course(db, seed_publishable_version):
     """Factory: returns a Course ORM object with a published, non-disabled
     CourseVersion but NO StudentEnrollment for any user. Used by student MP
