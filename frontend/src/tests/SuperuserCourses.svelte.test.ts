@@ -16,9 +16,9 @@ const ANNA: PanelAdmin = { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', i
 const OFF: PanelAdmin = { id: 8, email: 'off@x', full_name: null, is_disabled: true };
 function courses(): PanelCourse[] {
   return [
-    { id: 1, name: 'Statistics 101', slug: 'stat', admin: ANNA, version_count: 2, run_count: 2, student_count: 37 },
-    { id: 2, name: 'Chemometrics', slug: 'chem', admin: null, version_count: 1, run_count: 0, student_count: 0 },
-    { id: 3, name: 'Algebra', slug: 'alg', admin: OFF, version_count: 1, run_count: 1, student_count: 1 },
+    { id: 1, name: 'Statistics 101', slug: 'stat', admin: ANNA, co_admins: [], version_count: 2, run_count: 2, student_count: 37 },
+    { id: 2, name: 'Chemometrics', slug: 'chem', admin: null, co_admins: [], version_count: 1, run_count: 0, student_count: 0 },
+    { id: 3, name: 'Algebra', slug: 'alg', admin: OFF, co_admins: [], version_count: 1, run_count: 1, student_count: 1 },
   ];
 }
 function assigned(course: PanelCourse, admin_email: AdminAssignResult['admin_email'], admin = ANNA): AdminAssignResult {
@@ -648,4 +648,88 @@ it('the info note fills a status region that is there, empty, before it', async 
   expect(target.querySelector('.live-slot[role="status"]')).toBe(live);
   expect(live.querySelector('.note-strip')).not.toBeNull();
   expect(live.querySelector('.note-strip')!.hasAttribute('role')).toBe(false);
+});
+
+// --- Co-admins (co-admins Task 11) ---
+const LARS: PanelAdmin = { id: 21, email: 'lars@uni.dk', full_name: 'Lars Holm', is_disabled: false };
+const MAJA: PanelAdmin = { id: 22, email: 'maja@uni.dk', full_name: null, is_disabled: false };
+function withCo(): PanelCourse[] {
+  const [stat, chem, alg] = courses();
+  return [{ ...stat, co_admins: [LARS, MAJA] }, { ...chem, co_admins: [LARS] }, alg];
+}
+const coChip = (name: string) => row(name).querySelector<HTMLElement>('.chip-co');
+const coTip = () => document.querySelector<HTMLElement>('.u-tip');
+
+it('a course with two co-admins shows "+ 2 co-admins" after its admin and lists their names on focus', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  const chip = coChip('Statistics 101')!;
+  expect(chip.firstChild?.textContent).toBe('+ 2 co-admins');
+  expect(chip.previousElementSibling?.classList.contains('c-admin')).toBe(true);
+  expect(chip.getAttribute('tabindex')).toBe('0');
+  expect(chip.hasAttribute('title')).toBe(false);
+  expect(coTip()).toBeNull();
+  chip.focus(); flushSync();
+  expect(coTip()?.textContent).toBe('- Lars Holm\n- maja@uni.dk');
+  expect(coTip()?.getAttribute('aria-hidden')).toBe('true');
+  expect(target.querySelector('.table-scroll .u-tip')).toBeNull();
+});
+
+it('the chip holds every name in a hidden list for a screen reader', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  expect(coChip('Statistics 101')!.querySelector('.vh')?.textContent).toBe(': Lars Holm, maja@uni.dk');
+});
+
+it('a course with co-admins and no main admin shows "No admin" and the chip', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  const chip = coChip('Chemometrics')!;
+  expect(chip.firstChild?.textContent).toBe('+ 1 co-admin');
+  expect(chip.previousElementSibling?.classList.contains('c-none')).toBe(true);
+  expect(chip.previousElementSibling?.textContent).toBe('No admin');
+});
+
+it('a course without co-admins shows no chip', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  expect(coChip('Algebra')).toBeNull();
+  expect(target.querySelectorAll('.chip-co')).toHaveLength(2);
+});
+
+it('the panel has no control that edits co-admins: the chip is not a button or a link', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  const chip = coChip('Statistics 101')!;
+  expect(chip.tagName).toBe('SPAN');
+  expect(chip.hasAttribute('role')).toBe(false);
+  expect(row('Statistics 101').querySelectorAll('button')).toHaveLength(2);
+});
+
+it('scrolling the table closes a hovered co-admins list', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  coChip('Statistics 101')!.dispatchEvent(new MouseEvent('mouseenter')); flushSync();
+  expect(coTip()).not.toBeNull();
+  target.querySelector('.table-scroll')!.dispatchEvent(new Event('scroll')); flushSync();
+  expect(coTip()).toBeNull();
+});
+
+it('a reload that changes an open co-admins list updates it', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  let release!: () => void;
+  const next = withCo(); next[0] = { ...next[0], co_admins: [MAJA] };
+  routes['GET /courses'] = () => new Promise((r) => { release = () => r([200, next]); });
+  routes['PATCH /courses/3'] = () => [200, { ...courses()[2], name: 'Algebra 2' }];
+  act(row('Algebra'), 'edit').click(); await settle();
+  type(panelInput('Course name'), 'Algebra 2');
+  footButton('Save').click(); await settle();
+  const chip = coChip('Statistics 101')!;
+  chip.focus(); flushSync();
+  expect(coTip()?.textContent).toBe('- Lars Holm\n- maja@uni.dk');
+  release(); await settle();
+  expect(coChip('Statistics 101')).toBe(chip);
+  expect(chip.firstChild?.textContent).toBe('+ 1 co-admin');
+  expect(coTip()?.textContent).toBe('- maja@uni.dk');
 });

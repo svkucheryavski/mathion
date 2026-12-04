@@ -12,7 +12,7 @@ afterEach(() => { if (cmp) unmount(cmp); cmp = null; target?.remove(); document.
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
-const COURSE: PanelCourse = { id: 4, name: 'Chemometrics', slug: 'chem', admin: null, version_count: 2, run_count: 0, student_count: 0 };
+const COURSE: PanelCourse = { id: 4, name: 'Chemometrics', slug: 'chem', admin: null, co_admins: [], version_count: 2, run_count: 0, student_count: 0 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function render(progress: number, over: Record<string, any> = {}) {

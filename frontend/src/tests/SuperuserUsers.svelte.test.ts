@@ -14,7 +14,7 @@ const HOUR = 3_600_000;
 function u(over: Partial<PanelUser>): PanelUser {
   return {
     id: 1, email: 'x@uni.dk', full_name: null, is_superuser: false, is_disabled: false,
-    created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], teacher_runs: [], student_runs: [],
+    created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], co_admin_of: [], teacher_runs: [], student_runs: [],
     has_data: true, ...over,
   };
 }
@@ -879,4 +879,27 @@ it('a reload that changes a shown chip\'s list updates its tip', async () => {
   pill('Admins').click(); await settle();
   expect(row('aho@uni.dk').querySelector('.chip')).toBe(admin);
   expect(document.querySelector('.u-tip')?.textContent).toBe('- Statistics 102');
+});
+
+// --- Co-admins (co-admins Task 11) ---
+const LARS = u({ id: 5, email: 'lars@uni.dk', full_name: 'Lars Holm', admin_of: [{ id: 1, name: 'Algebra', slug: 'alg' }],
+  co_admin_of: [{ id: 2, name: 'Stats', slug: 'stat' }, { id: 3, name: 'Geometry', slug: 'geo' }] });
+
+it('a co-admin gets a "Co-admin (N)" chip after Admin, in the admin look, with its courses on focus', async () => {
+  routes['GET /users'] = () => [200, page([LARS])];
+  await render();
+  const chips = [...row('lars@uni.dk').querySelectorAll<HTMLElement>('.chip')];
+  expect(chips.map((c) => c.querySelector('.chip-text')?.textContent)).toEqual(['Admin (1)', 'Co-admin (2)']);
+  expect(chips[1].classList.contains('ad')).toBe(true);
+  expect(chips[1].querySelector('.vh')?.textContent).toBe(': Stats, Geometry');
+  chips[1].focus(); flushSync();
+  expect(document.querySelector('.u-tip')?.textContent).toBe('- Stats\n- Geometry');
+});
+
+it('Disable names the courses a person is a co-admin of', async () => {
+  routes['GET /users'] = () => [200, page([u({ id: 5, email: 'lars@uni.dk', full_name: 'Lars Holm', co_admin_of: [{ id: 2, name: 'Stats', slug: 'stat' }] })])];
+  await render();
+  act(row('lars@uni.dk'), 'disable')!.click(); await settle();
+  const strip = row('lars@uni.dk').nextElementSibling as HTMLElement;
+  expect(strip.textContent).toContain("Disable Lars Holm? Lars Holm is a co-admin of Stats. They'll be signed out");
 });

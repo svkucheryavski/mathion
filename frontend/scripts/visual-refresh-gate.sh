@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3231
+EXPECTED_CHECKS=3242
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -6320,9 +6320,13 @@ fi
 # table with plain-text cells, the disabled-admin chip in RunTeachersTab's
 # "invited" look, one Edit and the trash at the row's end (D24 rev 6).
 own c-table SuperuserCourses.svelte
+own chip-co SuperuserCourses.svelte
 uniq1 c-table
 if [[ -n $REPLY ]]; then
   N=SuperuserCourses; H=$REPLY
+  # Co-admins Task 11: after the admin, the co-admins chip in the Users page's role-chip look.
+  d '\.c-admins' '' 'display:inline-flex' 'flex-wrap:wrap' 'align-items:baseline' 'gap:2px 6px'
+  d '\.chip-co' '' 'border-radius:var\(--radius-pill\)' 'background:var\(--surface-2\)' 'color:var\(--text-2\)' 'font-size:11\.5px' 'white-space:nowrap'
   d '\.table-scroll' '' 'overflow-x:auto' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'position:relative'
   d '\.c-table' '' 'border-collapse:separate' 'border-spacing:0'
   chk "\.c-table\.${H} th:where\(\.${H}\)" 'padding:8px 12px' 'background:var\(--surface-2\)' 'color:var\(--text-3\)' 'font-size:12px' 'font-weight:600'
@@ -6737,6 +6741,14 @@ src1 "VersionEditPage greys Archive, Revert, Disable and Enable for a co-admin, 
   'data-action="version-revert" disabled={busy || mainOff} title={mainTip}' \
   'data-action="version-disable" disabled={busy || mainOff} title={mainTip}' \
   'data-action="version-enable" disabled={busy || mainOff} title={mainTip}'
+
+echo
+echo "--- Co-admins — the superuser Courses page shows co-admins ---"
+SU_COURSES=src/pages/superuser/SuperuserCourses.svelte
+src1 "SuperuserCourses shows the co-admins chip as a tab stop with the shared hover list and a hidden list" $SU_COURSES \
+  '<span class="chip-co" tabindex="0" data-tip={co.tip} {@attach tips.anchor}' \
+  '>{coAdminsLabel(c.co_admins.length)}<span class="vh">: {co.items.join('"'"', '"'"')}</span></span>' \
+  '<div class="table-scroll" onscroll={tips.restore}>' '<HoverListBox list={tips} />'
 
 # The summary line is the parent process's (see the re-exec at the top).
 exit $fail

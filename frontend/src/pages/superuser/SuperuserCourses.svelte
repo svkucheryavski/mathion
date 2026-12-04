@@ -7,11 +7,13 @@
   import { tick } from 'svelte';
   import { ApiError } from '../../lib/api';
   import {
-    adminIsMe, adminNoteParts, assignAdmin, createCourse, deleteCourse, formatCount, listCourses, panelError, removeAdmin, updateCourse,
+    adminIsMe, adminNoteParts, assignAdmin, coAdminsLabel, createCourse, deleteCourse, formatCount, listCourses, panelError, peopleTip,
+    removeAdmin, updateCourse,
     type AdminAssignResult, type PanelCourse, type PanelOnAuth,
   } from '../../lib/superuser';
   import PanelHead from '../../components/superuser/PanelHead.svelte';
   import NoteStrip from '../../components/superuser/NoteStrip.svelte';
+  import HoverListBox from '../../components/superuser/HoverListBox.svelte';
   import CommandText from '../../components/superuser/CommandText.svelte';
   import NewCourseDialog from '../../components/superuser/NewCourseDialog.svelte';
   import EditCourseDialog from '../../components/superuser/EditCourseDialog.svelte';
@@ -23,6 +25,7 @@
   import EmptyState from '../../components/ui/EmptyState.svelte';
   import { session } from '../../stores/session.svelte';
   import type { SetupStore } from '../../lib/setupStore.svelte';
+  import { HoverList } from '../../lib/hoverList.svelte';
 
   let { token, onAuth, setup }: { token: string; onAuth: PanelOnAuth; setup: SetupStore } = $props();
 
@@ -44,6 +47,8 @@
   }
   let dialog = $state<Dialog | null>(null);
   let heading = $state<HTMLElement>();
+  // The co-admins chips' lists, shown one at a time in <HoverListBox>.
+  const tips = new HoverList();
 
   // `quiet` reloads behind what is on screen (after a save, or a 409 that says
   // the list is stale) and keeps the table if it fails. Only the newest
@@ -58,6 +63,7 @@
       if (mine !== latest) return;
       courses = list;
       loadError = '';
+      tips.follow();
     } catch (err) {
       if (mine !== latest) return;
       const msg = panelError(err, onAuth);
@@ -160,7 +166,7 @@
 {:else if courses.length === 0}
   <EmptyState title="No courses yet. Create one with New course." />
 {:else}
-  <div class="table-scroll">
+  <div class="table-scroll" onscroll={tips.restore}>
     <table class="c-table">
       <thead>
         <tr>
@@ -178,15 +184,24 @@
             <td class="c-name">{c.name}</td>
             <td class="c-slug">{c.slug}</td>
             <td>
-              {#if c.admin}
-                <span class="c-admin">
-                  <span class="c-admin-name">{c.admin.full_name ?? c.admin.email}</span>
-                  {#if c.admin.full_name}<span class="c-admin-email">{c.admin.email}</span>{/if}
-                  {#if c.admin.is_disabled}<span class="chip-disabled">disabled</span>{/if}
-                </span>
-              {:else}
-                <span class="c-none">No admin</span>
-              {/if}
+              <span class="c-admins">
+                {#if c.admin}
+                  <span class="c-admin">
+                    <span class="c-admin-name">{c.admin.full_name ?? c.admin.email}</span>
+                    {#if c.admin.full_name}<span class="c-admin-email">{c.admin.email}</span>{/if}
+                    {#if c.admin.is_disabled}<span class="chip-disabled">disabled</span>{/if}
+                  </span>
+                {:else}
+                  <span class="c-none">No admin</span>
+                {/if}
+                {#if c.co_admins.length}
+                  {@const co = peopleTip(c.co_admins)}
+                  <!-- The list is the tooltip and, hidden, the screen reader's; a tab stop only to open it. -->
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                  <span class="chip-co" tabindex="0" data-tip={co.tip} {@attach tips.anchor}
+                    >{coAdminsLabel(c.co_admins.length)}<span class="vh">: {co.items.join(', ')}</span></span>
+                {/if}
+              </span>
             </td>
             <td class="num r">{formatCount(c.version_count)}</td>
             <td class="num r">{formatCount(c.run_count)}</td>
@@ -207,6 +222,8 @@
     </table>
   </div>
 {/if}
+
+<HoverListBox list={tips} />
 
 {#if dialog?.kind === 'new'}
   <NewCourseDialog {token} {onAuth} onSave={saveNew} onClose={() => (dialog = null)} />
@@ -241,6 +258,18 @@
   .c-table td.c-slug, .c-admin-email { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
   .c-admin { display: inline-flex; align-items: baseline; gap: 6px; }
   .c-none { color: var(--muted); }
+  /* The admin, then the co-admins chip; in a narrow cell the chip wraps under it. */
+  .c-admins { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+  /* The Users page's role chip. */
+  .chip-co {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
   /* RunTeachersTab's "invited" chip. */
   .chip-disabled {
     display: inline-block;

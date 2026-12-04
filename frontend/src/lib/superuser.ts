@@ -28,6 +28,8 @@ export type PanelCourse = {
   name: string;
   slug: string;
   admin: PanelAdmin | null;
+  /** By name, then id. */
+  co_admins: PanelAdmin[];
   version_count: number;
   run_count: number;
   student_count: number;
@@ -163,6 +165,7 @@ export type PanelUser = {
   created_at: string;
   last_seen_at: string | null;
   admin_of: PanelCourseRef[];
+  co_admin_of: PanelCourseRef[];
   teacher_runs: PanelRunRef[];
   student_runs: PanelRunRef[];
   /** D20: any reference that blocks the delete. */
@@ -260,13 +263,24 @@ export function roleChips(u: PanelUser): RoleChip[] {
     return { kind: 'role', text: `${role} (${formatCount(runs.length)})`, items, tip: tip(items) };
   };
   if (u.is_superuser) chips.push({ kind: 'su', text: 'Superuser', items: [], tip: '' });
-  if (u.admin_of.length) {
-    const items = told(u.admin_of, (c) => c.name, (c) => c.slug);
-    chips.push({ kind: 'ad', text: `Admin (${formatCount(items.length)})`, items, tip: tip(items) });
-  }
+  const courseChip = (role: string, courses: PanelCourseRef[]): RoleChip => {
+    const items = told(courses, (c) => c.name, (c) => c.slug);
+    return { kind: 'ad', text: `${role} (${formatCount(items.length)})`, items, tip: tip(items) };
+  };
+  if (u.admin_of.length) chips.push(courseChip('Admin', u.admin_of));
+  if (u.co_admin_of.length) chips.push(courseChip('Co-admin', u.co_admin_of));
   if (u.teacher_runs.length) chips.push(runChip('Teacher', u.teacher_runs));
   if (u.student_runs.length) chips.push(runChip('Student', u.student_runs));
   return chips;
+}
+
+/** The Courses page's chip after the main admin. */
+export const coAdminsLabel = (n: number) => `+ ${formatCount(n)} ${n === 1 ? 'co-admin' : 'co-admins'}`;
+
+/** People as a chip's list: the name or else the address; a name that repeats gets its address. */
+export function peopleTip(people: PanelAdmin[]): { items: string[]; tip: string } {
+  const items = told(people, (p) => p.full_name ?? p.email, (p) => p.email);
+  return { items, tip: tip(items) };
 }
 
 /** An account as the panel names it: the name, or the email when there is none. */
@@ -278,9 +292,12 @@ export const personName = (u: PanelUser) => u.full_name ?? u.email;
 export function disableWarning(u: PanelUser): string {
   const who = personName(u);
   const parts: string[] = [];
-  const courses = u.admin_of.map((c) => c.name);
-  if (courses.length > 2) parts.push(`is the admin of ${formatCount(courses.length)} courses`);
-  else if (courses.length > 0) parts.push(`is the admin of ${courses.join(' and ')}`);
+  const courses = (what: string, list: PanelCourseRef[]) => {
+    if (list.length > 2) parts.push(`${what} ${formatCount(list.length)} courses`);
+    else if (list.length > 0) parts.push(`${what} ${list.map((c) => c.name).join(' and ')}`);
+  };
+  courses('is the admin of', u.admin_of);
+  courses('is a co-admin of', u.co_admin_of);
   if (u.teacher_runs.length) parts.push(`teaches ${runs(u.teacher_runs.length)}`);
   if (u.student_runs.length) parts.push(`is a student in ${runs(u.student_runs.length)}`);
   const joined = parts.reduce((text, part, i) => {

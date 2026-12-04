@@ -715,7 +715,7 @@ it("while step 3 creates its course, before any wizard write, the pills wait (se
   expect(pills().every((a) => a.getAttribute('aria-disabled') === 'true')).toBe(true);   // no wizard write yet
   const admin = { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_disabled: false };
   answer(jsonResponse(200, {
-    course: { id: 1, name: 'Statistics 101', slug: 'statistics-101', admin, version_count: 1, run_count: 0, student_count: 0 },
+    course: { id: 1, name: 'Statistics 101', slug: 'statistics-101', admin, co_admins: [], version_count: 1, run_count: 0, student_count: 0 },
     admin, admin_email: 'email_off', pin_minutes: 10, sign_in_url: 'https://m.example/courses/stat/edit',
   }));
   await settle();

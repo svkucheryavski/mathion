@@ -1926,7 +1926,7 @@ const ADMIN = { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_disabled:
 const SIGN_IN = 'https://m.example/courses/stat/edit';
 function created(over: Partial<AdminAssignResult> = {}): AdminAssignResult {
   return {
-    course: { id: 1, name: 'Statistics 101', slug: 'statistics-101', admin: ADMIN, version_count: 1, run_count: 0, student_count: 0 },
+    course: { id: 1, name: 'Statistics 101', slug: 'statistics-101', admin: ADMIN, co_admins: [], version_count: 1, run_count: 0, student_count: 0 },
     admin: ADMIN, admin_email: 'email_off', pin_minutes: 10, sign_in_url: SIGN_IN, ...over,
   };
 }

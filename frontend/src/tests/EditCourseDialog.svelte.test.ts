@@ -19,7 +19,7 @@ afterEach(() => {
 
 const STAT: PanelCourse = {
   id: 1, name: 'Statistics 101', slug: 'stat', version_count: 2, run_count: 2, student_count: 37,
-  admin: { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_disabled: false },
+  admin: { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_disabled: false }, co_admins: [],
 };
 const ONE: PanelCourse = { ...STAT, id: 3, name: 'Algebra', slug: 'alg', admin: null, run_count: 1, student_count: 1 };
 

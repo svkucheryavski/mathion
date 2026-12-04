@@ -4,8 +4,8 @@ import * as events from '../lib/events';
 import {
   panelError, listUsers, assignAdmin, updateUser, deleteCourse, lookupAccount, adminNote, adminNoteParts,
   countLine, roleChips, disableWarning, getSettings, saveEmail, saveLimits, saveSignIn, testEmail,
-  getBranding, saveSiteName, saveImage, checkTheme, saveTheme,
-  type AdminAssignResult, type PanelUser, type PanelUserList, type PanelUserRole,
+  getBranding, saveSiteName, saveImage, checkTheme, saveTheme, coAdminsLabel, peopleTip,
+  type AdminAssignResult, type PanelAdmin, type PanelUser, type PanelUserList, type PanelUserRole,
 } from '../lib/superuser';
 import { uploadLimit, resetUploadLimit } from '../lib/uploadLimit.svelte';
 
@@ -81,7 +81,7 @@ it('calls the panel routes with the token and never the app-wide 401 redirect', 
 
 function result(over: Partial<AdminAssignResult> = {}, admin: Partial<AdminAssignResult['admin']> = {}): AdminAssignResult {
   return {
-    course: { id: 1, name: 'Statistics 101', slug: 'stat', admin: null, version_count: 1, run_count: 0, student_count: 0 },
+    course: { id: 1, name: 'Statistics 101', slug: 'stat', admin: null, co_admins: [], version_count: 1, run_count: 0, student_count: 0 },
     admin: { id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_disabled: false, ...admin },
     admin_email: 'queued',
     pin_minutes: 10,
@@ -158,7 +158,7 @@ it("queued with Email's reason: the reason follows after one space; other outcom
 function user(over: Partial<PanelUser> = {}): PanelUser {
   return {
     id: 1, email: 'aho@uni.dk', full_name: 'Anna Holm', is_superuser: false, is_disabled: false,
-    created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], teacher_runs: [], student_runs: [],
+    created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], co_admin_of: [], teacher_runs: [], student_runs: [],
     has_data: false, ...over,
   };
 }
@@ -442,4 +442,62 @@ it('adminNoteParts: the note, with the mathion pin command only when email is of
     text: 'Statistics 101 is created; you are its admin. You\'ll find it on the Courses page of the main site.',
   });
   expect(adminNoteParts(result(), 'assign')).toEqual({ text: adminNote(result(), 'assign') });
+});
+
+// --- Co-admins in the panel (co-admins Task 11) ---
+
+it('coAdminsLabel: "+ 1 co-admin", then the plural', () => {
+  expect(coAdminsLabel(1)).toBe('+ 1 co-admin');
+  expect(coAdminsLabel(2)).toBe('+ 2 co-admins');
+  expect(coAdminsLabel(20)).toBe('+ 20 co-admins');
+});
+
+const person = (id: number, full_name: string | null, email: string): PanelAdmin => ({ id, email, full_name, is_disabled: false });
+it('peopleTip: one line per person, the name or else the address', () => {
+  expect(peopleTip([person(1, 'Anna Berg', 'a1@uni.dk'), person(2, null, 'lars@uni.dk')]))
+    .toEqual({ items: ['Anna Berg', 'lars@uni.dk'], tip: '- Anna Berg\n- lars@uni.dk' });
+});
+it('peopleTip tells two people with one name apart by their addresses', () => {
+  expect(peopleTip([person(1, 'Anna Berg', 'a1@uni.dk'), person(2, 'Anna Berg', 'a2@uni.dk'), person(3, 'Ole Dahl', 'ole@uni.dk')]).items)
+    .toEqual(['Anna Berg (a1@uni.dk)', 'Anna Berg (a2@uni.dk)', 'Ole Dahl']);
+});
+it('peopleTip: past ten people the tip says how many more, and the list keeps them all', () => {
+  const got = peopleTip(Array.from({ length: 12 }, (_, i) => person(i + 1, `P${i + 1}`, `p${i + 1}@uni.dk`)));
+  expect(got.items).toHaveLength(12);
+  expect(got.tip.split('\n')).toHaveLength(11);
+  expect(got.tip.split('\n')[10]).toBe('… and 2 more');
+});
+
+it('roleChips: a co-admin of one course gets "Co-admin (1)" in the admin look', () => {
+  expect(roleChips(user({ co_admin_of: [ref(1, 'Stats')] }))).toEqual([{ kind: 'ad', text: 'Co-admin (1)', items: ['Stats'], tip: '- Stats' }]);
+});
+it('roleChips gives Admin (1) and Co-admin (2) for a person with both', () => {
+  const u = user({ admin_of: [ref(1, 'A')], co_admin_of: [ref(2, 'B'), ref(3, 'C')] });
+  expect(roleChips(u).map((c) => c.text)).toEqual(['Admin (1)', 'Co-admin (2)']);
+  expect(roleChips(u)[1].items).toEqual(['B', 'C']);
+});
+it('roleChips: Co-admin sits between Admin and Teacher', () => {
+  const u = user({ is_superuser: true, admin_of: [ref(1, 'A')], co_admin_of: [ref(2, 'B')], teacher_runs: runs(2), student_runs: runs(1) });
+  expect(roleChips(u).map((c) => c.text)).toEqual(['Superuser', 'Admin (1)', 'Co-admin (1)', 'Teacher (2)', 'Student (1)']);
+});
+it('roleChips: identical co-admin lines get the course address, in the tip and the hidden list', () => {
+  const [chip] = roleChips(user({ co_admin_of: [ref(1, 'Algebra', 'algebra'), ref(2, 'Algebra', 'algebra-2'), ref(3, 'Geometry')] }));
+  expect(chip.items).toEqual(['Algebra (algebra)', 'Algebra (algebra-2)', 'Geometry']);
+  expect(chip.tip).toBe('- Algebra (algebra)\n- Algebra (algebra-2)\n- Geometry');
+});
+
+it.each<[string, Partial<PanelUser>, string]>([
+  ['co-admin of one', { co_admin_of: [ref(1, 'Stats')] }, 'Anna Holm is a co-admin of Stats.'],
+  ['co-admin of two', { co_admin_of: [ref(1, 'A'), ref(2, 'B')] }, 'Anna Holm is a co-admin of A and B.'],
+  ['co-admin of three', { co_admin_of: [ref(1, 'A'), ref(2, 'B'), ref(3, 'C')] }, 'Anna Holm is a co-admin of 3 courses.'],
+  ['admin of one and co-admin of one', { admin_of: [ref(1, 'Algebra')], co_admin_of: [ref(2, 'Geometry')] },
+    'Anna Holm is the admin of Algebra and is a co-admin of Geometry.'],
+  ['admin of two, co-admin of one and teacher', { admin_of: [ref(1, 'Algebra'), ref(2, 'Geometry')], co_admin_of: [ref(3, 'Stats')], teacher_runs: runs(2) },
+    'Anna Holm is the admin of Algebra and Geometry, is a co-admin of Stats and teaches 2 runs.'],
+  ['co-admin of two and teacher', { co_admin_of: [ref(1, 'A'), ref(2, 'B')], teacher_runs: runs(1) },
+    'Anna Holm is a co-admin of A and B, and teaches 1 run.'],
+  ['co-admin of one and student', { co_admin_of: [ref(1, 'Stats')], student_runs: runs(2) },
+    'Anna Holm is a co-admin of Stats and is a student in 2 runs.'],
+])('disableWarning: %s (co-admins, call 4)', (_label, over, middle) => {
+  expect(disableWarning(user(over))).toBe(`Disable Anna Holm? ${middle} ${SIGNED_OUT}`);
 });
