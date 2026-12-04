@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session as DBSession
 from mathion.api.superuser import require_superuser_panel, require_superuser_panel_write
 from mathion.database import get_db
 from mathion.models import (
-    Asset, Course, CourseAdmin, CourseVersion, Evaluation, Run, RunAsset, RunStudent, RunTeacher, Submission,
+    ROLE_MAIN, Asset, Course, CourseAdmin, CourseVersion, Evaluation, Run, RunAsset, RunStudent, RunTeacher,
+    Submission,
 )
 from mathion.models_auth import LoginPIN, Session, StudentEnrollment, User, UserItemState
 from mathion.schemas import (
@@ -63,16 +64,18 @@ def _rows(db: DBSession, users: list[User]) -> list[PanelUser]:
     """One PanelUser per account, with grouped queries (no per-row queries)."""
     ids = [u.id for u in users]
     admin_of: dict[int, list[PanelCourseRef]] = {i: [] for i in ids}
+    co_admin_of: dict[int, list[PanelCourseRef]] = {i: [] for i in ids}
     teacher_runs: dict[int, list[PanelRunRef]] = {i: [] for i in ids}
     student_runs: dict[int, list[PanelRunRef]] = {i: [] for i in ids}
     with_data: set[int] = set()
     if ids:
-        for uid, cid, name, slug in db.execute(
-            select(CourseAdmin.user_id, Course.id, Course.name, Course.slug)
+        for uid, role, cid, name, slug in db.execute(
+            select(CourseAdmin.user_id, CourseAdmin.role, Course.id, Course.name, Course.slug)
             .join(Course, Course.id == CourseAdmin.course_id)
             .where(CourseAdmin.user_id.in_(ids)).order_by(func.lower(Course.name), Course.id)
         ).all():
-            admin_of[uid].append(PanelCourseRef(id=cid, name=name, slug=slug))
+            listed = admin_of if role == ROLE_MAIN else co_admin_of
+            listed[uid].append(PanelCourseRef(id=cid, name=name, slug=slug))
         for link, into in ((RunTeacher, teacher_runs), (RunStudent, student_runs)):
             for uid, rid, title, course_name in db.execute(
                 select(link.user_id, Run.id, Run.title, Course.name)
@@ -88,7 +91,7 @@ def _rows(db: DBSession, users: list[User]) -> list[PanelUser]:
         PanelUser(
             id=u.id, email=u.email, full_name=u.full_name, is_superuser=u.is_superuser,
             is_disabled=u.is_disabled, created_at=u.created_at, last_seen_at=u.last_seen_at,
-            admin_of=admin_of[u.id], teacher_runs=teacher_runs[u.id],
+            admin_of=admin_of[u.id], co_admin_of=co_admin_of[u.id], teacher_runs=teacher_runs[u.id],
             student_runs=student_runs[u.id], has_data=u.id in with_data,
         )
         for u in users

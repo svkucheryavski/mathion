@@ -1125,7 +1125,8 @@ class PanelCourse(BaseModel):
     id: int
     name: str
     slug: str
-    admin: PanelAdmin | None
+    admin: PanelAdmin | None  # the main admin
+    co_admins: list[PanelAdmin]  # by name (full name or email), then id
     version_count: int
     run_count: int
     student_count: int  # distinct accounts on the rosters of the course's runs (D11)
@@ -1240,7 +1241,8 @@ class PanelUser(BaseModel):
     is_disabled: bool
     created_at: datetime
     last_seen_at: datetime | None
-    admin_of: list[PanelCourseRef]
+    admin_of: list[PanelCourseRef]  # courses this account is the main admin of
+    co_admin_of: list[PanelCourseRef]
     teacher_runs: list[PanelRunRef]
     student_runs: list[PanelRunRef]
     has_data: bool  # D20: any reference that blocks the delete

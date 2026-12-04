@@ -11,7 +11,7 @@ from mathion import branding
 from mathion.branding import NAME_DEFAULT
 from mathion.config import settings
 from mathion.course_links import course_sign_in_url
-from mathion.models import Course, CourseAdmin
+from mathion.models import ROLE_MAIN, Course, CourseAdmin
 from mathion.models_auth import SiteSetup, User
 from mathion.notifications.mailer import DEV_MODES
 from mathion.panel_people import email_set_up_in, panel_admin
@@ -68,21 +68,23 @@ def site_done(name: str, kept: bool) -> StepDone:
 
 @dataclass(frozen=True)
 class CourseFacts:
-    # D8: the lowest-id course with an admin, and that admin.
+    # D8: the lowest-id course with a main admin, and that admin.
     first: tuple[Course, User] | None
-    # D8: the lowest-id course without an admin; set only when `first` is None.
+    # D8: the lowest-id course without a main admin; set only when `first` is None.
     without_admin: str | None
 
 
 def course_facts(db: Session) -> CourseFacts:
     row = db.execute(
         select(Course, User).join(CourseAdmin, CourseAdmin.course_id == Course.id)
-        .join(User, User.id == CourseAdmin.user_id).order_by(Course.id).limit(1)
+        .join(User, User.id == CourseAdmin.user_id).where(CourseAdmin.role == ROLE_MAIN)
+        .order_by(Course.id).limit(1)
     ).first()
     if row is not None:
         return CourseFacts(first=(row[0], row[1]), without_admin=None)
     name = db.scalar(
-        select(Course.name).where(~exists().where(CourseAdmin.course_id == Course.id))
+        select(Course.name)
+        .where(~exists().where(CourseAdmin.course_id == Course.id, CourseAdmin.role == ROLE_MAIN))
         .order_by(Course.id).limit(1)
     )
     return CourseFacts(first=None, without_admin=name)

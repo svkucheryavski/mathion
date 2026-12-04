@@ -37,14 +37,18 @@ def _person(user: User) -> CourseAdminPerson:
                              is_disabled=user.is_disabled, has_signed_in=user.last_seen_at is not None)
 
 
+def co_admin_order(user: User) -> tuple[str, int]:
+    """Co-admins are listed by name (full name or email), then id."""
+    return (user.full_name or user.email).lower(), user.id
+
+
 def _admins(db: Session, course_id: int) -> CourseAdminsResponse:
     people = db.execute(
         select(CourseAdmin.role, User).join(User, User.id == CourseAdmin.user_id)
         .where(CourseAdmin.course_id == course_id)
     ).all()
     main = next((user for role, user in people if role == ROLE_MAIN), None)
-    co = sorted((user for role, user in people if role == ROLE_CO),
-                key=lambda u: ((u.full_name or u.email).lower(), u.id))
+    co = sorted((user for role, user in people if role == ROLE_CO), key=co_admin_order)
     return CourseAdminsResponse(main=_person(main) if main is not None else None,
                                 co_admins=[_person(u) for u in co], max_co_admins=MAX_CO_ADMINS)
 

@@ -13,12 +13,15 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.assets import _asset_dir
+from mathion.api.course_admins import co_admin_order
 from mathion.api.lookups import get_or_create_user
 from mathion.api.superuser import require_superuser_panel, require_superuser_panel_write
 from mathion.course_admin_email import queue as queue_admin_email
 from mathion.course_links import course_sign_in_url
 from mathion.database import get_db
-from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Run, RunStudent, Sequence
+from mathion.models import (
+    ROLE_CO, ROLE_MAIN, Block, Course, CourseAdmin, CourseVersion, Item, Run, RunStudent, Sequence,
+)
 from mathion.models_auth import User, UserItemState
 from mathion.notifications.templates import COURSE_ADMIN_ASSIGNED
 from mathion.panel_people import panel_admin
@@ -65,14 +68,21 @@ def _rows(db: Session, courses: list[Course]) -> list[PanelCourse]:
         .join(RunStudent, RunStudent.run_id == Run.id)
         .where(CourseVersion.course_id.in_(ids)).group_by(CourseVersion.course_id)
     ).all())
-    admins = {cid: user for cid, user in db.execute(
-        select(CourseAdmin.course_id, User).join(User, User.id == CourseAdmin.user_id)
+    admins: dict[int, User] = {}
+    co: dict[int, list[User]] = {cid: [] for cid in ids}
+    for cid, role, user in db.execute(
+        select(CourseAdmin.course_id, CourseAdmin.role, User).join(User, User.id == CourseAdmin.user_id)
         .where(CourseAdmin.course_id.in_(ids))
-    ).all()}
+    ).all():
+        if role == ROLE_MAIN:
+            admins[cid] = user
+        else:
+            co[cid].append(user)
     return [
         PanelCourse(
             id=c.id, name=c.name, slug=c.slug,
             admin=panel_admin(admins[c.id]) if c.id in admins else None,
+            co_admins=[panel_admin(u) for u in sorted(co[c.id], key=co_admin_order)],
             version_count=versions.get(c.id, 0),
             run_count=runs.get(c.id, 0),
             student_count=students.get(c.id, 0),
@@ -131,7 +141,7 @@ def create_course(data: PanelCourseCreate, _user: User = Depends(require_superus
     except IntegrityError:
         raise HTTPException(status_code=409, detail=_SLUG_TAKEN)
     target = get_or_create_user(db, data.admin_email)
-    db.add(CourseAdmin(course_id=course.id, user_id=target.id))
+    db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
     return _assigned(db, course, target, changed=True)
 
 
@@ -158,16 +168,25 @@ def update_course(course_id: int, data: PanelCourseUpdate,
 def assign_admin(course_id: int, data: PanelEmail,
                  _user: User = Depends(require_superuser_panel_write), db: Session = Depends(get_db)):
     # D6: the course row lock comes before get_or_create_user (lock before
-    # index), so two assigns serialise. The admin row is updated in place: a
+    # index), so two assigns serialise. The main row is updated in place: a
     # delete plus add in one flush would INSERT first and hit the unique key.
     course = _locked_course(db, course_id)
     target = get_or_create_user(db, data.email)
-    row = db.execute(select(CourseAdmin).where(CourseAdmin.course_id == course.id)).scalar_one_or_none()
-    changed = row is None or row.user_id != target.id
-    if row is None:
-        db.add(CourseAdmin(course_id=course.id, user_id=target.id))
+    rows = {row.user_id: row for row in db.scalars(select(CourseAdmin).where(CourseAdmin.course_id == course.id))}
+    main = next((row for row in rows.values() if row.role == ROLE_MAIN), None)
+    mine = rows.get(target.id)
+    changed = main is None or main.user_id != target.id
+    if mine is not None and mine.role == ROLE_CO:
+        # A co-admin becomes the main admin: the old main row is deleted and flushed first.
+        if main is not None:
+            db.delete(main)
+            db.flush()
+        mine.role = ROLE_MAIN
+        db.flush()
+    elif main is None:
+        db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
     elif changed:
-        row.user_id = target.id
+        main.user_id = target.id
     return _assigned(db, course, target, changed)
 
 
@@ -175,8 +194,10 @@ def assign_admin(course_id: int, data: PanelEmail,
 def remove_admin(course_id: int, _user: User = Depends(require_superuser_panel_write),
                  db: Session = Depends(get_db)):
     course = _locked_course(db, course_id)
-    row = db.execute(select(CourseAdmin).where(CourseAdmin.course_id == course.id)).scalar_one_or_none()
-    # Rev 11: already without an admin (removed in another tab) is done.
+    row = db.execute(
+        select(CourseAdmin).where(CourseAdmin.course_id == course.id, CourseAdmin.role == ROLE_MAIN)
+    ).scalar_one_or_none()
+    # Rev 11: already without a main admin (removed in another tab) is done. Co-admins stay.
     if row is not None:
         db.delete(row)
         db.commit()
@@ -184,8 +205,8 @@ def remove_admin(course_id: int, _user: User = Depends(require_superuser_panel_w
 
 @router.get("/api/superuser/{token}/courses/{course_id}/delete-impact", response_model=CourseDeleteImpact)
 def delete_impact(course_id: int, _user: User = Depends(require_superuser_panel), db: Session = Depends(get_db)):
-    # D12a: students' leftover progress, not counting the admin's or any
-    # superuser's own preview clicks. Informs the confirm; never blocks.
+    # D12a: students' leftover progress, not counting the preview clicks of
+    # the course's admins (main and co) or of any superuser. Informs the confirm; never blocks.
     if db.get(Course, course_id) is None:
         raise HTTPException(status_code=409, detail=_GONE)
     q = (
@@ -195,11 +216,11 @@ def delete_impact(course_id: int, _user: User = Depends(require_superuser_panel)
         .join(Block, Block.id == Sequence.block_id)
         .join(CourseVersion, CourseVersion.id == Block.version_id)
         .join(User, User.id == UserItemState.user_id)
-        .where(CourseVersion.course_id == course_id, User.is_superuser.is_(False))
+        .where(
+            CourseVersion.course_id == course_id, User.is_superuser.is_(False),
+            UserItemState.user_id.not_in(select(CourseAdmin.user_id).where(CourseAdmin.course_id == course_id)),
+        )
     )
-    admin_id = db.scalar(select(CourseAdmin.user_id).where(CourseAdmin.course_id == course_id))
-    if admin_id is not None:
-        q = q.where(UserItemState.user_id != admin_id)
     return CourseDeleteImpact(progress_students=db.scalar(q))
 
 
