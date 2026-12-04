@@ -9,7 +9,7 @@ import { settle } from './support/settle';
 
 type ModalProps = ComponentProps<typeof MiniProjectModal>;
 
-const course: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const course: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 // Stored orders 5 and 9: titles and options must show positions 1 and 2 (R21).
 const blocks: BlockResponse[] = [
   { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 5, info: '', info_html: '' },

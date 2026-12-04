@@ -42,7 +42,7 @@ beforeEach(() => {
   checkMock.mockReset();
   startMock.mockReset();
   clearToasts();
-  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true };
+  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true, is_main_admin: true };
   versionsPageState.versions = [mkVersion({ id: 7 })];
   versionsPageState.loading = false;
   versionsPageState.error = null;

@@ -5,7 +5,7 @@ import type { Course, RunTeacherResponse } from '../lib/types';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 const fetchSpy = vi.fn();
 
@@ -215,7 +215,7 @@ describe('RunTeachersTab', () => {
         runId: 10,
         teachers,
         onRefetch: vi.fn().mockResolvedValue(undefined),
-        course: { ...baseCourse, is_admin: false },
+        course: { ...baseCourse, is_admin: false, is_main_admin: false },
       },
     });
     await settle();
@@ -246,7 +246,7 @@ describe('RunTeachersTab', () => {
         runId: 10,
         teachers,
         onRefetch: vi.fn().mockResolvedValue(undefined),
-        course: { ...baseCourse, is_admin: true },
+        course: { ...baseCourse, is_admin: true, is_main_admin: true },
       },
     });
     await settle();

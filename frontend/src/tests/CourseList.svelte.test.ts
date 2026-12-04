@@ -25,10 +25,11 @@ afterEach(() => {
 
 function courseStub(id: number, over: Partial<CourseListItem> = {}): CourseListItem {
   const isAdmin = over.is_admin ?? false;
+  const isMain = over.is_main_admin ?? isAdmin;   // an admin is the main admin unless a test says co-admin
   return {
-    course: { id, slug: `c${id}`, name: `Course ${id}`, description: '', is_admin: isAdmin },
+    course: { id, slug: `c${id}`, name: `Course ${id}`, description: '', is_admin: isAdmin, is_main_admin: isMain },
     version_id: id, version_state: 'published',
-    covered_items: 0, total_items: 10, is_active: true, is_admin: isAdmin,
+    covered_items: 0, total_items: 10, is_active: true, is_admin: isAdmin, is_main_admin: isMain,
     ...over,
   };
 }

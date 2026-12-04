@@ -83,7 +83,7 @@ function pillTexts(): string[] {
 function signIn() {
   session.user = {
     id: 1, email: 'su@x.com', full_name: null, is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_run_teacher: false,
+    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
 }
 
@@ -165,7 +165,7 @@ it('suppresses AppHeader on /superuser paths but shows it on /courses', async ()
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'z@x.com', full_name: 'ZED_HEADER_NAME', is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_run_teacher: false,
+    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   session.loading = false;
 
@@ -191,7 +191,7 @@ it('the bar is the main site look: logo + wordmark, the five pills, the name, a 
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'su@x.com', full_name: 'Sue Perr', is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_run_teacher: false,
+    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   component = mount(SuperuserShell, { target, props: { token: 'tok' } });
   await settle();
@@ -210,7 +210,7 @@ it('the bar shows the email when the superuser has no full name', async () => {
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'su@x.com', full_name: null, is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_run_teacher: false,
+    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   component = mount(SuperuserShell, { target, props: { token: 'tok' } });
   await settle();

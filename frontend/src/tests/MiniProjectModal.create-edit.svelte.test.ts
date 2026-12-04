@@ -4,7 +4,7 @@ import MiniProjectModal from '../components/runs/MiniProjectModal.svelte';
 import type { Course, MiniProjectResponse, BlockResponse } from '../lib/types';
 import { settle } from './support/settle';
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;

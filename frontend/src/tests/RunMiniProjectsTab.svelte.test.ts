@@ -34,7 +34,7 @@ const blocks: BlockResponse[] = [
   { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 1, info: '', info_html: '' },
 ];
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 const mpBase: MiniProjectResponse = {
   id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -49,7 +49,7 @@ const byAction = (t: HTMLElement, a: string) => t.querySelector(`button[data-act
 // Centralised mount helper: builds defaults for all required props (including
 // `course`, threaded as required by RunMiniProjectsTab at T12) and merges
 // caller overrides. Course may be passed partial; it merges onto baseCourse so
-// tests can write `course: { is_admin: false }`.
+// tests can write `course: { is_admin: false, is_main_admin: false }`.
 const mountedTabs: ReturnType<typeof mount>[] = [];
 // A test that unmounts its own tab drops it from the list, so afterEach does
 // not unmount it twice (Svelte warns lifecycle_double_unmount; it never throws).
@@ -433,7 +433,7 @@ describe('RunMiniProjectsTab', () => {
       return jres([mp]);
     });
     const { target, cmp } = mountMpTab({
-      blocks: localBlocks, miniProjects: [mp], course: { is_admin: false },
+      blocks: localBlocks, miniProjects: [mp], course: { is_admin: false, is_main_admin: false },
       onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined),
     });
     await settle();
@@ -618,7 +618,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + locked MP: 🗑 opens the danger panel with Force delete disabled and its reason (R5)', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       miniProjects: [lockedMp],
     });
     await settle();
@@ -632,7 +632,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('admin + locked MP: Delete × button present; clicking opens force-confirm with "I understand"', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: true },
+      course: { is_admin: true, is_main_admin: true },
       miniProjects: [lockedMp],
     });
     await settle();
@@ -646,7 +646,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + unlocked MP: Delete × button IS rendered (teacher-allowed normal delete)', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       miniProjects: [unlockedMp],
     });
     await settle();
@@ -656,7 +656,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + !runIsPublished: "Run is not yet published" banner text rendered, but "Publish on Overview" link NOT in DOM', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       runIsPublished: false,
     });
     await settle();
@@ -666,7 +666,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('admin + !runIsPublished: BOTH banner text AND "Publish on Overview" link are present', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: true },
+      course: { is_admin: true, is_main_admin: true },
       runIsPublished: false,
     });
     await settle();
@@ -676,7 +676,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + published + !runGroupsEnabled: "Enable on Overview" link NOT rendered, banner text IS', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       runIsPublished: true,
       runGroupsEnabled: false,
     });
@@ -687,7 +687,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + !published + !runGroupsEnabled: "Enable on Overview" link IS rendered (teacher can act while unpublished)', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       runIsPublished: false,
       runGroupsEnabled: false,
     });
@@ -698,7 +698,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('admin + !runGroupsEnabled (published): "Enable on Overview" link IS rendered regardless of publish state', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: true },
+      course: { is_admin: true, is_main_admin: true },
       runIsPublished: true,
       runGroupsEnabled: false,
     });
@@ -708,7 +708,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + versionIsDisabled: no version line at all (R7)', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       versionIsDisabled: true,
     });
     await settle();
@@ -718,7 +718,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('admin + versionIsDisabled: "See Overview" link IS rendered', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: true },
+      course: { is_admin: true, is_main_admin: true },
       versionIsDisabled: true,
     });
     await settle();
@@ -727,7 +727,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] mentions "Ask a course admin"', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       runIsPublished: true,
       runGroupsEnabled: false,
     });
@@ -739,7 +739,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it('teacher + !runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] uses "Enable groups on Overview" wording', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       runIsPublished: false,
       runGroupsEnabled: false,
     });
@@ -791,7 +791,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
         propsRef.miniProjects = [lockedAfterRace];
       }),
       onNavigateToTab: vi.fn(),
-      course: { ...baseCourse, is_admin: false },
+      course: { ...baseCourse, is_admin: false, is_main_admin: false },
     });
 
     const target = document.createElement('div');
@@ -843,7 +843,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
       onRefetchAssets: vi.fn().mockResolvedValue(undefined),
       onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined),
       onNavigateToTab: vi.fn(),
-      course: { ...baseCourse, is_admin: false },
+      course: { ...baseCourse, is_admin: false, is_main_admin: false },
     });
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -872,7 +872,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
       created_at: '2026-05-01T00:00:00Z', updated_at: '2026-05-01T00:00:00Z',
     };
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       miniProjects: [draftMp],
     });
     await settle();
@@ -957,7 +957,7 @@ describe('RunMiniProjectsTab — 6a restyle', () => {
 
   it('every row shows its 🗑, named by the block', async () => {
     const { target } = mountMpTab({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       miniProjects: [mkMp({ id: 1, block_id: 1, first_submitted_at: '2026-05-22T00:00:00Z' }), mkMp({ id: 2, block_id: 2 })],
     });
     await settle();

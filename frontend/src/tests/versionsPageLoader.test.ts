@@ -9,7 +9,7 @@ const course = (slug: string, id: number): Course => ({
   slug,
   name: `Course ${slug}`,
   description: '',
-  is_admin: true,
+  is_admin: true, is_main_admin: true,
 });
 
 const version = (id: number, courseId: number): Version => ({

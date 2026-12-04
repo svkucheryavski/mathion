@@ -34,7 +34,7 @@ function mkSeq(over: Partial<AdminTreeSequence> = {}): AdminTreeSequence {
 }
 function mkTree(seq: AdminTreeSequence, version = mkVersion()): AdminTree {
   const block: AdminTreeBlock = { id: 3, version_id: 1, title: 'Block', slug: 'block', order: 1, info: '', info_html: '', sequences: [seq] };
-  return { course: { id: 1, name: 'C', slug: 'c' }, version, blocks: [block] };
+  return { course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version, blocks: [block] };
 }
 
 // The tree the admin-tree GET serves; the path the route had when it was fetched.

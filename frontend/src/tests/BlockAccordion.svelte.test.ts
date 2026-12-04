@@ -68,8 +68,8 @@ beforeEach(async () => {
   fetchSpy.mockReset();
   treeFetchPaths = [];
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
-  currentEditorVersion.value = { course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [mkBlock()] };
-  served = { course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] };
+  currentEditorVersion.value = { course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [mkBlock()] };
+  served = { course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] };
   serve();
   target = document.createElement('div');
   document.body.appendChild(target);

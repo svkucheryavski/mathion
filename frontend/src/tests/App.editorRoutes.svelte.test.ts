@@ -52,7 +52,7 @@ const onRejection = (e: PromiseRejectionEvent) => { errors.push(e.reason); };
 beforeEach(async () => {
   __resetGuardsForTests();
   tree = {
-    course: { id: 1, name: 'C', slug: 'c' },
+    course: { id: 1, name: 'C', slug: 'c', is_main_admin: true },
     version: {
       id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
       max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
@@ -77,7 +77,7 @@ beforeEach(async () => {
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   session.user = {
     id: 1, email: 'a@example.org', full_name: 'Admin', is_superuser: false, is_disabled: false,
-    photo_url: null, has_course_admin: true, has_run_teacher: false,
+    photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   session.loading = false;
   await navigate(SEQ, { force: true });

@@ -53,7 +53,7 @@ beforeEach(() => {
   navigateMock.mockReset();
   postMock.mockReset();
   pushToastMock.mockReset();
-  versionsPageState.course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+  versionsPageState.course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
   versionsPageState.versions = [];
   versionsPageState.loading = false;
   versionsPageState.error = null;
@@ -340,7 +340,7 @@ describe('VersionsPage — focus after an action (F1, F12)', () => {
     props.courseSlug = slug;
     flushSync();
     // The loader is stubbed: land the new course as it would.
-    versionsPageState.course = { id: 2, slug, name, description: '', is_admin: true };
+    versionsPageState.course = { id: 2, slug, name, description: '', is_admin: true, is_main_admin: true };
     versionsPageState.versions = versions;
     flushSync();
   }
@@ -487,13 +487,13 @@ describe('VersionsPage — focus after an action, review r1', () => {
     expect(target.querySelector('form.dup')).not.toBeNull();
     props.courseSlug = 'd';
     flushSync();
-    versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true };
+    versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true, is_main_admin: true };
     versionsPageState.versions = [];
     flushSync();
     await settle();
     props.courseSlug = 'c';
     flushSync();
-    versionsPageState.course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+    versionsPageState.course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
     versionsPageState.versions = [mkVersion({ id: 7, label: 'Fall' })];
     flushSync();
     await settle();
@@ -511,7 +511,7 @@ describe('VersionsPage — focus after an action, review r1', () => {
     flushSync();
     await settle();
     // Still loading: the new frame is not up.
-    versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true };
+    versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true, is_main_admin: true };
     versionsPageState.versions = [];
     flushSync();
     await settle();

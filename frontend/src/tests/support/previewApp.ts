@@ -17,7 +17,7 @@ import type { PreviewContent } from '../../lib/types';
 
 export const ADMIN = {
   id: 1, email: 'a@x', full_name: 'A', is_superuser: false, is_disabled: false, photo_url: null,
-  has_course_admin: true, has_run_teacher: false,
+  has_course_admin: true, has_main_admin: true, has_run_teacher: false,
 };
 
 // The fixture plus a second sequence (a page and a quiz with no questions) and an empty one.

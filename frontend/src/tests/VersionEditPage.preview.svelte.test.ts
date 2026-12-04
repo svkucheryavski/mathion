@@ -28,7 +28,7 @@ beforeEach(async () => {
   __resetGuardsForTests();
   await navigate('/courses/c/edit/v/7', { force: true });
   tree = {
-    course: { id: 1, name: 'Algebra', slug: 'c' },
+    course: { id: 1, name: 'Algebra', slug: 'c', is_main_admin: true },
     version: mkVersion(),
     blocks: [{ id: 10, version_id: 7, title: 'B', slug: 'b', order: 1, info: '', info_html: '',
       sequences: [{ id: 20, block_id: 10, title: 'S', slug: 's', order: 1, items: [] }] }],

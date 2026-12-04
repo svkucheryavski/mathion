@@ -4,7 +4,7 @@ import type { AdminTree } from '../lib/types';
 
 function makeTree(): AdminTree {
   return {
-    course: { id: 1, name: 'CS 101', slug: 'cs101' },
+    course: { id: 1, name: 'CS 101', slug: 'cs101', is_main_admin: true },
     version: {
       id: 10,
       course_id: 1,

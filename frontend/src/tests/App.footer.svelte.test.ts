@@ -20,7 +20,7 @@ let target: HTMLDivElement;
 let component: ReturnType<typeof mount> | null = null;
 const STUDENT = {
   id: 1, email: 'u@x', full_name: 'U', is_superuser: false, is_disabled: false, photo_url: null,
-  has_course_admin: false, has_run_teacher: false,
+  has_course_admin: false, has_main_admin: false, has_run_teacher: false,
 };
 
 function go(path: string) {

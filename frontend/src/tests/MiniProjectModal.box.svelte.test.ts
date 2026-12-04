@@ -8,7 +8,7 @@ import { settle } from './support/settle';
 
 type ModalProps = ComponentProps<typeof MiniProjectModal>;
 
-const course: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const course: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 const blocks: BlockResponse[] = [
   { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 5, info: '', info_html: '' },
   { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 9, info: '', info_html: '' },

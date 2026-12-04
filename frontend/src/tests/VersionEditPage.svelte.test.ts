@@ -61,7 +61,7 @@ function serve(extra: (url: string, init?: RequestInit) => Promise<Response> | u
 beforeEach(async () => {
   __resetGuardsForTests();
   await navigate('/courses/c/edit/v/1', { force: true });
-  tree = { course: { id: 1, name: 'Applied Linear Algebra', slug: 'c' }, version: mkVersion(), blocks: [mkBlock(10)] };
+  tree = { course: { id: 1, name: 'Applied Linear Algebra', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [mkBlock(10)] };
   fetchSpy.mockReset();
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   serve();

@@ -10,18 +10,20 @@ export type User = {
   is_disabled: boolean;
   photo_url: string | null;
   has_course_admin: boolean;   // backend always populates via _user_response_with_flags
+  has_main_admin: boolean;     // main admin of at least one course, or a superuser
   has_run_teacher: boolean;
 };
 
 // ---- Course list ----
 export type CourseListItem = {
-  course: { id: number; slug: string; name: string; description: string; is_admin: boolean };
+  course: { id: number; slug: string; name: string; description: string; is_admin: boolean; is_main_admin: boolean };
   version_id: number | null;
   version_state: 'created' | 'published' | 'archived' | null;
   covered_items: number;
   total_items: number;
   is_active: boolean;
-  is_admin: boolean;
+  is_admin: boolean;        // may author: main admin, co-admin or superuser
+  is_main_admin: boolean;   // main admin or superuser
 };
 
 // ---- Course tree (`/api/versions/:id/content`) ----
@@ -219,7 +221,8 @@ export type Course = {
   slug: string;
   name: string;
   description: string;
-  is_admin: boolean;
+  is_admin: boolean;        // may author: main admin, co-admin or superuser
+  is_main_admin: boolean;   // main admin or superuser
 };
 
 // VersionResponse — list/detail payload from /api/courses/{cid}/versions and
@@ -278,7 +281,7 @@ export type AdminTreeBlock = {
 };
 
 export type AdminTree = {
-  course: { id: number; name: string; slug: string };
+  course: { id: number; name: string; slug: string; is_main_admin: boolean };
   version: AdminTreeVersion;
   blocks: AdminTreeBlock[];
 };

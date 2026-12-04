@@ -21,7 +21,7 @@ let target: HTMLDivElement; let cmp: ReturnType<typeof mount> | null = null; let
 beforeEach(() => {
   fetchSpy.mockReset();
   fetchSpy.mockImplementation((u: string, i?: RequestInit) => (String(u).endsWith('/admin-tree')
-    ? jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] })
+    ? jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] })
     : i?.method === 'PATCH' ? jres(mkVersion()) : jres({})));
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
 });
@@ -265,7 +265,7 @@ describe('VersionSettingsModal — backlog round (VR-B)', () => {
     let release!: () => void;
     fetchSpy.mockImplementation((_u: string, i?: RequestInit) => (i?.method === 'PATCH'
       ? new Promise<void>((r) => { release = r; }).then(() => jres(mkVersion()))
-      : jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] })));
+      : jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] })));
     render();
     type(input('Label'), 'L2');
     expect(registry.isAnyDirty()).toBe(true);
@@ -277,7 +277,7 @@ describe('VersionSettingsModal — backlog round (VR-B)', () => {
     it(`a Save ${status} reloads the tree and shows the message`, async () => {
       fetchSpy.mockImplementation((_u: string, i?: RequestInit) => (i?.method === 'PATCH'
         ? jres({ detail: 'Only a created version can change its info' }, status)
-        : jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion({ state: 'published' }), blocks: [] })));
+        : jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion({ state: 'published' }), blocks: [] })));
       render();
       type(input('Label'), 'L2');
       footBtn('Save')!.click(); await settle();
@@ -383,7 +383,7 @@ describe('VersionSettingsModal — backlog round (VR-B)', () => {
       let reject!: () => void;
       fetchSpy.mockImplementation((_u: string, i?: RequestInit) => (i?.method === 'PATCH'
         ? new Promise<void>((r) => { reject = r; }).then(fail)
-        : jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] })));
+        : jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] })));
       render();
       type(input('Label'), 'L2');
       footBtn('Save')!.click(); await settle();

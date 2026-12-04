@@ -1710,9 +1710,10 @@ const SIG = {
   "CourseCard.svelte":
     ["#snippet:bar", "span:bar[class=\"bar\" aria-hidden]", "span:bar-fill[class=\"bar-fill\"]",
      "#snippet:adminFooter", "div:footer[class=\"footer\"]",
-     "a:foot-link[class=\"foot-link\" href onclick aria-label]",
      "a:foot-link[class=\"foot-link\" href onclick aria-label]", "#if:",
-     "span:badge-draft[class=\"badge-draft\"]", "#else:",
+     "a:foot-link[class=\"foot-link\" href onclick aria-label]", "#if:",
+     "span:badge-draft[class=\"badge-draft\"]", "#else:", "#if:",
+     "span:badge-admin[class=\"badge-admin\"]", "#else:",
      "span:badge-admin[class=\"badge-admin\"]", "#if:", "div:card[class=\"card\"]",
      "div:body[class=\"body\"]", "h3:title[class=\"title\"]",
      "a:title-link[class=\"title-link\" href onclick]", "span:hint[class=\"hint\"]",
@@ -1835,9 +1836,9 @@ const TEXT = {
   "TextQuestion.svelte": ["p:correct-line:Correct answer:", "strong::{expr}"],
   "CourseCard.svelte":
     ["a:foot-link:Edit", "a:foot-link:Runs", "span:badge-draft:DRAFT", "span:badge-admin:ADMIN",
-     "a:title-link:{expr}", "span:hint:No active enrolment", "a:title-link:{expr}",
-     "span:count:{expr}", "a:cta:{expr}", "h3:title:{expr}", "span:count:{expr}",
-     "span:cta:{expr}", "div:footer.footer-status:{expr}"],
+     "span:badge-admin:CO-ADMIN", "a:title-link:{expr}", "span:hint:No active enrolment",
+     "a:title-link:{expr}", "span:count:{expr}", "a:cta:{expr}", "h3:title:{expr}",
+     "span:count:{expr}", "span:cta:{expr}", "div:footer.footer-status:{expr}"],
 };
 for (const f of process.argv.slice(1)) {
   const hits = [];

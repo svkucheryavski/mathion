@@ -31,7 +31,7 @@ function ok(body: unknown) {
   } as unknown as Response);
 }
 
-const adminCourse = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true };
+const adminCourse = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true };
 const draftRun = { id: 10, course_id: 1, version_id: 99, title: 'Spring 2026', start_date: '2026-06-01', end_date: '2026-06-30', is_published: false, groups_enabled: false };
 const pubRun = { id: 11, course_id: 1, version_id: 98, title: 'Fall 2026', start_date: '2026-09-01', end_date: '2026-12-15', is_published: true, groups_enabled: true };
 const v99 = { id: 99, course_id: 1, label: 'Autumn', created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false };
@@ -65,7 +65,7 @@ const trash = (t: HTMLElement) => Array.from(t.querySelectorAll('button[data-act
 describe('RunListPage', () => {
   it('renders empty state with Create-the-first-run CTA when no runs', async () => {
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true });
+      if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.includes('/runs')) return ok([]);
       if (url.includes('/versions')) return ok([]);
       return Promise.reject(new Error('unexpected ' + url));
@@ -349,10 +349,10 @@ describe('RunListPage', () => {
     at('/teaching/algebra');
     session.user = {
       id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
-      has_course_admin: false, has_run_teacher: true,
+      has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false });
+      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false, is_main_admin: false });
       if (url.endsWith('/api/teaching/runs')) return ok([
         { run: { ...pubRun, created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 1, course_name: 'Algebra', course_slug: 'algebra', student_count: 7 },
       ]);
@@ -375,10 +375,10 @@ describe('RunListPage', () => {
   it('teacher (not admin): a read-only list of their runs of this course; no + and no 🗑 (R5)', async () => {
     session.user = {
       id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
-      has_course_admin: false, has_run_teacher: true,
+      has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false });
+      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false, is_main_admin: false });
       if (url.endsWith('/api/teaching/runs')) return ok([
         { run: { ...pubRun, created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 1, course_name: 'Algebra', course_slug: 'algebra', student_count: 7 },
         { run: { ...draftRun, id: 77, course_id: 2, title: 'Other course', created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 2, course_name: 'Geo', course_slug: 'geo', student_count: 1 },
@@ -400,7 +400,7 @@ describe('RunListPage', () => {
 
   it('disables New-run button with tooltip when no published version exists', async () => {
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true });
+      if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.endsWith('/runs')) return ok([]);
       if (url.includes('/versions')) return ok([
         { id: 99, course_id: 1, created_at: '2026-01-01', published_at: null, is_disabled: false },

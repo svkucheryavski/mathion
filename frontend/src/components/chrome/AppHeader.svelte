@@ -31,7 +31,7 @@
            aria-current={isAuthoringActive ? 'page' : undefined}
            onclick={(e) => routeClick(e, '/courses')}>Authoring</a>
       {/if}
-      {#if session.user?.has_run_teacher || session.user?.has_course_admin}
+      {#if session.user?.has_run_teacher || session.user?.has_main_admin}
         <a href="/teaching"
            aria-current={isTeachingActive ? 'page' : undefined}
            onclick={(e) => routeClick(e, '/teaching')}>Teaching</a>

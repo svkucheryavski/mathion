@@ -51,7 +51,7 @@ describe('App: an old run address while signed out', () => {
     // Login succeeds: the session gains a user and Login navigates to `next`.
     session.user = {
       id: 1, email: 'u@x', full_name: 'U', is_superuser: false, is_disabled: false, photo_url: null,
-      has_course_admin: false, has_run_teacher: true,
+      has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     await navigate('/courses/s/runs/8?tab=groups#x', { replace: true });
     await settle();

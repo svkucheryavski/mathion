@@ -33,13 +33,18 @@
     <a class="foot-link" href={editHref}
        onclick={(e) => routeClick(e, editHref)}
        aria-label={`Edit ${course.course.name}`}>Edit</a>
-    <a class="foot-link" href={runsHref}
-       onclick={(e) => routeClick(e, runsHref)}
-       aria-label={`Runs for ${course.course.name}`}>Runs</a>
+    <!-- Only the main admin manages runs. -->
+    {#if course.is_main_admin}
+      <a class="foot-link" href={runsHref}
+         onclick={(e) => routeClick(e, runsHref)}
+         aria-label={`Runs for ${course.course.name}`}>Runs</a>
+    {/if}
     {#if isDraft}
       <span class="badge-draft">DRAFT</span>
-    {:else}
+    {:else if course.is_main_admin}
       <span class="badge-admin">ADMIN</span>
+    {:else}
+      <span class="badge-admin">CO-ADMIN</span>
     {/if}
   </div>
 {/snippet}

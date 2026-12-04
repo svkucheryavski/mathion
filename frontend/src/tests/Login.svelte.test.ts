@@ -6,7 +6,7 @@ import { settle } from './support/settle';
 
 const FAKE_USER = {
   id: 1, email: 'a@b.com', full_name: 'A', is_superuser: false,
-  is_disabled: false, photo_url: null, has_course_admin: false, has_run_teacher: false,
+  is_disabled: false, photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
 };
 
 function jsonResponse(status: number, body: unknown) {

@@ -617,7 +617,7 @@ describe('QuizItem lastAttempt memo (enumerated (A)3, T4)', () => {
 describe('QuizItem across a remount (C13, D83)', () => {
   const student = {
     id: 7, email: 's@x.test', full_name: null, is_superuser: false, is_disabled: false,
-    photo_url: null, has_course_admin: false, has_run_teacher: false,
+    photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
   };
   function remount(item: QuizItemType): void {
     if (component) { unmount(component); component = null; }
@@ -800,7 +800,7 @@ describe('QuizItem across a remount (C13, D83)', () => {
 describe('QuizItem submit in flight (VR backlog)', () => {
   const student = {
     id: 7, email: 's@x.test', full_name: null, is_superuser: false, is_disabled: false,
-    photo_url: null, has_course_admin: false, has_run_teacher: false,
+    photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
   };
   function remount(item: QuizItemType): void {
     if (component) { unmount(component); component = null; }

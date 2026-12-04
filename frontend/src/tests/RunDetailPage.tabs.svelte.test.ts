@@ -16,7 +16,7 @@ function jres(body: unknown, status = 200) {
   } as unknown as Response);
 }
 
-const course = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true };
+const course = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true };
 const runFx = (id = 10) => ({
   id, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
   is_published: true, groups_enabled: true,
@@ -78,7 +78,7 @@ beforeEach(() => {
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   session.user = {
     id: 1, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
-    has_course_admin: true, has_run_teacher: true,
+    has_course_admin: true, has_main_admin: true, has_run_teacher: true,
   };
   mockRun();
 });
@@ -174,7 +174,7 @@ describe('RunDetailPage — the tab in the address', () => {
     const base = fetchSpy.getMockImplementation()!;
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') {
-        courseNow = { ...course, is_admin: false };
+        courseNow = { ...course, is_admin: false, is_main_admin: false };
         return jres({ detail: 'Only course admins can force-delete.' }, 403);
       }
       if (url.includes('/courses/by-slug/')) return jres(courseNow);

@@ -56,7 +56,7 @@ function serve(extra: (url: string, init?: RequestInit) => Promise<Response> | u
     const u = String(url);
     const custom = extra(u, init);
     if (custom) return custom;
-    if (u.endsWith('/admin-tree')) return jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] });
+    if (u.endsWith('/admin-tree')) return jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] });
     if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH') {
       // Echo what was sent, with the title trimmed (models server normalisation).
       const sent = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -432,7 +432,7 @@ describe('ItemEditorModal — footer, Save, Discard (T3a, page body)', () => {
   it('during the refresh after a save, the busy Save has no "nothing to save" title', async () => {
     let releaseTree!: () => void;
     serve((u) => (u.endsWith('/admin-tree')
-      ? new Promise<Response>((r) => { releaseTree = () => r(resp({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] })); })
+      ? new Promise<Response>((r) => { releaseTree = () => r(resp({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] })); })
       : undefined));
     await render();
     type(titleInput(), 'Eigen');
@@ -1315,7 +1315,7 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
   // The reload that confirms the lost right turns the body read-only: Upload/Replace go.
   // A real reload takes a round trip: it lands a macrotask later, after focus has settled.
   const flipOnReload = (u: string) => (u.endsWith('/admin-tree')
-    ? new Promise((t) => setTimeout(t, 5)).then(() => jres({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion({ state: 'archived' }), blocks: [] })).then((r) => {
+    ? new Promise((t) => setTimeout(t, 5)).then(() => jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion({ state: 'archived' }), blocks: [] })).then((r) => {
       const ro = mkVersion({ state: 'archived' });
       props.modal.version = ro;
       props.modal.perms = versionPermissions(ro);

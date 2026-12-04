@@ -19,7 +19,7 @@ import type { User } from '../lib/types';
 function user(id: number): User {
   return {
     id, email: `u${id}@x.test`, full_name: null, is_superuser: false, is_disabled: false,
-    photo_url: null, has_course_admin: false, has_run_teacher: false,
+    photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
   };
 }
 

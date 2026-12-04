@@ -114,7 +114,7 @@ export class QuizServer {
   #route(path: string, method: string, body: any): Response {   // eslint-disable-line @typescript-eslint/no-explicit-any
     let m: RegExpExecArray | null;
     if (path.endsWith('/admin-tree')) {
-      return resp({ course: { id: 1, name: 'C', slug: 'c' }, version: mkVersion(), blocks: [] });
+      return resp({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] });
     }
     if (path.endsWith('/render')) return resp({ html: '<p>rendered</p>' });
     if (/\/assets/.test(path)) return resp([]);

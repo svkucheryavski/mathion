@@ -5,7 +5,7 @@ import type { Course } from '../lib/types';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 const fetchSpy = vi.fn();
 
@@ -342,7 +342,7 @@ describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)',
     const { target, cmp } = mountTab({
       groupsEnabled: false,
       runIsPublished: false,
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       onGotoOverview: vi.fn(),
     });
     await settle();
@@ -358,7 +358,7 @@ describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)',
     const { target, cmp } = mountTab({
       groupsEnabled: false,
       runIsPublished: true,
-      course: { is_admin: true },
+      course: { is_admin: true, is_main_admin: true },
       onGotoOverview: vi.fn(),
     });
     await settle();
@@ -373,7 +373,7 @@ describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)',
     const { target, cmp } = mountTab({
       groupsEnabled: false,
       runIsPublished: true,
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
     });
     await settle();
     expect(target.textContent).toContain('Ask a course admin to unpublish the run and enable groups.');
@@ -398,7 +398,7 @@ describe('RunGroupsTab — groupsEnabled=true CRUD is teacher-allowed', () => {
     const { target, cmp } = mountTab({
       groupsEnabled: true,
       runIsPublished: true,
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 0, is_disabled: false }],
     });
     await settle();

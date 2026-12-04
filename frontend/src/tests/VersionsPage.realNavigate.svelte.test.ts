@@ -42,7 +42,7 @@ let component: ReturnType<typeof mount> | null = null;
 beforeEach(async () => {
   postMock.mockReset();
   await navigate('/courses/c', { force: true });
-  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true };
+  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true, is_main_admin: true };
   versionsPageState.versions = [mkVersion({ id: 7 })];
   versionsPageState.loading = false;
   versionsPageState.error = null;
@@ -354,7 +354,7 @@ describe('VersionsPage — the import modal guards navigation (OLX import)', () 
     window.dispatchEvent(idle);
     expect(idle.defaultPrevented).toBe(false);
     unmount(component); component = null;
-    versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true };
+    versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true, is_main_admin: true };
     versionsPageState.versions = [mkVersion({ id: 7 })];
     versionsPageState.loading = false;
     await importing();

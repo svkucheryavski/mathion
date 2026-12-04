@@ -458,22 +458,29 @@ describe('defaultLandingPath', () => {
   };
 
   it('returns /courses for admin', () => {
-    expect(defaultLandingPath({ ...base, has_course_admin: true, has_run_teacher: false }))
+    expect(defaultLandingPath({ ...base, has_course_admin: true, has_main_admin: true, has_run_teacher: false }))
       .toBe('/courses');
   });
   it('returns /teaching for teacher-only', () => {
-    expect(defaultLandingPath({ ...base, has_course_admin: false, has_run_teacher: true }))
+    expect(defaultLandingPath({ ...base, has_course_admin: false, has_main_admin: false, has_run_teacher: true }))
       .toBe('/teaching');
   });
   it('returns /courses for student/empty', () => {
-    expect(defaultLandingPath({ ...base, has_course_admin: false, has_run_teacher: false }))
+    expect(defaultLandingPath({ ...base, has_course_admin: false, has_main_admin: false, has_run_teacher: false }))
       .toBe('/courses');
   });
   it('returns /courses for superuser-also-teacher (admin precedence)', () => {
     expect(defaultLandingPath({
       ...base, is_superuser: true,
-      has_course_admin: true, has_run_teacher: true,
+      has_course_admin: true, has_main_admin: true, has_run_teacher: true,
     })).toBe('/courses');
+  });
+  it('returns /courses for a co-admin, teaching or not', () => {
+    for (const teaches of [false, true]) {
+      expect(defaultLandingPath({
+        ...base, has_course_admin: true, has_main_admin: false, has_run_teacher: teaches,
+      })).toBe('/courses');
+    }
   });
   it('returns /courses for null user', () => {
     expect(defaultLandingPath(null)).toBe('/courses');

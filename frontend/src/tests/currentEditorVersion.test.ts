@@ -4,7 +4,7 @@ import { ApiError } from '../lib/api';
 import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../stores/currentEditorVersion.svelte';
 
 const tree = (id: number) => ({
-  course: { id: 1, name: 'C', slug: 'c' },
+  course: { id: 1, name: 'C', slug: 'c', is_main_admin: true },
   version: {
     id,
     course_id: 1,

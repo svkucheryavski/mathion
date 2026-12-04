@@ -8,7 +8,7 @@ import { settle } from './support/settle';
 
 const user = {
   id: 1, email: 'u@x', full_name: 'U', is_superuser: false, is_disabled: false, photo_url: null,
-  has_course_admin: true, has_run_teacher: false,
+  has_course_admin: true, has_main_admin: true, has_run_teacher: false,
 };
 
 let target: HTMLDivElement;

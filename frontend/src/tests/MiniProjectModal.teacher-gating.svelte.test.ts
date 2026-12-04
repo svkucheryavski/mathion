@@ -14,7 +14,7 @@ import { settle } from './support/settle';
 
 type ModalProps = ComponentProps<typeof MiniProjectModal>;
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -105,7 +105,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         runIsPublished: false,
-        course: { ...baseCourse, is_admin: false },
+        course: { ...baseCourse, is_admin: false, is_main_admin: false },
       }) as ModalProps,
     });
     await settle();
@@ -134,7 +134,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         versionIsDisabled: true,
-        course: { ...baseCourse, is_admin: false },
+        course: { ...baseCourse, is_admin: false, is_main_admin: false },
       }) as ModalProps,
     });
     await settle();
@@ -161,7 +161,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         runEndDate: null,
-        course: { ...baseCourse, is_admin: false },
+        course: { ...baseCourse, is_admin: false, is_main_admin: false },
       }) as ModalProps,
     });
     await settle();
@@ -186,7 +186,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
         runIsPublished: false,
         versionIsDisabled: true,
         runEndDate: null,
-        course: { ...baseCourse, is_admin: true },
+        course: { ...baseCourse, is_admin: true, is_main_admin: true },
       }) as ModalProps,
     });
     await settle();

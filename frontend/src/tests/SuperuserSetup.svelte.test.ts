@@ -1998,7 +1998,7 @@ it('the note survives its own step-saved answer (step 4, or over) and a re-read'
 });
 
 it('when the admin is you the note says so, with no command', async () => {
-  session.user = { id: 1, email: 'AHO@uni.dk', full_name: 'Anna Holm', is_superuser: true, is_disabled: false, photo_url: null, has_course_admin: false, has_run_teacher: false };
+  session.user = { id: 1, email: 'AHO@uni.dk', full_name: 'Anna Holm', is_superuser: true, is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false };
   await render(state({ step: 3 }));
   await create(() => [200, state({ step: 4 }, [false, false, true, false])]);
   expect(strip()!.textContent!.trim()).toBe("Statistics 101 is created; you are its admin. You'll find it on the Courses page of the main site.");
@@ -2445,7 +2445,7 @@ it("Continue on a 409's done view sends step saved and moves on", async () => {
 });
 
 it('the done view when the admin is you, and when the admin is disabled', async () => {
-  session.user = { id: 1, email: 'aho@uni.dk', full_name: 'Anna Holm', is_superuser: true, is_disabled: false, photo_url: null, has_course_admin: false, has_run_teacher: false };
+  session.user = { id: 1, email: 'aho@uni.dk', full_name: 'Anna Holm', is_superuser: true, is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false };
   await render(withCourse({ email_set_up: false }));
   expect(card()!.querySelector('.sc-done')!.textContent).toBe('A course exists: Statistics 101. You are its admin.');
   expect(card()!.querySelector('code')).toBeNull();

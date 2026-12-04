@@ -64,7 +64,7 @@ function setup(opts: {
 } = {}) {
   fetchSpy.mockImplementation((url: string) => {
     if (url.includes('/courses/by-slug/')) return jres({
-      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       ...(opts.course ?? {}),
     });
     if (url.match(/\/api\/runs\/10$/)) return jres({
@@ -124,7 +124,7 @@ describe('Publish bar', () => {
   it('refetches run on 409 unpublish race so the UI flips back to Publish', async () => {
     let runGetCount = 0;
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true });
+      if (url.includes('/courses/by-slug/')) return jres({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.match(/\/api\/runs\/10$/)) {
         runGetCount++;
         return jres({
@@ -164,7 +164,7 @@ describe('Publish bar', () => {
 
   it('disables Publish when version is disabled', async () => {
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true });
+      if (url.includes('/courses/by-slug/')) return jres({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.match(/\/api\/runs\/10$/)) return jres({ id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30', is_published: false, groups_enabled: false });
       if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
       if (url.includes('/mini-projects')) return jres([]);
@@ -190,7 +190,7 @@ describe('Publish bar', () => {
 describe('publish-bar split for course.is_admin', () => {
   it('teacher (is_admin=false) sees the chip and the meta line but NOT publish/unpublish buttons', async () => {
     const { target, cmp } = setup({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
     await settle();
@@ -217,7 +217,7 @@ describe('publish-bar split for course.is_admin', () => {
 describe('disabled-version banner copy', () => {
   it('teacher sees teacher-aware copy', async () => {
     const { target, cmp } = setup({
-      course: { is_admin: false },
+      course: { is_admin: false, is_main_admin: false },
       version: { is_disabled: true },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
@@ -286,7 +286,7 @@ describe('readiness sizes check — API-parity (oversized-only gate)', () => {
 describe('breadcrumb: Teaching / Course / Run for everyone (spec §The breadcrumb)', () => {
   for (const isAdmin of [false, true]) {
     it(`${isAdmin ? 'admin' : 'teacher'}: Teaching / Algebra / Spring, no /courses link`, async () => {
-      const { target, cmp } = setup({ course: { is_admin: isAdmin } });
+      const { target, cmp } = setup({ course: { is_admin: isAdmin, is_main_admin: isAdmin } });
       await settle();
       const nav = target.querySelector('nav[aria-label="Breadcrumb"]') as HTMLElement;
       expect(Array.from(nav.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['/teaching', '/teaching/algebra']);
@@ -304,7 +304,7 @@ describe('breadcrumb: Teaching / Course / Run for everyone (spec §The breadcrum
 function setupWithPublishStub(publishBody: unknown, publishStatus: number, runId = 10) {
   fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
     if (url.includes('/courses/by-slug/')) return jres({
-      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
     });
     if (url.match(new RegExp(`/api/runs/${runId}$`))) return jres({
       id: runId, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
@@ -418,7 +418,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
     // First fetch impl: 409 with conflict for a@example.com.
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/courses/by-slug/')) return jres({
-        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       });
       if (url.match(/\/api\/runs\/10$/)) return jres({
         id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
@@ -467,7 +467,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
     // Second fetch impl: 409 with a DIFFERENT conflict (z@example.com).
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/courses/by-slug/')) return jres({
-        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       });
       if (url.match(/\/api\/runs\/10$/)) return jres({
         id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
@@ -509,7 +509,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
     // Single fetch impl widened to handle BOTH runId 10 and runId 11.
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/courses/by-slug/')) return jres({
-        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       });
       const runMatch = url.match(/\/api\/runs\/(\d+)$/);
       if (runMatch) {
@@ -561,7 +561,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
     const heldSave = new Promise<Response>((r) => { releaseSave = r; });
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/courses/by-slug/')) return jres({
-        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       });
       const runMatch = url.match(/\/api\/runs\/(\d+)$/);
       if (runMatch && init?.method === 'PATCH') return heldSave;
@@ -615,7 +615,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
   it("a field save on the same run still updates the page header (final review)", async () => {
     fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/courses/by-slug/')) return jres({
-        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true,
+        id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true,
       });
       if (url.match(/\/api\/runs\/10$/)) return jres({
         id: 10, course_id: 1, version_id: 99, start_date: '2026-06-01', end_date: '2026-06-30',
@@ -705,7 +705,7 @@ function mountWith(extra: Route, opts: {
     const hit = extra(url, init);
     if (hit) return hit;
     if (url.includes('/courses/by-slug/')) return jres({
-      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, ...(opts.course ?? {}),
+      id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true, ...(opts.course ?? {}),
     });
     const m = url.match(/\/api\/runs\/(\d+)$/);
     if (m && init?.method === 'GET') return jres({ ...runBase, ...(opts.run ?? {}), id: Number(m[1]) });
@@ -916,7 +916,7 @@ describe('Publish readiness rows from the page (R34)', () => {
     expect(q(admin.target, 'publish')!.disabled).toBe(true);
     expect(q(admin.target, 'publish')!.title).toBe('The course version is disabled');
     unmount(admin.cmp);
-    const teacher = mountWith(() => null, { version: { is_disabled: true }, course: { is_admin: false } });
+    const teacher = mountWith(() => null, { version: { is_disabled: true }, course: { is_admin: false, is_main_admin: false } });
     await settle();
     expect(rows(teacher.target)[1]).toEqual(['version', 'violated', 'Ask a course admin to re-enable it']);
     unmount(teacher.cmp);

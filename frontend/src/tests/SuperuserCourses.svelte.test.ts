@@ -356,7 +356,7 @@ function stateWithEmail(done: boolean): PanelSetup {
 function signIn(email: string) {
   session.user = {
     id: 1, email, full_name: 'Sam Admin', is_superuser: true, is_disabled: false,
-    photo_url: null, has_course_admin: false, has_run_teacher: false,
+    photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
 }
 async function createVia(outcome: AdminAssignResult['admin_email'], admin = ANNA) {

@@ -36,10 +36,12 @@ afterEach(() => {
 });
 
 function card(over: Partial<CourseListItem>): CourseListItem {
+  const isAdmin = over.is_admin ?? false;
+  const isMain = over.is_main_admin ?? isAdmin;
   return {
-    course: { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: false },
+    course: { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: isAdmin, is_main_admin: isMain },
     version_id: 3, version_state: 'published', covered_items: 1, total_items: 4,
-    is_active: true, is_admin: false, ...over,
+    is_active: true, is_admin: isAdmin, is_main_admin: isMain, ...over,
   };
 }
 
@@ -91,7 +93,7 @@ describe('click-helper sites (C6)', () => {
   it('AppHeader: the brand, Authoring and Teaching', async () => {
     const user: User = {
       id: 1, email: 'a@x.test', full_name: 'A', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: true, has_run_teacher: true,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: true,
     };
     session.user = user;
     component = mount(AppHeader, { target });

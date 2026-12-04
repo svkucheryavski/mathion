@@ -28,7 +28,7 @@ function jres(body: unknown, status = 200) {
   } as unknown as Response);
 }
 
-const courseFixture = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true };
+const courseFixture = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true };
 const runFixture = (overrides: Partial<Record<string, unknown>> = {}) => ({
   id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
   is_published: false, groups_enabled: false, ...overrides,
@@ -61,7 +61,7 @@ function mockCascade(opts: {
   noPinned?: boolean;
 }) {
   return (url: string) => {
-    if (url.includes('/api/courses/by-slug/')) return jres({ id: 1, slug: 'c', name: 'C', description: '', is_admin: true });
+    if (url.includes('/api/courses/by-slug/')) return jres({ id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true });
     if (url.match(/\/api\/runs\/10$/))
       return jres({
         id: 10, course_id: 1,
@@ -411,10 +411,10 @@ describe('RunDetailPage — isThisRunTeacher derivation', () => {
   it('TD1: derives canWrite=true on RunSubmissionTab when session.user.id is in teachers list', async () => {
     session.user = {
       id: 5, email: 'teach@x', full_name: 'T', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: false, has_run_teacher: true,
+      photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false });
+      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false, is_main_admin: false });
       if (url.match(/\/api\/runs\/10$/)) return jres(runFixture());
       if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
       // /dashboard/mini-projects MUST come before /mini-projects so the dashboard
@@ -446,10 +446,10 @@ describe('RunDetailPage — isThisRunTeacher derivation', () => {
   it('TD1-neg: canWrite=false when teachers list does not contain session.user.id (and is_admin=false)', async () => {
     session.user = {
       id: 5, email: 'student@x', full_name: 'S', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: false, has_run_teacher: false,
+      photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false });
+      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false, is_main_admin: false });
       if (url.match(/\/api\/runs\/10$/)) return jres(runFixture());
       if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
       // /dashboard/mini-projects MUST come before /mini-projects so the dashboard

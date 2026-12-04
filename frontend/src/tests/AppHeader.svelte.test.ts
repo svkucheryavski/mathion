@@ -29,6 +29,7 @@ const userBase = {
 
 function setSession(extra: Partial<typeof userBase> & {
   has_course_admin: boolean;
+  has_main_admin: boolean;
   has_run_teacher: boolean;
 }) {
   session.user = { ...userBase, ...extra };
@@ -75,30 +76,68 @@ afterEach(() => {
 
 describe('AppHeader', () => {
   it('renders both nav links when both flags are true', () => {
-    setSession({ has_course_admin: true, has_run_teacher: true });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: true });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Authoring')).not.toBeNull();
     expect(linkByText(target, 'Teaching')).not.toBeNull();
   });
 
-  it('an admin who teaches nothing gets Authoring and Teaching (D3)', () => {
-    setSession({ has_course_admin: true, has_run_teacher: false });
+  it('a main admin who teaches nothing gets Authoring and Teaching (D3)', () => {
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Authoring')).not.toBeNull();
     expect(linkByText(target, 'Teaching')).not.toBeNull();
+  });
+
+  it('hides Teaching from a co-admin who teaches nothing', () => {
+    setSession({ has_course_admin: true, has_main_admin: false, has_run_teacher: false });
+    component = mount(AppHeader, { target });
+    flushSync();
+    expect(linkByText(target, 'Authoring')).not.toBeNull();
+    expect(linkByText(target, 'Teaching')).toBeNull();
+    expect(target.querySelector('a[href="/teaching"]')).toBeNull();
+  });
+
+  it('shows Teaching to a co-admin who teaches a run', () => {
+    setSession({ has_course_admin: true, has_main_admin: false, has_run_teacher: true });
+    component = mount(AppHeader, { target });
+    flushSync();
+    expect(linkByText(target, 'Authoring')).not.toBeNull();
+    expect(linkByText(target, 'Teaching')).not.toBeNull();
+  });
+
+  it('a co-admin gets Teaching once they become a main admin', () => {
+    setSession({ has_course_admin: true, has_main_admin: false, has_run_teacher: false });
+    component = mount(AppHeader, { target });
+    flushSync();
+    expect(linkByText(target, 'Teaching')).toBeNull();
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
+    flushSync();
+    expect(linkByText(target, 'Teaching')).not.toBeNull();
+  });
+
+  it("a co-admin's brand link goes to /courses, teaching or not", () => {
+    for (const teaches of [false, true]) {
+      setSession({ has_course_admin: true, has_main_admin: false, has_run_teacher: teaches });
+      component = mount(AppHeader, { target });
+      flushSync();
+      expect(linkByText(target, 'Mathion')?.getAttribute('href')).toBe('/courses');
+      unmount(component);
+      component = null;
+    }
   });
 
   it('a superuser gets the Teaching pill', () => {
-    setSession({ is_superuser: true, has_course_admin: true, has_run_teacher: false });
+    setSession({ is_superuser: true, has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Teaching')).not.toBeNull();
   });
 
   it('renders only Teaching when only has_run_teacher', () => {
-    setSession({ has_course_admin: false, has_run_teacher: true });
+    setSession({ has_course_admin: false, has_main_admin: false, has_run_teacher: true });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Teaching')).not.toBeNull();
@@ -106,7 +145,7 @@ describe('AppHeader', () => {
   });
 
   it('renders no nav links when both flags are false', () => {
-    setSession({ has_course_admin: false, has_run_teacher: false });
+    setSession({ has_course_admin: false, has_main_admin: false, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Authoring')).toBeNull();
@@ -114,7 +153,7 @@ describe('AppHeader', () => {
   });
 
   it('marks Authoring active on deep /courses routes', () => {
-    setSession({ has_course_admin: true, has_run_teacher: true });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: true });
     currentRoute.path = '/courses/foo/edit';
     component = mount(AppHeader, { target });
     flushSync();
@@ -123,7 +162,7 @@ describe('AppHeader', () => {
   });
 
   it('marks Teaching active on deep /teaching routes (startsWith, not ===)', () => {
-    setSession({ has_course_admin: true, has_run_teacher: true });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: true });
     currentRoute.path = '/teaching/runs/42';
     component = mount(AppHeader, { target });
     flushSync();
@@ -132,7 +171,7 @@ describe('AppHeader', () => {
   });
 
   it('a run page is under Teaching, not Authoring', () => {
-    setSession({ has_course_admin: true, has_run_teacher: false });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     currentRoute.path = '/teaching/s/runs/8';
     component = mount(AppHeader, { target });
     flushSync();
@@ -141,7 +180,7 @@ describe('AppHeader', () => {
   });
 
   it('updates aria-current reactively when currentRoute.path changes', () => {
-    setSession({ has_course_admin: true, has_run_teacher: true });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: true });
     currentRoute.path = '/courses';
     component = mount(AppHeader, { target });
     flushSync();
@@ -153,28 +192,28 @@ describe('AppHeader', () => {
   });
 
   it('shows full_name when present', () => {
-    setSession({ has_course_admin: true, has_run_teacher: false });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(nodeByText(target, 'Sergey')).not.toBeNull();
   });
 
   it('falls back to email when full_name is null', () => {
-    setSession({ full_name: null, has_course_admin: true, has_run_teacher: false });
+    setSession({ full_name: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(nodeByText(target, 'u@x')).not.toBeNull();
   });
 
   it('brand href is /courses for admin, /teaching for teacher-only, /courses for student/empty', () => {
-    setSession({ has_course_admin: true, has_run_teacher: false });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     expect(linkByText(target, 'Mathion')?.getAttribute('href')).toBe('/courses');
     unmount(component);
     component = null;
 
-    setSession({ has_course_admin: false, has_run_teacher: true });
+    setSession({ has_course_admin: false, has_main_admin: false, has_run_teacher: true });
     const target2 = document.createElement('div');
     document.body.appendChild(target2);
     const c2 = mount(AppHeader, { target: target2 });
@@ -183,7 +222,7 @@ describe('AppHeader', () => {
     unmount(c2);
     document.body.removeChild(target2);
 
-    setSession({ has_course_admin: false, has_run_teacher: false });
+    setSession({ has_course_admin: false, has_main_admin: false, has_run_teacher: false });
     const target3 = document.createElement('div');
     document.body.appendChild(target3);
     const c3 = mount(AppHeader, { target: target3 });
@@ -197,7 +236,7 @@ describe('AppHeader', () => {
     // Lock the ordering: navigate must NOT be called until logout() resolves.
     // Without `await`, a `logout(); navigate('/login')` regression would
     // call navigate synchronously and this test would catch it.
-    setSession({ has_course_admin: true, has_run_teacher: false });
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     let resolveLogout: () => void = () => {};
     const logoutPromise = new Promise<void>((res) => { resolveLogout = res; });
     vi.mocked(logout).mockImplementationOnce(() => logoutPromise);

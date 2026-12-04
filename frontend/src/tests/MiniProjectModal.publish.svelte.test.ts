@@ -4,7 +4,7 @@ import MiniProjectModal from '../components/runs/MiniProjectModal.svelte';
 import type { Course, MiniProjectResponse, BlockResponse } from '../lib/types';
 import { settle } from './support/settle';
 
-const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true };
+const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
 // ComponentProps extracts the modal's prop shape from the compiled component
 // type. Earlier draft used `Parameters<typeof MiniProjectModal>[0]` which

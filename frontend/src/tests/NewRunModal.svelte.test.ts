@@ -16,7 +16,7 @@ beforeEach(() => {
   Object.assign(currentRoute, { path: '/courses/algebra/runs', search: '', hash: '' });
 });
 
-const course: Course = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true } as Course;
+const course: Course = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true } as Course;
 const versions: Version[] = [
   { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, label: '' } as Version,
 ];

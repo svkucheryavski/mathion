@@ -40,7 +40,7 @@ let component: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
   navigateMock.mockReset();
-  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true };
+  versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true, is_main_admin: true };
   versionsPageState.versions = [];
   versionsPageState.loading = false;
   versionsPageState.error = null;
@@ -362,7 +362,7 @@ describe('VersionsPage — states (9d)', () => {
   });
 
   it('a stale course from another slug is not shown while the new slug loads', async () => {
-    versionsPageState.course = { id: 2, slug: 'other', name: 'Other Course', description: '', is_admin: true };
+    versionsPageState.course = { id: 2, slug: 'other', name: 'Other Course', description: '', is_admin: true, is_main_admin: true };
     versionsPageState.loading = true;
     await render();
     expect(target.querySelector('h1')).toBeNull();
@@ -662,7 +662,7 @@ describe('VersionsPage — Import from Open edX (OLX import)', () => {
       expect(loads.mock.calls.length).toBe(before + 1);
       expect(document.activeElement).toBe(importBtn());
       unmount(component!); component = null;
-      versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: false };
+      versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: false, is_main_admin: false };
       await render();
       expect(importBtn()).toBeUndefined();
     } finally {
@@ -687,7 +687,7 @@ describe('VersionsPage — Import from Open edX (OLX import)', () => {
       await settle();
       expect(document.querySelector('section.modal-panel')).toBeNull();
       // The loader is stubbed: land the new course as it would.
-      versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true };
+      versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true, is_main_admin: true };
       versionsPageState.versions = [mkVersion({ id: 9, course_id: 2 })];
       flushSync();
       await settle();
@@ -726,7 +726,7 @@ describe('VersionsPage — Import a Mathion archive', () => {
       expect(loads.mock.calls.length).toBe(before + 1);
       expect(document.activeElement).toBe(archiveBtn());
       unmount(component!); component = null;
-      versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: false };
+      versionsPageState.course = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: false, is_main_admin: false };
       await render();
       expect(archiveBtn()).toBeUndefined();
     } finally {

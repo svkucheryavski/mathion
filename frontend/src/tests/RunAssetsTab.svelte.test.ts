@@ -39,7 +39,7 @@ const baseCourse: Course = {
   slug: 'c',
   name: 'C',
   description: '',
-  is_admin: true,
+  is_admin: true, is_main_admin: true,
 };
 
 function baseProps(overrides: Partial<{
@@ -1470,7 +1470,7 @@ describe('RunAssetsTab — delete (referenced, force-confirm)', () => {
   });
 
   it('!course.is_admin → Force delete stays disabled with tooltip even after checkbox', async () => {
-    const nonAdminCourse: Course = { ...baseCourse, is_admin: false };
+    const nonAdminCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({
@@ -2102,7 +2102,7 @@ describe('RunAssetsTab — bulk delete execution', () => {
   });
 
   it('bulk delete with !course.is_admin keeps Force button disabled with tooltip', async () => {
-    const nonAdminCourse: Course = { ...baseCourse, is_admin: false };
+    const nonAdminCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({
@@ -2347,7 +2347,7 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
   const refMps = [mkMp(10, 'M', '![](ref.pdf)')];
 
   it('teacher: Force delete button visible but disabled with tooltip (even after acknowledge)', async () => {
-    const teacherCourse: Course = { ...baseCourse, is_admin: false };
+    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({ assets: refAssets, miniProjects: refMps, course: teacherCourse }),
@@ -2399,7 +2399,7 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
 
   it('teacher: unreferenced asset delete is enabled (teacher-allowed orphan delete)', async () => {
     (deleteRunAsset as any).mockResolvedValue(undefined);
-    const teacherCourse: Course = { ...baseCourse, is_admin: false };
+    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
     const orphans = [{ ...mkAsset(1, 'orphan.pdf'), is_referenced: false }];
     component = mount(RunAssetsTab, {
       target,
@@ -2421,8 +2421,8 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
 
   it('smoke: upload + list + replace UI render identically regardless of course.is_admin', async () => {
     const assets = [mkAsset(1, 'doc.pdf')];
-    const adminCourse: Course = { ...baseCourse, is_admin: true };
-    const teacherCourse: Course = { ...baseCourse, is_admin: false };
+    const adminCourse: Course = { ...baseCourse, is_admin: true, is_main_admin: true };
+    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
 
     // Render once with admin
     component = mount(RunAssetsTab, {
