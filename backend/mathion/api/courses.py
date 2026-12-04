@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.lookups import get_or_404
-from mathion.api.authz import has_run_teacher_on_course, require_main_admin
+from mathion.api.authz import has_run_teacher_on_course, is_main_admin, require_main_admin
 from mathion.database import get_db
 from mathion.dependencies import get_current_user, require_superuser
 from mathion.models import Course, CourseAdmin, CourseVersion
@@ -25,6 +25,11 @@ def _is_admin_for(db: Session, user: User, course_id: int) -> bool:
     ).scalar_one_or_none() is not None
 
 
+def _flags(db: Session, user: User, course_id: int) -> dict:
+    """The two flags a course answer carries: may author, and is the main admin."""
+    return {"is_admin": _is_admin_for(db, user, course_id), "is_main_admin": is_main_admin(db, user, course_id)}
+
+
 @router.post("/api/courses", status_code=201, response_model=CourseResponse)
 def create_course(data: CourseCreate, db: Session = Depends(get_db), user: User = Depends(require_superuser)):
     course = Course(slug=data.slug, name=data.name, description=data.description)
@@ -36,7 +41,7 @@ def create_course(data: CourseCreate, db: Session = Depends(get_db), user: User 
         raise HTTPException(status_code=409, detail="Course with this slug already exists")
     db.refresh(course)
     out = CourseResponse.model_validate(course)
-    out.is_admin = True  # creator is the superuser per require_superuser
+    out.is_admin = out.is_main_admin = True  # creator is the superuser per require_superuser
     return out
 
 
@@ -45,7 +50,7 @@ def list_courses(limit: int = 100, offset: int = 0, db: Session = Depends(get_db
     if user.is_superuser:
         courses = db.execute(select(Course).order_by(Course.id).offset(offset).limit(limit)).scalars().all()
         return [
-            CourseResponse.model_validate(c).model_copy(update={"is_admin": _is_admin_for(db, user, c.id)})
+            CourseResponse.model_validate(c).model_copy(update=_flags(db, user, c.id))
             for c in courses
         ]
 
@@ -65,7 +70,7 @@ def list_courses(limit: int = 100, offset: int = 0, db: Session = Depends(get_db
         return []
     courses = db.execute(select(Course).where(Course.id.in_(visible_ids)).order_by(Course.id).offset(offset).limit(limit)).scalars().all()
     return [
-        CourseResponse.model_validate(c).model_copy(update={"is_admin": _is_admin_for(db, user, c.id)})
+        CourseResponse.model_validate(c).model_copy(update=_flags(db, user, c.id))
         for c in courses
     ]
 
@@ -95,6 +100,7 @@ def get_course_by_slug(slug: str, db: Session = Depends(get_db), user: User = De
 
     out = CourseResponse.model_validate(course)
     out.is_admin = is_admin_role
+    out.is_main_admin = is_admin_role and is_main_admin(db, user, course.id)
     return out
 
 
@@ -121,9 +127,7 @@ def get_course(course_id: int, db: Session = Depends(get_db), user: User = Depen
             ).first()
             if not is_enrolled:
                 raise HTTPException(status_code=403, detail="Access denied")
-    out = CourseResponse.model_validate(course)
-    out.is_admin = _is_admin_for(db, user, course.id)
-    return out
+    return CourseResponse.model_validate(course).model_copy(update=_flags(db, user, course.id))
 
 
 @router.patch("/api/courses/{course_id}", response_model=CourseResponse)
@@ -134,7 +138,5 @@ def update_course(course_id: int, data: CourseUpdate, db: Session = Depends(get_
         setattr(course, field, value)
     db.commit()
     db.refresh(course)
-    out = CourseResponse.model_validate(course)
-    out.is_admin = _is_admin_for(db, user, course.id)
-    return out
+    return CourseResponse.model_validate(course).model_copy(update=_flags(db, user, course.id))
 

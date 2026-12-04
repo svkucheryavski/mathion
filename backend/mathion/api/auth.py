@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, 
 from sqlalchemy.orm import Session
 from sqlalchemy import exists, select
 
+from mathion.api.authz import main_admin_course_ids
 from mathion.auth import destroy_session, request_pin, validate_session, verify_pin
 from mathion.branding import load_branding
 from mathion.config import settings
@@ -29,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 
 def _user_response_with_flags(db: Session, user: User) -> UserResponse:
-    """Build a UserResponse with `has_course_admin` and `has_run_teacher` populated.
+    """Build a UserResponse with `has_course_admin`, `has_main_admin` and
+    `has_run_teacher` populated.
 
     Flags are UI hints for nav rendering only. Server-side authorization is
     always re-evaluated via require_* helpers. Do NOT branch on these flags in
@@ -38,11 +40,12 @@ def _user_response_with_flags(db: Session, user: User) -> UserResponse:
     has_admin = user.is_superuser or bool(db.scalar(
         select(exists().where(CourseAdmin.user_id == user.id))
     ))
+    has_main = user.is_superuser or bool(db.scalar(select(main_admin_course_ids(user.id).exists())))
     has_teacher = bool(db.scalar(
         select(exists().where(RunTeacher.user_id == user.id))
     ))
     return UserResponse.model_validate(user).model_copy(
-        update={"has_course_admin": has_admin, "has_run_teacher": has_teacher}
+        update={"has_course_admin": has_admin, "has_main_admin": has_main, "has_run_teacher": has_teacher}
     )
 
 

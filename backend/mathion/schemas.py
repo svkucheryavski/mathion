@@ -39,6 +39,7 @@ class CourseResponse(BaseModel):
     name: str
     description: str
     is_admin: bool = False  # populated per-request; defaults False so model_validate(course) keeps working
+    is_main_admin: bool = False  # superuser or the course's main admin; populated per-request
 
     model_config = {"from_attributes": True}
 
@@ -249,6 +250,7 @@ class UserResponse(BaseModel):
     photo_url: str | None
     has_course_admin: bool = False   # NEW — overwritten by _user_response_with_flags
     has_run_teacher: bool = False    # NEW — overwritten by _user_response_with_flags
+    has_main_admin: bool = False     # superuser or main admin of a course; overwritten the same way
 
     model_config = {"from_attributes": True}
 
@@ -329,6 +331,7 @@ class MyCourseResponse(BaseModel):
     covered_items: int = 0
     is_active: bool = False
     is_admin: bool = False
+    is_main_admin: bool = False
 
 
 class QuestionCreate(BaseModel):

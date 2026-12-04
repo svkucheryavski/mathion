@@ -111,7 +111,7 @@ def build_version_content(db: Session, version: CourseVersion) -> dict:
 
 @router.get("/api/versions/{version_id}/admin-tree")
 def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    from mathion.api.authz import require_course_admin
+    from mathion.api.authz import is_main_admin, require_course_admin
     version = db.execute(
         select(CourseVersion)
         .options(joinedload(CourseVersion.course))
@@ -133,7 +133,8 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
     ).unique().scalars().all()
 
     return {
-        "course": {"id": version.course.id, "name": version.course.name, "slug": version.course.slug},
+        "course": {"id": version.course.id, "name": version.course.name, "slug": version.course.slug,
+                   "is_main_admin": is_main_admin(db, user, version.course_id)},
         "version": {
             "id": version.id,
             "course_id": version.course_id,

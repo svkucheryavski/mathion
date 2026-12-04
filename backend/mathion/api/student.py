@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api.authz import main_admin_course_ids
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -147,10 +148,12 @@ def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_cu
 def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.is_superuser:
         admin_course_ids: set[int] = set(db.scalars(select(Course.id)).all())
+        main_course_ids = admin_course_ids
     else:
         admin_course_ids = set(db.scalars(
             select(CourseAdmin.course_id).where(CourseAdmin.user_id == user.id)
         ).all())
+        main_course_ids = set(db.scalars(main_admin_course_ids(user.id)).all())
 
     enrollments = db.execute(
         select(StudentEnrollment)
@@ -189,14 +192,17 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
             )
         ) or 0
         is_admin = version.course_id in admin_course_ids
+        is_main = version.course_id in main_course_ids
         rows_by_course[version.course_id] = MyCourseResponse(
-            course=CourseResponse.model_validate(course).model_copy(update={"is_admin": is_admin}),
+            course=CourseResponse.model_validate(course).model_copy(
+                update={"is_admin": is_admin, "is_main_admin": is_main}),
             version_id=version.id,
             version_state=version.state,
             total_items=total_items,
             covered_items=covered_items,
             is_active=enrollment.is_active,
             is_admin=is_admin,
+            is_main_admin=is_main,
         )
 
     for cid in admin_course_ids:
@@ -205,9 +211,12 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
         course = db.get(Course, cid)
         if not course:
             continue
+        is_main = cid in main_course_ids
         rows_by_course[cid] = MyCourseResponse(
-            course=CourseResponse.model_validate(course).model_copy(update={"is_admin": True}),
+            course=CourseResponse.model_validate(course).model_copy(
+                update={"is_admin": True, "is_main_admin": is_main}),
             is_admin=True,
+            is_main_admin=is_main,
         )
 
     return list(rows_by_course.values())
