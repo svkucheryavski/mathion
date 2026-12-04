@@ -9,7 +9,7 @@ from fastapi.routing import iter_route_contexts
 from mathion.api.authz import MAIN_ADMIN_ONLY
 from mathion.main import app
 from mathion.models import (
-    ROLE_MAIN, Block, CourseAdmin, MiniProject, Run, RunAsset, RunStudent, RunTeacher,
+    ROLE_MAIN, Block, CourseAdmin, Group, MiniProject, Run, RunAsset, RunStudent, RunTeacher, Submission,
 )
 from mathion.models_auth import StudentEnrollment
 from tests.conftest import RUN_END_DATE_FAR
@@ -282,6 +282,34 @@ def test_co_admin_who_is_a_student_is_a_student(run_world, db, route):
         assert co.status_code == student.status_code
     else:
         assert co.status_code not in NOT_REACHED and co.status_code < 500, co.text
+
+
+def test_co_admin_who_is_a_student_sees_only_their_groups_submissions(run_world, db, make_user):
+    # On this route staff see every group's submissions and a student only their own group's.
+    run = run_world.a
+    other_group = Group(run_id=run.run_id, name="Other group")
+    other_student = make_user(email="other-group@example.com")
+    db.add(other_group)
+    db.flush()
+    other = Submission(mini_project_id=run.mp_id, group_id=other_group.id, submission_number=1,
+                       submitted_by=other_student.id, file_path="other.pdf", file_size=8)
+    db.add_all([
+        other,
+        RunStudent(run_id=run.run_id, user_id=other_student.id, group_id=other_group.id),
+        RunStudent(run_id=run.run_id, user_id=run_world.co.id, group_id=run.group_id),
+        StudentEnrollment(user_id=run_world.co.id, version_id=run_world.version.id, is_active=True),
+    ])
+    db.commit()
+    url = f"/api/mini-projects/{run.mp_id}/submissions"
+
+    def shown(client) -> set[int]:
+        r = client.get(url)
+        assert r.status_code == 200
+        return {row["id"] for row in r.json()}
+
+    assert shown(run_world.main_client) == {run.submission_id, other.id}
+    assert shown(run.student_client) == {run.submission_id}
+    assert shown(run_world.co_client) == {run.submission_id}
 
 
 def test_two_roles_one_person(run_world, db, seed_publishable_version):
