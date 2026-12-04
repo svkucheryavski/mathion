@@ -163,10 +163,10 @@
     <p class="go-body">
       {#if !runIsPublished}
         Groups are disabled for this run. Enable in {@render overviewLink()} › Settings to manage groups.
-      {:else if course.is_admin}
+      {:else if course.is_main_admin}
         Groups are disabled for this run. Unpublish in {@render overviewLink()} before enabling groups.
       {:else}
-        Groups are disabled for this run. Ask a course admin to unpublish the run and enable groups.
+        Groups are disabled for this run. Ask the main admin to unpublish the run and enable groups.
       {/if}
     </p>
   </section>

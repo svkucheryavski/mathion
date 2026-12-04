@@ -77,7 +77,7 @@
   // control a draft disables.
   const DRAFT_HINT_ID = 'roster-draft-publish-hint';
   const draftTitle = $derived(
-    isAdmin ? 'Publish this run before adding students' : 'A course admin must publish this run first',
+    isAdmin ? 'Publish this run before adding students' : 'The main admin must publish this run first',
   );
   const enabledGroups = $derived(groups.filter((g) => !g.is_disabled));
   const unassignedCount = $derived(students.filter((s) => s.group_id === null).length);
@@ -676,7 +676,7 @@
           onclick={() => onNavigateToTab('overview')}
         >Publish on Overview</button>
       {:else}
-        This run is not published yet. A course admin publishes it; then students can be added. You can still move or remove students already on the roster.
+        This run is not published yet. The main admin publishes it; then students can be added. You can still move or remove students already on the roster.
       {/if}
     </div>
   {/if}

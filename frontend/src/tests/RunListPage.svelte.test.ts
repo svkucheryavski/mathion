@@ -7,6 +7,7 @@ import { currentRoute, __resetGuardsForTests } from '../lib/router.svelte';
 import { session } from '../stores/session.svelte';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const fetchSpy = vi.fn();
 
@@ -334,7 +335,7 @@ describe('RunListPage', () => {
     unmount(cmp);
   });
 
-  it('C6: the run title, the teacher row and the error page link route in-app; a ⌘-click is left to the browser', async () => {
+  it.each(NOT_MAIN)('C6: the run title, the teacher row and the error page link route in-app; a ⌘-click is left to the browser (%s)', async (_who, flags) => {
     const at = (p: string) => {
       history.replaceState(null, '', p);
       Object.assign(routerModule.currentRoute, { path: p, search: '', hash: '' });
@@ -352,7 +353,7 @@ describe('RunListPage', () => {
       has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false, is_main_admin: false });
+      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, ...flags });
       if (url.endsWith('/api/teaching/runs')) return ok([
         { run: { ...pubRun, created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 1, course_name: 'Algebra', course_slug: 'algebra', student_count: 7 },
       ]);
@@ -372,13 +373,13 @@ describe('RunListPage', () => {
     unmount(cmp);
   });
 
-  it('teacher (not admin): a read-only list of their runs of this course; no + and no 🗑 (R5)', async () => {
+  it.each(NOT_MAIN)('not the main admin: a read-only list of their runs of this course; no + and no 🗑 (R5) (%s)', async (_who, flags) => {
     session.user = {
       id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
       has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false, is_main_admin: false });
+      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, ...flags });
       if (url.endsWith('/api/teaching/runs')) return ok([
         { run: { ...pubRun, created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 1, course_name: 'Algebra', course_slug: 'algebra', student_count: 7 },
         { run: { ...draftRun, id: 77, course_id: 2, title: 'Other course', created_at: '2026-01-01T00:00:00Z', updated_at: null }, course_id: 2, course_name: 'Geo', course_slug: 'geo', student_count: 1 },
@@ -395,6 +396,74 @@ describe('RunListPage', () => {
     expect(rows[0]!.querySelectorAll('td')[2]!.textContent?.trim()).toBe('7');
     expect(target.querySelector('button[data-action="new-run"]')).toBeNull();
     expect(trash(target)).toHaveLength(0);
+    unmount(cmp);
+  });
+
+  const teachingRow = (course_id: number, title: string) => ({
+    run: { ...pubRun, id: course_id * 100, course_id, title, created_at: '2026-01-01T00:00:00Z', updated_at: null },
+    course_id, course_name: 'C', course_slug: 'c', student_count: 3,
+  });
+  const coAdminCourse = { ...adminCourse, is_admin: true, is_main_admin: false };
+  const urls = () => fetchSpy.mock.calls.map((c) => String(c[0]));
+
+  it('a co-admin who teaches no run sees the no-access page and listRuns is not called', async () => {
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/courses/by-slug/')) return ok(coAdminCourse);
+      if (url.endsWith('/api/teaching/runs')) return ok([teachingRow(2, 'Other course')]);
+      return Promise.reject(new Error('unexpected ' + url));
+    });
+    const { target, cmp } = open();
+    await settle();
+    const card = target.querySelector('.error-state.page') as HTMLElement;
+    expect(card.querySelector('h1')?.textContent).toBe("You don't have access to this course's runs.");
+    expect(card.querySelector('a')?.getAttribute('href')).toBe('/teaching');
+    expect(target.querySelector('nav[aria-label="Breadcrumb"]')).toBeNull();
+    expect(target.querySelector('table')).toBeNull();
+    expect(urls().filter((u) => u.includes('/courses/1/'))).toEqual([]);
+    unmount(cmp);
+  });
+
+  it('a co-admin who teaches one run sees it as a teacher, with no New run button', async () => {
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/courses/by-slug/')) return ok(coAdminCourse);
+      if (url.endsWith('/api/teaching/runs')) return ok([teachingRow(1, 'Fall 2026'), teachingRow(2, 'Other course')]);
+      return Promise.reject(new Error('unexpected ' + url));
+    });
+    const { target, cmp } = open();
+    await settle();
+    expect(target.querySelector('.error-state')).toBeNull();
+    expect(target.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Runs 1');
+    expect(Array.from(target.querySelectorAll('thead th')).map((th) => th.textContent?.trim()))
+      .toEqual(['Title', 'Status', 'Students', 'Start', 'End']);
+    expect(Array.from(target.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent?.trim())).toEqual(['Fall 2026']);
+    expect(target.querySelector('button[data-action="new-run"]')).toBeNull();
+    expect(trash(target)).toHaveLength(0);
+    expect(urls().filter((u) => u.includes('/courses/1/'))).toEqual([]);
+    unmount(cmp);
+  });
+
+  it('the main admin sees every run and the New run button', async () => {
+    adminFetch([draftRun, pubRun]);
+    const { target, cmp } = open();
+    await settle();
+    expect(target.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Runs 2');
+    expect(Array.from(target.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent?.trim())).toEqual(['Spring 2026', 'Fall 2026']);
+    expect(target.querySelector('button[data-action="new-run"]')).not.toBeNull();
+    expect(trash(target)).toHaveLength(2);
+    expect(urls().some((u) => u.endsWith('/api/teaching/runs'))).toBe(false);
+    unmount(cmp);
+  });
+
+  it('a teacher whose runs are all of other courses keeps the empty list', async () => {
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/courses/by-slug/')) return ok({ ...adminCourse, is_admin: false, is_main_admin: false });
+      if (url.endsWith('/api/teaching/runs')) return ok([teachingRow(2, 'Other course')]);
+      return Promise.reject(new Error('unexpected ' + url));
+    });
+    const { target, cmp } = open();
+    await settle();
+    expect(target.querySelector('.error-state')).toBeNull();
+    expect(target.textContent).toContain('No runs yet');
     unmount(cmp);
   });
 

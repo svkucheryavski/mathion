@@ -10,6 +10,7 @@ vi.mock('../stores/toasts.svelte', async (importOriginal) => {
 
 import { pushToast } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const fetchSpy = vi.fn();
 beforeEach(() => {
@@ -187,10 +188,10 @@ describe('Publish bar', () => {
   });
 });
 
-describe('publish-bar split for course.is_admin', () => {
-  it('teacher (is_admin=false) sees the chip and the meta line but NOT publish/unpublish buttons', async () => {
+describe('publish-bar split for the main admin', () => {
+  it.each(NOT_MAIN)('not the main admin: the chip and the meta line but NOT publish/unpublish buttons (%s)', async (_who, flags) => {
     const { target, cmp } = setup({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
     await settle();
@@ -198,11 +199,11 @@ describe('publish-bar split for course.is_admin', () => {
     expect(target.querySelector('p.run-meta')).not.toBeNull();
     expect(buttonByText(target, /^Publish run$/)).toBeNull();
     expect(buttonByText(target, /^Unpublish$/)).toBeNull();
-    expect(target.querySelector('.ov-foot-note')?.textContent?.trim()).toBe('A course admin publishes this run.');
+    expect(target.querySelector('.ov-foot-note')?.textContent?.trim()).toBe('The main admin publishes this run.');
     unmount(cmp);
   });
 
-  it('admin (is_admin=true) sees publish or unpublish button + the chip and the meta line', async () => {
+  it('the main admin sees publish or unpublish button + the chip and the meta line', async () => {
     const { target, cmp } = setup({ teachers: [{ user_id: 1, user_email: 't@x.com' }] });
     await settle();
     expect(target.querySelector('.run-chip')).not.toBeNull();
@@ -215,14 +216,14 @@ describe('publish-bar split for course.is_admin', () => {
 });
 
 describe('disabled-version banner copy', () => {
-  it('teacher sees teacher-aware copy', async () => {
+  it.each(NOT_MAIN)('teacher sees teacher-aware copy (%s)', async (_who, flags) => {
     const { target, cmp } = setup({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       version: { is_disabled: true },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
     await settle();
-    expect(pageTextContains(target, /Some editing actions are locked until a course admin re-enables it/)).toBe(true);
+    expect(pageTextContains(target, /Some editing actions are locked until the main admin re-enables it\./)).toBe(true);
     expect(pageTextContains(target, /Re-enable it under Course Editor/)).toBe(false);
     unmount(cmp);
   });
@@ -234,7 +235,7 @@ describe('disabled-version banner copy', () => {
     });
     await settle();
     expect(pageTextContains(target, /Re-enable it under Course Editor before publishing/)).toBe(true);
-    expect(pageTextContains(target, /Some editing actions are locked until a course admin re-enables it/)).toBe(false);
+    expect(pageTextContains(target, /Some editing actions are locked until the main admin re-enables it\./)).toBe(false);
     unmount(cmp);
   });
 });
@@ -916,10 +917,12 @@ describe('Publish readiness rows from the page (R34)', () => {
     expect(q(admin.target, 'publish')!.disabled).toBe(true);
     expect(q(admin.target, 'publish')!.title).toBe('The course version is disabled');
     unmount(admin.cmp);
-    const teacher = mountWith(() => null, { version: { is_disabled: true }, course: { is_admin: false, is_main_admin: false } });
-    await settle();
-    expect(rows(teacher.target)[1]).toEqual(['version', 'violated', 'Ask a course admin to re-enable it']);
-    unmount(teacher.cmp);
+    for (const [, flags] of NOT_MAIN) {
+      const teacher = mountWith(() => null, { version: { is_disabled: true }, course: { ...flags } });
+      await settle();
+      expect(rows(teacher.target)[1]).toEqual(['version', 'violated', 'Ask the main admin to re-enable it']);
+      unmount(teacher.cmp);
+    }
   });
 
   it('groups on, no students: row 3 ok and Publish run enabled', async () => {

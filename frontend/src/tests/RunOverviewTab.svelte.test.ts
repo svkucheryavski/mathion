@@ -375,7 +375,7 @@ describe('Settings (R42)', () => {
 
   for (const [isAdmin, text] of [
     [true, 'Locked while the run is published — unpublish to change.'],
-    [false, 'Locked while the run is published — ask a course admin to unpublish.'],
+    [false, 'Locked while the run is published — ask the main admin to unpublish.'],
   ] as const) {
     it(`published (${isAdmin ? 'admin' : 'teacher'}): disabled, the visible lock line first in its description, the same title`, () => {
       const { target, cmp } = mountOverview({ isAdmin, run: { is_published: true } });

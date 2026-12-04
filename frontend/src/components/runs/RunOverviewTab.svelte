@@ -108,7 +108,7 @@
     : runWrite ? WAIT : undefined);
   const footNote = $derived(
     run.is_published ? 'Published — students have access.'
-    : !isAdmin ? 'A course admin publishes this run.'
+    : !isAdmin ? 'The main admin publishes this run.'
     : violated.length === 1 ? 'Fix the outstanding check to publish.'
     : violated.length > 1 ? `Fix the ${violated.length} outstanding checks to publish.`
     : 'Ready to publish.');
@@ -124,7 +124,7 @@
 
   const lockText = $derived(isAdmin
     ? 'Locked while the run is published — unpublish to change.'
-    : 'Locked while the run is published — ask a course admin to unpublish.');
+    : 'Locked while the run is published — ask the main admin to unpublish.');
 
   function editTitle(noun: string): string {
     if (runWrite) return WAIT;

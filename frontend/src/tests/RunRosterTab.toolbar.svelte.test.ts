@@ -350,12 +350,12 @@ describe('RunRosterTab — the draft banner and the draft-disabled add controls'
     open({ runIsPublished: false, isAdmin: false, students: [] });
     const hint = target.querySelector('#roster-draft-publish-hint')!;
     expect(text(hint)).toBe(
-      'This run is not published yet. A course admin publishes it; then students can be added. You can still move or remove students already on the roster.',
+      'This run is not published yet. The main admin publishes it; then students can be added. You can still move or remove students already on the roster.',
     );
     expect(act('nav-overview-publish-roster')).toBeNull();
     for (const b of [toggle(), act('open-import')!, act('open-import-link')!, act('open-add-link')!]) {
       expect(b.disabled).toBe(true);
-      expect(b.getAttribute('title')).toBe('A course admin must publish this run first');
+      expect(b.getAttribute('title')).toBe('The main admin must publish this run first');
     }
   });
 

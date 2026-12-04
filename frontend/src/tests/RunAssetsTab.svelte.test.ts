@@ -18,6 +18,7 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { uploadLimit, resetUploadLimit } from '../lib/uploadLimit.svelte';
 import type { BlockResponse, Course, MiniProjectResponse, RunAssetResponse } from '../lib/types';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 // jsdom doesn't ship DataTransfer/DragEvent constructors with a writable
 // `files` property, so build a minimal shape via Object.defineProperty —
@@ -1469,8 +1470,8 @@ describe('RunAssetsTab — delete (referenced, force-confirm)', () => {
     expect(onRefetchMiniProjects).toHaveBeenCalled();
   });
 
-  it('!course.is_admin → Force delete stays disabled with tooltip even after checkbox', async () => {
-    const nonAdminCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
+  it.each(NOT_MAIN)('not the main admin → Force delete stays disabled with tooltip even after checkbox (%s)', async (_who, flags) => {
+    const nonAdminCourse: Course = { ...baseCourse, ...flags };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({
@@ -1490,7 +1491,7 @@ describe('RunAssetsTab — delete (referenced, force-confirm)', () => {
 
     const danger = findButton(target, /Force delete/i)!;
     expect(danger.disabled).toBe(true);
-    expect(danger.getAttribute('title') ?? '').toMatch(/course admins/i);
+    expect(danger.getAttribute('title') ?? '').toBe('Only the main admin can force-delete a referenced asset.');
   });
 
   it('an Assets 403 on force delete toasts and refetches the course only', async () => {
@@ -2101,8 +2102,8 @@ describe('RunAssetsTab — bulk delete execution', () => {
     expect(deleteRunAsset).not.toHaveBeenCalled();
   });
 
-  it('bulk delete with !course.is_admin keeps Force button disabled with tooltip', async () => {
-    const nonAdminCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
+  it.each(NOT_MAIN)('bulk delete by someone who is not the main admin keeps Force button disabled with tooltip (%s)', async (_who, flags) => {
+    const nonAdminCourse: Course = { ...baseCourse, ...flags };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({
@@ -2124,7 +2125,7 @@ describe('RunAssetsTab — bulk delete execution', () => {
 
     const danger = findButton(target, /Force delete/i)!;
     expect(danger.disabled).toBe(true);
-    expect(danger.getAttribute('title') ?? '').toMatch(/course admins/i);
+    expect(danger.getAttribute('title') ?? '').toBe('Only the main admin can force-delete a referenced asset.');
   });
 });
 
@@ -2346,8 +2347,8 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
   const refAssets = [mkAsset(1, 'ref.pdf', [10])];
   const refMps = [mkMp(10, 'M', '![](ref.pdf)')];
 
-  it('teacher: Force delete button visible but disabled with tooltip (even after acknowledge)', async () => {
-    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
+  it.each(NOT_MAIN)('teacher: Force delete button visible but disabled with tooltip (even after acknowledge) (%s)', async (_who, flags) => {
+    const teacherCourse: Course = { ...baseCourse, ...flags };
     component = mount(RunAssetsTab, {
       target,
       props: baseProps({ assets: refAssets, miniProjects: refMps, course: teacherCourse }),
@@ -2360,7 +2361,7 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
     expect(danger).toBeTruthy();
     expect(danger.disabled).toBe(true);
     expect(danger.getAttribute('title') ?? '').toBe(
-      'Only course admins can force-delete a referenced asset.',
+      'Only the main admin can force-delete a referenced asset.',
     );
     // Acknowledging does NOT enable the button for teachers.
     const checkbox = target.querySelector(
@@ -2371,7 +2372,7 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
     flushSync();
     expect(danger.disabled).toBe(true);
     expect(danger.getAttribute('title') ?? '').toBe(
-      'Only course admins can force-delete a referenced asset.',
+      'Only the main admin can force-delete a referenced asset.',
     );
   });
 
@@ -2397,9 +2398,9 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
     expect(danger.getAttribute('title') ?? '').toBe('');
   });
 
-  it('teacher: unreferenced asset delete is enabled (teacher-allowed orphan delete)', async () => {
+  it.each(NOT_MAIN)('teacher: unreferenced asset delete is enabled (teacher-allowed orphan delete) (%s)', async (_who, flags) => {
     (deleteRunAsset as any).mockResolvedValue(undefined);
-    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
+    const teacherCourse: Course = { ...baseCourse, ...flags };
     const orphans = [{ ...mkAsset(1, 'orphan.pdf'), is_referenced: false }];
     component = mount(RunAssetsTab, {
       target,
@@ -2419,10 +2420,10 @@ describe('RunAssetsTab — referenced-asset force-delete role gating (T11 regres
     expect((deleteRunAsset as any).mock.calls[0][2]).toMatchObject({ force: false });
   });
 
-  it('smoke: upload + list + replace UI render identically regardless of course.is_admin', async () => {
+  it.each(NOT_MAIN)('smoke: upload + list + replace UI render identically for someone who is not the main admin (%s)', async (_who, flags) => {
     const assets = [mkAsset(1, 'doc.pdf')];
     const adminCourse: Course = { ...baseCourse, is_admin: true, is_main_admin: true };
-    const teacherCourse: Course = { ...baseCourse, is_admin: false, is_main_admin: false };
+    const teacherCourse: Course = { ...baseCourse, ...flags };
 
     // Render once with admin
     component = mount(RunAssetsTab, {

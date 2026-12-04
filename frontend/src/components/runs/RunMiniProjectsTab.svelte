@@ -155,15 +155,12 @@
   const newDisabled = $derived(
     !runGroupsEnabled || versionIsDisabled || availableBlocks.length === 0,
   );
-  // Role-aware tooltip per spec §3.2.4. Teachers viewing a *published* run
-  // cannot un-publish or enable groups themselves, so the affordance copy
-  // routes them to a course admin; in any other state they (and admins) can
-  // act on Overview directly.
+  // A published run without groups: only the main admin can change that, so the tip sends anyone else to them.
   const newDisabledTitle = $derived.by(() => {
     if (!runGroupsEnabled) {
-      return (!runIsPublished || course.is_admin)
+      return (!runIsPublished || course.is_main_admin)
         ? 'Mini-projects require groups. Enable groups on Overview.'
-        : 'Mini-projects require groups. Ask a course admin to unpublish the run and enable groups.';
+        : 'Mini-projects require groups. Ask the main admin to unpublish the run and enable groups.';
     }
     if (versionIsDisabled) return "This run's course version is disabled.";
     if (availableBlocks.length === 0)
@@ -249,11 +246,11 @@
             pushToast(e.displayMessage, 'error');
             deleteConfirmId = null;
             await focusTrash(mp.id);
-          } else if (!course.is_admin) {
-            // Locked: a teacher gets a banner; an admin's row stays open for the danger panel.
+          } else if (!course.is_main_admin) {
+            // Locked: a teacher gets a banner; the main admin's row stays open for the danger panel.
             deleteConfirmId = null;
             deleteError =
-              'This mini-project now has submissions and cannot be deleted. Ask a course admin to force-delete.';
+              'This mini-project now has submissions and cannot be deleted. Ask the main admin to force-delete.';
             await focusTrash(mp.id);
           }
         } else {
@@ -284,7 +281,7 @@
                   data-action="new-mp" bind:element={newEl} onclick={() => (modalMode = 'create')} />
     </div>
 
-    {#if versionIsDisabled && course.is_admin}
+    {#if versionIsDisabled && course.is_main_admin}
       <p class="mp-note">
         <button type="button" class="linklike" data-action="nav-overview-version" onclick={() => onNavigateToTab('overview')}>See Overview</button>
       </p>
@@ -292,7 +289,7 @@
     {#if !runGroupsEnabled}
       <div class="mp-banner">
         Mini-projects require groups.
-        {#if !runIsPublished || course.is_admin}
+        {#if !runIsPublished || course.is_main_admin}
           <button type="button" class="linklike" data-action="nav-overview-groups" onclick={() => onNavigateToTab('overview')}>Enable on Overview</button>
         {/if}
       </div>
@@ -300,7 +297,7 @@
     {#if !runIsPublished}
       <div class="mp-banner">
         Run is not yet published.
-        {#if course.is_admin}
+        {#if course.is_main_admin}
           <button type="button" class="linklike" data-action="nav-overview-publish" onclick={() => onNavigateToTab('overview')}>Publish on Overview</button>
         {/if}
       </div>
@@ -360,7 +357,7 @@
                   <td colspan="4">
                     {#if status === 'locked'}
                       <DangerConfirm message={forceMessage} busy={forceBusy || deleteBusy}
-                                     disabledReason={course.is_admin ? undefined : 'Only a course admin can force delete.'}
+                                     disabledReason={course.is_main_admin ? undefined : 'Only the main admin can force delete.'}
                                      onConfirm={() => handleForceDelete(r.mp.id)} onCancel={() => cancelDelete(r.mp.id)} />
                     {:else}
                       <InlineConfirm row align="end" takeFocus warning={`Delete "${r.label}"?`} confirmLabel="Delete"

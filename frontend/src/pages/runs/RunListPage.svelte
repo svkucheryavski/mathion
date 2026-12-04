@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { ApiError, api, failureText } from '../../lib/api';
-  import { listRuns, listVersions, deleteRun } from '../../lib/runs';
+  import { NO_RUNS_ACCESS, listRuns, listVersions, deleteRun, teachesNothingHere } from '../../lib/runs';
   import { listTeachingRuns, type TeachingRunRow } from '../../lib/teaching';
   import { runStatus } from '../../lib/runStatus';
   import { formatShortDate } from '../../lib/datetime';
@@ -25,8 +25,7 @@
   const NEW_RUN_REASON = 'Publish a course version before creating a run.';
 
   let course = $state<Course | null>(null);
-  // Admin view (10e): the course's runs and versions. Teacher view (R5): the
-  // runs of this course they teach, from the Teaching list.
+  // The main admin: the course's runs and versions. Anyone else (R5): the runs they teach here.
   let runs = $state<RunResponse[] | null>(null);
   let versions = $state<Version[] | null>(null);
   let teacherRows = $state<TeachingRunRow[] | null>(null);
@@ -42,7 +41,7 @@
   const hasPublishedVersion = $derived(
     (versions ?? []).some((v) => v.published_at !== null && !v.is_disabled),
   );
-  const count = $derived(course?.is_admin ? (runs?.length ?? 0) : (teacherRows?.length ?? 0));
+  const count = $derived(course?.is_main_admin ? (runs?.length ?? 0) : (teacherRows?.length ?? 0));
   const runHref = (id: number) => `/teaching/${course!.slug}/runs/${id}`;
 
   async function load() {
@@ -50,18 +49,21 @@
     course = null; runs = null; versions = null; teacherRows = null;
     try {
       const c = await api.get<Course>(`/api/courses/by-slug/${courseSlug}`);
-      if (c.is_admin) {
+      if (c.is_main_admin) {
         const [rs, vs] = await Promise.all([listRuns(c.id), listVersions(c.id)]);
         runs = rs; versions = vs;
       } else {
-        teacherRows = (await listTeachingRuns()).filter((r) => r.course_id === c.id);
+        const rows = await listTeachingRuns();
+        // A co-admin sees a run only as its teacher.
+        if (teachesNothingHere(c, rows)) { loadError = { title: NO_RUNS_ACCESS, page: true }; return; }
+        teacherRows = rows.filter((r) => r.course_id === c.id);
       }
       course = c;
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         loadError = { title: 'Course not found.', page: true };
       } else if (e instanceof ApiError && e.status === 403) {
-        loadError = { title: "You don't have access to this course's runs.", page: true };
+        loadError = { title: NO_RUNS_ACCESS, page: true };
       } else {
         loadError = { title: e instanceof ApiError ? e.displayMessage : 'Failed to load runs.', page: false };
       }
@@ -120,13 +122,13 @@
     <ErrorState variant="page" title={loadError.title} action={backToTeaching} />
   {:else if loadError}
     <ErrorState title={loadError.title} onretry={load} retryLabel="Try again" />
-  {:else if course === null || (course.is_admin ? runs === null || versions === null : teacherRows === null)}
+  {:else if course === null || (course.is_main_admin ? runs === null || versions === null : teacherRows === null)}
     <Skeleton rows={3} label="Loading runs…" />
   {:else}
     <TeachingCrumbs course={course} />
     <div class="runs-head">
       <h1 tabindex="-1" bind:this={headingEl}>Runs <span class="runs-count">{count}</span></h1>
-      {#if course.is_admin}
+      {#if course.is_main_admin}
         <IconButton glyph="plus" primary size="md" aria-label="New run" data-action="new-run"
                     title={hasPublishedVersion ? 'New run' : NEW_RUN_REASON}
                     disabled={!hasPublishedVersion} bind:element={newRunEl}
@@ -134,7 +136,7 @@
       {/if}
     </div>
 
-    {#if course.is_admin && runs}
+    {#if runs}
       {#if runs.length === 0}
         <EmptyState title="No runs yet" action={firstRun} />
       {:else}

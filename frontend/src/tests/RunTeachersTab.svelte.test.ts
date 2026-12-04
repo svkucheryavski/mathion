@@ -4,6 +4,7 @@ import RunTeachersTab from '../components/runs/RunTeachersTab.svelte';
 import type { Course, RunTeacherResponse } from '../lib/types';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
@@ -196,7 +197,7 @@ describe('RunTeachersTab', () => {
     unmount(cmp);
   });
 
-  it('teacher view (course.is_admin=false): Add form and Remove buttons absent', async () => {
+  it.each(NOT_MAIN)('not the main admin: Add form and Remove buttons absent (%s)', async (_who, flags) => {
     const teachers: RunTeacherResponse[] = [
       {
         id: 1,
@@ -215,7 +216,7 @@ describe('RunTeachersTab', () => {
         runId: 10,
         teachers,
         onRefetch: vi.fn().mockResolvedValue(undefined),
-        course: { ...baseCourse, is_admin: false, is_main_admin: false },
+        course: { ...baseCourse, ...flags },
       },
     });
     await settle();
@@ -227,7 +228,33 @@ describe('RunTeachersTab', () => {
     unmount(cmp);
   });
 
-  it('admin view (course.is_admin=true): Add form and Remove buttons present', async () => {
+  it('not the main admin: an empty list says only "No teachers assigned yet."', async () => {
+    for (const [, flags] of NOT_MAIN) {
+      const target = document.createElement('div');
+      document.body.appendChild(target);
+      const cmp = mount(RunTeachersTab, {
+        target,
+        props: { runId: 10, teachers: [], onRefetch: vi.fn().mockResolvedValue(undefined), course: { ...baseCourse, ...flags } },
+      });
+      await settle();
+      expect(target.querySelector('p.empty')?.textContent).toBe('No teachers assigned yet.');
+      unmount(cmp);
+    }
+  });
+
+  it('the main admin: an empty list says where to add one', async () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RunTeachersTab, {
+      target,
+      props: { runId: 10, teachers: [], onRefetch: vi.fn().mockResolvedValue(undefined), course: baseCourse },
+    });
+    await settle();
+    expect(target.querySelector('p.empty')?.textContent).toBe('No teachers assigned yet. Add one above.');
+    unmount(cmp);
+  });
+
+  it('the main admin: Add form and Remove buttons present', async () => {
     const teachers: RunTeacherResponse[] = [
       {
         id: 1,

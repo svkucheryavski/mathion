@@ -120,10 +120,10 @@ describe('The readiness footer', () => {
     unmount(cmp);
   });
 
-  it('teacher: the rows and "A course admin publishes this run." with no button, and no delete card', () => {
+  it('teacher: the rows and "The main admin publishes this run." with no button, and no delete card', () => {
     const { target, cmp } = mountTab({ isAdmin: false });
     expect(target.querySelectorAll('li.ov-check')).toHaveLength(4);
-    expect(note(target)).toBe('A course admin publishes this run.');
+    expect(note(target)).toBe('The main admin publishes this run.');
     expect(btn(target, 'publish')).toBeNull();
     expect(btn(target, 'delete-run')).toBeNull();
     unmount(cmp);

@@ -705,7 +705,7 @@
           <div class="bulk-panel">
             <DangerConfirm
               message={bulkMessage}
-              disabledReason={course.is_admin ? undefined : 'Only course admins can force-delete a referenced asset.'}
+              disabledReason={course.is_main_admin ? undefined : 'Only the main admin can force-delete a referenced asset.'}
               onConfirm={performBulkDelete}
               onCancel={() => void cancelBulk()}
             />
@@ -851,7 +851,7 @@
                 <td colspan="7">
                   <DangerConfirm
                     message={rowMessage}
-                    disabledReason={course.is_admin ? undefined : 'Only course admins can force-delete a referenced asset.'}
+                    disabledReason={course.is_main_admin ? undefined : 'Only the main admin can force-delete a referenced asset.'}
                     onConfirm={performDelete}
                     onCancel={() => cancelDelete(a.id)}
                   />

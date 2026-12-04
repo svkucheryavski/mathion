@@ -5,6 +5,7 @@ import { session } from '../stores/session.svelte';
 import { currentRoute, __resetGuardsForTests } from '../lib/router.svelte';
 import { expectRoutesInApp } from './support/routeClickProbe';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const fetchSpy = vi.fn();
 
@@ -309,6 +310,23 @@ describe('RunDetailPage shell', () => {
     unmount(cmp);
   });
 
+  it.each([
+    ['the course', (url: string) => (url.includes('/courses/by-slug/') ? jres({ detail: 'Access denied' }, 403) : null)],
+    ['the run', (url: string) => (url.match(/\/api\/runs\/10$/) ? jres({ detail: 'Run admin or teacher access required' }, 403) : null)],
+  ])('a 403 on %s shows "You don\'t have access to this course\'s runs."', async (_what, refuse) => {
+    mockHappyPath();
+    const happy = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string) => refuse(url) ?? happy(url));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RunDetailPage, { target, props: { courseSlug: 'algebra', runId: '10' } });
+    await settle();
+    const card = target.querySelector('.error-state.page') as HTMLElement;
+    expect(card.querySelector('h1')?.textContent).toBe("You don't have access to this course's runs.");
+    expect(card.querySelector('a')?.getAttribute('href')).toBe('/teaching');
+    unmount(cmp);
+  });
+
   it('"Invalid run." uses the page ErrorState too', async () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -402,19 +420,68 @@ describe('RunDetailPage — Assets tab integration', () => {
   });
 });
 
+describe('RunDetailPage — a co-admin who teaches the run (co-admins R5)', () => {
+  const act = (t: HTMLElement, a: string) => t.querySelector(`button[data-action="${a}"]`);
+  function open(course: Record<string, unknown>, run: Record<string, unknown>) {
+    session.user = {
+      id: 5, email: 'co@x', full_name: 'Co', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: false, has_run_teacher: true,
+    };
+    mockHappyPath();
+    const happy = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, ...course });
+      if (url.match(/\/api\/runs\/10$/)) return jres(runFixture(run));
+      if (url.includes('/teachers')) return jres([{ id: 1, run_id: 10, user_id: 5, user_email: 'co@x', user_full_name: 'Co', created_at: '2026-01-01' }]);
+      return happy(url);
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    return { target, cmp: mount(RunDetailPage, { target, props: { courseSlug: 'algebra', runId: '10' } }) };
+  }
+  const CO = { is_admin: true, is_main_admin: false };
+
+  it('gets no publish, unpublish or delete button', async () => {
+    const draft = open(CO, { is_published: false });
+    await settle();
+    expect(draft.target.querySelector('h1')?.textContent).toContain('Spring');
+    expect([act(draft.target, 'publish'), act(draft.target, 'unpublish'), act(draft.target, 'delete-run')]).toEqual([null, null, null]);
+    expect(draft.target.querySelector('.ov-foot-note')?.textContent?.trim()).toBe('The main admin publishes this run.');
+    unmount(draft.cmp);
+    const live = open(CO, { is_published: true });
+    await settle();
+    expect(live.target.querySelector('h1')?.textContent).toContain('Spring');
+    expect(live.target.querySelector('.ov-foot-note')?.textContent?.trim()).toBe('Published — students have access.');
+    expect([act(live.target, 'publish'), act(live.target, 'unpublish'), act(live.target, 'delete-run')]).toEqual([null, null, null]);
+    unmount(live.cmp);
+  });
+
+  it('the main admin keeps them', async () => {
+    const draft = open({ is_admin: true, is_main_admin: true }, { is_published: false });
+    await settle();
+    expect(act(draft.target, 'publish')).not.toBeNull();
+    expect(act(draft.target, 'delete-run')).not.toBeNull();
+    unmount(draft.cmp);
+    const live = open({ is_admin: true, is_main_admin: true }, { is_published: true });
+    await settle();
+    expect(act(live.target, 'unpublish')).not.toBeNull();
+    unmount(live.cmp);
+  });
+});
+
 describe('RunDetailPage — isThisRunTeacher derivation', () => {
   beforeEach(() => {
     session.user = null;
     session.loading = false;
   });
 
-  it('TD1: derives canWrite=true on RunSubmissionTab when session.user.id is in teachers list', async () => {
+  it.each(NOT_MAIN)('TD1: derives canWrite=true on RunSubmissionTab when session.user.id is in teachers list (%s)', async (_who, flags) => {
     session.user = {
       id: 5, email: 'teach@x', full_name: 'T', is_superuser: false, is_disabled: false,
       photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false, is_main_admin: false });
+      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, ...flags });
       if (url.match(/\/api\/runs\/10$/)) return jres(runFixture());
       if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
       // /dashboard/mini-projects MUST come before /mini-projects so the dashboard
@@ -443,13 +510,17 @@ describe('RunDetailPage — isThisRunTeacher derivation', () => {
     unmount(cmp);
   });
 
-  it('TD1-neg: canWrite=false when teachers list does not contain session.user.id (and is_admin=false)', async () => {
+  // Not in the run's teachers list: neither kind may write.
+  it.each([
+    ['a teacher', NOT_MAIN[0][1]],
+    ['a co-admin', NOT_MAIN[1][1]],
+  ] as const)('TD1-neg: canWrite=false when teachers list does not contain session.user.id (%s)', async (_who, flags) => {
     session.user = {
       id: 5, email: 'student@x', full_name: 'S', is_superuser: false, is_disabled: false,
       photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
     };
     fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, is_admin: false, is_main_admin: false });
+      if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, ...flags });
       if (url.match(/\/api\/runs\/10$/)) return jres(runFixture());
       if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
       // /dashboard/mini-projects MUST come before /mini-projects so the dashboard

@@ -3,6 +3,7 @@ import { mount, unmount, type Component, type MountOptions, type ComponentProps 
 import MiniProjectModal from '../components/runs/MiniProjectModal.svelte';
 import type { Course, MiniProjectResponse, BlockResponse } from '../lib/types';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 // T12 — Slice A modal teacher-gating (spec §6.2 MiniProjectModal bullets):
 // the publish-precondition banner inside the modal renders bullets pointing
@@ -97,7 +98,7 @@ function defaultProps(overrides: Partial<Record<string, unknown>> = {}): Record<
 }
 
 describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
-  it('teacher + !runIsPublished: bullet "Run must be published" present, "Open Overview" link NOT rendered', async () => {
+  it.each(NOT_MAIN)('teacher + !runIsPublished: bullet "Run must be published" present, "Open Overview" link NOT rendered (%s)', async (_who, flags) => {
     fetchSpy.mockImplementation(() => jres([]));
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -105,7 +106,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         runIsPublished: false,
-        course: { ...baseCourse, is_admin: false, is_main_admin: false },
+        course: { ...baseCourse, ...flags },
       }) as ModalProps,
     });
     await settle();
@@ -126,7 +127,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
     expect(publishBullet!.querySelector('button[data-action="publish-nav-overview"]')).toBeNull();
   });
 
-  it('teacher + versionIsDisabled: bullet "course version is disabled" present, "Open Overview to re-enable" link NOT rendered', async () => {
+  it.each(NOT_MAIN)('teacher + versionIsDisabled: bullet "course version is disabled" present, "Open Overview to re-enable" link NOT rendered (%s)', async (_who, flags) => {
     fetchSpy.mockImplementation(() => jres([]));
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -134,7 +135,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         versionIsDisabled: true,
-        course: { ...baseCourse, is_admin: false, is_main_admin: false },
+        course: { ...baseCourse, ...flags },
       }) as ModalProps,
     });
     await settle();
@@ -153,7 +154,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
     expect(versionBullet!.querySelector('button[data-action="publish-nav-overview"]')).toBeNull();
   });
 
-  it('teacher + runEndDate=null: bullet "Run end date must be set" present AND "Open Overview to set it" link IS rendered (teacher-editable)', async () => {
+  it.each(NOT_MAIN)('teacher + runEndDate=null: bullet "Run end date must be set" present AND "Open Overview to set it" link IS rendered (teacher-editable) (%s)', async (_who, flags) => {
     fetchSpy.mockImplementation(() => jres([]));
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -161,7 +162,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         runEndDate: null,
-        course: { ...baseCourse, is_admin: false, is_main_admin: false },
+        course: { ...baseCourse, ...flags },
       }) as ModalProps,
     });
     await settle();

@@ -4,6 +4,7 @@ import RunGroupsTab from '../components/runs/RunGroupsTab.svelte';
 import type { Course } from '../lib/types';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 
@@ -338,17 +339,17 @@ describe('RunGroupsTab', () => {
 });
 
 describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)', () => {
-  it('!runIsPublished: "Enable in Overview" copy (role-independent)', async () => {
+  it.each(NOT_MAIN)('!runIsPublished: "Enable in Overview" copy (role-independent) (%s)', async (_who, flags) => {
     const { target, cmp } = mountTab({
       groupsEnabled: false,
       runIsPublished: false,
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       onGotoOverview: vi.fn(),
     });
     await settle();
     expect(target.textContent).toContain('Enable in Overview › Settings to manage groups.');
     expect(target.textContent).not.toContain('Unpublish');
-    expect(target.textContent).not.toContain('Ask a course admin');
+    expect(target.textContent).not.toContain('Ask the main admin');
     const link = target.querySelector('button[data-action="goto-overview"]') as HTMLButtonElement;
     expect(link.textContent).toBe('Overview');
     unmount(cmp);
@@ -363,20 +364,20 @@ describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)',
     });
     await settle();
     expect(target.textContent).toContain('Unpublish in Overview before enabling groups.');
-    expect(target.textContent).not.toContain('Ask a course admin');
+    expect(target.textContent).not.toContain('Ask the main admin');
     const link = target.querySelector('button[data-action="goto-overview"]') as HTMLButtonElement;
     expect(link.textContent).toBe('Overview');
     unmount(cmp);
   });
 
-  it('runIsPublished + teacher: "Ask a course admin to unpublish the run and enable groups."', async () => {
+  it.each(NOT_MAIN)('runIsPublished, not the main admin: "Ask the main admin to unpublish the run and enable groups." (%s)', async (_who, flags) => {
     const { target, cmp } = mountTab({
       groupsEnabled: false,
       runIsPublished: true,
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
     });
     await settle();
-    expect(target.textContent).toContain('Ask a course admin to unpublish the run and enable groups.');
+    expect(target.textContent).toContain('Ask the main admin to unpublish the run and enable groups.');
     expect(target.textContent).not.toContain('Unpublish in Overview');
     expect(target.querySelector('button[data-action="goto-overview"]')).toBeNull();
     unmount(cmp);
@@ -394,11 +395,11 @@ describe('RunGroupsTab — disabled placeholder 3-branch (groupsEnabled=false)',
 });
 
 describe('RunGroupsTab — groupsEnabled=true CRUD is teacher-allowed', () => {
-  it('group CRUD section renders for teacher (course.is_admin=false)', async () => {
+  it.each(NOT_MAIN)('group CRUD section renders for someone who is not the main admin (%s)', async (_who, flags) => {
     const { target, cmp } = mountTab({
       groupsEnabled: true,
       runIsPublished: true,
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 0, is_disabled: false }],
     });
     await settle();

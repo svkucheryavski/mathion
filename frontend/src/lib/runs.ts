@@ -1,7 +1,16 @@
 import { api } from './api';
 import type {
-  RunResponse, RunCreateRequest, RunUpdateRequest, Version,
+  Course, RunResponse, RunCreateRequest, RunUpdateRequest, Version,
 } from './types';
+import type { TeachingRunRow } from './teaching';
+
+/** The page error for someone who may see none of the course's runs. */
+export const NO_RUNS_ACCESS = "You don't have access to this course's runs.";
+
+/** Co-admins R5: may author the course, is not its main admin, and teaches none of its runs. */
+export function teachesNothingHere(course: Course, rows: TeachingRunRow[]): boolean {
+  return course.is_admin && !course.is_main_admin && !rows.some((r) => r.course_id === course.id);
+}
 
 export function listRuns(courseId: number): Promise<RunResponse[]> {
   return api.get<RunResponse[]>(`/api/courses/${courseId}/runs`);

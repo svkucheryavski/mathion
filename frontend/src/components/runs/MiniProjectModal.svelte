@@ -174,8 +174,8 @@
   // and the corresponding input adds it to aria-describedby (spec line 512).
   // Bullets containing "Open Overview" render that substring as a link to
   // onNavigateToTab('overview'). D13: the box shows up front whenever a
-  // precondition is unmet. `adminOnly` flags a bullet whose "Open Overview" affordance only a
-  // course admin can act on; for a teacher it renders as plain text.
+  // precondition is unmet.
+  // `adminOnly`: only the main admin can follow the bullet's "Open Overview"; anyone else gets plain text.
   // Spec §6.2 RunMiniProjectsTab + MiniProjectModal teacher-gating.
   type FieldKey = 'assignment_md' | 'soft_deadline' | 'hard_deadline' | 'resubmission_deadline';
   type PreconditionBullet = { text: string; field?: FieldKey; adminOnly?: boolean };
@@ -681,13 +681,9 @@
             {@const linkIdx = bullet.text.indexOf('Open Overview')}
             {@const before = bullet.text.slice(0, linkIdx)}
             {@const after = bullet.text.slice(linkIdx + 'Open Overview'.length)}
-            <!-- Render the bullet text verbatim. The "Open Overview"
-                 substring becomes a <button> when the viewer can act on
-                 the precondition (admin, or non-admin-only bullet); for
-                 admin-only bullets viewed by a teacher it falls back to
-                 plain text so the sentence stays grammatical. -->
+            <!-- "Open Overview" is a button for whoever can act on it, plain text for anyone else. -->
             <li id={`precondition-${idx}`}
-              >{before}{#if !bullet.adminOnly || course.is_admin}<button
+              >{before}{#if !bullet.adminOnly || course.is_main_admin}<button
                   type="button"
                   class="linklike"
                   data-action="publish-nav-overview"

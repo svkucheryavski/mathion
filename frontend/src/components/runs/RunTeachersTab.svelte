@@ -104,7 +104,7 @@
 <section class="teachers-tab">
   <div class="sec-head">
     <h2 tabindex="-1" bind:this={headingEl}>Teachers <span class="sec-count">{teachers.length}</span></h2>
-    {#if course.is_admin}
+    {#if course.is_main_admin}
       <form class="t-add" onsubmit={submit}>
         <label class="vh" for="{uid}-email">Teacher email</label>
         <input
@@ -127,7 +127,7 @@
   {#if addError}<p class="t-err" id="{uid}-err" role="alert">{addError}</p>{/if}
 
   {#if teachers.length === 0}
-    <p class="empty">No teachers assigned yet{course.is_admin ? '. Add one above.' : '.'}</p>
+    <p class="empty">No teachers assigned yet{course.is_main_admin ? '. Add one above.' : '.'}</p>
   {:else}
     <ul class="t-list">
       {#each sortedTeachers as t (t.user_id)}
@@ -137,7 +137,7 @@
             <span class="t-name">{t.user_full_name || '—'}{#if t.user_full_name === null}{' '}<span class="chip-invited">invited</span>{/if}</span>
             <span class="t-email">{t.user_email}</span>
           </span>
-          {#if course.is_admin}
+          {#if course.is_main_admin}
             <span class="t-actions">
               {#if pendingRemove === t.user_id}
                 <InlineConfirm takeFocus label="Remove {t.user_email}?" confirmLabel="Remove" confirmDataAction="confirm-remove"

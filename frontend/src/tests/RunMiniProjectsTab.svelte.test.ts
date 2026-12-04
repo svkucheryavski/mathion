@@ -4,6 +4,7 @@ import RunMiniProjectsTab from '../components/runs/RunMiniProjectsTab.svelte';
 import type { Course, MiniProjectResponse, BlockResponse } from '../lib/types';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { NOT_MAIN } from './support/notMain';
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -49,7 +50,7 @@ const byAction = (t: HTMLElement, a: string) => t.querySelector(`button[data-act
 // Centralised mount helper: builds defaults for all required props (including
 // `course`, threaded as required by RunMiniProjectsTab at T12) and merges
 // caller overrides. Course may be passed partial; it merges onto baseCourse so
-// tests can write `course: { is_admin: false, is_main_admin: false }`.
+// tests can write `course: { is_admin: false, is_main_admin: false }` or `course: { ...flags }`.
 const mountedTabs: ReturnType<typeof mount>[] = [];
 // A test that unmounts its own tab drops it from the list, so afterEach does
 // not unmount it twice (Svelte warns lifecycle_double_unmount; it never throws).
@@ -417,7 +418,7 @@ describe('RunMiniProjectsTab', () => {
     unmount(cmp);
   });
 
-  it('a teacher\'s 409 on a still-unlocked row toasts the server message, not the submissions banner', async () => {
+  it.each(NOT_MAIN)('a teacher\'s 409 on a still-unlocked row toasts the server message, not the submissions banner (%s)', async (_who, flags) => {
     const localBlocks: BlockResponse[] = [
       { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
     ];
@@ -433,7 +434,7 @@ describe('RunMiniProjectsTab', () => {
       return jres([mp]);
     });
     const { target, cmp } = mountMpTab({
-      blocks: localBlocks, miniProjects: [mp], course: { is_admin: false, is_main_admin: false },
+      blocks: localBlocks, miniProjects: [mp], course: { ...flags },
       onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined),
     });
     await settle();
@@ -616,9 +617,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     first_submitted_at: null,
   };
 
-  it('teacher + locked MP: 🗑 opens the danger panel with Force delete disabled and its reason (R5)', async () => {
+  it.each(NOT_MAIN)('teacher + locked MP: 🗑 opens the danger panel with Force delete disabled and its reason (R5) (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       miniProjects: [lockedMp],
     });
     await settle();
@@ -627,7 +628,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.textContent).toContain('Force delete will permanently remove');
     const force = byAction(target, 'force-delete')!;
     expect(force.disabled).toBe(true);
-    expect(force.getAttribute('title')).toBe('Only a course admin can force delete.');
+    expect(force.getAttribute('title')).toBe('Only the main admin can force delete.');
   });
 
   it('admin + locked MP: Delete × button present; clicking opens force-confirm with "I understand"', async () => {
@@ -644,9 +645,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.textContent).toContain('I understand');
   });
 
-  it('teacher + unlocked MP: Delete × button IS rendered (teacher-allowed normal delete)', async () => {
+  it.each(NOT_MAIN)('teacher + unlocked MP: Delete × button IS rendered (teacher-allowed normal delete) (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       miniProjects: [unlockedMp],
     });
     await settle();
@@ -654,9 +655,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(row.querySelector('button[data-action="delete"]')).toBeTruthy();
   });
 
-  it('teacher + !runIsPublished: "Run is not yet published" banner text rendered, but "Publish on Overview" link NOT in DOM', async () => {
+  it.each(NOT_MAIN)('teacher + !runIsPublished: "Run is not yet published" banner text rendered, but "Publish on Overview" link NOT in DOM (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       runIsPublished: false,
     });
     await settle();
@@ -674,9 +675,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.querySelector('button[data-action="nav-overview-publish"]')).toBeTruthy();
   });
 
-  it('teacher + published + !runGroupsEnabled: "Enable on Overview" link NOT rendered, banner text IS', async () => {
+  it.each(NOT_MAIN)('teacher + published + !runGroupsEnabled: "Enable on Overview" link NOT rendered, banner text IS (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       runIsPublished: true,
       runGroupsEnabled: false,
     });
@@ -685,9 +686,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.querySelector('button[data-action="nav-overview-groups"]')).toBeNull();
   });
 
-  it('teacher + !published + !runGroupsEnabled: "Enable on Overview" link IS rendered (teacher can act while unpublished)', async () => {
+  it.each(NOT_MAIN)('teacher + !published + !runGroupsEnabled: "Enable on Overview" link IS rendered (teacher can act while unpublished) (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       runIsPublished: false,
       runGroupsEnabled: false,
     });
@@ -706,9 +707,9 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.querySelector('button[data-action="nav-overview-groups"]')).toBeTruthy();
   });
 
-  it('teacher + versionIsDisabled: no version line at all (R7)', async () => {
+  it.each(NOT_MAIN)('teacher + versionIsDisabled: no version line at all (R7) (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       versionIsDisabled: true,
     });
     await settle();
@@ -725,21 +726,21 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(target.querySelector('button[data-action="nav-overview-version"]')).toBeTruthy();
   });
 
-  it('teacher + runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] mentions "Ask a course admin"', async () => {
+  it.each(NOT_MAIN)('teacher + runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] says "Ask the main admin…" (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       runIsPublished: true,
       runGroupsEnabled: false,
     });
     await settle();
     const btn = target.querySelector('button[data-action="new-mp"]') as HTMLButtonElement;
     expect(btn).toBeTruthy();
-    expect(btn.getAttribute('title')).toContain('Ask a course admin');
+    expect(btn.getAttribute('title')).toBe('Mini-projects require groups. Ask the main admin to unpublish the run and enable groups.');
   });
 
-  it('teacher + !runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] uses "Enable groups on Overview" wording', async () => {
+  it.each(NOT_MAIN)('teacher + !runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] uses "Enable groups on Overview" wording (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       runIsPublished: false,
       runGroupsEnabled: false,
     });
@@ -748,12 +749,12 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     expect(btn.getAttribute('title')).toContain('Enable groups on Overview');
   });
 
-  it('teacher: 409-race transition — force-confirm panel does NOT render after locally-unlocked MP becomes locked server-side', async () => {
+  it.each(NOT_MAIN)('teacher: 409-race transition — force-confirm panel does NOT render after locally-unlocked MP becomes locked server-side (%s)', async (_who, flags) => {
     // T12 R1 fix: defense-in-depth gate. If a teacher opens InlineConfirm on
     // a row that was unlocked at click time, but a student submits in the
     // gap so the server-side state becomes locked, the post-409 refetch
     // will deliver a now-locked MP. The render branch for the
-    // force-confirm <div> must remain hidden for !course.is_admin even
+    // force-confirm <div> must remain hidden for someone who is not the main admin even
     // when deleteConfirmId is still set from the prior click.
     const localBlocks: BlockResponse[] = [
       { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
@@ -791,7 +792,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
         propsRef.miniProjects = [lockedAfterRace];
       }),
       onNavigateToTab: vi.fn(),
-      course: { ...baseCourse, is_admin: false, is_main_admin: false },
+      course: { ...baseCourse, ...flags },
     });
 
     const target = document.createElement('div');
@@ -822,13 +823,13 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     const banner = target.querySelector('[data-role="delete-error-banner"]');
     expect(banner).not.toBeNull();
     expect(banner?.textContent).toContain(
-      'This mini-project now has submissions and cannot be deleted. Ask a course admin to force-delete.',
+      'This mini-project now has submissions and cannot be deleted. Ask the main admin to force-delete.',
     );
 
     unmount(cmp);
   });
 
-  it('teacher: a row that turns locked while its confirm is open swaps to the danger panel with Force delete disabled', async () => {
+  it.each(NOT_MAIN)('teacher: a row that turns locked while its confirm is open swaps to the danger panel with Force delete disabled (%s)', async (_who, flags) => {
     const localBlocks: BlockResponse[] = [
       { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
     ];
@@ -843,7 +844,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
       onRefetchAssets: vi.fn().mockResolvedValue(undefined),
       onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined),
       onNavigateToTab: vi.fn(),
-      course: { ...baseCourse, is_admin: false, is_main_admin: false },
+      course: { ...baseCourse, ...flags },
     });
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -859,7 +860,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     unmount(cmp);
   });
 
-  it('modal Publish button is teacher-visible (spec §3.1.6 — MP publish stays teacher-allowed)', async () => {
+  it.each(NOT_MAIN)('modal Publish button is teacher-visible (spec §3.1.6 — MP publish stays teacher-allowed) (%s)', async (_who, flags) => {
     // Spec §3.1.6: mini-project publish is allowed for teachers. Ensure the
     // modal's [Publish…] button stays in the DOM for a teacher viewing an
     // unpublished MP via the Edit modal.
@@ -872,7 +873,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
       created_at: '2026-05-01T00:00:00Z', updated_at: '2026-05-01T00:00:00Z',
     };
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       miniProjects: [draftMp],
     });
     await settle();
@@ -955,9 +956,9 @@ describe('RunMiniProjectsTab — 6a restyle', () => {
     expect(edit.getAttribute('title')).toBe("This run's course version is disabled.");
   });
 
-  it('every row shows its 🗑, named by the block', async () => {
+  it.each(NOT_MAIN)('every row shows its 🗑, named by the block (%s)', async (_who, flags) => {
     const { target } = mountMpTab({
-      course: { is_admin: false, is_main_admin: false },
+      course: { ...flags },
       miniProjects: [mkMp({ id: 1, block_id: 1, first_submitted_at: '2026-05-22T00:00:00Z' }), mkMp({ id: 2, block_id: 2 })],
     });
     await settle();

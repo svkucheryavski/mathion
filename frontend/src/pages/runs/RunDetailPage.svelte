@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, ApiError, OFFLINE_MESSAGE, failureText } from '../../lib/api';
-  import { deleteRun, getRun, listVersions, publishRun, unpublishRun } from '../../lib/runs';
+  import { NO_RUNS_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun } from '../../lib/runs';
   import { listRunTeachers } from '../../lib/runTeachers';
   import { listGroups } from '../../lib/runGroups';
   import { listRunStudents } from '../../lib/runRoster';
@@ -88,7 +88,7 @@
     if (opts.focusTab) tabEls[tab]?.focus();
     if (opts.editTarget) pendingEditTarget = opts.editTarget;
   }
-  const isAdmin = $derived(course?.is_admin === true);
+  const isAdmin = $derived(course?.is_main_admin === true);
   const isThisRunTeacher = $derived(
     session.user != null && (teachers ?? []).some((t) => t.user_id === session.user!.id),
   );
@@ -143,7 +143,9 @@
     } catch (e) {
       if (myToken !== loadToken) return;
       if (e instanceof ApiError && e.status === 401) return;
-      loadError = (e instanceof ApiError) ? e : new ApiError(500, 'Failed to load run.');
+      // A 403 gets the page's own sentence, not the server's.
+      loadError = !(e instanceof ApiError) ? new ApiError(500, 'Failed to load run.')
+        : e.status === 403 ? new ApiError(403, NO_RUNS_ACCESS) : e;
     }
   }
 
@@ -257,7 +259,7 @@
     else if (pinned.is_disabled) {
       checks.push({
         id: 'version', label: versionLabel, state: 'violated',
-        hint: isAdmin ? 'Re-enable it in the course editor' : 'Ask a course admin to re-enable it',
+        hint: isAdmin ? 'Re-enable it in the course editor' : 'Ask the main admin to re-enable it',
         reason: 'The course version is disabled',
       });
     } else checks.push({ id: 'version', label: versionLabel, state: 'ok' });
@@ -447,10 +449,10 @@
 
     {#if showDisabledBanner}
       <div class="run-banner-warn">
-        {#if course.is_admin}
+        {#if course.is_main_admin}
           This run's course version is disabled. Re-enable it under Course Editor before publishing.
         {:else}
-          This run's course version is disabled. Some editing actions are locked until a course admin re-enables it.
+          This run's course version is disabled. Some editing actions are locked until the main admin re-enables it.
         {/if}
       </div>
     {/if}

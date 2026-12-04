@@ -93,9 +93,9 @@ describe('DangerConfirm (handoff §4 Confirm-then-act)', () => {
   });
 
   it('disabledReason: natively disabled with that title; the box can still be ticked', () => {
-    const { box, force, onConfirm } = render({ disabledReason: 'Only a course admin can force delete.' });
+    const { box, force, onConfirm } = render({ disabledReason: 'Only the main admin can force delete.' });
     expect(force.disabled).toBe(true);
-    expect(force.getAttribute('title')).toBe('Only a course admin can force delete.');
+    expect(force.getAttribute('title')).toBe('Only the main admin can force delete.');
     tick(box);
     expect(box.checked).toBe(true);
     expect(force.disabled).toBe(true);
