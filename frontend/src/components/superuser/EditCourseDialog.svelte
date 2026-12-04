@@ -49,6 +49,9 @@
   const emailChanged = $derived(email.trim().toLowerCase() !== saved.email.toLowerCase());
   const ready = $derived((nameChanged || slugChanged || emailChanged) && name.trim() !== '' && slug.trim() !== '');
   const removing = $derived(saved.email !== '' && email.trim() === '');
+  // Removing the main admin keeps the co-admins; the note counts those who can sign in.
+  const staying = $derived(course.co_admins.filter((p) => !p.is_disabled).length);
+  const coStay = $derived(staying === 0 ? '' : staying === 1 ? ' Its co-admin keeps their access.' : ' Its co-admins keep their access.');
   // Rev 11: another address in the field says who stops being the admin.
   const replacing = $derived(saved.email !== '' && email.trim() !== '' && emailChanged);
 
@@ -115,7 +118,7 @@
     <AdminEmailField id="{uid}-email" {token} value={email} {onAuth} readonly={busy} errorId={bad === 'email' ? errId : undefined}
       oninput={(v) => { email = v; error = null; }} />
     <!-- Rev 11: the name as typed, so a rename in the same Save reads right. -->
-    {#if removing}<p class="ec-note">{name.trim() || saved.name} will have no admin.</p>{/if}
+    {#if removing}<p class="ec-note">{name.trim() || saved.name} will have no admin.{coStay}</p>{/if}
     {#if replacing}<p class="ec-note">{saved.admin} will no longer be the admin.</p>{/if}
     {#if error}<p id={errId} class="ec-err" role="alert">{error}</p>{/if}
     <!-- Enter in a field submits. -->

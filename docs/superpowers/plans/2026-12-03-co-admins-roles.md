@@ -38,7 +38,9 @@ the same branch. The branch is merged only when both are done.
   check` does not see untyped mocks and casts, so each frontend task runs the **whole** frontend suite.
 - Exact strings (spec): `Only the main admin can do this` · `You don't have access to this course's runs.` ·
   `You don't have access to this run.` (owner 2026-12-04, Task 9) · `No main admin` · `This account was deleted` · `Course admins` · `Add co-admin` · `CO-ADMIN` ·
-  `+ N co-admins` · email subject `You are now a co-admin of <course name>`. At most 20 co-admins per course.
+  `+ N co-admins` · `Its co-admins keep their access.` and, for one, `Its co-admin keeps their access.`
+  (owner 2026-12-04, Task 11) · email subject `You are now a co-admin of <course name>`. At most 20
+  co-admins per course.
 - Backend tests: `cd backend && .venv/bin/python -m pytest -q -x -p no:cacheprovider <files>`; never two
   test runs at once. Always the `.venv` interpreter.
 - Frontend tests: `cd frontend && npm test` (whole suite) and `npm run check`. Green means exit 0 and no
@@ -926,7 +928,9 @@ it('disableWarning names a co-admin\'s courses', () => {
      a teacher, and the hints name the main admin.
   7. Superuser panel: the Courses row shows "+ 1 co-admin" with the name in the hover list, by mouse and
      by keyboard; the Users page's hover lists work as before; changing the main admin to the co-admin
-     leaves one person in one role; the Users page shows the Co-admin chip.
+     leaves one person in one role; the Users page shows the Co-admin chip. In Edit, clearing the admin's
+     email on a course with co-admins shows "<course> will have no admin. Its co-admins keep their
+     access." (owner 2026-12-04); a course without co-admins shows the first sentence only.
   8. A course with one admin: every page as before, plus the Course admins button.
   Only what is specific to Safari goes to the owner (keyboard focus in the dialog, the tooltip on a
   disabled button, the hover list on the Courses page).

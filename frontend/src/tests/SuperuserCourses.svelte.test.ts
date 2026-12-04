@@ -733,3 +733,21 @@ it('a reload that changes an open co-admins list updates it', async () => {
   expect(chip.firstChild?.textContent).toBe('+ 1 co-admin');
   expect(coTip()?.textContent).toBe('- maja@uni.dk');
 });
+
+// The Edit dialog on a course with co-admins (owner 2026-12-04).
+it('Edit on a course with co-admins: clearing the email says its co-admins keep their access', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  await render();
+  act(row('Statistics 101'), 'edit').click(); await settle();
+  type(panelInput("Admin's email"), '');
+  expect(panel()!.querySelector('.ec-note')?.textContent).toBe('Statistics 101 will have no admin. Its co-admins keep their access.');
+});
+
+it('Edit on a course with co-admins: another admin address says nothing about co-admins', async () => {
+  routes['GET /courses'] = () => [200, withCo()];
+  routes['POST /accounts/lookup'] = () => [200, { status: 'new', full_name: null }];
+  await render();
+  act(row('Statistics 101'), 'edit').click(); await settle();
+  type(panelInput("Admin's email"), 'bo@school.dk');
+  expect(panel()!.querySelector('.ec-note')?.textContent).toBe('Anna Holm will no longer be the admin.');
+});

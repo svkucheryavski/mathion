@@ -216,3 +216,44 @@ it("a 422 naming the admin's email marks that field invalid and ties the sentenc
   expect(field('Course name').hasAttribute('aria-invalid')).toBe(false);
   expect(panel().querySelector('form')!.hasAttribute('aria-describedby')).toBe(false);
 });
+
+// --- A course with co-admins says they stay (co-admins Task 11, owner 2026-12-04) ---
+const co = (id: number, email: string) => ({ id, email, full_name: null, is_disabled: false });
+const note = () => panel().querySelector<HTMLElement>('.ec-note');
+
+it('clearing the email on a course with co-admins also says they keep their access', async () => {
+  render({ course: { ...STAT, co_admins: [co(21, 'lars@uni.dk'), co(22, 'maja@uni.dk')] } }); await settle();
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 101 will have no admin. Its co-admins keep their access.');
+});
+
+it('with one co-admin that sentence is singular', async () => {
+  render({ course: { ...STAT, co_admins: [co(21, 'lars@uni.dk')] } }); await settle();
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 101 will have no admin. Its co-admin keeps their access.');
+});
+
+it('a course without co-admins keeps the one sentence', async () => {
+  render(); await settle();
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 101 will have no admin.');
+});
+
+it('the co-admins sentence follows the name being typed', async () => {
+  render({ course: { ...STAT, co_admins: [co(21, 'lars@uni.dk'), co(22, 'maja@uni.dk')] } }); await settle();
+  type(field('Course name'), 'Statistics 102');
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 102 will have no admin. Its co-admins keep their access.');
+});
+
+it('a disabled co-admin cannot sign in, so a course with only such co-admins keeps the one sentence', async () => {
+  render({ course: { ...STAT, co_admins: [{ ...co(21, 'lars@uni.dk'), is_disabled: true }] } }); await settle();
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 101 will have no admin.');
+});
+
+it('only the co-admins who can sign in are counted: one enabled and one disabled is singular', async () => {
+  render({ course: { ...STAT, co_admins: [{ ...co(21, 'lars@uni.dk'), is_disabled: true }, co(22, 'maja@uni.dk')] } }); await settle();
+  type(field("Admin's email"), '');
+  expect(note()?.textContent).toBe('Statistics 101 will have no admin. Its co-admin keeps their access.');
+});

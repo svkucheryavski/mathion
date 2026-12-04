@@ -292,7 +292,11 @@ address, anyone the course answers but the run refuses sees "You don't have acce
 - Changing the main admin keeps the co-admins *(owner)*. If the new main admin was a co-admin of that
   course, they become the main admin and are a co-admin no longer. The previous main admin is removed, as
   today; they do not become a co-admin *(my call)*.
-- Removing the main admin keeps the co-admins.
+- Removing the main admin keeps the co-admins. The Edit dialog says so on a course that has them: after
+  "<course> will have no admin." it adds "Its co-admins keep their access." (for one co-admin, "Its
+  co-admin keeps their access.") *(owner 2026-12-04, Task 11: the first sentence alone can read as "nobody
+  can edit this course")*. A course without co-admins keeps the one sentence, and a co-admin whose account
+  is disabled is not counted, as they cannot sign in.
 - The panel's code reads "the course's admin row" in five places (`api/superuser_courses.py:79`, `:193`,
   `:206`, `:228`, and the assign's update in place) and each assumes one row per course. Each must read the
   main row only. Left as they are, once a course has a co-admin, the assign and the remove fail with a
