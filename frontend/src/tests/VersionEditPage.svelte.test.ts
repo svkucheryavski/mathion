@@ -829,6 +829,95 @@ describe('VersionEditPage — state bar (T4)', () => {
   });
 });
 
+describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
+  const TIP = 'Only the main admin can do this';
+  const bar = () => [...target.querySelectorAll<HTMLButtonElement>('.state-actions button')].map((b) => [b.textContent?.trim(), b.disabled, b.title]);
+  const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
+  const barBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.state-actions .inline-confirm button.${k}`)!;
+  const question = () => target.querySelector('.state-actions .inline-confirm');
+  const deletes = () => fetchSpy.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE').map(([u]) => String(u));
+  const STATES: [string, Partial<AdminTreeVersion>, [string, boolean][]][] = [
+    ['created', {}, [['Publish', false], ['Disable', true], ['Delete', true]]],
+    ['published', { state: 'published' }, [['Archive', true], ['Revert', true], ['Disable', true]]],
+    ['archived', { state: 'archived' }, [['Disable', true]]],
+    ['disabled', { is_disabled: true }, [['Enable', true]]],
+  ];
+  beforeEach(() => { tree.course.is_main_admin = false; });
+
+  it.each(STATES)('greys Archive, Revert, Disable, Enable and Delete for a co-admin, each in the state that shows it (%s)', async (_name, over, want) => {
+    tree.version = mkVersion(over);
+    await render();
+    expect(bar()).toEqual(want.map(([label, grey]) => [label, grey, grey ? TIP : '']));
+  });
+
+  it.each(STATES)("the main admin's bar has the same buttons, live and without the tip (%s)", async (_name, over, want) => {
+    tree.course.is_main_admin = true;
+    tree.version = mkVersion(over);
+    await render();
+    expect(bar()).toEqual(want.map(([label]) => [label, false, '']));
+  });
+
+  it('Publish works for a co-admin', async () => {
+    await render();
+    trigger('publish')!.click();
+    await settle();
+    expect(barBtn('confirm').textContent!.trim()).toBe('Publish');
+    barBtn('confirm').click();
+    await settle();
+    expect(posts()).toEqual(['/api/versions/1/publish']);
+  });
+
+  it('after a co-admin publishes, the new bar is all greyed and focus goes to the course link', async () => {
+    await render();
+    tree.version = mkVersion({ state: 'published' }); // the server's state after the POST
+    trigger('publish')!.click();
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    await settle();
+    expect(bar()).toEqual([['Archive', true, TIP], ['Revert', true, TIP], ['Disable', true, TIP]]);
+    expect(document.activeElement).toBe(target.querySelector('h1 a'));
+  });
+
+  it.each([
+    ['published', { state: 'published' }, ['archive', 'revert', 'disable']],
+    ['disabled', { is_disabled: true }, ['enable']],
+    ['created', {}, ['disable', 'delete']],
+  ] as [string, Partial<AdminTreeVersion>, string[]][])('a forced click on a greyed button asks nothing and sends nothing (%s)', async (_name, over, actions) => {
+    tree.version = mkVersion(over);
+    await render();
+    for (const action of actions) {
+      trigger(action)!.disabled = false;
+      trigger(action)!.click();
+      await settle();
+      expect([action, question()]).toEqual([action, null]);
+    }
+    expect(posts()).toEqual([]);
+    expect(deletes()).toEqual([]);
+  });
+
+  it.each([
+    ['archive', { state: 'published' }],
+    ['delete', {}],
+  ] as [string, Partial<AdminTreeVersion>][])('R49: a %s question open when the role is lost goes without acting', async (action, over) => {
+    tree.course.is_main_admin = true;
+    tree.version = mkVersion(over);
+    await render();
+    trigger(action)!.click();
+    await settle();
+    expect(question()).not.toBeNull();
+    tree.course.is_main_admin = false;
+    await loadAdminTree(1, { force: true });
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    expect(question()).toBeNull();
+    expect(posts()).toEqual([]);
+    expect(deletes()).toEqual([]);
+    expect([trigger(action)!.disabled, trigger(action)!.title]).toEqual([true, TIP]);
+  });
+});
+
 describe('VersionEditPage — a late transition / delete after a version switch (Review Focus 4)', () => {
   function holdOn(match: (url: string, init?: RequestInit) => boolean) {
     let release!: () => void;

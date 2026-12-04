@@ -5,7 +5,7 @@
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
   import { versionPermissions } from '../../lib/versionPermissions';
-  import { unsavedSuffix } from '../../lib/editorReasons';
+  import { mainOnlyReason, unsavedSuffix } from '../../lib/editorReasons';
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY } from '../../lib/dirtyRegistry.svelte';
   import { deriveExpansion } from '../../lib/deriveExpansion';
   import { handleStaleIdFallback } from '../../lib/handleStaleIdFallback';
@@ -63,6 +63,8 @@
   const v = $derived(tree?.version);
   const slugMatches = $derived(!!tree && tree.course.slug === courseSlug);
   const perms = $derived(v ? versionPermissions(v) : null);
+  // Co-admins R5: the tip on the bar's main-only buttons, null for the main admin.
+  const mainReason = $derived(mainOnlyReason(tree?.course.is_main_admin ?? false));
 
   // Tree that actually matches the URL we're rendering. During navigation
   // (X → Y, instance preserved) the store still holds X's tree until the
@@ -496,6 +498,8 @@
   }
 
   type Transition = 'publish' | 'archive' | 'revert' | 'disable' | 'enable';
+  // Everything but Publish is the main admin's.
+  const mainOnly = (action: Transition) => action !== 'publish' && mainReason !== null;
   const VERB: Record<Transition, string> = {
     publish: 'Publish', archive: 'Archive', revert: 'Revert', disable: 'Disable', enable: 'Enable',
   };
@@ -513,13 +517,13 @@
     }
   }
   function offered(action: Transition): boolean {
-    if (!perms) return false;
+    if (!perms || mainOnly(action)) return false;
     return { publish: perms.canPublish, archive: perms.canArchive, revert: perms.canRevert,
              disable: perms.canDisable, enable: perms.canEnable }[action];
   }
 
   async function transition(action: Transition) {
-    if (busy) return;
+    if (busy || mainOnly(action)) return;
     const savedVid = vid;
     const q: Ask = {
       warning: () => transitionText(action, savedVid),   // a getter: the suffix stays current
@@ -558,7 +562,7 @@
   }
 
   async function deleteVersion() {
-    if (busy) return;
+    if (busy || mainReason !== null) return;
     const savedVid = vid;
     const savedSlug = courseSlug;
     const q: Ask = {
@@ -569,7 +573,7 @@
     if (a === 'cancel') { void focusAfter(() => firstUsable(barBtn('delete'), barFirst())); return; }
     if (a !== 'confirm') return;
     // R49: the same version, still deletable.
-    if (!stillOnVid(savedVid) || busy || !perms?.canDeleteVersion) {
+    if (!stillOnVid(savedVid) || busy || mainReason !== null || !perms?.canDeleteVersion) {
       withdraw(barAsk, q, () => firstUsable(barBtn('delete'), barFirst()));
       return;
     }
@@ -709,23 +713,26 @@
           <!-- #20, #21: the question, in place of the whole bar. -->
           <AskSlot ask={barAsk} />
         {:else}
+          {@const mainOff = mainReason !== null}
+          {@const mainTip = mainReason ?? undefined}
           {#if perms.canPublish}
             <Button variant="primary" data-action="version-publish" disabled={busy} onclick={() => void transition('publish')}>Publish</Button>
           {/if}
+          <!-- Co-admins R5: the rest is the main admin's; a co-admin sees them greyed, with the tip. -->
           {#if perms.canArchive}
-            <Button variant="secondary" data-action="version-archive" disabled={busy} onclick={() => void transition('archive')}>Archive</Button>
+            <Button variant="secondary" data-action="version-archive" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('archive')}>Archive</Button>
           {/if}
           {#if perms.canRevert}
-            <Button variant="secondary" data-action="version-revert" disabled={busy} onclick={() => void transition('revert')}>Revert</Button>
+            <Button variant="secondary" data-action="version-revert" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('revert')}>Revert</Button>
           {/if}
           {#if perms.canDisable}
-            <Button variant="secondary" data-action="version-disable" disabled={busy} onclick={() => void transition('disable')}>Disable</Button>
+            <Button variant="secondary" data-action="version-disable" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('disable')}>Disable</Button>
           {/if}
           {#if perms.canEnable}
-            <Button variant="secondary" data-action="version-enable" disabled={busy} onclick={() => void transition('enable')}>Enable</Button>
+            <Button variant="secondary" data-action="version-enable" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('enable')}>Enable</Button>
           {/if}
           {#if perms.canDeleteVersion}
-            <Button variant="danger" data-action="version-delete" disabled={busy} onclick={() => void deleteVersion()}>Delete</Button>
+            <Button variant="danger" data-action="version-delete" disabled={busy || mainOff} title={mainTip} onclick={() => void deleteVersion()}>Delete</Button>
           {/if}
         {/if}
       </div>

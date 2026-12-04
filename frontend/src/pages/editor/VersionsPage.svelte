@@ -9,13 +9,14 @@
   import ErrorState from '../../components/ui/ErrorState.svelte';
   import EmptyState from '../../components/ui/EmptyState.svelte';
   import VersionBadges from '../../components/editor/VersionBadges.svelte';
-  import { deleteVersionReason, duplicateVersionReason } from '../../lib/editorReasons';
+  import { CREATE_OPEN_FIRST, deleteVersionReason, duplicateVersionReason, mainOnlyReason } from '../../lib/editorReasons';
   import { DOWNLOAD_FAILED, archiveUrl, checkArchive, startDownload } from '../../lib/versionArchive';
   import { pushToast } from '../../stores/toasts.svelte';
   import AskSlot from '../../components/ui/AskSlot.svelte';
   import DirtyGuard from '../../components/editor/DirtyGuard.svelte';
   import OlxImportModal from '../../components/editor/OlxImportModal.svelte';
   import ArchiveImportModal from '../../components/editor/ArchiveImportModal.svelte';
+  import CourseAdminsModal from '../../components/editor/CourseAdminsModal.svelte';
   import { InPlaceAsk, DISCARD_ASK, DISCARD_NAV_ASK, refused, focusAfter, firstUsable, settleTo, moveOn, withdraw, repairFocus, type Ask, type GuardAsk } from '../../lib/askInPlace.svelte';
   import type { Version } from '../../lib/types';
   import {
@@ -38,6 +39,8 @@
   // the Skeleton in the list position only (spec §2). A course left over from
   // another slug (in-place route change) is never shown under the new URL.
   const shownCourse = $derived(course?.slug === courseSlug ? course : null);
+  // Co-admins R5: the tip on a row's Disable, Enable and Delete, null for the main admin.
+  const mainReason = $derived(mainOnlyReason(shownCourse?.is_main_admin ?? false));
 
   // Single in-flight flag — disables every action button (Create / Open /
   // Disable / Enable / Delete) while a POST/DELETE is awaiting completion,
@@ -104,6 +107,19 @@
     void repairFocus(from, h1El);
   }
 
+  // The Course admins dialog (co-admins R5).
+  let adminsOpen = $state(false);
+  let adminsBtn = $state<HTMLButtonElement>();
+  async function closeAdmins(accessLost: boolean) {
+    adminsOpen = false;
+    void repairFocus(adminsBtn, h1El);
+    if (!accessLost) return;
+    // The person's rights changed: the page reads its course again.
+    await load();
+    // The button may have gone with the rights.
+    void repairFocus(adminsBtn, h1El);
+  }
+
   // Re-runs whenever `courseSlug` changes — App.svelte updates the prop in
   // place rather than remounting the component, so onMount(load) would only
   // fire on the first slug. (Same pattern as CourseView.svelte:14.)
@@ -123,6 +139,7 @@
       duplicatingId = null;
       importOpen = null;
       importAsk = null;
+      adminsOpen = false;
     });
     void load();
   });
@@ -261,7 +278,7 @@
   }
 
   async function transition(v: Version, action: 'disable' | 'enable') {
-    if (busy) return;
+    if (busy || mainReason !== null) return;
     // Spec §8: confirm → POST → refetch / toast. The question asks under the row (#17).
     const verb = action === 'disable' ? 'Disable' : 'Enable';
     const id = v.id;
@@ -275,7 +292,7 @@
     if (a !== 'confirm') return;
     // R49: the row is still there, in the state the question named.
     const live = versions.find((x) => x.id === id);
-    if (busy || !live || live.is_disabled !== (action === 'enable')) {
+    if (busy || mainReason !== null || !live || live.is_disabled !== (action === 'enable')) {
       withdraw(rowAsk, q, () => firstUsable(toggleBtn(id), h1El));
       return;
     }
@@ -331,7 +348,7 @@
   }
 
   async function deleteVersion(v: Version) {
-    if (busy || deleteVersionReason(v) !== null) return;
+    if (busy || mainReason !== null || deleteVersionReason(v) !== null) return;
     const id = v.id;
     const q: Ask = {
       warning: `Delete draft version ${id}? This cannot be undone.`, confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end',
@@ -342,7 +359,7 @@
     if (a !== 'confirm') return;
     // R49: the row is still there and still deletable.
     const live = versions.find((x) => x.id === id);
-    if (busy || !live || deleteVersionReason(live) !== null) {
+    if (busy || mainReason !== null || !live || deleteVersionReason(live) !== null) {
       withdraw(rowAsk, q, () => firstUsable(trashBtn(id), h1El));
       return;
     }
@@ -422,6 +439,14 @@
       <IconButton round glyph="back" title="Back to courses" onclick={() => navigate('/courses')} />
       <h1 bind:this={h1El} tabindex="-1">{course.name}</h1>
       <span class="hchip">{versions.length} {versions.length === 1 ? 'version' : 'versions'}</span>
+      {#if course.is_admin}
+        <!-- Co-admins R5: for everyone who may author; a co-admin sees the list only. -->
+        <span class="heading-act">
+          <!-- Not over an open create form: its leave question would open under the dialog. -->
+          <Button variant="secondary" bind:element={adminsBtn} disabled={busy || creating} title={creating ? CREATE_OPEN_FIRST : undefined}
+            onclick={() => { adminsOpen = true; }}>Course admins</Button>
+        </span>
+      {/if}
     </div>
     <!-- The visible "Versions" row is gone (5c follow-up); the outline keeps h1 > h2. -->
     <h2 class="sr-only">Versions</h2>
@@ -460,15 +485,16 @@
                   disabled={busy || dupReason !== null} onclick={() => void openDuplicate(v)} />
                 <IconButton size="sm" glyph="download" title="Download" aria-label="Download v{v.id}" id={`v-${v.id}-download`}
                   disabled={busy} onclick={(e: MouseEvent) => downloadClick(e, v)} />
+                <!-- Co-admins R5: Enable, Disable and Delete are the main admin's; a co-admin sees them greyed, with the tip. -->
                 {#if v.is_disabled}
-                  <IconButton size="sm" glyph="enable" title="Enable" aria-label="Enable v{v.id}" id={`v-${v.id}-toggle`} disabled={busy}
-                    onclick={() => void transition(v, 'enable')} />
+                  <IconButton size="sm" glyph="enable" title={mainReason ?? 'Enable'} aria-label="Enable v{v.id}" id={`v-${v.id}-toggle`}
+                    disabled={busy || mainReason !== null} onclick={() => void transition(v, 'enable')} />
                 {:else}
-                  <IconButton size="sm" glyph="disable" title="Disable" aria-label="Disable v{v.id}" id={`v-${v.id}-toggle`} disabled={busy}
-                    onclick={() => void transition(v, 'disable')} />
+                  <IconButton size="sm" glyph="disable" title={mainReason ?? 'Disable'} aria-label="Disable v{v.id}" id={`v-${v.id}-toggle`}
+                    disabled={busy || mainReason !== null} onclick={() => void transition(v, 'disable')} />
                 {/if}
-                <IconButton size="sm" glyph="trash" danger title={delReason ?? 'Delete'} aria-label="Delete v{v.id}" id={`v-${v.id}-delete`}
-                  disabled={busy || delReason !== null} onclick={() => void deleteVersion(v)} />
+                <IconButton size="sm" glyph="trash" danger title={mainReason ?? delReason ?? 'Delete'} aria-label="Delete v{v.id}" id={`v-${v.id}-delete`}
+                  disabled={busy || mainReason !== null || delReason !== null} onclick={() => void deleteVersion(v)} />
               </span>
             </div>
             {#if rowAsk.current?.key === v.id}
@@ -531,6 +557,9 @@
       <ArchiveImportModal courseId={course.id} {courseSlug} {versions} onClose={closeImport}
         onBusyChange={() => {}} registerAsk={(g) => { importAsk = g; }} />
     {/if}
+    {#if adminsOpen}
+      <CourseAdminsModal {course} onClose={closeAdmins} />
+    {/if}
   {/if}
 </div>
 
@@ -540,6 +569,8 @@
   .heading { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; /* ref 1472 */ }
   /* 5c follow-up (user): the version page's title size (VersionEditPage .editor-heading h1). */
   .heading h1 { font-size: 18px; min-width: 0; overflow-wrap: anywhere; }
+  /* Co-admins R5: Course admins, at the heading's end. */
+  .heading-act { flex: none; margin-left: auto; }
   /* The count as a heading chip — VersionEditPage .hchip, same look. */
   .hchip {
     font-size: 11px;

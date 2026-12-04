@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3174
+EXPECTED_CHECKS=3227
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -3962,6 +3962,8 @@ if [[ -n $REPLY ]]; then
   # 5c follow-up (user, 2026-10-08): the version page's 18px title, the count as
   # its .hchip, no visible Versions row; "+ Add version" is the editor's add line.
   chk "\.heading\.${H} h1:where\(\.${H}\)" 'font-size:18px'
+  # Co-admins R5: Course admins sits at the heading's end.
+  d '\.heading-act' '' 'flex:none' 'margin-left:auto'
   d '\.hchip' '' 'font-size:11px' 'padding:2px 7px' 'border-radius:3px' 'background:var\(--surface-2\)' 'color:var\(--muted\)' 'border:1px solid var\(--focus-line\)'
   d '\.sr-only' '' 'position:absolute' 'width:1px' 'height:1px' 'overflow:hidden' 'clip-path:inset\(50%\)'
   none "VersionsPage has no Versions row (.versions-head / .count / .push)" "\.(versions-head|count|push)\.${H}"
@@ -4093,7 +4095,8 @@ if [[ -n $REPLY ]]; then
   sweep VersionEditPage $H
 fi
 # Source: the state bar uses Button's own variants; Delete is the danger variant.
-if grep -qE '<Button variant="danger" data-action="version-delete" disabled=\{busy\} onclick=\{\(\) => void deleteVersion\(\)\}>Delete</Button>' src/pages/editor/VersionEditPage.svelte; then
+# Co-admins R5: it is the main admin's, greyed with the tip for a co-admin.
+if grep -qE '<Button variant="danger" data-action="version-delete" disabled=\{busy \|\| mainOff\} title=\{mainTip\} onclick=\{\(\) => void deleteVersion\(\)\}>Delete</Button>' src/pages/editor/VersionEditPage.svelte; then
   echo "PASS  VersionEditPage Delete uses Button variant=danger"
 else
   echo "FAIL  VersionEditPage Delete uses Button variant=danger"; fail=1
@@ -6650,6 +6653,83 @@ if [[ -n $REPLY ]]; then
   d '\.olx-draft-label' '' 'min-width:0' 'overflow-wrap:anywhere'
   sweep OlxImportModal $H
 fi
+
+echo
+echo "--- Co-admins — the Course admins dialog, its heading button, the main-only buttons ---"
+ADMINS_MODAL=src/components/editor/CourseAdminsModal.svelte
+VERSIONS_PAGE=src/pages/editor/VersionsPage.svelte
+EDIT_PAGE=src/pages/editor/VersionEditPage.svelte
+emoji_scan "CourseAdminsModal" $ADMINS_MODAL
+colour_scan course-admins-modal $ADMINS_MODAL
+# src1 LABEL FILE TEXT... — every TEXT appears in FILE, as written.
+src1() {
+  local label=$1 f=$2 t; shift 2
+  for t in "$@"; do
+    if ! grep -qF -- "$t" $f; then echo "FAIL  $label"; fail=1; return; fi
+  done
+  echo "PASS  $label"
+}
+src1 "CourseAdminsModal renders ui/Modal at width 640" $ADMINS_MODAL \
+  "import Modal from '../ui/Modal.svelte'" '<Modal labelledby={labelId} width={640} maxHeight={600} onRequestClose={requestClose} header={head}>'
+src1 "CourseAdminsModal draws the Remove question on the person's line" $ADMINS_MODAL \
+  'const { own: removeAsk } = useModalAsk(labelId);' '<div class="co-ask"><AskSlot ask={removeAsk} /></div>'
+src1 "CourseAdminsModal freezes the other lines and the add row while it asks" $ADMINS_MODAL \
+  "el.toggleAttribute('inert', removeAsk.open && !asking);" "el.toggleAttribute('inert', removeAsk.open);"
+src1 "CourseAdminsModal Remove is blocked, the field readonly and Add co-admin loading while a request runs" $ADMINS_MODAL \
+  'aria-disabled={busy} title={busy ? WAIT : undefined} onclick={() => void remove(p)}>Remove</Button>' \
+  'bind:value={email} readonly={busy || full}' \
+  '<Button type="submit" loading={adding} aria-disabled={full} bind:element={addEl}>Add co-admin</Button>'
+# Nothing that may hold focus becomes disabled, and the question's own line stays live.
+if grep -qE '[[:space:]](disabled([[:space:]>/=]|$)|\{disabled\}|closeDisabled|bodyInert)' $ADMINS_MODAL; then
+  echo "FAIL  CourseAdminsModal disables no control and freezes no whole body"; fail=1
+else
+  echo "PASS  CourseAdminsModal disables no control and freezes no whole body"
+fi
+own co-list CourseAdminsModal.svelte
+uniq1 co-list
+if [[ -n $REPLY ]]; then
+  N=CourseAdminsModal; H=$REPLY
+  # The look of VersionSettingsModal: its heading, its read-only list, its field.
+  d '\.nm' '' 'font-size:15px' 'font-weight:600' 'color:var\(--text\)'
+  d '\.people' '' 'display:grid' 'grid-template-columns:132px 1fr'
+  chk "\.people\.${H} dt:where\(\.${H}\)" 'font-size:12\.5px' 'color:var\(--muted\)'
+  chk "\.people\.${H} dd:where\(\.${H}\)" 'font-size:13px' 'color:var\(--text\)'
+  d '\.none' '' 'color:var\(--muted\)'
+  d '\.co-list' '' 'list-style:none' 'padding:0'
+  d '\.pline' '' 'min-width:0' 'overflow-wrap:anywhere'
+  # A copy of SuperuserCourses' "disabled" chip.
+  d '\.chip-disabled' '' 'border-radius:var\(--radius-pill\)' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)' 'font-family:var\(--font-mono\)' 'font-size:10\.5px'
+  d '\.plain-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)'
+  chk "\.plain-input\.${H}:focus-visible" 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
+  chk "\.plain-input\[aria-invalid=\"?true\"?\]\.${H}" 'border:1\.5px solid var\(--danger\)'
+  chk "\.plain-input\.off\.${H}" 'background:var\(--disabled-bg\)'
+  d '\.field-err' '' 'font-size:12px' 'color:var\(--danger\)'
+  d '\.add-note' '' 'font-size:12px' 'color:var\(--muted\)'
+  d '\.lost' '' 'font-size:13px' 'color:var\(--text\)'
+  none "CourseAdminsModal no rem or em sizes (the app is in px)" "\.[a-z-]+\.${H}[^{]*\{[^}]*:[^;}]*[0-9.](rem|em)[;} ]"
+  sweep CourseAdminsModal $H
+fi
+src1 "VersionsPage heading has the Course admins button; it waits for a row action and the create form" $VERSIONS_PAGE \
+  '<Button variant="secondary" bind:element={adminsBtn} disabled={busy || creating} title={creating ? CREATE_OPEN_FIRST : undefined}' \
+  'onclick={() => { adminsOpen = true; }}>Course admins</Button>' \
+  '<CourseAdminsModal {course} onClose={closeAdmins} />'
+# The button sits under the flag of everyone who may author, not the main admin's.
+if grep -A4 -F -- '{#if course.is_admin}' $VERSIONS_PAGE | grep -qF -- 'bind:element={adminsBtn}'; then
+  echo "PASS  VersionsPage shows Course admins to everyone who may author"
+else
+  echo "FAIL  VersionsPage shows Course admins to everyone who may author"; fail=1
+fi
+src1 "VersionsPage greys a row's Enable, Disable and Delete for a co-admin, with the tip" $VERSIONS_PAGE \
+  "title={mainReason ?? 'Enable'}" "title={mainReason ?? 'Disable'}" "title={mainReason ?? delReason ?? 'Delete'}" \
+  'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'enable'"'"')}' \
+  'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'disable'"'"')}' \
+  'disabled={busy || mainReason !== null || delReason !== null} onclick={() => void deleteVersion(v)}'
+src1 "VersionEditPage greys Archive, Revert, Disable and Enable for a co-admin, with the tip; Publish is untouched" $EDIT_PAGE \
+  '<Button variant="primary" data-action="version-publish" disabled={busy} onclick={() => void transition('"'"'publish'"'"')}>Publish</Button>' \
+  'data-action="version-archive" disabled={busy || mainOff} title={mainTip}' \
+  'data-action="version-revert" disabled={busy || mainOff} title={mainTip}' \
+  'data-action="version-disable" disabled={busy || mainOff} title={mainTip}' \
+  'data-action="version-enable" disabled={busy || mainOff} title={mainTip}'
 
 # The summary line is the parent process's (see the re-exec at the top).
 exit $fail

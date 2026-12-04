@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   metaReason, structureReason, textReason, deleteVersionReason, duplicateVersionReason, unsavedSuffix,
+  MAIN_ADMIN_ONLY, mainOnlyReason,
 } from '../lib/editorReasons';
 
 type S = 'created' | 'published' | 'archived';
@@ -42,6 +43,13 @@ describe('editorReasons', () => {
       expect(duplicateVersionReason(v(state, dis))).toBe(want.dup);
     });
   }
+
+  // Co-admins R5: the tip on a button only the main admin may use.
+  it('mainOnlyReason is the sentence for a co-admin and nothing for the main admin', () => {
+    expect(MAIN_ADMIN_ONLY).toBe('Only the main admin can do this');
+    expect(mainOnlyReason(false)).toBe('Only the main admin can do this');
+    expect(mainOnlyReason(true)).toBeNull();
+  });
 
   it('unsavedSuffix appends only when something is dirty', () => {
     expect(unsavedSuffix(true)).toBe(' Unsaved edits may be lost.');

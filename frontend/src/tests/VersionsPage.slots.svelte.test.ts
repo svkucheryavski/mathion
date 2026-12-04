@@ -734,3 +734,232 @@ describe('VersionsPage — Import a Mathion archive', () => {
     }
   });
 });
+
+describe('VersionsPage — Course admins and the main-only buttons (co-admins R5)', () => {
+  const TIP = 'Only the main admin can do this';
+  const CO_COURSE = { id: 1, slug: 'c', name: 'Applied Linear Algebra', description: '', is_admin: true, is_main_admin: false };
+  const ADMINS = {
+    main: { id: 1, email: 'anna@uni.dk', full_name: 'Anna Berg', is_disabled: false, has_signed_in: true },
+    co_admins: [{ id: 2, email: 'lars@uni.dk', full_name: 'Lars Holm', is_disabled: false, has_signed_in: true }],
+    max_co_admins: 20,
+  };
+  const loads = vi.mocked(loadVersionsPage);
+  const postMock = vi.mocked(api.post);
+  const deleteMock = vi.mocked(api.delete);
+  const adminsBtn = () => [...target.querySelectorAll<HTMLButtonElement>('.heading button')].find((b) => b.textContent?.trim() === 'Course admins');
+  const panel = () => document.querySelector<HTMLElement>('section.modal-panel');
+  const panelTitle = () => document.getElementById(panel()!.getAttribute('aria-labelledby')!)!.textContent;
+  const closeX = () => panel()!.querySelector<HTMLButtonElement>('header.modal-head button[aria-label="Close"]')!;
+  const bodyClose = () => [...panel()!.querySelectorAll<HTMLButtonElement>('.modal-body button')].find((b) => b.textContent?.trim() === 'Close')!;
+  const btn = (sel: string) => target.querySelector<HTMLButtonElement>(sel)!;
+  const askRow = () => target.querySelector('li.vrow > .ask-row');
+  const rowBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`li.vrow > .ask-row .inline-confirm button.${k}`)!;
+  // The dialog's requests go through fetch (api.get is not mocked here).
+  function stubAdmins(status = 200, body: unknown = ADMINS) {
+    const f = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', f);
+    return f;
+  }
+  beforeEach(() => {
+    postMock.mockReset().mockResolvedValue(undefined);
+    deleteMock.mockReset().mockResolvedValue(undefined);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('shows the Course admins button to a co-admin, and closing the dialog returns focus to it', async () => {
+    const f = stubAdmins();
+    versionsPageState.course = { ...CO_COURSE };
+    await render();
+    const before = loads.mock.calls.length;
+    adminsBtn()!.focus();
+    adminsBtn()!.click();
+    await settle();
+    expect(panelTitle()).toBe('Course admins');
+    expect(f.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual(['/api/courses/1/admins']);
+    expect(panel()!.textContent).toContain('Lars Holm · lars@uni.dk');
+    expect(panel()!.querySelector('[data-action="remove-co-admin"]')).toBeNull();
+    closeX().click();
+    await settle();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(adminsBtn());
+    expect(loads.mock.calls.length).toBe(before);       // an ordinary close loads nothing
+  });
+
+  it('the main admin gets the button too, with Remove in the dialog', async () => {
+    stubAdmins();
+    await render();
+    adminsBtn()!.click();
+    await settle();
+    expect(panel()!.querySelectorAll('[data-action="remove-co-admin"]')).toHaveLength(1);
+  });
+
+  it('shows no Course admins button to someone who may not author', async () => {
+    versionsPageState.course = { ...CO_COURSE, is_admin: false };
+    await render();
+    expect(adminsBtn()).toBeUndefined();
+  });
+
+  it('the button waits while a row action runs', async () => {
+    let release!: () => void;
+    postMock.mockImplementationOnce(() => new Promise<undefined>((r) => { release = () => r(undefined); }));
+    versionsPageState.versions = [mkVersion({ id: 7 })];
+    await render();
+    expect(adminsBtn()!.disabled).toBe(false);
+    byLabel('Disable v7')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    expect(adminsBtn()!.disabled).toBe(true);
+    release();
+    await settle();
+    expect(adminsBtn()!.disabled).toBe(false);
+  });
+
+  it('loads the course again when the dialog reports access lost', async () => {
+    stubAdmins(403, { detail: 'Course admin access required' });
+    versionsPageState.course = { ...CO_COURSE };
+    await render();
+    const before = loads.mock.calls.length;
+    adminsBtn()!.click();
+    await settle();
+    expect(panel()!.querySelector('.lost')!.textContent).toBe('Course admin access required');
+    expect(document.activeElement).toBe(bodyClose());
+    bodyClose().click();
+    await settle();
+    expect(panel()).toBeNull();
+    expect(loads.mock.calls.slice(before)).toEqual([['c']]);
+    expect(document.activeElement).toBe(adminsBtn());
+  });
+
+  it("shows the page's own error when that reload finds no access, with focus on Back to courses", async () => {
+    stubAdmins(404, { detail: 'Course not found' });
+    await render();
+    adminsBtn()!.click();
+    await settle();
+    // The loader is stubbed: land the refusal as it would.
+    loads.mockImplementationOnce(async () => { versionsPageState.error = { status: 404, message: 'Course not found' }; });
+    closeX().click();
+    await settle();
+    expect(panel()).toBeNull();
+    const es = target.querySelector('.error-state.page')!;
+    expect(es.textContent).toContain('Course not found');
+    expect(adminsBtn()).toBeUndefined();
+    expect(document.activeElement).toBe([...es.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Back to courses'));
+  });
+
+  it('a reload that keeps the page but takes the button away sends focus to the heading', async () => {
+    stubAdmins(403, { detail: 'Course admin access required' });
+    versionsPageState.course = { ...CO_COURSE };
+    await render();
+    adminsBtn()!.click();
+    await settle();
+    // A removed co-admin who teaches a run of the course: the reload answers, without is_admin.
+    let land!: () => void;
+    loads.mockImplementationOnce(() => new Promise<undefined>((r) => {
+      land = () => { versionsPageState.course = { ...CO_COURSE, is_admin: false }; r(undefined); };
+    }));
+    bodyClose().click();
+    await settle();
+    expect(document.activeElement).toBe(adminsBtn());
+    land();
+    await settle();
+    expect(adminsBtn()).toBeUndefined();
+    expect(document.activeElement).toBe(target.querySelector('h1'));
+  });
+
+  // The create form's leave question would open under the dialog.
+  it('Course admins waits while the create form is open', async () => {
+    await render();
+    expect([adminsBtn()!.disabled, adminsBtn()!.title]).toEqual([false, '']);
+    target.querySelector<HTMLButtonElement>('button.add-line')!.click();
+    await settle();
+    expect(target.querySelector('form.create')).not.toBeNull();
+    expect([adminsBtn()!.disabled, adminsBtn()!.title]).toEqual([true, 'Create or cancel the new version first']);
+    [...target.querySelectorAll<HTMLButtonElement>('form.create button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    await settle();
+    expect(target.querySelector('form.create')).toBeNull();
+    expect([adminsBtn()!.disabled, adminsBtn()!.title]).toEqual([false, '']);
+  });
+
+  it('a course switch closes the dialog', async () => {
+    stubAdmins();
+    const props = $state({ courseSlug: 'c' });
+    component = mount(VersionsPage, { target, props });
+    await settle();
+    adminsBtn()!.click();
+    await settle();
+    expect(panelTitle()).toBe('Course admins');
+    props.courseSlug = 'd';
+    flushSync();
+    await settle();
+    expect(panel()).toBeNull();
+    // The loader is stubbed: land the new course as it would.
+    versionsPageState.course = { id: 2, slug: 'd', name: 'D', description: '', is_admin: true, is_main_admin: true };
+    flushSync();
+    await settle();
+    expect(target.querySelector('h1')!.textContent).toBe('D');
+    expect(panel()).toBeNull();
+  });
+
+  it("greys a row's Disable, Enable and Delete for a co-admin, with the tip", async () => {
+    versionsPageState.course = { ...CO_COURSE };
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true }), mkVersion({ id: 3, state: 'published' })];
+    await render();
+    for (const sel of ['#v-1-toggle', '#v-1-delete', '#v-2-toggle', '#v-2-delete', '#v-3-toggle', '#v-3-delete']) {
+      expect([sel, btn(sel).disabled, btn(sel).title]).toEqual([sel, true, TIP]);
+    }
+    expect(['#v-1-toggle', '#v-2-toggle', '#v-1-delete'].map((s) => btn(s).getAttribute('aria-label'))).toEqual(['Disable v1', 'Enable v2', 'Delete v1']);
+    // Open, Duplicate and Download are a co-admin's too.
+    expect(slots(1).slice(0, 3).map((b) => [b.title, b.disabled])).toEqual([['Open', false], ['Duplicate', false], ['Download', false]]);
+  });
+
+  it('leaves them live for the main admin', async () => {
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true })];
+    await render();
+    expect(['#v-1-toggle', '#v-1-delete', '#v-2-toggle'].map((s) => [btn(s).title, btn(s).disabled]))
+      .toEqual([['Disable', false], ['Delete', false], ['Enable', false]]);
+    expect([btn('#v-2-delete').title, btn('#v-2-delete').disabled]).toEqual(['Delete — enable the version first', true]);
+  });
+
+  it('the rows follow the role when the course is loaded again', async () => {
+    versionsPageState.versions = [mkVersion({ id: 1 })];
+    await render();
+    expect(btn('#v-1-delete').disabled).toBe(false);
+    versionsPageState.course = { ...CO_COURSE };
+    flushSync();
+    expect([btn('#v-1-delete').disabled, btn('#v-1-delete').title]).toEqual([true, TIP]);
+    expect([btn('#v-1-toggle').disabled, btn('#v-1-toggle').title]).toEqual([true, TIP]);
+    expect(adminsBtn()).not.toBeUndefined();
+  });
+
+  it('a forced click on a greyed row button asks nothing and sends nothing', async () => {
+    versionsPageState.course = { ...CO_COURSE };
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true })];
+    await render();
+    for (const sel of ['#v-1-toggle', '#v-1-delete', '#v-2-toggle']) {
+      btn(sel).disabled = false;
+      btn(sel).click();
+      await settle();
+      expect([sel, askRow()]).toEqual([sel, null]);
+    }
+    expect(postMock).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it.each([['Disable v1', '#v-1-toggle'], ['Delete v1', '#v-1-delete']])(
+    'a row question open when the role is lost goes without acting (%s)', async (label, sel) => {
+      versionsPageState.versions = [mkVersion({ id: 1 })];
+      await render();
+      byLabel(label)!.click();
+      await settle();
+      expect(askRow()).not.toBeNull();
+      versionsPageState.course = { ...CO_COURSE };
+      flushSync();
+      rowBtn('confirm').click();
+      await settle();
+      expect(askRow()).toBeNull();
+      expect(postMock).not.toHaveBeenCalled();
+      expect(deleteMock).not.toHaveBeenCalled();
+      expect(btn(sel).disabled).toBe(true);
+    });
+});

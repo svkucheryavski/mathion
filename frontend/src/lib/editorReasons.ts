@@ -38,6 +38,15 @@ export function duplicateVersionReason(v: V): string | null {
   return v.is_disabled ? 'Duplicate — enable the version first' : null;
 }
 
+/** Co-admins R5: the tip on a button only the main admin may use. */
+export const MAIN_ADMIN_ONLY = 'Only the main admin can do this';
+export function mainOnlyReason(isMainAdmin: boolean): string | null {
+  return isMainAdmin ? null : MAIN_ADMIN_ONLY;
+}
+
+/** The tip on Course admins while the create form is open. */
+export const CREATE_OPEN_FIRST = 'Create or cancel the new version first';
+
 /** R51: every navigation question, and the D10 quiz-edit question. */
 export const DISCARD_CONTINUE = 'Discard unsaved changes and continue?';
 /** R51: every close or Esc question: closing is the action itself. */
