@@ -10,7 +10,7 @@ from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.api.lookups import get_or_404
-from mathion.api.authz import has_run_teacher_on_course, require_course_admin
+from mathion.api.authz import has_run_teacher_on_course, require_course_admin, require_main_admin
 from mathion.api.asset_render import render_with_assets, sync_asset_references
 from mathion.api.version_clone import clone_version_content, collect_referenced_filenames, copy_version_assets
 from mathion.archive.format import ARCHIVE_DRAFT_COPY, ARCHIVE_UNFINISHED
@@ -391,7 +391,7 @@ def publish_version(version_id: int, db: Session = Depends(get_db), user: User =
 @router.post("/api/versions/{version_id}/archive", response_model=VersionResponse)
 def archive_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "published":
@@ -406,7 +406,7 @@ def archive_version(version_id: int, db: Session = Depends(get_db), user: User =
 @router.post("/api/versions/{version_id}/revert", response_model=VersionResponse)
 def revert_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "published":
@@ -430,7 +430,7 @@ def revert_version(version_id: int, db: Session = Depends(get_db), user: User = 
 def delete_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     lock_draft(db, version_id)                         # as authoring writes, before any row
     version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -443,7 +443,7 @@ def delete_version(version_id: int, db: Session = Depends(get_db), user: User = 
 @router.post("/api/versions/{version_id}/disable", response_model=VersionResponse)
 def disable_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
     today = date.today()
     active_run = db.execute(
         select(Run).where(
@@ -466,7 +466,7 @@ def disable_version(version_id: int, db: Session = Depends(get_db), user: User =
 @router.post("/api/versions/{version_id}/enable", response_model=VersionResponse)
 def enable_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
+    require_main_admin(db, user, version.course_id)
     version.is_disabled = False
     db.commit()
     db.refresh(version)

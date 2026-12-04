@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.lookups import get_or_404
-from mathion.api.authz import has_run_teacher_on_course, require_course_admin
+from mathion.api.authz import has_run_teacher_on_course, require_main_admin
 from mathion.database import get_db
 from mathion.dependencies import get_current_user, require_superuser
 from mathion.models import Course, CourseAdmin, CourseVersion
@@ -128,7 +128,7 @@ def get_course(course_id: int, db: Session = Depends(get_db), user: User = Depen
 
 @router.patch("/api/courses/{course_id}", response_model=CourseResponse)
 def update_course(course_id: int, data: CourseUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_course_admin(db, user, course_id)
+    require_main_admin(db, user, course_id)
     course = get_or_404(db, Course, course_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(course, field, value)
