@@ -11,8 +11,10 @@
     roleChips, updateUser, type PanelOnAuth, type PanelUser, type PanelUserList, type PanelUserRole,
   } from '../../lib/superuser';
   import { lastActiveText } from '../../lib/relativeTime';
+  import { HoverList } from '../../lib/hoverList.svelte';
   import PanelHead from '../../components/superuser/PanelHead.svelte';
   import NoteStrip from '../../components/superuser/NoteStrip.svelte';
+  import HoverListBox from '../../components/superuser/HoverListBox.svelte';
   import NewAccountDialog from '../../components/superuser/NewAccountDialog.svelte';
   import EditAccountDialog from '../../components/superuser/EditAccountDialog.svelte';
   import Button from '../../components/ui/Button.svelte';
@@ -21,8 +23,6 @@
   import FilterPills from '../../components/ui/FilterPills.svelte';
   import Skeleton from '../../components/ui/Skeleton.svelte';
   import ErrorState from '../../components/ui/ErrorState.svelte';
-  import { tipSpace } from '../../lib/tipSpace';
-  import { tipHover } from '../../lib/tipHover';
 
   let { token, onAuth }: { token: string; onAuth: PanelOnAuth } = $props();
 
@@ -54,6 +54,8 @@
   const askEls: Record<string, HTMLButtonElement | undefined> = $state({});
   let latest = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The chips' lists, shown one at a time in <HoverListBox>.
+  const tips = new HoverList();
 
   // D15a: only the newest request's reply counts. `quiet` reloads behind
   // the table (after a save or a strip action) and keep it if they fail;
@@ -69,8 +71,7 @@
       if (mine !== latest) return false;
       shown = { list, q, role: r, now: new Date() };
       loadError = '';
-      // A tip on a chip that stays follows its new place and list.
-      void tick().then(() => { if (tipEl?.isConnected) placeTip(tipEl); });
+      tips.follow();
     } catch (err) {
       if (mine !== latest) return false;
       const msg = panelError(err, onAuth);
@@ -178,68 +179,6 @@
     [askEls[`${u.id}-${swap}`], askEls[`${u.id}-${kind}`], heading].find((el) => el?.isConnected)?.focus();
   }
 
-  // A chip's list as a fixed tooltip; aria-hidden, as the hidden list is read.
-  let tip = $state<{ text: string; top: number; maxH: number; below: boolean; left?: number; right?: number } | null>(null);
-  let tipEl: HTMLElement | null = null;
-  let focusEl: HTMLElement | null = null;
-  function placeTip(el: HTMLElement): void {
-    const text = el.dataset.tip ?? '';
-    // Layout px: the fixed tip is placed in the zoomed space.
-    const s = tipSpace();
-    const r = s.box(el.getBoundingClientRect());
-    const below = r.top < s.height / 2;
-    const top = below ? r.bottom + 4 : r.top - 4;
-    // A long list scrolls inside the room on its side.
-    const maxH = below ? s.height - top - 8 : top - 8;
-    if (el !== tipEl && tipBox) tipBox.scrollTop = 0;
-    tipEl = el;
-    // Near the right edge the tip ends where the chip ends, so it stays under the pointer's path.
-    tip = r.left > s.width - 328
-      ? { text, below, top, maxH, right: Math.max(8, s.width - r.right) }
-      : { text, below, top, maxH, left: Math.max(8, r.left) };
-  }
-  function showTip(e: Event): void { hover.cancel(); placeTip(e.currentTarget as HTMLElement); }
-  // Only keyboard focus keeps a tip after a mouse-out.
-  function focusTip(e: Event): void {
-    const el = e.currentTarget as HTMLElement;
-    hover.cancel();
-    placeTip(el);
-    focusEl = el.matches(':focus-visible') ? el : null;
-  }
-  function blurTip(e: Event): void {
-    if (focusEl === e.currentTarget) focusEl = null;
-    if (tipEl === e.currentTarget && !pressing) hideTip();
-  }
-  function hideTip(): void { tip = null; tipEl = null; pressing = false; }
-  function restoreTip(): void {
-    if (focusEl && document.activeElement === focusEl) placeTip(focusEl);
-    else hideTip();
-  }
-  function tipKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') { hover.cancel(); hideTip(); focusEl = null; }
-  }
-  // The pointer can move from a chip onto its tip; leaving the tip closes it.
-  const hover = tipHover(restoreTip);
-  $effect(() => () => hover.cancel());
-  // A press on the tip blurs its chip; that blur keeps the tip.
-  let pressing = false;
-  let tipBox = $state<HTMLElement | null>(null);
-  function leaveTip(): void { pressing = false; hover.leaveTip(); }
-  // A chip under the tip takes over once the pointer reaches it, unless a drag-select is on.
-  function tipMove(e: MouseEvent): void {
-    if (e.buttons) return;
-    const under = document.elementsFromPoint?.(e.clientX, e.clientY) ?? [];
-    const chip = under.map((n) => n.closest<HTMLElement>('.chip[data-tip]')).find((c) => c && c !== tipEl);
-    if (chip) { hover.cancel(); placeTip(chip); }
-  }
-  // A chip a re-render removes gets no mouse-out, so its tip goes with it.
-  function chipGone(el: HTMLElement): () => void {
-    return () => {
-      if (focusEl === el) focusEl = null;
-      if (tipEl === el) hideTip();
-    };
-  }
-
   function askText(u: PanelUser, kind: Ask['kind']): string {
     if (kind === 'disable') return disableWarning(u);
     if (kind === 'enable') return `Enable ${personName(u)}? They can sign in again.`;
@@ -273,7 +212,7 @@
   <Skeleton rows={4} label="Loading accounts…" />
 {:else}
   {#if shown.list.users.length > 0}
-    <div class="table-scroll" onscroll={restoreTip}>
+    <div class="table-scroll" onscroll={tips.restore}>
       <table class="u-table">
         <thead>
           <tr>
@@ -301,9 +240,8 @@
                     {#each chips as chip (chip.kind + chip.text)}
                       {#if chip.items.length}
                         <!-- A tab stop only so a keyboard user can open the list; it does nothing else. -->
-                        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-                        <span class={['chip', chip.kind]} tabindex="0" data-tip={chip.tip} {@attach chipGone}
-                          onmouseenter={showTip} onmouseleave={hover.leaveAnchor} onfocus={focusTip} onblur={blurTip}
+                        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                        <span class={['chip', chip.kind]} tabindex="0" data-tip={chip.tip} {@attach tips.anchor}
                           ><span class="chip-text">{chip.text}</span><span class="vh">: {chip.items.join(', ')}</span></span>
                       {:else}
                         <span class={['chip', chip.kind]}><span class="chip-text">{chip.text}</span></span>
@@ -356,14 +294,7 @@
   <p class="u-count" role="status">{countLine(shown.list, shown.role, shown.q !== '')}</p>
 {/if}
 
-<!-- Escape, a scroll and a resize update the tip. -->
-<svelte:window onkeydown={tipKey} onscroll={restoreTip} onresize={restoreTip} />
-{#if tip}
-  <div class="u-tip" class:below={tip.below} aria-hidden="true" tabindex="-1" bind:this={tipBox}
-    style="top:{tip.top}px;max-height:{tip.maxH}px;{tip.left !== undefined ? `left:${tip.left}px` : `right:${tip.right}px`}"
-    onmouseenter={hover.enterTip} onmouseleave={leaveTip} onmousemove={tipMove}
-    onmousedown={() => (pressing = true)} onmouseup={() => (pressing = false)}>{tip.text}</div>
-{/if}
+<HoverListBox list={tips} />
 
 {#if dialog?.kind === 'new'}
   <NewAccountDialog {onAuth} onSave={saveNew} onClose={() => (dialog = null)} />
@@ -434,26 +365,5 @@
   /* RunMiniProjectsTab's confirm row under its row. */
   .u-confirm td { padding: 4px 12px 10px; border-top: 0; }
   .u-count { margin: 8px 2px 0; font-size: 12px; color: var(--muted); }
-  /* Progress's header tooltip (D79): above the chip, or below it in the window's top half. */
-  .u-tip {
-    position: fixed;
-    z-index: 10;
-    transform: translateY(-100%);
-    max-width: min(320px, calc(100% - 16px));  /* % of the window less classic scrollbars */
-    overflow-wrap: anywhere;
-    white-space: pre-line;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 4px 8px;
-    border-radius: var(--radius);
-    background: var(--text);
-    color: var(--surface);
-    font-size: 12px;
-    line-height: 1.4;
-  }
-  .u-tip.below { transform: none; }
-  @media (forced-colors: active) {
-    .u-tip { border: 1px solid CanvasText; }
-  }
   .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>

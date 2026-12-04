@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3227
+EXPECTED_CHECKS=3231
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -6264,10 +6264,6 @@ own u-count SuperuserUsers.svelte
 uniq1 u-table
 if [[ -n $REPLY ]]; then
   N=SuperuserUsers; H=$REPLY
-  # Beta round T6: the chips' list tooltip, fixed so the scroll box can't clip it, one line per item.
-  d '\.u-tip' '' 'position:fixed' 'white-space:pre-line' 'max-width:min\(320px,calc\(100% - 16px\)\)' 'overflow-wrap:anywhere' 'overflow-y:auto' 'overscroll-behavior:contain'
-  # Beta pass: the pointer can move onto the tip, so it takes pointer events.
-  none "SuperuserUsers .u-tip takes the pointer" "\.u-tip(\.below)?\.${H}\{[^}]*pointer-events:"
   d '\.u-tools' '' 'display:flex' 'justify-content:space-between' 'flex-wrap:wrap' 'margin:0 0 12px'
   d '\.u-search' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)'
   d '\.table-scroll' '' 'overflow-x:auto' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'position:relative'
@@ -6294,6 +6290,17 @@ if [[ -n $REPLY ]]; then
   d '\.u-count' '' 'margin:8px 2px 0' 'font-size:12px' 'color:var\(--muted\)'
   none "SuperuserUsers puts no flex on a table cell (the chips sit in .u-chips)" "\.u-roles\.${H}\{[^}]*display:"
   sweep SuperuserUsers $H
+fi
+# Co-admins Task 10: the chips' list tooltip is shared code; its box owns the look.
+own u-tip HoverListBox.svelte
+uniq1 u-tip
+if [[ -n $REPLY ]]; then
+  N=HoverListBox; H=$REPLY
+  # Beta round T6: fixed so the scroll box can't clip it, one line per item.
+  d '\.u-tip' '' 'position:fixed' 'white-space:pre-line' 'max-width:min\(320px,calc\(100% - 16px\)\)' 'overflow-wrap:anywhere' 'overflow-y:auto' 'overscroll-behavior:contain'
+  # Beta pass: the pointer can move onto the tip, so it takes pointer events.
+  none "HoverListBox .u-tip takes the pointer" "\.u-tip(\.below)?\.${H}\{[^}]*pointer-events:"
+  sweep HoverListBox $H
 fi
 # D17, D19, D21: the account dialogs; a superuser's email field is locked grey.
 uniq1 ea-locked
