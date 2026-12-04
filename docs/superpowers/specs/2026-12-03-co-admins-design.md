@@ -279,9 +279,10 @@ admin". That covers create a run, publish, unpublish, delete, the teachers tab's
 delete of a used run file and of a mini-project with submissions, the roster tab, the disabled-version
 banner, and the hints that tell an admin what to do next. A co-admin who teaches a run gets exactly
 the teacher's view of it, with no button that the server would refuse. A co-admin who teaches no run of the
-course and opens its runs page, or a run's address, sees "You don't have access to this course's runs."
-The page must decide that itself: the course lookup answers a co-admin, so today's code would show an empty
-list.
+course and opens its runs page sees "You don't have access to this course's runs." The runs page must decide
+that itself: the course lookup answers a co-admin, so today's code would show an empty list. On a run's
+address, anyone the course answers but the run refuses sees "You don't have access to this run." *(owner
+2026-12-04: the course's sentence is not true for someone who teaches another run of the course)*.
 
 **Superuser panel**:
 

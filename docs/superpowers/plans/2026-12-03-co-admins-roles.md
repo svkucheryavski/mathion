@@ -37,7 +37,7 @@ the same branch. The branch is merged only when both are done.
   `is_main_admin: false`. A typed fixture that a new required field breaks gets that field. `npm run
   check` does not see untyped mocks and casts, so each frontend task runs the **whole** frontend suite.
 - Exact strings (spec): `Only the main admin can do this` · `You don't have access to this course's runs.` ·
-  `No main admin` · `This account was deleted` · `Course admins` · `Add co-admin` · `CO-ADMIN` ·
+  `You don't have access to this run.` (owner 2026-12-04, Task 9) · `No main admin` · `This account was deleted` · `Course admins` · `Add co-admin` · `CO-ADMIN` ·
   `+ N co-admins` · email subject `You are now a co-admin of <course name>`. At most 20 co-admins per course.
 - Backend tests: `cd backend && .venv/bin/python -m pytest -q -x -p no:cacheprovider <files>`; never two
   test runs at once. Always the `.venv` interpreter.
@@ -920,7 +920,8 @@ it('disableWarning names a co-admin\'s courses', () => {
   3. Co-admin: Disable and Delete on a version row are grey with the tip; in the editor Archive, Revert
      and Disable are grey, Publish works.
   4. Co-admin: the course card says CO-ADMIN and has no Runs link; the header has no Teaching.
-  5. Co-admin: `/teaching/<slug>` and a run's address show "You don't have access to this course's runs."
+  5. Co-admin: `/teaching/<slug>` shows "You don't have access to this course's runs."; a run's address
+     shows "You don't have access to this run." (owner 2026-12-04).
   6. Main admin makes the co-admin a teacher of a run: the co-admin gets Teaching, sees that run only, as
      a teacher, and the hints name the main admin.
   7. Superuser panel: the Courses row shows "+ 1 co-admin" with the name in the hover list, by mouse and

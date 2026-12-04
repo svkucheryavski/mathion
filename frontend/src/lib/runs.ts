@@ -6,6 +6,8 @@ import type { TeachingRunRow } from './teaching';
 
 /** The page error for someone who may see none of the course's runs. */
 export const NO_RUNS_ACCESS = "You don't have access to this course's runs.";
+/** The run page's error when the course is open to the person and this run is not. */
+export const NO_THIS_RUN_ACCESS = "You don't have access to this run.";
 
 /** Co-admins R5: may author the course, is not its main admin, and teaches none of its runs. */
 export function teachesNothingHere(course: Course, rows: TeachingRunRow[]): boolean {

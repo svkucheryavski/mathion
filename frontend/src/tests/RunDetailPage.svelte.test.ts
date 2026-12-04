@@ -310,10 +310,18 @@ describe('RunDetailPage shell', () => {
     unmount(cmp);
   });
 
+  // A 403: the course's sentence when the course refuses, the run's when the course is open (owner 2026-12-04).
+  const RUN_403 = { detail: 'Run admin or teacher access required' };
   it.each([
-    ['the course', (url: string) => (url.includes('/courses/by-slug/') ? jres({ detail: 'Access denied' }, 403) : null)],
-    ['the run', (url: string) => (url.match(/\/api\/runs\/10$/) ? jres({ detail: 'Run admin or teacher access required' }, 403) : null)],
-  ])('a 403 on %s shows "You don\'t have access to this course\'s runs."', async (_what, refuse) => {
+    ['the course', "You don't have access to this course's runs.",
+      (url: string) => (url.includes('/courses/by-slug/') ? jres({ detail: 'Access denied' }, 403) : null)],
+    ['the run', "You don't have access to this run.",
+      (url: string) => (url.match(/\/api\/runs\/10$/) ? jres(RUN_403, 403) : null)],
+    ['one of the run\'s lists', "You don't have access to this run.",
+      (url: string) => (url.match(/\/api\/runs\/10\/teachers$/) ? jres(RUN_403, 403) : null)],
+    ['the run\'s mini-projects, asked last', "You don't have access to this run.",
+      (url: string) => (url.match(/\/api\/runs\/10\/mini-projects$/) ? jres(RUN_403, 403) : null)],
+  ])('a 403 on %s shows "%s"', async (_what, sentence, refuse) => {
     mockHappyPath();
     const happy = fetchSpy.getMockImplementation()!;
     fetchSpy.mockImplementation((url: string) => refuse(url) ?? happy(url));
@@ -322,8 +330,27 @@ describe('RunDetailPage shell', () => {
     const cmp = mount(RunDetailPage, { target, props: { courseSlug: 'algebra', runId: '10' } });
     await settle();
     const card = target.querySelector('.error-state.page') as HTMLElement;
-    expect(card.querySelector('h1')?.textContent).toBe("You don't have access to this course's runs.");
+    expect(card.querySelector('h1')?.textContent).toBe(sentence);
     expect(card.querySelector('a')?.getAttribute('href')).toBe('/teaching');
+    unmount(cmp);
+  });
+
+  it('a 403 on the course after a run page was open still shows the course\'s sentence', async () => {
+    mockHappyPath();
+    const happy = fetchSpy.getMockImplementation()!;
+    let refuseCourse = false;
+    fetchSpy.mockImplementation((url: string) =>
+      (refuseCourse && url.includes('/courses/by-slug/') ? jres({ detail: 'Access denied' }, 403) : happy(url)));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const props = $state({ courseSlug: 'algebra', runId: '10' });
+    const cmp = mount(RunDetailPage, { target, props });
+    await settle();
+    expect(target.querySelector('h1')?.textContent).toContain('Spring');
+    refuseCourse = true;
+    props.runId = '11';
+    await settle();
+    expect(target.querySelector('.error-state.page h1')?.textContent).toBe("You don't have access to this course's runs.");
     unmount(cmp);
   });
 

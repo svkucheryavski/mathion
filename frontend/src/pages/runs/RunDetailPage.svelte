@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, ApiError, OFFLINE_MESSAGE, failureText } from '../../lib/api';
-  import { NO_RUNS_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun } from '../../lib/runs';
+  import { NO_RUNS_ACCESS, NO_THIS_RUN_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun } from '../../lib/runs';
   import { listRunTeachers } from '../../lib/runTeachers';
   import { listGroups } from '../../lib/runGroups';
   import { listRunStudents } from '../../lib/runRoster';
@@ -112,9 +112,12 @@
     groups = null; students = null; blocks = null; miniProjects = null;
     assets = null; pendingEditTarget = null;
     loadError = null;
+    // The course answered: a later 403 is about this run.
+    let courseOpen = false;
     try {
       const c = await api.get<Course>(`/api/courses/by-slug/${slug}`);
       if (myToken !== loadToken) return;
+      courseOpen = true;
       const [r, vs, ts, gs, ss, as] = await Promise.all([
         getRun(rid),
         listVersions(c.id),
@@ -145,7 +148,7 @@
       if (e instanceof ApiError && e.status === 401) return;
       // A 403 gets the page's own sentence, not the server's.
       loadError = !(e instanceof ApiError) ? new ApiError(500, 'Failed to load run.')
-        : e.status === 403 ? new ApiError(403, NO_RUNS_ACCESS) : e;
+        : e.status === 403 ? new ApiError(403, courseOpen ? NO_THIS_RUN_ACCESS : NO_RUNS_ACCESS) : e;
     }
   }
 
