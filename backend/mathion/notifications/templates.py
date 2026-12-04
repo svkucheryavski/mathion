@@ -10,8 +10,9 @@ from mathion.models_auth import User
 from .mailer import DEFAULT_FROM
 
 
-# D5: the one course-scoped kind (payload {"course_id": …}); every other kind is run-scoped.
+# The two course-scoped kinds (payload {"course_id": …}); every other kind is run-scoped.
 COURSE_ADMIN_ASSIGNED = "course_admin_assigned"
+COURSE_CO_ADMIN_ADDED = "course_co_admin_added"
 
 
 @dataclass
@@ -102,12 +103,24 @@ def _course_admin_assigned(ctx):
     return subject, body
 
 
+def _course_co_admin_added(ctx):
+    subject = f"You are now a co-admin of {ctx.course.name}"
+    body = (
+        f"{_greeting(ctx.user)}\n\n"
+        f'You are now a co-admin of "{ctx.course.name}" on {ctx.site_name}. '
+        "You can work on it in the course editor.\n\n"
+        f"Open it: {course_sign_in_url(ctx.course_slug, ctx.base_url)}\n\n"
+        f"— {ctx.site_name}\n")
+    return subject, body
+
+
 TEMPLATES: dict[str, Callable[[RenderContext], tuple[str, str]]] = {
     "evaluation_received":     _evaluation_received,
     "run_enrolled":            _run_enrolled,
     "run_teacher_assigned":    _run_teacher_assigned,
     "mini_project_published":  _mini_project_published,
     COURSE_ADMIN_ASSIGNED:     _course_admin_assigned,
+    COURSE_CO_ADMIN_ADDED:     _course_co_admin_added,
 }
 
 

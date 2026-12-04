@@ -518,6 +518,24 @@ class RunTeacherResponse(BaseModel):
     created_at: datetime
 
 
+class CourseAdminPerson(BaseModel):
+    id: int
+    email: str
+    full_name: str | None
+    is_disabled: bool
+    has_signed_in: bool
+
+
+class CourseAdminsResponse(BaseModel):
+    main: CourseAdminPerson | None
+    co_admins: list[CourseAdminPerson]
+    max_co_admins: int
+
+
+class CoAdminCreate(RunTeacherCreate):
+    pass
+
+
 class GroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 

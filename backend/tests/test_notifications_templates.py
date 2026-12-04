@@ -95,11 +95,11 @@ def test_render_unknown_kind_raises():
         render("not_a_real_kind", _ctx())
 
 
-def test_templates_dict_has_5_keys():
+def test_templates_dict_has_6_keys():
     assert set(TEMPLATES.keys()) == {
         "evaluation_received", "run_enrolled",
         "run_teacher_assigned", "mini_project_published",
-        "course_admin_assigned",
+        "course_admin_assigned", "course_co_admin_added",
     }
 
 

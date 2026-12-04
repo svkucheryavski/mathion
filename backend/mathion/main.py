@@ -18,6 +18,7 @@ from mathion.api.blocks import router as blocks_router
 from mathion.api.content import router as content_router
 from mathion.api.preview import router as preview_router
 from mathion.api.courses import router as courses_router
+from mathion.api.course_admins import router as course_admins_router
 from mathion.api.dashboard import router as dashboard_router
 from mathion.api.enrollment import router as enrollment_router
 from mathion.api.evaluations import router as evaluations_router
@@ -176,6 +177,7 @@ async def _validation_error(request: Request, exc: RequestValidationError):
 
 app.include_router(auth_router)
 app.include_router(courses_router)
+app.include_router(course_admins_router)
 app.include_router(versions_router)
 app.include_router(blocks_router)
 app.include_router(items_router)

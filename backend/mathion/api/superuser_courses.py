@@ -15,12 +15,13 @@ from mathion.api import advisory
 from mathion.api.assets import _asset_dir
 from mathion.api.lookups import get_or_create_user
 from mathion.api.superuser import require_superuser_panel, require_superuser_panel_write
+from mathion.course_admin_email import queue as queue_admin_email
 from mathion.course_links import course_sign_in_url
 from mathion.database import get_db
 from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Run, RunStudent, Sequence
-from mathion.models_auth import NotificationLogEntry, User, UserItemState
+from mathion.models_auth import User, UserItemState
 from mathion.notifications.templates import COURSE_ADMIN_ASSIGNED
-from mathion.panel_people import email_is_set_up, panel_admin
+from mathion.panel_people import panel_admin
 from mathion.schemas import (
     AccountLookup, AdminAssignResult, CourseDeleteImpact, PanelCourse,
     PanelCourseCreate, PanelCourseUpdate, PanelEmail,
@@ -35,17 +36,6 @@ _HAS_RUNS = "This course has runs and can't be deleted"
 _CHANGED = "This course changed while it was being deleted. Try again."
 _DELETE_ATTEMPTS = 3
 _ACCOUNT_GONE = "This account was deleted"
-
-
-def _admin_email_outcome(db: Session, target: User, changed: bool) -> str:
-    # D5a: the first that applies wins.
-    if not changed:
-        return "unchanged"
-    if target.is_disabled:
-        return "disabled"
-    if not email_is_set_up(db):
-        return "email_off"
-    return "queued"
 
 
 def _locked_course(db: Session, course_id: int) -> Course:
@@ -91,30 +81,12 @@ def _rows(db: Session, courses: list[Course]) -> list[PanelCourse]:
     ]
 
 
-def _admin_email_pending(db: Session, user_id: int, course_id: int) -> bool:
-    """Rev 11: this person's email about this course is still to go (A -> B ->
-    A before the queue drains), so no second one is added. Pending is a row
-    not sent and not closed with an error. The row is never touched, since the
-    dispatcher may be sending it right now; one that failed for good or was
-    skipped keeps its record and a new one is queued. The course lock this runs
-    under is the one a skip is checked again under (`skip_reason`)."""
-    rows = db.execute(select(NotificationLogEntry.payload).where(
-        NotificationLogEntry.user_id == user_id,
-        NotificationLogEntry.kind == COURSE_ADMIN_ASSIGNED,
-        NotificationLogEntry.sent_at.is_(None),
-        NotificationLogEntry.error.is_(None))).scalars()
-    return any((p or {}).get("course_id") == course_id for p in rows)
-
-
 def _assigned(db: Session, course: Course, target: User, changed: bool) -> AdminAssignResult:
     """Queue the admin email when it should go, commit, and say what happened (D5, D5a)."""
     try:
         # Reading the saved switch opens a savepoint, which flushes the admin
         # row first, so the outcome sits inside the try too.
-        outcome = _admin_email_outcome(db, target, changed)
-        if outcome == "queued" and not _admin_email_pending(db, target.id, course.id):
-            db.add(NotificationLogEntry(user_id=target.id, kind=COURSE_ADMIN_ASSIGNED,
-                                        payload={"course_id": course.id}))
+        outcome = queue_admin_email(db, target, course.id, COURSE_ADMIN_ASSIGNED, changed)
         db.commit()
     except IntegrityError:
         # The course is locked, so the only key this can break is the admin's

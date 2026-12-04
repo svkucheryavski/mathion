@@ -11,7 +11,7 @@ from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 from mathion.branding import load_branding
 from mathion.config import settings
 from mathion.database import SessionLocal
-from mathion.models import Course, CourseAdmin, Run, CourseVersion, MiniProject, Submission
+from mathion.models import ROLE_CO, ROLE_MAIN, Course, CourseAdmin, Run, CourseVersion, MiniProject, Submission
 from mathion.models_auth import User, NotificationLogEntry, SiteSettings
 
 from mathion.site_settings import get_row, load as load_site
@@ -19,7 +19,7 @@ from mathion.site_settings import get_row, load as load_site
 from .errors import classify
 from .mailer import DEV_MODES, build_mailer, logs_in
 from .smtp_errors import SMTP_FAILURES, SmtpFailure, closed_after, closing, describe, sender_side, stops_the_batch
-from .templates import render, _build_email_message, RenderContext, COURSE_ADMIN_ASSIGNED
+from .templates import render, _build_email_message, RenderContext, COURSE_ADMIN_ASSIGNED, COURSE_CO_ADMIN_ADDED
 
 
 logger = logging.getLogger("mathion.notifications")
@@ -53,6 +53,11 @@ def acquire_singleton_lock(settings):
 
 
 SKIPPED_OFF = "skipped: email was off"
+# A course email: the role its person must still hold, and the skip reason when they do not.
+COURSE_KINDS = {
+    COURSE_ADMIN_ASSIGNED: (ROLE_MAIN, "no longer admin"),
+    COURSE_CO_ADMIN_ADDED: (ROLE_CO, "no longer co-admin"),
+}
 BATCH_SIZE = 20                                # inlined (was env var in rev 1)
 MAX_ATTEMPTS = 5                               # inlined
 BACKOFF_SECONDS = [300, 1800, 7200, 21600]     # inlined: 5m, 30m, 2h, 6h (4 entries == MAX_ATTEMPTS - 1)
@@ -61,19 +66,19 @@ BACKOFF_SECONDS = [300, 1800, 7200, 21600]     # inlined: 5m, 30m, 2h, 6h (4 ent
 def skip_reason(db, row: NotificationLogEntry) -> str | None:
     """Why a queued row should not be sent any more, or None (D5).
 
-    Only the course-admin email is checked: it reads the course's current state
-    at send time, so a replaced admin, a disabled account or a deleted course
-    gets no mail.
+    Only the two course emails are checked (main admin, co-admin): they read
+    the course's current state at send time, so a person who no longer holds
+    that role, a disabled account or a deleted course gets no mail.
 
     Rev 11: a reason is checked again under the course's row lock, which the
-    panel's assign holds while it looks for a pending email
-    (`_admin_email_pending`), so a skip can't cross a re-assign: the person put
+    panel's assign and a co-admin add hold while they look for a pending email
+    (`course_admin_email.pending`), so a skip can't cross a re-assign: the person put
     back gets this email. A row still to send holds no lock while it is sent:
     the first look takes none, and a second look that clears the row ends its
     transaction, so a slow mail server never holds up the panel. Enabling an
     account takes no course lock, so an enable just after the second look
     still loses that email, as D5's skip at send time says."""
-    if row.kind != COURSE_ADMIN_ASSIGNED:
+    if row.kind not in COURSE_KINDS:
         return None
     reason = _skip_check(db, row, fresh=False)
     if reason is None or reason == "course gone":
@@ -98,18 +103,18 @@ def _skip_check(db, row: NotificationLogEntry, *, fresh: bool) -> str | None:
     user = db.get(User, row.user_id, populate_existing=fresh)
     if user is None or user.is_disabled:
         return "recipient disabled"
-    is_admin = db.execute(
+    role, gone = COURSE_KINDS[row.kind]
+    holds = db.execute(
         select(CourseAdmin.id).where(CourseAdmin.course_id == course.id,
-                                     CourseAdmin.user_id == row.user_id)
+                                     CourseAdmin.user_id == row.user_id,
+                                     CourseAdmin.role == role)
     ).first()
-    if is_admin is None:
-        return "no longer admin"
-    return None
+    return gone if holds is None else None
 
 
 def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathion") -> RenderContext:
     payload = row.payload or {}
-    if row.kind == COURSE_ADMIN_ASSIGNED:
+    if row.kind in COURSE_KINDS:
         course = db.get(Course, payload["course_id"])
         if course is None:
             raise LookupError(f"referent missing: course:{payload['course_id']}")
