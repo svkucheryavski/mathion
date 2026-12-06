@@ -33,6 +33,11 @@
     busy?: boolean;
     // Confirm is aria-disabled with this title, and does nothing (R44).
     disabledReason?: string;
+    // A third answer, drawn first (overwrite protection's Reload).
+    altLabel?: string;
+    altDataAction?: string;
+    altTitle?: string;
+    onAlt?: () => void;
   };
   let {
     confirmLabel,
@@ -49,6 +54,10 @@
     align = 'start',
     busy = false,
     disabledReason = undefined,
+    altLabel,
+    altDataAction,
+    altTitle,
+    onAlt,
   }: Props = $props();
 
   const WAIT = 'Wait for the request to finish';
@@ -83,6 +92,10 @@
     if (tooSoon(e) || busy) return;
     onCancel?.();
   }
+  function altClick(e: MouseEvent) {
+    if (tooSoon(e) || busy) return;
+    onAlt?.();
+  }
   function onKeydown(e: KeyboardEvent) {
     if (!takeFocus || e.key !== 'Escape') return;
     e.preventDefault();
@@ -96,6 +109,11 @@
   {#if message}<div class="warning" id={warnId}>{@render message()}</div>
   {:else if warning}<div class="warning" id={warnId}>{warning}</div>{/if}
   <div class="actions">
+    {#if altLabel}
+      <button type="button" class="ic-btn alt" data-action={altDataAction}
+              aria-disabled={busy ? 'true' : undefined} aria-describedby={describedBy} title={busy ? WAIT : altTitle}
+              onclick={altClick} onkeydown={onKeydown}>{altLabel}</button>
+    {/if}
     <button type="button" class="ic-btn confirm {tone}" data-action={confirmDataAction}
             aria-disabled={busy || disabledReason ? 'true' : undefined} aria-busy={busy ? 'true' : undefined}
             aria-describedby={describedBy} title={busy ? WAIT : disabledReason}
@@ -173,4 +191,12 @@
     animation: spin 0.6s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* Overwrite protection: the third answer (Reload) looks like Cancel. */
+  .alt { color: var(--text-3); border-color: var(--cancel-border); --ring: var(--muted); }
+  @media (hover: hover) {
+    .alt:not([aria-disabled="true"]):hover { background: var(--cancel-hover); }
+  }
+  .alt:not([aria-disabled="true"]):focus-visible { background: var(--cancel-hover); }
+  .alt:not([aria-disabled="true"]):active { background: var(--cancel-press); }
+  .alt[aria-disabled="true"] { background: var(--disabled-bg); color: var(--faint); border-color: var(--border-faint); cursor: not-allowed; }
 </style>

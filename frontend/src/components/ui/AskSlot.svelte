@@ -26,6 +26,9 @@
         message={q.message}
         confirmLabel={q.confirmLabel}
         confirmDataAction={q.confirmDataAction}
+        altLabel={q.altLabel}
+        altDataAction={q.altDataAction}
+        altTitle={q.altTitle}
         tone={q.tone}
         layout={q.layout}
         align={q.align}
@@ -33,6 +36,7 @@
         takeFocus
         onConfirm={() => ask.answer('confirm')}
         onCancel={() => ask.answer('cancel')}
+        onAlt={() => ask.answer('alt')}
       />
     </div>
   {/key}

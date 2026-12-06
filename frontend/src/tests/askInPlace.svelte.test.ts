@@ -26,6 +26,25 @@ describe('editorReasons — the two discard texts (R51)', () => {
 });
 
 describe('InPlaceAsk — answers (R56) and busy (R54)', () => {
+  it('the third answer resolves "alt" and closes at once, like Cancel', async () => {
+    const a = new InPlaceAsk();
+    const p = a.ask(Q({ altLabel: 'Reload', altDataAction: 'changed-reload' }));
+    a.answer('alt');
+    expect(await p).toBe('alt');
+    expect(a.open).toBe(false);
+    expect(a.busy).toBe(false);
+  });
+
+  it('a busy question takes no third answer', async () => {
+    const a = new InPlaceAsk();
+    void a.ask(Q());
+    drawn(a);
+    a.answer('confirm');
+    a.answer('alt');
+    expect(a.open).toBe(true);
+    expect(a.busy).toBe(true);
+  });
+
   it('Cancel resolves "cancel" and closes', async () => {
     const a = new InPlaceAsk();
     const p = a.ask(Q());

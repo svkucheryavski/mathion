@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3242
+EXPECTED_CHECKS=3251
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5596,7 +5596,13 @@ if [[ -n $REPLY ]]; then
   # field beside it (an inline quiz edit) and its row show whole.
   d '\.inline-confirm' '' 'scroll-margin-block:16px'
   chk "@media \(pointer: ?coarse\)\{\.ic-btn\.${H}" 'min-height:28px'
-  none "InlineConfirm fills only an enabled, idle button" "\.(danger|primary|cancel)\.${H}:(hover|focus-visible|active)"
+  # Overwrite protection: the third answer (Reload) looks like Cancel.
+  d '\.alt' '' 'color:var\(--text-3\)' 'border-color:var\(--cancel-border\)'
+  d '\.alt' "${IC}:hover" 'background:var\(--cancel-hover\)'
+  d '\.alt' "${IC}:focus-visible" 'background:var\(--cancel-hover\)'
+  d '\.alt' "${IC}:active" 'background:var\(--cancel-press\)'
+  d '\.alt\[aria-disabled=true\]' '' 'background:var\(--disabled-bg\)' 'color:var\(--faint\)' 'border-color:var\(--border-faint\)' 'cursor:not-allowed'
+  none "InlineConfirm fills only an enabled, idle button" "\.(danger|primary|cancel|alt)\.${H}:(hover|focus-visible|active)"
   hover_only InlineConfirm $H
   sweep InlineConfirm $H
 fi
@@ -5887,10 +5893,11 @@ fi
 # P116: --ring is set only on leaf controls. Another declaration (a card, a
 # wrapper) would silently recolour every ring inside it. The eleventh is the
 # superuser panel's nav pill (D23), AppHeader's nav amber. The twelfth is
-# IconButton's ✕ Cancel (VR-B, call 10).
+# IconButton's ✕ Cancel (VR-B, call 10). The thirteenth is InlineConfirm's
+# Reload (overwrite protection), which rings like its Cancel.
 nring=$(grep -oE -- '--ring: ?var\(' $CSS | wc -l | tr -d ' ')
-if [[ $nring -eq 12 ]]; then echo "PASS  --ring is declared exactly twelve times, all on leaf controls (D60, D61, D23, VR-B)"
-else echo "FAIL  --ring is declared exactly twelve times, all on leaf controls (D60, D61, D23, VR-B) (found $nring)"; fail=1; fi
+if [[ $nring -eq 13 ]]; then echo "PASS  --ring is declared exactly thirteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection)"
+else echo "FAIL  --ring is declared exactly thirteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection) (found $nring)"; fail=1; fi
 
 # Task 2 — the page ground (D50) and the reading sheets (D56).
 # Disabled fills use --disabled-bg (the old #FBFBFC), so they stay a step above

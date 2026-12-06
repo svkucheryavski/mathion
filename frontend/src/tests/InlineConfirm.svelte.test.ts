@@ -250,4 +250,62 @@ describe('InlineConfirm', () => {
     cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  describe('the third answer (overwrite protection)', () => {
+    const third = { altLabel: 'Reload', altDataAction: 'changed-reload', altTitle: 'Shows their version.' };
+    const btns = () => Array.from(target.querySelectorAll<HTMLButtonElement>('.actions button'));
+
+    it('comes first, with its label, data-action and tip; Cancel still takes focus', () => {
+      render({ ...third, confirmLabel: 'Keep mine', takeFocus: true });
+      expect(btns().map((b) => [b.className.replace(/\s*svelte-\S+/g, ''), b.textContent!.trim()])).toEqual([
+        ['ic-btn alt', 'Reload'], ['ic-btn confirm danger', 'Keep mine'], ['ic-btn cancel', 'Cancel'],
+      ]);
+      const alt = btns()[0];
+      expect(alt.dataset.action).toBe('changed-reload');
+      expect(alt.title).toBe('Shows their version.');
+      expect(document.activeElement).toBe(btns()[2]);
+    });
+
+    it('a click answers onAlt only; Esc on it cancels', () => {
+      const onAlt = vi.fn();
+      const onConfirm = vi.fn();
+      const onCancel = vi.fn();
+      render({ ...third, onAlt, onConfirm, onCancel, takeFocus: true });
+      btns()[0].click();
+      expect(onAlt).toHaveBeenCalledTimes(1);
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+      btns()[0].dispatchEvent(esc());
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('the 400 ms guard holds it too', () => {
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+      const onAlt = vi.fn();
+      render({ ...third, onAlt });
+      now.mockReturnValue(1200);
+      btns()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      expect(onAlt).not.toHaveBeenCalled();
+      now.mockReturnValue(1401);
+      btns()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      expect(onAlt).toHaveBeenCalledTimes(1);
+    });
+
+    it('busy: it is aria-disabled with the wait title and does nothing', () => {
+      const onAlt = vi.fn();
+      render({ ...third, onAlt, busy: true });
+      const alt = btns()[0];
+      expect(alt.getAttribute('aria-disabled')).toBe('true');
+      expect(alt.title).toBe('Wait for the request to finish');
+      alt.click();
+      expect(onAlt).not.toHaveBeenCalled();
+    });
+
+    it('without altLabel there is no third button', () => {
+      render();
+      expect(btns()).toHaveLength(2);
+      expect(target.querySelector('.alt')).toBeNull();
+    });
+  });
 });
+

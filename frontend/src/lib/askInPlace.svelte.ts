@@ -5,8 +5,8 @@ import { getContext, setContext, tick, untrack, type Snippet } from 'svelte';
 import { currentRoute } from './router.svelte';
 import { DISCARD, DISCARD_CONTINUE } from './editorReasons';
 
-/** R56: Cancel and a dismissal are different answers. */
-export type Answer = 'confirm' | 'cancel' | 'dismissed';
+/** R56: Cancel and a dismissal are different answers. 'alt': the third button (overwrite protection's Reload). */
+export type Answer = 'confirm' | 'cancel' | 'alt' | 'dismissed';
 
 type AskBase = {
   label?: string;
@@ -16,6 +16,10 @@ type AskBase = {
   align?: 'start' | 'end';     // 'end': under a row, under its actions (D42)
   confirmDataAction: string;   // test hook, e.g. 'confirm-delete-block'
   key?: string | number;       // which row of a list asks (R53)
+  // A third answer before the confirm; it closes at once, like Cancel.
+  altLabel?: string;
+  altDataAction?: string;
+  altTitle?: string;
 };
 /** Field names match InlineConfirm's props; `warning` and `message` exclude each other (P62). */
 export type Ask = AskBase & (
@@ -131,9 +135,9 @@ export class InPlaceAsk {
     return new Promise<Answer>((r) => { this.#resolve = r; });
   }
 
-  answer(a: 'confirm' | 'cancel'): void {
+  answer(a: 'confirm' | 'cancel' | 'alt'): void {
     if (!this.current || this.busy) return;
-    if (a === 'cancel') { this.#finish('cancel'); return; }
+    if (a !== 'confirm') { this.#finish(a); return; }
     // R54: the question stays, busy, until the site settles it. Safari leaves
     // a clicked button unfocused, so the busy confirm takes focus here.
     this.busy = true;
