@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   QuizServer, q, mkVersion, renderQuiz, cleanup, settle, panel, topPanel, cards, byName, typeInto, press, said, toastTexts, text,
+  CHANGED,
 } from './support/quizHarness.svelte';
+import { mark } from './support/mark';
 import { DISCARD, DISCARD_CONTINUE } from '../lib/editorReasons';
 import { FORBIDDEN_TITLE } from '../lib/quizEdits.svelte';
 import { navigate } from '../lib/router.svelte';
@@ -532,5 +534,124 @@ describe('Level 3 — ⌘S with focus on <body>', () => {
     expect(pd).toHaveBeenCalledTimes(1);
     expect(s.writes().filter((c) => c.method === 'POST' && c.path === '/api/items/7/questions').map((c) => c.body))
       .toEqual([{ text_md: 'Pick one', type: 'single_choice' }]);
+  });
+});
+
+describe('Question text and explanation — changed elsewhere (overwrite protection P4)', () => {
+  const footBtnOf = (k: 'alt' | 'confirm' | 'cancel') => footAsk()!.querySelector<HTMLButtonElement>(`button.${k}`)!;
+  const labels = () => [...(footAsk()?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => text(b));
+  const bases = (s: QuizServer) => qWrites(s).map((c) => c.base);
+  async function openExpl() { byName(cards()[0], 'Add explanation to question 1')!.click(); await settle(); }
+
+  it('the question text refused: the question in the footer; Keep mine resends with the named number and closes', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openText();
+    typeInto(area(), 'Mine');
+    footBtn('Save').click();
+    await settle();
+    expect(text(footAsk()!.querySelector('.warning'))).toBe(CHANGED);
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    footBtnOf('confirm').click();
+    await settle(); await settle();
+    expect(bases(s)).toEqual(['4', '8']);
+    expect(s.questions[0]!.text_md).toBe('Mine');
+  });
+
+  it('Cancel on a refused question text keeps the modal and the typed text', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openText();
+    typeInto(area(), 'Mine');
+    footBtn('Save').click();
+    await settle();
+    footBtnOf('cancel').click();
+    await settle();
+    expect(isL3Open()).toBe(true);
+    expect(footAsk()).toBeNull();
+    expect(area().value).toBe('Mine');
+    expect(footBtn('Save').disabled).toBe(false);
+    expect(document.activeElement).toBe(area());
+    expect(bases(s)).toEqual(['4']);
+  });
+
+  it('a refusal waiting in the question text window counts as unsaved work; Keep mine rebuilds the window', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText();
+    typeInto(area(), 'Mine');
+    footBtn('Save').click();
+    await settle();
+    expect(r.anyDirty()).toBe('true');
+    footBtnOf('confirm').click();
+    await settle(); await settle();
+    expect(r.anyDirty()).toBe('false');
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('Reload from the question text window rebuilds the window', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText();
+    typeInto(area(), 'Mine');
+    footBtn('Save').click();
+    await settle();
+    footBtnOf('alt').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+    expect(bases(s)).toEqual(['4']);
+  });
+
+  it('Cancel on a refused removal keeps the explanation; focus back on Remove explanation', async () => {
+    const s = new QuizServer([q({ id: 1, explanation_md: 'Old', explanation_html: '<p>Old</p>' })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[0], 'Edit explanation for question 1')!.click();
+    await settle();
+    footBtn('Remove explanation').click();
+    await settle();
+    footBtnOf('confirm').click();
+    await settle();
+    footBtnOf('cancel').click();
+    await settle(); await settle();
+    expect(isL3Open()).toBe(true);
+    expect(s.questions[0]!.explanation_md).toBe('Old');
+    expect(document.activeElement).toBe(footBtn('Remove explanation'));
+  });
+
+  it('the explanation refused: Keep mine resends with the named number', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openExpl();
+    typeInto(area(), 'Because');
+    footBtn('Save').click();
+    await settle();
+    expect(text(footAsk()!.querySelector('.warning'))).toBe(CHANGED);
+    footBtnOf('confirm').click();
+    await settle(); await settle();
+    expect(bases(s)).toEqual(['4', '8']);
+    expect(s.questions[0]!.explanation_md).toBe('Because');
+  });
+
+  it('removing the explanation refused: the refusal replaces the remove question; Keep mine resends null', async () => {
+    const s = new QuizServer([q({ id: 1, explanation_md: 'Old', explanation_html: '<p>Old</p>' })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[0], 'Edit explanation for question 1')!.click();
+    await settle();
+    footBtn('Remove explanation').click();
+    await settle();
+    footBtnOf('confirm').click();
+    await settle();
+    expect(text(footAsk()!.querySelector('.warning'))).toBe(CHANGED);
+    footBtnOf('confirm').click();
+    await settle(); await settle();
+    expect(qWrites(s).map((c) => [c.body, c.base])).toEqual([[{ explanation_md: null }, '4'], [{ explanation_md: null }, '8']]);
+    expect(s.questions[0]!.explanation_md).toBeNull();
   });
 });

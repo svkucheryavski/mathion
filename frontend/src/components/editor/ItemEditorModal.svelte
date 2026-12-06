@@ -25,7 +25,7 @@
   import { loadAdminTree, type LoadResult } from '../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import { ApiError, failureText } from '../../lib/api';
-  import { FORBIDDEN_TITLE, InlineEdit, NOT_SAVED, WAIT_TITLE } from '../../lib/quizEdits.svelte';
+  import { FORBIDDEN_TITLE, InlineEdit, NOT_SAVED } from '../../lib/quizEdits.svelte';
   import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
   import type { VersionPermissions } from '../../lib/versionPermissions';
 
@@ -370,7 +370,10 @@
       warning: `Delete item "${item.title}"? This cannot be undone.`,
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-item',
     };
-    const a = await bodyAsk.ask(q);
+    // Counted while it asks: a rebuild must not remove it (P4).
+    const closeQ = win.questionOpened();
+    let a: Awaited<ReturnType<typeof bodyAsk.ask>>;
+    try { a = await bodyAsk.ask(q); } finally { closeQ(); }
     // After the question goes: the trash, else × (the trash disables when the
     // right to delete goes), never <body>.
     const back = () => [trashEl, modalClose(labelId)].find(usable);
@@ -478,7 +481,7 @@
                 onclick={() => titleEdit?.cancel()} />
   {:else if isQuiz && canEditText}
     <IconButton glyph="pencil" size="sm" borderless id={titleEditId} bind:element={titleEditBtn}
-                title={asking ? 'Answer the question first' : quizEdits?.locked ? WAIT_TITLE : 'Edit title'}
+                title={asking ? 'Answer the question first' : quizEdits?.lockReason ?? 'Edit title'}
                 aria-label="Edit title" aria-disabled={asking}
                 disabled={!!quizEdits?.locked || deleting} onclick={openTitle} />
   {/if}

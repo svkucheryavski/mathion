@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   QuizServer, q, mkVersion, renderQuiz, panel, cleanup, settle, cards, byName, typeInto, press, said, toastTexts, text,
+  CHANGED,
 } from './support/quizHarness.svelte';
+import { mark } from './support/mark';
 import { KEY_CONFIRM, DISCARD_PROMPT, FORBIDDEN_TITLE, WAIT_TITLE } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
 import { navigate } from '../lib/router.svelte';
@@ -312,5 +314,97 @@ describe('Answer key in a published version (5d T6)', () => {
   it('archived: no pencil', async () => {
     await renderQuiz(new QuizServer([num()]), { version: { state: 'archived' } });
     expect(byName(cards()[0], 'Edit the answer to question 1')).toBeUndefined();
+  });
+});
+
+describe('Answer key — changed elsewhere (overwrite protection P4)', () => {
+  const ask = (i = 0) => cards()[i].querySelector<HTMLElement>('.inline-confirm');
+  const btn = (k: 'alt' | 'confirm' | 'cancel', i = 0) => ask(i)!.querySelector<HTMLButtonElement>(`button.${k}`)!;
+  const labels = (i = 0) => [...(ask(i)?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => text(b));
+  const bases = (s: QuizServer, id: number) => qWrites(s).filter((c) => c.path === `/api/questions/${id}`).map((c) => c.base);
+  const textField = () => cards()[0].querySelector<HTMLInputElement>('input.inline-input')!;
+
+  it('Number: a refused key save asks in the field; Keep mine resends with the named number', async () => {
+    const s = new QuizServer([num()]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(input(0, 'Answer'), '7');
+    press(input(0, 'Answer'), 'Enter');
+    await settle();
+    expect(text(ask()!.querySelector('.warning'))).toBe(CHANGED);
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn('confirm').click();
+    await settle(); await settle();
+    expect(bases(s, 1)).toEqual(['4', '8']);
+    expect(s.questions[0]!.correct_numeric).toBe(7);
+  });
+
+  it('Text: a refused key save; Keep mine resends with the named number', async () => {
+    const s = new QuizServer([txt({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(textField(), 'unit');
+    press(textField(), 'Enter');
+    await settle();
+    expect(text(ask()!.querySelector('.warning'))).toBe(CHANGED);
+    btn('confirm').click();
+    await settle(); await settle();
+    expect(bases(s, 1)).toEqual(['4', '8']);
+  });
+
+  it('published: the key question confirmed, the save refused — the question appears in the field; Keep mine resends', async () => {
+    const s = new QuizServer([num()]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { version: { state: 'published' }, item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(input(0, 'Answer'), '7');
+    press(input(0, 'Answer'), 'Enter');
+    await settle();
+    expect(text(ask()!.querySelector('.warning'))).toContain(KEY_CONFIRM);
+    btn('confirm').click();
+    await settle();
+    expect(text(ask()!.querySelector('.warning'))).toBe(CHANGED);
+    expect(cards()[0].querySelectorAll('.inline-confirm').length).toBe(1);
+    btn('confirm').click();
+    await settle(); await settle();
+    expect(bases(s, 1)).toEqual(['4', '8']);
+  });
+
+  it('Cancel on a refused key save keeps the typed key (Number)', async () => {
+    const s = new QuizServer([num()]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(input(0, 'Answer'), '7');
+    press(input(0, 'Answer'), 'Enter');
+    await settle();
+    btn('cancel').click();
+    await settle();
+    expect(ask()).toBeNull();
+    expect(input(0, 'Answer').value).toBe('7');
+    expect(document.activeElement).toBe(input(0, 'Answer'));
+    expect(bases(s, 1)).toEqual(['4']);
+  });
+
+  it('Cancel on a refused key save keeps the typed key (Text)', async () => {
+    const s = new QuizServer([txt({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(textField(), 'unit');
+    press(textField(), 'Enter');
+    await settle();
+    btn('cancel').click();
+    await settle();
+    expect(textField().value).toBe('unit');
+    expect(document.activeElement).toBe(textField());
+    expect(bases(s, 1)).toEqual(['4']);
   });
 });

@@ -10,7 +10,8 @@
   import AskSlot from '../../ui/AskSlot.svelte';
   import InlineInput from './InlineInput.svelte';
   import { keyAsk } from './KeyQuestion.svelte';
-  import { FORBIDDEN_TITLE, InlineEdit, WAIT_TITLE } from '../../../lib/quizEdits.svelte';
+  import { FORBIDDEN_TITLE, InlineEdit, NOT_SAVED, WAIT_TITLE, whenFree } from '../../../lib/quizEdits.svelte';
+  import type { Ask, InPlaceAsk } from '../../../lib/askInPlace.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { decimalsText, formatNumber, sameNumber, toleranceText } from '../../../lib/quizFormat';
   import {
@@ -43,7 +44,7 @@
       : q.precision == null ? ' · decimals not set'
         : ` · ${decimalsText(q.precision)} (${toleranceText(q.precision)})`,
   );
-  const editReason = $derived(ctx.edits.locked || ctx.busyQuestions.has(q.id) ? WAIT_TITLE : null);
+  const editReason = $derived(ctx.edits.lockReason ?? (ctx.busyQuestions.has(q.id) ? WAIT_TITLE : null));
   // #6: a published key asks under the field first (R52); null sends at once.
   const keyQuestion = () => (ctx.published ? keyAsk() : null);
   const DEC_MSG = 'Decimals must be a whole number from 0 to 10.';
@@ -63,20 +64,30 @@
     else ctx.focusFallback(q.id);
   }
 
-  // One PATCH under the per-question lock; only the fields it carried are written back.
-  async function sendKey(body: QuestionUpdateBody) {
-    ctx.busyQuestions.add(q.id);
-    try {
-      const echo = await ctx.edits.track(updateQuestion(q.id, body, ctx.base));
-      const fields: Record<string, unknown> = {};
-      for (const k of Object.keys(body)) fields[k] = echo[k as keyof AuthoringQuestion];
-      ctx.patch(q.id, fields as Partial<AuthoringQuestion>);
-    } catch (e) {
-      ctx.failed(e, q.id);   // 403/409: the tree reloads; the editor stays open with the error
-      throw e;
-    } finally {
-      ctx.busyQuestions.delete(q.id);
-    }
+  // One PATCH per try under the per-question lock; only the fields it carried are written back.
+  // P4: a refusal asks in the field; Cancel and Reload keep the typed key (NOT_SAVED).
+  async function sendKey(edit: { asking: InPlaceAsk; fieldEl: HTMLElement | null }, body: QuestionUpdateBody, confirmed: Ask | null, opened: (x: Ask) => void) {
+    const r = await ctx.checked({
+      ask: edit.asking, own: confirmed ?? undefined, settle: false, onAsk: opened, back: () => edit.fieldEl,
+      still: () => alive() && edit.fieldEl !== null,
+      send: async (b) => {
+        // A resend waits for a write of this question started meanwhile.
+        await whenFree(() => ctx.busyQuestions.has(q.id), () => mounted);
+        ctx.busyQuestions.add(q.id);
+        try {
+          return await ctx.edits.track(updateQuestion(q.id, body, b));
+        } catch (e) {
+          ctx.failed(e, q.id);   // 403/409: the tree reloads; the editor stays open with the error
+          throw e;
+        } finally {
+          ctx.busyQuestions.delete(q.id);
+        }
+      },
+    });
+    if (r.kind !== 'done') return NOT_SAVED;
+    const fields: Record<string, unknown> = {};
+    for (const k of Object.keys(body)) fields[k] = r.value[k as keyof AuthoringQuestion];
+    ctx.patch(q.id, fields as Partial<AuthoringQuestion>);
   }
 
   async function openNumber() {
@@ -86,7 +97,7 @@
     if (numEdit || editReason !== null || !alive() || !ctx.canText) return;
     const stored = q.correct_numeric;
     const storedD = q.precision;
-    numEdit = new InlineEdit<NumDraft>({
+    const edit: InlineEdit<NumDraft> = new InlineEdit<NumDraft>({
       id: `key-${q.id}`,
       edits: ctx.edits,
       initial: { v: stored == null ? '' : formatNumber(stored), d: String(storedD ?? 0) },
@@ -101,12 +112,13 @@
       },
       confirm: keyQuestion,
       allowed: () => ctx.canText,
-      send: (x) => {
+      send: (x, confirmed, opened) => {
         const c = validateNumericAnswer(x.v);
-        return sendKey({ correct_numeric: c.ok ? Number(c.canonical) : null, precision: Number(x.d) });
+        return sendKey(edit, { correct_numeric: c.ok ? Number(c.canonical) : null, precision: Number(x.d) }, confirmed, opened);
       },
       close: (refocus) => { numEdit = null; if (refocus) void refocusPencil(); },
     });
+    numEdit = edit;
   }
 
   async function openText() {
@@ -114,7 +126,7 @@
     if (!(await ctx.edits.request())) return;
     // R49: re-checked after the D10 question.
     if (textEdit || editReason !== null || !alive() || !ctx.canText) return;
-    textEdit = new InlineEdit<string>({
+    const edit: InlineEdit<string> = new InlineEdit<string>({
       id: `key-${q.id}`,
       edits: ctx.edits,
       initial: q.correct_text ?? '',
@@ -122,9 +134,10 @@
       check: (v) => (v.trim() === '' ? 'Enter the answer' : null),
       confirm: keyQuestion,
       allowed: () => ctx.canText,
-      send: (v) => sendKey({ correct_text: v.trim() }),
+      send: (v, confirmed, opened) => sendKey(edit, { correct_text: v.trim() }, confirmed, opened),
       close: (refocus) => { textEdit = null; if (refocus) void refocusPencil(); },
     });
+    textEdit = edit;
   }
 
   // A 403/409 reload can take the right to save away while ✓ holds focus (R10).

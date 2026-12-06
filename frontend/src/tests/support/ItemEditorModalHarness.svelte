@@ -8,12 +8,15 @@
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
   import { PageAsk, PAGE_ASK_KEY } from '../../lib/askInPlace.svelte';
 
-  let { modal, onRegistry, withPage = false, onPage }: {
+  let { modal, onRegistry, withPage = false, onPage, onRemounted }: {
     modal: ComponentProps<typeof ItemEditorModal>;
     onRegistry?: (r: DirtyRegistry) => void;
     withPage?: boolean;
     onPage?: (p: PageAsk) => void;
+    onRemounted?: () => void;   // the window was rebuilt
   } = $props();
+  // The page's rebuild: a new key mounts the window anew (a modal's own onRemount wins).
+  let gen = $state(0);
   const registry = createDirtyRegistry();
   setContext(DIRTY_REGISTRY_KEY, registry);
   const page = untrack(() => withPage) ? new PageAsk() : null;
@@ -23,7 +26,9 @@
 </script>
 
 <output data-testid="any-dirty">{anyDirty}</output>
-<ItemEditorModal {...modal} />
+{#key gen}
+  <ItemEditorModal onRemount={() => { gen++; onRemounted?.(); }} {...modal} />
+{/key}
 {#if page}
   <DirtyGuard isDirty={() => registry.isAnyDirty()} onDiscard={() => registry.discardAll()} ask={() => page.guard()} />
 {/if}

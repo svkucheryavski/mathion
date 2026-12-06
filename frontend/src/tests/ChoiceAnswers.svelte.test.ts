@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   QuizServer, q, opt, mkVersion, renderQuiz, cleanup, settle, panel, cards, rows, byName, typeInto, press, said, toastTexts, text,
+  refusal, CHANGED,
 } from './support/quizHarness.svelte';
 import { KEY_CONFIRM, DISCARD_PROMPT, WAIT_TITLE, FORBIDDEN_TITLE } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
@@ -701,5 +702,452 @@ describe('Choice answers — version states (5d T5)', () => {
     expect(r1.querySelector('span.ans-mark')!.hasAttribute('aria-pressed')).toBe(false);
     expect(text(r1.querySelector('.ans-text'))).toBe('Eleven');
     expect(text(r1.querySelector('.ans-ok'))).toBe('correct');
+  });
+});
+
+describe('Choice answers — changed elsewhere (overwrite protection P4)', () => {
+  const two = () => new QuizServer(
+    [q({ id: 1 }), q({ id: 2 })],
+    [opt(11, 1, 'Eleven', true), opt(12, 1, 'Twelve'), opt(21, 2, 'One', true), opt(22, 2, 'Two')],
+  );
+  const labels = (ask: HTMLElement | null) => [...(ask?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => text(b));
+  const btn = (ask: HTMLElement | null, k: 'alt' | 'confirm' | 'cancel') => ask!.querySelector<HTMLButtonElement>(`button.${k}`)!;
+  const warn = (ask: HTMLElement | null) => text(ask?.querySelector('.warning'));
+  const sent = (s: QuizServer, path: string) => s.calls.filter((c) => c.path === path && c.method !== 'GET').map((c) => c.base);
+  const gets = (s: QuizServer, re: RegExp) => s.calls.filter((c) => c.method === 'GET' && re.test(c.path)).length;
+  const trash = (r: HTMLElement) => r.querySelector<HTMLButtonElement>('button[data-glyph="trash"]')!;
+  async function openText(card: HTMLElement, i: number) { textBtn(rows(card)[i]).click(); await settle(); }
+
+  it('a marker refused: the question under the list; Keep mine resends with the named number; the window is rebuilt', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    const ask = keyLine(cards()[0]);
+    expect(warn(ask)).toBe(CHANGED);
+    expect(labels(ask)).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn(ask, 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
+    expect(r.remounts()).toBe(1);
+    expect(marks()).toEqual([false, true, false]);
+  });
+
+  it('published: the key question confirmed, then refused — the refusal takes its place; Keep mine resends', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    await renderQuiz(s, { version: { state: 'published' }, item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle();
+    expect(warn(keyLine(cards()[0]))).toBe(CHANGED);
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
+  });
+
+  it('Cancel on a refused marker: nothing more is sent; the key stays; focus back on the marker', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle();
+    expect(keyLine(cards()[0])).toBeNull();
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+    expect(marks()).toEqual([true, false, false]);
+    expect(document.activeElement).toBe(marker(rows(cards()[0])[1]));
+    expect(r.remounts()).toBe(0);
+  });
+
+  it('an answer text refused: the question in the field; Keep mine resends with the named number', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    const ask = rowAsk(cards()[0]);
+    expect(warn(ask)).toBe(CHANGED);
+    expect(labels(ask)).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn(ask, 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
+    expect(s.options.find((o) => o.id === 12)!.text).toBe('Mine');
+  });
+
+  it('Cancel on a refused answer-text save keeps the typed text; focus back in the field', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    btn(rowAsk(cards()[0]), 'cancel').click();
+    await settle();
+    expect(rowAsk(cards()[0])).toBeNull();
+    expect(field(cards()[0]).value).toBe('Mine');
+    expect(document.activeElement).toBe(field(cards()[0]));
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+    expect(r.remounts()).toBe(0);
+  });
+
+  it('adding an answer refused: Keep mine resends with the named number', async () => {
+    const s = single();
+    s.refuseNext('POST', /^\/api\/questions\/1\/options$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[0], 'Add answer to question 1')!.click();
+    await settle();
+    typeInto(field(cards()[0]), 'Fourteen');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    expect(warn(rowAsk(cards()[0]))).toBe(CHANGED);
+    btn(rowAsk(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/questions/1/options')).toEqual(['4', '8']);
+  });
+
+  it('Cancel on a refused first-answer creation keeps the input\'s text', async () => {
+    const s = new QuizServer([q({ id: 1 })], []);
+    s.refuseNext('POST', /^\/api\/questions\/1\/options$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[0], 'Add answer to question 1')!.click();
+    await settle();
+    typeInto(field(cards()[0]), 'First');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    btn(rowAsk(cards()[0]), 'cancel').click();
+    await settle();
+    expect(field(cards()[0]).value).toBe('First');
+    expect(document.activeElement).toBe(field(cards()[0]));
+    expect(sent(s, '/api/questions/1/options')).toEqual(['4']);
+  });
+
+  it('deleting an answer refused asks "… Delete anyway?" under the list; Delete anyway resends', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    const ask = keyLine(cards()[0]);
+    expect(warn(ask)).toBe(`${CHANGED} Delete anyway?`);
+    expect(labels(ask)).toEqual(['Delete anyway', 'Cancel']);
+    btn(ask, 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/13')).toEqual(['4', '8']);
+  });
+
+  it('Cancel on a refused answer delete reloads the tree; the answer stays; focus back on its trash', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    const before = gets(s, /\/admin-tree$/);
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle();
+    expect(gets(s, /\/admin-tree$/)).toBe(before + 1);
+    expect(rows(cards()[0]).length).toBe(3);
+    expect(document.activeElement).toBe(trash(rows(cards()[0])[2]));
+  });
+
+  it('two answers marked in two questions at once, both refused: two questions; the window is rebuilt only after both', async () => {
+    const s = two();
+    const h1 = s.hold('PATCH', /^\/api\/options\/12$/);
+    const h2 = s.hold('PATCH', /^\/api\/options\/22$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    marker(rows(cards()[1])[1]).click();
+    await settle();
+    h1.fail(412, refusal(8));
+    h2.fail(412, refusal(9));
+    await settle();
+    expect(warn(keyLine(cards()[0]))).toBe(CHANGED);
+    expect(warn(keyLine(cards()[1]))).toBe(CHANGED);
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(0);
+    expect(keyLine(cards()[1])).not.toBeNull();
+    btn(keyLine(cards()[1]), 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
+    expect(sent(s, '/api/options/22')).toEqual(['4', '9']);
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('a text kept by Cancel blocks the rebuild after the other question\'s Keep mine', async () => {
+    const s = two();
+    const hm = s.hold('PATCH', /^\/api\/options\/22$/);
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[1])[1]).click();
+    await settle();
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    btn(rowAsk(cards()[0]), 'cancel').click();
+    await settle();
+    hm.fail(412, refusal(9));
+    await settle();
+    btn(keyLine(cards()[1]), 'confirm').click();
+    await settle(); await settle();
+    expect(sent(s, '/api/options/22')).toEqual(['4', '9']);
+    expect(r.remounts()).toBe(0);
+    expect(field(cards()[0]).value).toBe('Mine');
+    press(field(cards()[0]), 'Escape');   // the text goes: now the window is clean
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('Reload mounts the cards anew: each card\'s answers are fetched again', async () => {
+    const s = two();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    expect(gets(s, /\/questions\/1\/options$/)).toBe(1);
+    expect(gets(s, /\/questions\/2\/options$/)).toBe(1);
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    btn(keyLine(cards()[0]), 'alt').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+    expect(gets(s, /\/questions\/1\/options$/)).toBe(2);
+    expect(gets(s, /\/questions\/2\/options$/)).toBe(2);
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+  });
+
+  it('every quiz write in one window sends the window\'s number, however many edits come before it', async () => {
+    const s = single();
+    const { props } = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    props.modal.item = { ...props.modal.item, change: mark(9) };   // a later tree: the window keeps its own
+    await settle();
+    await openText(cards()[0], 0);
+    typeInto(field(cards()[0]), 'Ten');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    marker(rows(cards()[0])[0]).click();
+    await settle();
+    expect(s.writes().map((c) => c.base)).toEqual(['4', '4', '4', '4']);
+  });
+
+  it('a draft question deleted from the card while a refusal waits in its answer field: the field\'s question resolves, the window\'s trash is usable, the pending rebuild runs', async () => {
+    const s = two();
+    const hm = s.hold('PATCH', /^\/api\/options\/22$/);
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[1])[1]).click();
+    await settle();
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    expect(rowAsk(cards()[0])).not.toBeNull();
+    hm.fail(412, refusal(9));
+    await settle();
+    btn(keyLine(cards()[1]), 'confirm').click();   // Keep mine: a rebuild is now pending
+    await settle(); await settle();
+    expect(r.remounts()).toBe(0);
+    const windowTrash = () => panel().querySelector<HTMLButtonElement>('button[aria-label="Delete item"]');
+    expect(windowTrash()!.disabled).toBe(true);
+    byName(cards()[0], 'Delete question 1')!.click();
+    await settle();
+    cards()[0].querySelector<HTMLButtonElement>('.qask .inline-confirm button.confirm')!.click();
+    await settle(); await settle(); await settle();
+    expect(s.writes().some((c) => c.method === 'DELETE' && c.path === '/api/questions/1')).toBe(true);
+    expect(r.remounts()).toBe(1);
+    expect(windowTrash()!.disabled).toBe(false);
+  });
+
+  it('a refusal waiting in an answer field counts as unsaved work (the page asks before leaving)', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    expect(rowAsk(cards()[0])).not.toBeNull();
+    expect(r.anyDirty()).toBe('true');
+    btn(rowAsk(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(r.anyDirty()).toBe('false');
+  });
+
+  it('a refusal waiting at the quiz title counts as unsaved work', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/items\/7$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    byName(panel(), 'Edit title')!.click();
+    await settle();
+    const t = panel().querySelector<HTMLInputElement>('input.title-input')!;
+    typeInto(t, 'Mine');
+    press(t, 'Enter');
+    await settle();
+    expect(panel().querySelector('.inline-confirm button.alt')).not.toBeNull();
+    expect(r.anyDirty()).toBe('true');
+  });
+
+  it('while a refusal waits in a field, the other controls say "Answer the question first"', async () => {
+    const s = two();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    expect(marker(rows(cards()[1])[1]).title).toBe('Answer the question first');
+    expect(byName(cards()[1], 'Add answer to question 2')!.title).toBe('Answer the question first');
+    expect(byName(panel(), 'Edit title')!.title).toBe('Answer the question first');
+  });
+
+  it('Keep mine while another write of the same question runs: the resend waits for it', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const mv = s.hold('POST', /^\/api\/questions\/1\/options\/reorder$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    rows(cards()[0])[2].querySelector<HTMLButtonElement>('button[data-glyph="up"]')!.click();
+    await settle();
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+    mv.release();
+    await new Promise((res) => setTimeout(res, 120));
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
+  });
+
+  it('a refusal arriving after its card left the list asks nothing: it is reported, and the window is free again', async () => {
+    const s = two();
+    const ht = s.hold('PATCH', /^\/api\/options\/12$/);
+    s.failNext('POST', /^\/api\/items\/7\/questions\/reorder$/, 500, 'Boom');
+    await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    s.questions = s.questions.filter((x) => x.id !== 1);      // deleted elsewhere
+    byName(cards()[1], 'Move question 2 up')!.click();         // fails; the list re-syncs without question 1
+    await settle(); await settle();
+    expect(cards().length).toBe(1);
+    ht.fail(412, refusal(8));
+    await settle(); await settle();
+    expect(panel().querySelector('.inline-confirm')).toBeNull();
+    expect(toastTexts().length).toBeGreaterThan(0);
+    expect(panel().querySelector<HTMLButtonElement>('button[aria-label="Delete item"]')!.disabled).toBe(false);
+  });
+
+  it('a failed resend: one toast, the question goes, focus back on the marker', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    s.failNext('PATCH', /^\/api\/options\/12$/, 500, 'Boom');
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(keyLine(cards()[0])).toBeNull();
+    expect(toastTexts().filter((t) => t === 'Boom')).toHaveLength(1);
+    expect(document.activeElement).toBe(marker(rows(cards()[0])[1]));
+  });
+
+  it('Reload from an answer field rebuilds the window', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    btn(rowAsk(cards()[0]), 'alt').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+  });
+
+  it('Keep mine in an answer field rebuilds the window once it closes', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText(cards()[0], 1);
+    typeInto(field(cards()[0]), 'Mine');
+    press(field(cards()[0]), 'Enter');
+    await settle();
+    btn(rowAsk(cards()[0]), 'confirm').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('a key question left open in another card holds the rebuild until it closes', async () => {
+    const s = two();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { version: { state: 'published' }, item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    btn(keyLine(cards()[0]), 'confirm').click();       // the key question: Change key
+    await settle();
+    expect(warn(keyLine(cards()[0]))).toBe(CHANGED);
+    marker(rows(cards()[1])[1]).click();               // another card's key question opens
+    await settle();
+    expect(keyLine(cards()[1])).not.toBeNull();
+    btn(keyLine(cards()[0]), 'confirm').click();       // Keep mine
+    await settle(); await settle();
+    expect(r.remounts()).toBe(0);
+    expect(keyLine(cards()[1])).not.toBeNull();
+    btn(keyLine(cards()[1]), 'cancel').click();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('the answers re-fetched after Cancel hold the question\'s lock: a move waits for them', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    const g = s.hold('GET', /^\/api\/questions\/1\/options$/);
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle();
+    expect(rows(cards()[0])[2].querySelector<HTMLButtonElement>('button[data-glyph="up"]')!.disabled).toBe(true);
+    expect(trash(rows(cards()[0])[2]).disabled).toBe(false);   // the control that started it stays usable
+    g.release();
+    await settle(); await settle();
+    expect(rows(cards()[0])[2].querySelector<HTMLButtonElement>('button[data-glyph="up"]')!.disabled).toBe(false);
+  });
+
+  it('Cancel after someone reordered the answers: focus stays on the answer\'s trash', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    s.options.find((o) => o.id === 13)!.order = 0;   // Lars moved it to the top
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle(); await settle();
+    const row13 = cards()[0].querySelector<HTMLElement>('li.ans-row[data-a-id="13"]')!;
+    expect(rows(cards()[0])[0]).toBe(row13);
+    expect(document.activeElement).toBe(trash(row13));
+  });
+
+  it('Cancel on a refused answer delete also re-fetches the answers', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    const before = gets(s, /\/questions\/1\/options$/);
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle();
+    expect(gets(s, /\/questions\/1\/options$/)).toBe(before + 1);
   });
 });

@@ -4,13 +4,29 @@ import type { SvelteSet } from 'svelte/reactivity';
 import type { QuizEdits } from './quizEdits.svelte';
 import type { AuthoringQuestion } from './quizAuthoring';
 import type { AssetContext } from './assetContext';
+import type { Ask, InPlaceAsk } from './askInPlace.svelte';
+import type { CheckedResult } from './changedElsewhere.svelte';
 
 export const QUIZ_CTX = Symbol('quiz');
+
+/** A checked quiz write (P4): a refusal asks in `ask`; Keep mine / Delete anyway resend with its number. */
+export type QuizChecked<T> = {
+  ask: InPlaceAsk;
+  key?: Ask['key'];
+  own?: Ask;                       // the site's confirm, busy while it sends
+  kind?: 'save' | 'delete';
+  align?: Ask['align'];
+  send: (base: number) => Promise<T>;
+  back: () => HTMLElement | null;  // focus after Cancel, Reload or a failed resend
+  onAsk?: (q: Ask) => void;
+  settle?: boolean;                // false: the site settles the question Keep mine answered
+  still?: () => boolean;           // the site is still on screen (R49); else the refusal is reported
+  refresh?: () => Promise<void>;   // Cancel on a delete: show the latest (as well as the tree)
+};
 
 export type QuizCtx = {
   readonly edits: QuizEdits;
   readonly itemId: number;
-  readonly base: number;          // the item window's number (Rule 2)
   readonly assetContext: AssetContext;
   readonly canText: boolean;      // text fields and the answer key (created, published)
   readonly canStruct: boolean;    // add, move, delete (created)
@@ -31,4 +47,8 @@ export type QuizCtx = {
   focusFallback(qid: number | null): void;
   // The same chain's first target, for a site's own chain (none: null).
   fallbackTarget(qid: number | null): HTMLElement | null;
+  // P4: a write the server checks against `base`; see QuizChecked.
+  checked<T>(o: QuizChecked<T>): Promise<CheckedResult<T>>;
+  // P4: a plain question counts as open in the window while it asks (no rebuild under it).
+  counted<T>(asking: Promise<T>): Promise<T>;
 };

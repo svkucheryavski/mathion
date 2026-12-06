@@ -6,7 +6,7 @@
   import Modal, { isTopModal } from '../../ui/Modal.svelte';
   import Button from '../../ui/Button.svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, focusAfter, modalClose, modalPanel, usable, useModalAsk } from '../../../lib/askInPlace.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, usable, useModalAsk, type Ask } from '../../../lib/askInPlace.svelte';
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
@@ -35,6 +35,8 @@
     id: `qexpl-${qid}`,
     get dirty() { return value !== initial; },
     get saving() { return saving; },
+    // P4: the save waits on its question in the footer; the text is still unsaved.
+    get waiting() { return saving && footAsk.open && !footAsk.busy; },
     close: (refocus) => onClose(refocus),
   };
   $effect(() => {
@@ -64,11 +66,20 @@
     if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
   }
 
-  async function send(md: string | null): Promise<boolean> {
+  // `own`: the remove question, busy while it sends. `back`: focus once the footer is back.
+  async function send(md: string | null, own?: Ask, back?: () => HTMLElement | null | undefined): Promise<boolean> {
     error = null;
     saving = true;
+    const refocus = () => firstUsable(back?.(), panelText(), cancelEl, modalClose(labelId));
     try {
-      const echo = await ctx.edits.track(updateQuestion(qid, { explanation_md: md }, ctx.base));
+      // P4: a refusal asks in the footer; Cancel keeps the text, Reload rebuilds the window.
+      const r = await ctx.checked({
+        ask: footAsk, own, settle: false, back: () => null, still: () => mounted,
+        send: (b) => ctx.edits.track(updateQuestion(qid, { explanation_md: md }, b)),
+      });
+      if (r.kind !== 'done') { saving = false; if (mounted) void focusAfter(refocus); return false; }
+      if (r.asked && footAsk.current === r.asked) footAsk.settle();
+      const echo = r.value;
       // As InlineEdit.commit: never left saving, and a stale success says nothing.
       saving = false;
       ctx.patch(qid, { explanation_md: echo.explanation_md, explanation_html: echo.explanation_html });
@@ -81,6 +92,7 @@
       if (!alive()) { saving = false; pushToast(m, 'error'); return false; }
       saving = false;
       error = m;
+      void focusAfter(refocus);   // a failed resend's question took focus with it
       return false;
     }
   }
@@ -100,10 +112,11 @@
   async function remove() {
     if (saving || !ctx.canText) return;
     if (here()) { page!.ask.focusCancel(); return; }
-    const a = await footAsk.ask({
+    const rq: Ask = {
       warning: `Remove the explanation for question ${n}?`,
       confirmLabel: 'Remove', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-remove-explanation',
-    });
+    };
+    const a = await ctx.counted(footAsk.ask(rq));
     // After the question goes: "Remove explanation", else (the right to edit
     // went, R10) the text, else Cancel or ×, never <body>.
     const back = () => [removeEl, panelText(), cancelEl, modalClose(labelId)].find(usable);
@@ -118,7 +131,7 @@
     }
     let ok = false;
     try {
-      ok = await send(null);
+      ok = await send(null, rq, () => removeEl);
     } finally {
       // Success closes this modal (as today); a failure brings focus back to
       // "Remove explanation" if it was still in the question (R57).

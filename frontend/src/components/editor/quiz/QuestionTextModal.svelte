@@ -6,7 +6,7 @@
   import Modal, { isTopModal } from '../../ui/Modal.svelte';
   import Button from '../../ui/Button.svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../lib/askInPlace.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../lib/askInPlace.svelte';
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
@@ -35,6 +35,8 @@
     id: `qtext-${qid}`,
     get dirty() { return value !== initial; },
     get saving() { return saving; },
+    // P4: the save waits on its question in the footer; the text is still unsaved.
+    get waiting() { return saving && footAsk.open && !footAsk.busy; },
     close: (refocus) => onClose(refocus),
   };
   $effect(() => {
@@ -70,8 +72,18 @@
     if (value === initial) { onClose(true); return; }
     error = null;
     saving = true;
+    const md = value;
+    // Once Save is enabled again: the text, else Cancel or ×.
+    const refocus = () => firstUsable(modalPanel(labelId)?.querySelector('textarea'), cancelEl, modalClose(labelId));
     try {
-      const echo = await ctx.edits.track(updateQuestion(qid, { text_md: value }, ctx.base));
+      // P4: a refusal asks in the footer; Cancel keeps the text, Reload rebuilds the window.
+      const r = await ctx.checked({
+        ask: footAsk, settle: false, back: () => null, still: () => mounted,
+        send: (b) => ctx.edits.track(updateQuestion(qid, { text_md: md }, b)),
+      });
+      if (r.kind !== 'done') { saving = false; if (mounted) void focusAfter(refocus); return; }
+      if (r.asked && footAsk.current === r.asked) footAsk.settle();
+      const echo = r.value;
       // As InlineEdit.commit: never left saving, and a stale success says nothing.
       saving = false;
       ctx.patch(qid, { text_md: echo.text_md, text_html: echo.text_html });
@@ -84,6 +96,7 @@
       if (!alive()) { saving = false; pushToast(m, 'error'); return; }
       saving = false;
       error = m;
+      void focusAfter(refocus);   // a failed resend's question took focus with it
     }
   }
 

@@ -5,16 +5,17 @@
   // are no-ops (no footer), discard closes the open edit, and `edits` lets the
   // modal's inline title share the slot. Question add / move / delete take the
   // per-quiz lock; a move or delete also holds that question's lock.
-  import { onMount, onDestroy, setContext, tick, untrack } from 'svelte';
+  import { getContext, onMount, onDestroy, setContext, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '../../ui/Button.svelte';
   import Skeleton from '../../ui/Skeleton.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import NewQuestionModal from './NewQuestionModal.svelte';
   import { ApiError, failureText } from '../../../lib/api';
-  import { QuizEdits, WAIT_TITLE } from '../../../lib/quizEdits.svelte';
+  import { QuizEdits, WAIT_TITLE, whenFree } from '../../../lib/quizEdits.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, settleTo, withdraw, type Ask } from '../../../lib/askInPlace.svelte';
-  import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
+  import { QUIZ_CTX, type QuizChecked, type QuizCtx } from '../../../lib/quizContext';
+  import { CHANGE_WINDOW_KEY, sendChecked, type ChangeWindow, type CheckedResult } from '../../../lib/changedElsewhere.svelte';
   import {
     listQuestions, createQuestion, reorderQuestions,
     type AuthoringQuestion, type QuestionCreateBody,
@@ -116,6 +117,43 @@
     }
   }
 
+  // P4: the item window's rebuild (absent when the body is mounted alone).
+  const win = getContext<ChangeWindow | undefined>(CHANGE_WINDOW_KEY);
+  async function checked<T>(o: QuizChecked<T>): Promise<CheckedResult<T>> {
+    const closers: (() => void)[] = [];
+    const closeAll = () => { for (const c of closers.splice(0)) c(); };
+    try {
+      const r = await sendChecked({
+        ask: o.ask, key: o.key, own: o.own, base, kind: o.kind ?? 'save', layout: 'row', align: o.align,
+        send: o.send, still: () => live() && (o.still?.() ?? true), cancelTarget: o.back, errorTarget: o.back,
+        onAsk: (x) => { if (win) closers.push(win.questionOpened()); o.onAsk?.(x); },
+      });
+      if (r.kind === 'reload') {
+        closeAll();
+        if (win) await win.reloadNow();
+        else if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
+      } else if (r.kind === 'cancel') {
+        // As in the tree: Cancel on "Delete anyway?" shows the latest (a pending rebuild loads it anyway).
+        if (o.kind === 'delete' && live()) {
+          if (!win?.rebuildPending) void loadAdminTree(savedVid, { force: true });
+          await o.refresh?.();
+        }
+      } else if (r.kept) {
+        // Before the question settles: its close may start the rebuild.
+        win?.requestRebuild();
+        if (o.settle !== false && r.asked) await settleTo(o.ask, r.asked, o.back);
+      }
+      return r;
+    } finally {
+      closeAll();
+    }
+  }
+
+  async function counted<T>(asking: Promise<T>): Promise<T> {
+    const close = win?.questionOpened();
+    try { return await asking; } finally { close?.(); }
+  }
+
   // On 403/409 the tree reloads so permissions re-derive; when that removed the
   // focused control, focus falls back (R6).
   function failed(e: unknown, qid: number | null = null): string {
@@ -169,7 +207,7 @@
   // ---- Add ----
   const addReason = $derived(
     status !== 'loaded' ? 'Wait for the questions to load'
-      : quizLock || edits.locked ? WAIT_TITLE : null,
+      : edits.lockReason ?? (quizLock ? WAIT_TITLE : null),
   );
   async function openAdd() {
     if (adding || addReason !== null) return;
@@ -286,7 +324,7 @@
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end', confirmDataAction: 'confirm-delete-question',
     };
     askedIds = questions.map((x) => x.id);
-    const a = await cardAsk.ask(q);                 // … then the delete question (#12)
+    const a = await counted(cardAsk.ask(q));        // … then the delete question (#12)
     if (a === 'cancel') { void focusAfter(back); return; }
     if (a !== 'confirm') return;
     // R49: an edit opened while it asked closes first; a changed one asks D10 in place of this question.
@@ -304,19 +342,44 @@
       return;
     }
     const ids = questions.map((x) => x.id);
-    quizLock = true;
-    busyQuestions.add(qid);
-    deletingId = qid;
+    let shown: Ask = q;
     try {
-      await edits.track(deleteQuestion(qid, base));
-      if (!live()) return;
+      // P4: each try holds the locks; a refusal asks "… Delete anyway?" in the card.
+      const r = await checked({
+        ask: cardAsk, key: qid, own: q, kind: 'delete', align: 'end', back, settle: false,
+        still: () => questions.some((x) => x.id === qid),
+        // Cancel: the latest list under the quiz lock; a re-ordered or removed card loses focus, so repair it.
+        refresh: async () => {
+          await whenFree(() => quizLock, () => alive);
+          quizLock = true;
+          deletingId = qid;   // its trash stays enabled (focus never drops)
+          try { await resync(); } finally { if (alive) { quizLock = false; deletingId = null; } }
+          await tick();
+          if (live() && dropped()) (questions.some((x) => x.id === qid) ? back() : fallbackTarget(nearOf(qid, ids)))?.focus();
+        },
+        onAsk: (x) => { shown = x; },
+        send: async (b) => {
+          // A resend waits for a structure write started meanwhile.
+          await whenFree(() => quizLock || busyQuestions.has(qid), () => alive);
+          quizLock = true;
+          busyQuestions.add(qid);
+          deletingId = qid;
+          try {
+            await edits.track(deleteQuestion(qid, b));
+          } finally {
+            busyQuestions.delete(qid);
+            if (alive) { quizLock = false; deletingId = null; }
+          }
+        },
+      });
+      if (r.kind !== 'done' || !live()) return;
       // R54: the card goes, and its question with it, so the question settles
       // first; focus moves on only if it was in the question or on the card
       // that goes (its trash stays enabled while it deletes) (R57).
       const free = cardAsk.focusFree || !!rootEl?.querySelector(`[data-q-id="${qid}"]`)?.contains(document.activeElement);
-      if (cardAsk.current === q) cardAsk.settle();
+      if (cardAsk.current === shown) cardAsk.settle();
       questions = questions.filter((x) => x.id !== qid);
-      if (stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
+      if (stillOnVid(savedVid) && !win?.rebuildPending) void loadAdminTree(savedVid, { force: true });
       if (free) void focusFallback(ids[idx + 1] ?? ids[idx - 1] ?? null);
     } catch (e) {
       pushToast(failed(e, qid), 'error');
@@ -328,17 +391,14 @@
         if (live() && dropped()) fallbackTarget(questions.some((x) => x.id === qid) ? qid : nearOf(qid, ids))?.focus();
       }
     } finally {
-      busyQuestions.delete(qid);
-      if (alive) { quizLock = false; deletingId = null; }
       // A failure keeps the card: back to its trash once enabled (R54).
-      await settleTo(cardAsk, q, back);
+      await settleTo(cardAsk, shown, back);
     }
   }
 
   setContext<QuizCtx>(QUIZ_CTX, {
     edits,
     get itemId() { return itemId; },
-    get base() { return base; },
     get assetContext() { return assetContext; },
     get canText() { return perms.canEditTextFields; },
     get canStruct() { return perms.canEditStructure; },
@@ -355,6 +415,8 @@
     hasQuestion: (qid) => questions.some((x) => x.id === qid),
     focusFallback: (qid) => { void focusFallback(qid); },
     fallbackTarget,
+    checked,
+    counted,
   });
 </script>
 

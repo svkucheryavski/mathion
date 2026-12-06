@@ -11,7 +11,9 @@
   import { keyAsk } from './KeyQuestion.svelte';
   import { failureText } from '../../../lib/api';
   import { InPlaceAsk, firstUsable, focusAfter, settleTo, withdraw } from '../../../lib/askInPlace.svelte';
-  import { InlineEdit, WAIT_TITLE } from '../../../lib/quizEdits.svelte';
+  import { InlineEdit, NOT_SAVED, WAIT_TITLE, whenFree } from '../../../lib/quizEdits.svelte';
+  import { changedElsewhere } from '../../../lib/changeMarks';
+  import type { Ask } from '../../../lib/askInPlace.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { pushToast } from '../../../stores/toasts.svelte';
   import {
@@ -121,11 +123,15 @@
 
   // One answer write at a time per question. `key` names the starting control.
   async function locked<T>(key: string, run: () => Promise<T>): Promise<T> {
+    // A resend (P4) waits for a write of this question started meanwhile.
+    await whenFree(() => ctx.busyQuestions.has(q.id), () => mounted);
     ctx.busyQuestions.add(q.id);
     op = key;
     try {
       return await ctx.edits.track(run());
     } catch (e) {
+      // A refusal asks instead (P4): nothing to report or re-fetch yet.
+      if (changedElsewhere(e)) throw e;
       ctx.failed(e, q.id);    // 403/409: the tree reloads, so permissions re-derive
       // Awaited while the lock is still held: a retry cannot succeed before this
       // older snapshot lands and be overwritten by it.
@@ -147,22 +153,40 @@
     }
   }
 
+  // P4: an answer write without a field; each try holds the lock, a refusal asks under the list.
+  async function checkedAct<T>(key: string, o: {
+    own?: Ask; kind?: 'save' | 'delete'; send: (b: number) => Promise<T>; back: () => HTMLElement | null;
+  }): Promise<T | undefined> {
+    try {
+      const r = await ctx.checked({
+        ask: markAsk, own: o.own, kind: o.kind, back: o.back, still: alive,
+        refresh: () => locked(key, () => reload()),   // under the lock; the starting control stays enabled
+        send: (b) => locked(key, () => o.send(b)),
+      });
+      return r.kind === 'done' ? r.value : undefined;
+    } catch (e) {
+      pushToast(failureText(e, 'Save failed'), 'error');
+      return undefined;
+    }
+  }
+
   // ---- Disabling reasons (null = enabled). ----
   const busyFor = (key: string) => (held && op !== key ? WAIT_TITLE : null);
   const canDelete = (o: AuthoringOption) =>
     (options ?? []).length === 1 || !(o.is_correct && correctCount === 1);
   function markReason(o: AuthoringOption): string | null {
-    if (ctx.edits.locked) return WAIT_TITLE;
+    const wait = ctx.edits.lockReason;
+    if (wait) return wait;
     return busyFor(`mark:${o.id}`)
       ?? (multiple && o.is_correct && correctCount === 1 ? 'At least one answer must stay correct' : null);
   }
-  const textReason = () => (ctx.edits.locked ? WAIT_TITLE : busyFor('-'));
+  const textReason = () => ctx.edits.lockReason ?? busyFor('-');
   const upReason = (o: AuthoringOption, i: number) => busyFor(`move:${o.id}`) ?? (i === 0 ? 'Move up — already first' : null);
   const downReason = (o: AuthoringOption, i: number) =>
     busyFor(`move:${o.id}`) ?? (i === (options ?? []).length - 1 ? 'Move down — already last' : null);
   const deleteReason = (o: AuthoringOption) =>
     busyFor(`delete:${o.id}`) ?? (canDelete(o) ? null : 'Mark another answer correct first');
-  const addReason = $derived(ctx.edits.locked ? WAIT_TITLE : busyFor('add'));
+  const addReason = $derived(ctx.edits.lockReason ?? busyFor('add'));
 
   // ---- Focus helpers ----
   const rowEl = (id: number) => listEl?.querySelector<HTMLElement>(`li.ans-row[data-a-id="${id}"]`) ?? null;
@@ -194,11 +218,15 @@
     const others = (options ?? []).some((x) => x.is_correct && x.id !== id);
     return multiple || !cur.is_correct || others;   // single choice: already the one correct answer
   }
-  async function setCorrect(id: number) {
+  async function setCorrect(id: number, own?: Ask) {
     const cur = (options ?? []).find((x) => x.id === id);
     if (!cur) return;
     const next = multiple ? !cur.is_correct : true;
-    const echo = await act(`mark:${id}`, () => updateOption(id, { is_correct: next }, ctx.base));
+    markingId = id;   // a refusal asks about this answer (R49)
+    const marker = () => firstUsable(markerEl(id), ctx.fallbackTarget(q.id));
+    const echo = await checkedAct(`mark:${id}`, {
+      own, back: marker, send: (b) => updateOption(id, { is_correct: next }, b),
+    });
     if (!echo || !alive()) return;
     // Only is_correct is written back; single choice clears the others (D12).
     options = (options ?? []).map((x) =>
@@ -208,7 +236,7 @@
   }
   async function mark(o: AuthoringOption) {
     if (!markable(o.id)) return;
-    if (ctx.published && markAsk.open) { markAsk.focusCancel(); return; }   // R53: one question here
+    if (markAsk.open) { markAsk.focusCancel(); return; }   // R53: one question here
     if (!(await ctx.edits.request())) return;                 // D10 first (#14) …
     if (!markable(o.id)) return;
     // The marker, else (disabled by another write) the §Focus fallback: never <body>.
@@ -222,12 +250,12 @@
     if (markAsk.open) { markAsk.focusCancel(); return; }    // R53: opened during D10
     markingId = o.id;
     const kq = keyAsk();
-    const a = await markAsk.ask(kq);                         // … then the key question (#2)
+    const a = await ctx.counted(markAsk.ask(kq));           // … then the key question (#2)
     if (a === 'cancel') { void focusAfter(marker); return; }
     if (a !== 'confirm') return;
     if (!markable(o.id)) { withdraw(markAsk, kq, marker); return; }
     try {
-      await setCorrect(o.id);
+      await setCorrect(o.id, kq);
     } finally {
       await settleTo(markAsk, kq, marker);
     }
@@ -241,15 +269,21 @@
     if (editId === o.id || textReason() !== null || !alive() || !ctx.canText) return;
     if (!(options ?? []).some((x) => x.id === o.id)) return;
     editId = o.id;
-    textEdit = new InlineEdit<string>({
+    const edit: InlineEdit<string> = new InlineEdit<string>({
       id: `answer-${o.id}`,
       edits: ctx.edits,
       initial: o.text,
       same: (a, b) => a.trim() === b.trim(),
       check: (v) => (v.trim() === '' ? 'Enter the answer text' : null),
       allowed: () => ctx.canText,
-      send: async (v) => {
-        const echo = await locked(`text:${o.id}`, () => updateOption(o.id, { text: v.trim() }, ctx.base));
+      send: async (v, _c, opened) => {
+        // P4: a refusal asks in the field; Cancel and Reload keep the text (NOT_SAVED).
+        const r = await ctx.checked({
+          ask: edit.asking, settle: false, onAsk: opened, back: () => edit.fieldEl, still: () => alive() && edit.fieldEl !== null,
+          send: (b) => locked(`text:${o.id}`, () => updateOption(o.id, { text: v.trim() }, b)),
+        });
+        if (r.kind !== 'done') return NOT_SAVED;
+        const echo = r.value;
         if (alive()) options = (options ?? []).map((x) => (x.id === o.id ? { ...x, text: echo.text, text_html: echo.text_html } : x));
       },
       close: (refocus) => {
@@ -258,6 +292,7 @@
         if (refocus) void focusText(o.id);
       },
     });
+    textEdit = edit;
   }
 
   // ---- + Add answer: the row stays open for the next one ----
@@ -266,16 +301,21 @@
     if (!(await ctx.edits.request())) return;
     // R49: re-checked after the D10 question.
     if (addEdit || addReason !== null || !alive() || !ctx.canStruct) return;
-    addEdit = new InlineEdit<string>({
+    const edit: InlineEdit<string> = new InlineEdit<string>({
       id: `add-${q.id}`,
       edits: ctx.edits,
       initial: '',
       same: (a, b) => a.trim() === b.trim(),     // empty = unchanged: Enter closes the row
       check: () => null,
       allowed: () => ctx.canStruct,
-      send: async (v) => {
+      send: async (v, _c, opened) => {
         const first = !multiple && (options ?? []).length === 0;   // D14
-        const created = await locked('add', () => createOption(q.id, { text: v.trim(), is_correct: first }, ctx.base));
+        const r = await ctx.checked({
+          ask: edit.asking, settle: false, onAsk: opened, back: () => edit.fieldEl, still: () => alive() && edit.fieldEl !== null,
+          send: (b) => locked('add', () => createOption(q.id, { text: v.trim(), is_correct: first }, b)),
+        });
+        if (r.kind !== 'done') return NOT_SAVED;
+        const created = r.value;
         if (!alive()) return;
         options = [...(options ?? []), created];
         void tick().then(() => addWrap?.querySelector<HTMLInputElement>('input')?.focus());
@@ -286,6 +326,7 @@
         if (refocus) void focusAdd();
       },
     });
+    addEdit = edit;
   }
 
   // ---- Move: optimistic; the moved row's arrows keep focus ----
@@ -317,9 +358,10 @@
     await done;
   }
 
-  // ---- Delete: no confirmation (D14) ----
+  // ---- Delete: no confirmation (D14); a refusal asks under the list (P4) ----
   async function remove(o: AuthoringOption) {
     if (op !== null || deleteReason(o) !== null) return;
+    if (markAsk.open) { markAsk.focusCancel(); return; }   // R53: one question here
     if (!(await ctx.edits.requestStructure())) return;   // deletes follow their locks alone
     // R49: re-checked after the D10 question.
     const cur = (options ?? []).find((x) => x.id === o.id);
@@ -328,7 +370,11 @@
     await focusAfter(() => trashEl(o.id));
     const ids = (options ?? []).map((x) => x.id);
     const idx = ids.indexOf(o.id);
-    const ok = await act(`delete:${o.id}`, async () => { await deleteOption(o.id, ctx.base); return true; });
+    markingId = o.id;   // a refusal asks about this answer (R49)
+    const ok = await checkedAct(`delete:${o.id}`, {
+      kind: 'delete', back: () => firstUsable(trashEl(o.id), ctx.fallbackTarget(q.id)),
+      send: async (b) => { await deleteOption(o.id, b); return true; },
+    });
     if (!ok || !alive()) return;
     options = (options ?? []).filter((x) => x.id !== o.id);
     await tick();

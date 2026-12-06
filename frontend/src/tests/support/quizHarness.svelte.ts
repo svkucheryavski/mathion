@@ -54,6 +54,13 @@ function quizItem(over: Partial<AdminTreeItem> = {}): AdminTreeItem {
   } as AdminTreeItem;
 }
 
+/** A 412 body: Lars Holm changed the item 5 minutes ago; its number is now `no`. */
+export function refusal(no = 8): object {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  return { detail: 'Changed elsewhere', error_code: 'changed_elsewhere', unit: 'item', by: 'Lars Holm', at, no };
+}
+export const CHANGED = 'Lars Holm changed this item 5 minutes ago.';
+
 type Call = { method: string; path: string; body: unknown; base: string | null };
 type Handler = (path: string, method: string) => Promise<Response> | undefined;
 const html = (md: string | null) => (md == null ? null : `<p>${md}</p>`);
@@ -85,12 +92,17 @@ export class QuizServer {
     });
     return {
       release: () => open(null),
-      fail: (status: number, detail: string) => open(resp({ detail }, status)),
+      // A string is the detail; an object is the whole body (a 412's changed_elsewhere).
+      fail: (status: number, detail: string | object) => open(resp(typeof detail === 'string' ? { detail } : detail, status)),
     };
   }
   /** The next matching request fails at once. */
-  failNext(method: string, re: RegExp, status: number, detail: string) {
+  failNext(method: string, re: RegExp, status: number, detail: string | object) {
     this.hold(method, re).fail(status, detail);
+  }
+  /** The next matching request is refused as changed elsewhere; the refusal names `no`. */
+  refuseNext(method: string, re: RegExp, no = 8) {
+    this.failNext(method, re, 412, refusal(no));
   }
 
   #pendingBody = new Map<string, unknown>();
@@ -208,13 +220,17 @@ export async function renderQuiz(
     },
     onRegistry: (r: DirtyRegistry) => { registry = r; },
     withPage: over.page ?? false,
+    onRemounted: () => { remounts++; },
   });
+  let remounts = 0;
   const cmp = mount(Harness, { target, props });
   mounted = { cmp, target };
   await settle();
   return {
     props, onRequestClose, onDeleteItem,
     registry: () => registry!,
+    // How often the window was rebuilt (Keep mine, Reload).
+    remounts: () => remounts,
     anyDirty: () => target.querySelector('[data-testid="any-dirty"]')!.textContent,
     // The page closes the modal: unmount it, but keep fetch and the toasts.
     closeModal() { if (mounted) { unmount(mounted.cmp); mounted.target.remove(); mounted = null; } },

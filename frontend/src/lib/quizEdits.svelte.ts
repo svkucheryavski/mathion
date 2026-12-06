@@ -13,6 +13,8 @@ import {
 // R51: the D10 question asks with the navigation text.
 export const DISCARD_PROMPT = DISCARD_CONTINUE;
 export const WAIT_TITLE = 'Wait for the save to finish';
+/** P4: a save waits on its "changed elsewhere" question. */
+export const ANSWER_FIRST = 'Answer the question first';
 // An edit that stayed open through a 403/409 permission flip: it can only be cancelled (R10).
 export const FORBIDDEN_TITLE = 'This version can no longer be edited';
 export const KEY_CONFIRM =
@@ -23,10 +25,17 @@ export const KEY_CONFIRM =
 /** A send that did not save (the person answered Cancel or Reload): the field stays, nothing is said. */
 export const NOT_SAVED: unique symbol = Symbol('notSaved');
 
+/** A resend waits while another write holds its lock (one write at a time). */
+export async function whenFree(held: () => boolean, alive: () => boolean): Promise<void> {
+  while (held() && alive()) await new Promise((r) => setTimeout(r, 50));
+}
+
 export type EditHandle = {
   readonly id: string;
   readonly dirty: boolean;
   readonly saving: boolean;
+  // P4: its save waits on a "changed elsewhere" question; the text is still unsaved.
+  readonly waiting?: boolean;
   // Close without a request. `refocus` is false when another action takes over.
   close(refocus: boolean): void;
   // D10 in place (#14): asks at the edit. Absent on the level-3 modals: they
@@ -53,10 +62,15 @@ export class QuizEdits {
   get inFlight(): boolean { return this.#pending > 0; }
   /** A saving edit disables every edit-opening control. */
   get locked(): boolean { return this.active?.saving ?? false; }
-  /** Unsaved work: an open edit with changes that is not saving. */
+  /** Why the edit-opening controls are disabled, or null. */
+  get lockReason(): string | null {
+    const a = this.active;
+    return a?.saving ? (a.waiting ? ANSWER_FIRST : WAIT_TITLE) : null;
+  }
+  /** Unsaved work: an open edit with changes that is not saving, or whose save waits on a question. */
   get dirty(): boolean {
     const a = this.active;
-    return a !== null && a.dirty && !a.saving;
+    return a !== null && a.dirty && (!a.saving || !!a.waiting);
   }
 
   /** D10: resolves true when the caller may go ahead. `id` names the caller's
@@ -166,6 +180,7 @@ export class InlineEdit<T> {
   #o: InlineOptions<T>;
   #alive = true;
   #asked: Ask | null = null;   // this edit's last question (a shared `asking` may hold another's)
+  #waitingOn = $state.raw<Ask | null>(null);   // P4: the refusal question its save waits on
 
   constructor(o: InlineOptions<T>) {
     this.#o = o;
@@ -177,6 +192,7 @@ export class InlineEdit<T> {
       id: o.id,
       get dirty() { return !o.same(self.value, o.initial); },
       get saving() { return self.saving; },
+      get waiting() { return self.waiting; },
       close: (refocus) => o.close(refocus),
       asking: this.asking,
       ask: async (q) => {
@@ -216,6 +232,12 @@ export class InlineEdit<T> {
     if (!this.saving) this.#o.close(true);
   }
 
+  /** P4: a refusal question for this save is open and unanswered. */
+  get waiting(): boolean {
+    const w = this.#waitingOn;
+    return this.saving && w !== null && this.asking.current === w && !this.asking.busy;
+  }
+
   /** The version still allows this save; ✓ is disabled with FORBIDDEN_TITLE otherwise. */
   get canSave(): boolean { return this.#o.allowed?.() ?? true; }
 
@@ -245,7 +267,7 @@ export class InlineEdit<T> {
     let kept = false;
     // The question this save shows last: the confirm, or one opened for it.
     let shown: Ask | null = q;
-    const opened = (x: Ask) => { this.#asked = x; shown = x; };
+    const opened = (x: Ask) => { this.#asked = x; shown = x; this.#waitingOn = x; };
     // R57: after a confirmed save, the field's opener takes focus back only if
     // focus stayed in the question (or nowhere) while the save ran.
     let free = true;
@@ -261,6 +283,7 @@ export class InlineEdit<T> {
       else this.error = m;
     } finally {
       this.saving = false;
+      this.#waitingOn = null;
       // #6: the question leaves once the save settles (R54). After a failure
       // focus goes back to the field, which keeps the typed key and the error.
       if (shown) {

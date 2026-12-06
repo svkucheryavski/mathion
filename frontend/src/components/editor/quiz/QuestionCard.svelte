@@ -47,7 +47,7 @@
   // ---- Level 3 ----
   let l3 = $state<'text' | 'expl' | null>(null);
   let cardEl = $state<HTMLElement>();
-  const openReason = $derived(ctx.edits.locked ? WAIT_TITLE : null);
+  const openReason = $derived(ctx.edits.lockReason);
   // Structure: the per-quiz lock, and this question's own lock (its answer writes).
   const structWait = $derived(ctx.quizLock || ctx.busyQuestions.has(q.id) ? WAIT_TITLE : null);
   const upReason = $derived((moving ? null : structWait) ?? (n === 1 ? 'Move up — already first' : null));
