@@ -808,3 +808,130 @@ describe('SequenceAccordion — focus shading (Slice-5c T1)', () => {
     expect(target.querySelector('.seq-card')!.classList.contains('at-focus')).toBe(true);
   });
 });
+
+describe('SequenceAccordion — changed elsewhere (overwrite protection P4)', () => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const refusal = (unit: string, no: number) => jres({ detail: 'x', error_code: 'changed_elsewhere', unit, by: 'Lars Holm', at, no }, 412);
+  const q = (t: HTMLElement) => t.querySelector<HTMLElement>('.tree-ask .inline-confirm');
+  const btn = (t: HTMLElement, k: 'alt' | 'confirm' | 'cancel') => q(t)?.querySelector<HTMLButtonElement>(`button.${k}`) ?? null;
+  const labels = (t: HTMLElement) => [...(q(t)?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => b.textContent!.trim());
+  const sent = (path: string, method: string) => (fetchSpy.mock.calls as [string, RequestInit | undefined][])
+    .filter(([u, i]) => u === path && i?.method === method).map(([, i]) => new Headers(i!.headers).get('X-Mathion-Base'));
+  const treeLoads = () => fetchSpy.mock.calls.filter(([u]) => String(u).endsWith('/admin-tree')).length;
+  function refuseFirst(path: string, method: string, unit: string) {
+    let n = 0;
+    serve((url, init) => (url === path && init?.method === method ? (n++ === 0 ? refusal(unit, 8) : jres({})) : undefined));
+  }
+
+  it('the sequence delete: "… Delete anyway?" sends the named number', async () => {
+    refuseFirst('/api/sequences/2', 'DELETE', 'sequence');
+    const { target } = mountAccordion(mkSeq({ change: mark(4) }));
+    trash(target).click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    expect(q(target)!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this sequence 5 minutes ago. Delete anyway?');
+    expect(labels(target)).toEqual(['Delete anyway', 'Cancel']);
+    btn(target, 'confirm')!.click();
+    await settle();
+    expect(sent('/api/sequences/2', 'DELETE')).toEqual(['4', '8']);
+  });
+
+  it('the sequence delete: Cancel reloads the tree; focus back on the trash', async () => {
+    refuseFirst('/api/sequences/2', 'DELETE', 'sequence');
+    const { target } = mountAccordion(mkSeq({ change: mark(4) }));
+    trash(target).click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    const before = treeLoads();
+    btn(target, 'cancel')!.click();
+    await settle();
+    expect(treeLoads()).toBe(before + 1);
+    expect(document.activeElement).toBe(trash(target));
+  });
+
+  it('the item row delete: "… Delete anyway?" sends the named number; Cancel reloads the tree', async () => {
+    let n = 0;
+    serve((url, init) => (url === '/api/items/9' && init?.method === 'DELETE' ? (n++ < 2 ? refusal('item', 8) : jres({})) : undefined));
+    const { target } = mountAccordion(mkSeq({ items: [{ ...item, change: mark(4) }] }));
+    itemTrash(target, 'Page').click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    expect(q(target)!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this item 5 minutes ago. Delete anyway?');
+    const before = treeLoads();
+    btn(target, 'cancel')!.click();
+    await settle();
+    expect(treeLoads()).toBe(before + 1);
+    expect(document.activeElement).toBe(itemTrash(target, 'Page'));
+    itemTrash(target, 'Page').click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    btn(target, 'confirm')!.click();
+    await settle();
+    expect(sent('/api/items/9', 'DELETE')).toEqual(['4', '4', '8']);
+  });
+
+  it('a failed "Delete anyway" on the sequence or an item row brings focus back to its trash', async () => {
+    let n = 0;
+    serve((url, init) => (init?.method === 'DELETE' && (url === '/api/sequences/2' || url === '/api/items/9')
+      ? (n++ % 2 === 0 ? refusal('sequence', 8) : jres({ detail: 'This version is published now.' }, 409)) : undefined));
+    const { target } = mountAccordion(mkSeq({ items: [{ ...item, change: mark(4) }] }));
+    itemTrash(target, 'Page').click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    btn(target, 'confirm')!.click();
+    await settle(); await settle();
+    expect(q(target)).toBeNull();
+    expect(document.activeElement).toBe(itemTrash(target, 'Page'));
+  });
+
+  it('a refused rename whose question another row replaces leaves focus in that row\'s question', async () => {
+    serve((url, init) => (url === '/api/sequences/2' && init?.method === 'PATCH' ? refusal('sequence', 8) : undefined));
+    const { target } = mountAccordion(mkSeq({ change: mark(4), items: [item] }));
+    await renameTo(target, 'Mine');
+    expect(labels(target)).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    itemTrash(target, 'Page').click();
+    await settle(); await settle();
+    expect(labels(target)).toEqual(['Delete', 'Cancel']);
+    expect(document.activeElement).toBe(btn(target, 'cancel'));
+    expect(titleInput(target)!.value).toBe('Mine');
+  });
+
+  it('an item row delete that gets a 404 reloads the tree at once', async () => {
+    serve((url, init) => (url === '/api/items/9' && init?.method === 'DELETE' ? jres({ detail: 'Item not found' }, 404) : undefined));
+    const { target } = mountAccordion(mkSeq({ items: [item] }));
+    itemTrash(target, 'Page').click(); flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    expect(treeLoads()).toBe(1);
+  });
+
+  it('the sequence rename: Reload · Keep mine · Cancel under the row; Keep mine sends the named number', async () => {
+    refuseFirst('/api/sequences/2', 'PATCH', 'sequence');
+    const { target } = mountAccordion(mkSeq({ change: mark(4) }));
+    await renameTo(target, 'Mine');
+    expect(q(target)!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this sequence 5 minutes ago.');
+    expect(labels(target)).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn(target, 'confirm')!.click();
+    await settle();
+    expect(sent('/api/sequences/2', 'PATCH')).toEqual(['4', '8']);
+    expect(titleInput(target)).toBeNull();
+  });
+
+  it('the sequence rename: Cancel keeps the typed title in the field; Reload closes it and loads the tree', async () => {
+    refuseFirst('/api/sequences/2', 'PATCH', 'sequence');
+    const { target } = mountAccordion(mkSeq({ change: mark(4) }));
+    await renameTo(target, 'Mine');
+    btn(target, 'cancel')!.click();
+    await settle();
+    expect(titleInput(target)!.value).toBe('Mine');
+    expect(document.activeElement).toBe(titleInput(target));
+    serve((url, init) => (url === '/api/sequences/2' && init?.method === 'PATCH' ? refusal('sequence', 9) : undefined));
+    titleInput(target)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    const before = treeLoads();
+    btn(target, 'alt')!.click();
+    await settle();
+    expect(titleInput(target)).toBeNull();
+    expect(treeLoads()).toBe(before + 1);
+  });
+});

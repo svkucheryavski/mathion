@@ -200,6 +200,62 @@ describe('VersionEditPage — version settings (Slice-5c T5)', () => {
   const gear = () => target.querySelector<HTMLButtonElement>('.editor-heading button[aria-label="Version settings"]')!;
   const settingsPanel = () => document.querySelector<HTMLElement>('section.modal-panel');
 
+  describe('Reload after a refused save (overwrite protection P4)', () => {
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const field = () => settingsPanel()!.querySelector<HTMLInputElement>('input[aria-label="Label"]')!;
+    const alt = () => settingsPanel()!.querySelector<HTMLButtonElement>('footer.modal-foot .inline-confirm button.alt')!;
+    function typeLabel(v: string) { field().value = v; field().dispatchEvent(new Event('input', { bubbles: true })); flushSync(); }
+    function refuse(treeFails = false) {
+      serve((url, init) => {
+        if (url === '/api/versions/1' && init?.method === 'PATCH') {
+          tree.version = mkVersion({ label: 'Theirs', change: mark(8) });
+          return jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412);
+        }
+        if (treeFails && url.endsWith('/admin-tree') && fetchSpy.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')) {
+          return jres({ detail: 'Boom' }, 500);
+        }
+        return undefined;
+      });
+    }
+
+    it('the dialog is rebuilt from the fresh tree: their fields, and the next save sends their number', async () => {
+      tree.version = mkVersion({ change: mark(4) });
+      refuse();
+      await render();
+      gear().click(); await settle();
+      const first = settingsPanel();
+      typeLabel('Mine');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      alt().click();
+      await settle(); await settle();
+      expect(settingsPanel()).not.toBe(first);
+      expect(field().value).toBe('Theirs');
+      serve();
+      typeLabel('Mine again');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      const sent = fetchSpy.mock.calls.filter(([u, i]) => String(u) === '/api/versions/1' && (i as RequestInit | undefined)?.method === 'PATCH');
+      expect(new Headers((sent.at(-1)![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('8');
+    });
+
+    it('a Reload whose tree load fails keeps the dialog and the typed fields', async () => {
+      tree.version = mkVersion({ change: mark(4) });
+      refuse(true);
+      await render();
+      gear().click(); await settle();
+      const first = settingsPanel();
+      typeLabel('Mine');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      alt().click();
+      await settle(); await settle();
+      expect(settingsPanel()).toBe(first);
+      expect(field().value).toBe('Mine');
+      expect(toasts.list.map((t) => t.message)).toContain('Could not load the latest version.');
+    });
+  });
+
   it('the heading ✎ opens the settings modal; the old Version info card is gone', async () => {
     await render();
     expect(target.querySelector('.meta-card')).toBeNull();
@@ -1802,5 +1858,184 @@ describe('VersionEditPage — the page question (Polish 1 D38, R46–R48)', () =
     await settle();
     expect(currentRoute.path).toBe('/courses/c/edit/v/1');
     expect(document.activeElement).toBe(xBtn());
+  });
+});
+
+describe('VersionEditPage — the item window rebuild (overwrite protection P4)', () => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const refusal = (no: number) => jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'item', by: 'Lars Holm', at, no }, 412);
+  const ask = (cls: 'alt' | 'confirm' | 'cancel') =>
+    document.querySelector<HTMLButtonElement>(`section.modal-panel .modal-body > .ask-slot .inline-confirm button.${cls}`);
+  const area = () => modal()!.querySelector<HTMLTextAreaElement>('textarea')!;
+  const save = () => [...modal()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!;
+  const discard = () => [...modal()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Discard')!;
+  const patches = () => fetchSpy.mock.calls.filter(([u, i]) => String(u) === '/api/items/30' && (i as RequestInit | undefined)?.method === 'PATCH');
+  const patchBases = () => patches().map(([, i]) => new Headers((i as RequestInit).headers).get('X-Mathion-Base'));
+  const treeGets = () => fetchSpy.mock.calls.filter(([u]) => String(u).endsWith('/admin-tree')).length;
+  function typeArea(v: string) {
+    area().value = v;
+    area().dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  }
+  const setItem = (over: Partial<AdminTreeItem>) => {
+    tree.blocks[0].sequences[0].items[0] = { ...tree.blocks[0].sequences[0].items[0], ...over };
+  };
+  // The first PATCH of item 30 is refused with number 8; later ones succeed and the served tree moves to `after`.
+  function refuseOnce(after: Partial<AdminTreeItem> = { change: mark(9) }) {
+    let n = 0;
+    return (url: string, init?: RequestInit) => {
+      if (url === '/api/items/30' && init?.method === 'PATCH') {
+        if (n++ === 0) return refusal(8);
+        setItem({ ...JSON.parse(String(init.body)), ...after });
+        return jres({ ...tree.blocks[0].sequences[0].items[0] });
+      }
+      return undefined;
+    };
+  }
+  beforeEach(() => {
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30, { change: mark(4) }), mkItem(31)], change: mark() }] })];
+  });
+  async function open(id = 30) {
+    await navigate(ITEM(id), { force: true });
+    await renderRouted();
+    await settle();
+  }
+
+  it('Keep mine rebuilds the window (a new mount); the next save sends the new number and asks nothing', async () => {
+    serve(refuseOnce());
+    await open();
+    const first = modal();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    ask('confirm')!.click();
+    await settle();
+    await settle();
+    expect(patchBases()).toEqual(['4', '8']);
+    expect(modal()).not.toBe(first);
+    expect(first!.isConnected).toBe(false);
+    expect(area().value).toBe('# Mine');
+    typeArea('# Mine again');
+    save().click();
+    await settle();
+    expect(patchBases()).toEqual(['4', '8', '9']);
+    expect(ask('cancel')).toBeNull();
+  });
+
+  it('a rebuild load whose tree no longer has the open item, while a field is dirty: nothing is stored, the window and its text stay', async () => {
+    let release!: () => void;
+    const refuse = refuseOnce();
+    serve((url, init) => {
+      const r = refuse(url, init);
+      if (r) return r;
+      if (url.endsWith('/admin-tree') && patches().length >= 2) {
+        return new Promise<Response>((done) => {
+          release = () => {
+            const gone = structuredClone(tree);
+            gone.blocks[0].sequences[0].items = gone.blocks[0].sequences[0].items.filter((i) => i.id !== 30);
+            void jres(gone).then(done);
+          };
+        });
+      }
+      return undefined;
+    });
+    await open();
+    const win = modal();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    ask('confirm')!.click();
+    await settle();
+    typeArea('# Typed while it loads');
+    release();
+    await settle();
+    await settle();
+    expect(modal()).toBe(win);
+    expect(area().value).toBe('# Typed while it loads');
+    expect(target.querySelector('#item-30-open')).not.toBeNull();   // the stored tree still has it
+  });
+
+  it('Keep mine while a text is unsaved: discarding that text rebuilds the window, and the next write sends the new number', async () => {
+    const APP = { id: 5, version_id: 1, filename: 'new.js', file_size: 3, mime_type: 'application/javascript', uploaded_at: '', uploaded_by: 1, is_referenced: false };
+    tree.blocks[0].sequences[0].items[0] = mkItem(30, { type: 'interactive_app', content_md: null, change: mark(4) });
+    const refuse = refuseOnce();
+    serve((url, init) => (url === '/api/versions/1/assets' && init?.method === 'POST' ? jres(APP) : refuse(url, init)));
+    await open();
+    const first = modal();
+    typeInto(titleField(), 'Unsaved title');
+    const input = modal()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 20 && !ask('confirm'); i++) await settle();
+    ask('confirm')!.click();
+    for (let i = 0; i < 20 && patches().length < 2; i++) await settle();
+    await settle();
+    expect(modal()).toBe(first);                     // the unsaved title holds the rebuild
+    discard().click();
+    await settle();
+    await settle();
+    expect(modal()).not.toBe(first);
+    typeInto(titleField(), 'Now saved');
+    save().click();
+    await settle();
+    expect(patchBases()).toEqual(['4', '8', '9']);
+  });
+
+  it('Keep mine on the quiz title rebuilds the window: a fresh GET of the questions', async () => {
+    tree.blocks[0].sequences[0].items[0] = mkItem(30, { type: 'quiz', content_md: null, change: mark(4) });
+    const refuse = refuseOnce();
+    serve((url, init) => (url.endsWith('/items/30/questions') ? jres([]) : refuse(url, init)));
+    await open();
+    const qGets = () => fetchSpy.mock.calls.filter(([u, i]) => String(u).endsWith('/items/30/questions') && ((i as RequestInit | undefined)?.method ?? 'GET') === 'GET').length;
+    expect(qGets()).toBe(1);
+    modal()!.querySelector<HTMLButtonElement>('button[aria-label="Edit title"]')!.click();
+    await settle();
+    const field = modal()!.querySelector<HTMLInputElement>('input.title-input')!;
+    typeInto(field, 'Mine');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    ask('confirm')!.click();
+    await settle(); await settle();
+    expect(patchBases()).toEqual(['4', '8']);
+    expect(qGets()).toBe(2);
+    expect(modal()!.querySelector('h2.item-name')!.textContent).toBe('Mine');
+  });
+
+  it('a Reload in the window whose tree load fails says so; the window and its text stay', async () => {
+    const refuse = refuseOnce();
+    serve((url, init) => {
+      const r = refuse(url, init);
+      if (r) return r;
+      if (url.endsWith('/admin-tree') && patches().length >= 1) return jres({ detail: 'Boom' }, 500);
+      return undefined;
+    });
+    await open();
+    const first = modal();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    ask('alt')!.click();
+    await settle(); await settle();
+    expect(modal()).toBe(first);
+    expect(area().value).toBe('# Mine');
+    expect(msgs()).toContain('Could not load the latest version.');
+  });
+
+  it('a save into an item deleted meanwhile (404): today\'s message, the window stays; the tree loads once it closes', async () => {
+    serve((url, init) => (url === '/api/items/30' && init?.method === 'PATCH' ? jres({ detail: 'Item not found' }, 404) : undefined));
+    await open();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    expect(msgs()).toContain('Item not found');
+    expect(modal()).not.toBeNull();
+    const before = treeGets();
+    discard().click();
+    await settle();
+    xBtn().click();
+    await settle();
+    await settle();
+    expect(modal()).toBeNull();
+    expect(treeGets()).toBe(before + 1);
   });
 });

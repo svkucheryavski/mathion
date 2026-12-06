@@ -5,6 +5,8 @@ import { ApiError, failureText } from './api';
 import { loadAdminTree } from '../stores/currentEditorVersion.svelte';
 import { pushToast } from '../stores/toasts.svelte';
 import type { QuizEdits } from './quizEdits.svelte';
+import type { Ask, InPlaceAsk } from './askInPlace.svelte';
+import type { CheckedResult } from './changedElsewhere.svelte';
 
 export type SaveOutcome = {
   outcome: 'ok' | 'partial' | 'failed';
@@ -25,6 +27,25 @@ export type ItemBodyApi = {
   // takes it too. Page, Video and App leave it out.
   edits?: QuizEdits;
 };
+
+// Overwrite protection P4: a write from the item window, sent with the window's
+// number; a refusal asks in `ask` (default: the body-top row). Keep mine
+// rebuilds the window, Reload rebuilds it at once.
+export type WindowCheckedOpts<T> = {
+  send: (base: number) => Promise<T>;
+  ask?: InPlaceAsk;
+  own?: Ask;
+  // Focus after Cancel, Reload or a failed resend; default Save, Title or ×.
+  back?: () => HTMLElement | null;
+  onAsk?: (q: Ask) => void;
+  // False: the caller settles the question Keep mine leaves busy (an InlineEdit does).
+  settle?: boolean;
+};
+export type WindowChecked = <T>(o: WindowCheckedOpts<T>) => Promise<CheckedResult<T>>;
+
+/** Outside a window (a body mounted alone): sends once with `base`, asks nothing. */
+export const sendOnce = (base: number): WindowChecked =>
+  async (o) => ({ kind: 'done', value: await o.send(base), kept: false, asked: null });
 
 // PATCH /api/items/{id} → ItemResponse (the fields the editor reads back).
 export type ItemEcho = {

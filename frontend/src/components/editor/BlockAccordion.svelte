@@ -8,6 +8,7 @@
   import { unsavedSuffix } from '../../lib/editorReasons';
   import TreeAskRow from './TreeAskRow.svelte';
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask } from '../../lib/askInPlace.svelte';
+  import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
   import { deleteBlock as deleteBlockOn, renameBlock as renameBlockOn } from '../../lib/checkedWrites';
@@ -108,14 +109,24 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameBlock(title: string, base: number) {
+  async function renameBlock(title: string, base: number): Promise<void | 'cancel' | 'reload'> {
     const savedVid = vid;
     const savedBid = block.id;
     try {
-      await renameBlockOn(savedBid, title, base);
+      // P4: a refusal asks under the row; Keep mine sends again with the named number.
+      const r = await sendChecked({
+        ask: treeAsk, key: askKey, base, kind: 'save', layout: 'row', align: 'end',
+        send: (b) => renameBlockOn(savedBid, title, b), still: () => stillOnVid(savedVid),
+      });
+      if (r.kind === 'cancel') return 'cancel';
+      if (r.kind === 'reload') {
+        if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return 'reload';
+      }
+      if (r.asked && treeAsk.current === r.asked) treeAsk.settle();
     } catch (e) {
-      // VR-B: a 403/409 reloads the tree so the version's rights re-derive.
-      if (e instanceof ApiError && (e.status === 403 || e.status === 409) && stillOnVid(savedVid)) {
+      // VR-B: a 403/409 reloads the tree so the version's rights re-derive; a 404 (deleted meanwhile) too.
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 409) && stillOnVid(savedVid)) {
         void loadAdminTree(savedVid, { force: true });
       }
       throw e;
@@ -156,11 +167,23 @@
     const at = ids.indexOf(savedId);
     const nextId = at < 0 ? undefined : (ids[at + 1] ?? ids[at - 1]);
     busy = true;
+    let shown: Ask = q;
+    let refocus = false;
     try {
-      await deleteBlockOn(savedId, base);
+      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the tree.
+      const r = await sendChecked({
+        ask: treeAsk, key: askKey, own: q, base, kind: 'delete', layout: 'row', align: 'end',
+        send: (b) => deleteBlockOn(savedId, b), still: () => stillOnVid(savedVid),
+        onAsk: (x) => { shown = x; },
+      });
+      if (r.kind !== 'done') {
+        refocus = true;
+        if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return;
+      }
       const interim = nextId !== undefined
-        ? await settleTo(treeAsk, q, () => document.getElementById(`block-${nextId}-header`))
-        : await settleTo(treeAsk, q, courseLink, { preventScroll: true });
+        ? await settleTo(treeAsk, shown, () => document.getElementById(`block-${nextId}-header`))
+        : await settleTo(treeAsk, shown, courseLink, { preventScroll: true });
       if (stillOnVid(savedVid)) {
         // Navigate FIRST so the route no longer names the deleted block when
         // the new tree lands (otherwise the page's validation effect shows a
@@ -174,6 +197,7 @@
         if (interim && nextId === undefined) await moveOn(interim, () => document.querySelector('[data-action="add-block"]'));
       }
     } catch (e) {
+      refocus = true;
       pushToast(failureText(e, 'Delete failed'), 'error');
       if (stillOnVid(savedVid)) {
         await loadAdminTree(savedVid, { force: true });
@@ -182,7 +206,8 @@
       busy = false;
       // A failure keeps the row: the question stayed busy through the reload
       // above and settles now, back on the trash (R54). After success: nothing.
-      void settleTo(treeAsk, q, trashEl);
+      void settleTo(treeAsk, shown, trashEl);
+      if (refocus && alive) void focusAfter(() => firstUsable(trashEl(), document.getElementById(headerId)));
     }
   }
 

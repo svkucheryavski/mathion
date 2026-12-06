@@ -928,3 +928,140 @@ describe('BlockAccordion — header (Slice-5c T2)', () => {
     expect(titleInput()).toBeNull();
   });
 });
+
+describe('BlockAccordion — changed elsewhere (overwrite protection P4)', () => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const refusal = (no: number) => jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'block', by: 'Lars Holm', at, no }, 412);
+  const trash = () => target.querySelector<HTMLButtonElement>('button[aria-label="Delete block Vectors"]')!;
+  const q = () => target.querySelector<HTMLElement>('.block-card > .tree-ask .inline-confirm');
+  const btn = (k: 'alt' | 'confirm' | 'cancel') => q()?.querySelector<HTMLButtonElement>(`button.${k}`) ?? null;
+  const labels = () => [...(q()?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => b.textContent!.trim());
+  const sent = (method: string) => (fetchSpy.mock.calls as [string, RequestInit | undefined][])
+    .filter(([u, i]) => u === '/api/blocks/3' && i?.method === method).map(([, i]) => new Headers(i!.headers).get('X-Mathion-Base'));
+  const treeLoads = () => fetchSpy.mock.calls.filter(([u]) => String(u).endsWith('/admin-tree')).length;
+  function refuseFirst(method: string, then: () => Promise<Response> = () => jres({})) {
+    let n = 0;
+    serve((url, init) => (url === '/api/blocks/3' && init?.method === method ? (n++ === 0 ? refusal(8) : then()) : undefined));
+  }
+  async function expand() {
+    await navigate('/courses/c/edit/v/1/blocks/3', { force: true });
+    await settle();
+  }
+
+  it('a refused delete asks "… Delete anyway?" under the row; Delete anyway sends the named number', async () => {
+    refuseFirst('DELETE');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    trash().click(); flushSync();
+    btn('confirm')!.click();
+    await settle();
+    expect(q()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this block 5 minutes ago. Delete anyway?');
+    expect(labels()).toEqual(['Delete anyway', 'Cancel']);
+    expect(q()!.classList.contains('end')).toBe(true);
+    btn('confirm')!.click();
+    await settle();
+    expect(sent('DELETE')).toEqual(['4', '8']);
+  });
+
+  it('Cancel on "Delete anyway?" reloads the tree; focus back on the trash', async () => {
+    refuseFirst('DELETE');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    trash().click(); flushSync();
+    btn('confirm')!.click();
+    await settle();
+    const before = treeLoads();
+    btn('cancel')!.click();
+    await settle();
+    expect(q()).toBeNull();
+    expect(treeLoads()).toBe(before + 1);
+    expect(sent('DELETE')).toEqual(['4']);
+    expect(document.activeElement).toBe(trash());
+  });
+
+  it('a failed "Delete anyway" brings focus back to the trash', async () => {
+    refuseFirst('DELETE', () => jres({ detail: 'This version is published now.' }, 409));
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    trash().click(); flushSync();
+    btn('confirm')!.click();
+    await settle();
+    btn('confirm')!.click();
+    await settle(); await settle();
+    expect(q()).toBeNull();
+    expect(document.activeElement).toBe(trash());
+  });
+
+  it('a delete that gets a 404 reloads the tree at once', async () => {
+    serve((url, init) => (url === '/api/blocks/3' && init?.method === 'DELETE' ? jres({ detail: 'Block not found' }, 404) : undefined));
+    await expand();
+    mountBlock();
+    await settle();
+    trash().click(); flushSync();
+    btn('confirm')!.click();
+    await settle();
+    expect(treeLoads()).toBe(1);
+  });
+
+  it('a refused rename asks under the row: Reload · Keep mine · Cancel; Keep mine sends the named number and closes the field', async () => {
+    refuseFirst('PATCH');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    expect(q()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this block 5 minutes ago.');
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn('confirm')!.click();
+    await settle();
+    expect(sent('PATCH')).toEqual(['4', '8']);
+    expect(titleInput()).toBeNull();
+    expect(q()).toBeNull();
+  });
+
+  it('Cancel on a refused rename keeps the field and the typed title; focus back in it', async () => {
+    refuseFirst('PATCH');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    btn('cancel')!.click();
+    await settle();
+    expect(titleInput()!.value).toBe('Changed');
+    expect(document.activeElement).toBe(titleInput());
+    expect(sent('PATCH')).toEqual(['4']);
+  });
+
+  it('Reload on a refused rename closes the field and loads the tree', async () => {
+    refuseFirst('PATCH');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    const before = treeLoads();
+    btn('alt')!.click();
+    await settle();
+    expect(titleInput()).toBeNull();
+    expect(treeLoads()).toBe(before + 1);
+    expect(sent('PATCH')).toEqual(['4']);
+  });
+
+  it('a rename that gets a 404 reloads the tree at once', async () => {
+    serve((url, init) => (url === '/api/blocks/3' && init?.method === 'PATCH' ? jres({ detail: 'Block not found' }, 404) : undefined));
+    await expand();
+    mountBlock();
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    expect(treeLoads()).toBe(1);
+  });
+});

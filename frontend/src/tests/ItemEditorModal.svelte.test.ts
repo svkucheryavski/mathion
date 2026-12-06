@@ -1639,3 +1639,242 @@ describe('ItemEditorModal — header actions and trash (VR-B)', () => {
     await settle();
   });
 });
+
+describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const refusal = (no: number) => jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'item', by: 'Lars Holm', at, no }, 412);
+  const btn = (cls: 'alt' | 'confirm' | 'cancel') => bodyAsk()?.querySelector<HTMLButtonElement>(`button.${cls}`) ?? null;
+  const labels = () => [...(bodyAsk()?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => b.textContent!.trim());
+  const bases = (re: RegExp, method: string) => calls(re, method).map(([, init]) => new Headers(init!.headers).get('X-Mathion-Base'));
+  // The first PATCH is refused with number 8; later ones echo.
+  function refuseFirstPatch(code = 412) {
+    let n = 0;
+    serve((u, init) => {
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH' && n++ === 0) {
+        return code === 412 ? refusal(8) : jres({ detail: 'Gone' }, code);
+      }
+      return undefined;
+    });
+  }
+  const win = (over: Record<string, unknown> = {}) => ({
+    onLoadTree: vi.fn(async () => true), onRemount: vi.fn(), onGone: vi.fn(), ...over,
+  });
+
+  it('a refused save asks in the body-top row: who and when, Reload · Keep mine · Cancel', async () => {
+    refuseFirstPatch();
+    await render({ item: { change: mark(4) }, modal: win() });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    expect(bodyAsk()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this item 5 minutes ago.');
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    expect(document.activeElement).toBe(btn('cancel'));
+  });
+
+  it('Keep mine sends the named number, says Saved, then rebuilds the window from a held tree load', async () => {
+    refuseFirstPatch();
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    btn('confirm')!.click();
+    await settle();
+    expect(bases(/\/api\/items\/7$/, 'PATCH')).toEqual(['4', '8']);
+    expect(toastTexts()).toContain('Saved');
+    expect(bodyAsk()).toBeNull();
+    expect(w.onLoadTree).toHaveBeenCalledTimes(1);
+    expect(typeof (w.onLoadTree.mock.calls[0] as unknown[])[0]).toBe('function');
+    expect(w.onRemount).toHaveBeenCalledTimes(1);
+    expect(calls(/\/admin-tree$/).length).toBe(0);   // save() leaves the tree to the rebuild
+  });
+
+  it('Reload sends nothing more and rebuilds at once', async () => {
+    refuseFirstPatch();
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    btn('alt')!.click();
+    await settle();
+    expect(calls(/\/api\/items\/7$/, 'PATCH').length).toBe(1);
+    expect(w.onLoadTree).toHaveBeenCalledTimes(1);
+    expect(w.onRemount).toHaveBeenCalledTimes(1);
+    expect(toastTexts()).not.toContain('Saved');
+  });
+
+  it('Cancel keeps the typed text and the window; focus goes back to Save', async () => {
+    refuseFirstPatch();
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    btn('cancel')!.click();
+    await settle();
+    expect(textarea().value).toBe('# Mine');
+    expect(dirtyText()).toBe('unsaved changes');
+    expect(w.onRemount).not.toHaveBeenCalled();
+    expect(toastTexts()).toEqual([]);
+    expect(document.activeElement).toBe(footBtn('Save'));
+  });
+
+  it('a 409 on Keep mine shows today\'s message and the question is gone', async () => {
+    let n = 0;
+    serve((u, init) => {
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH') {
+        return n++ === 0 ? refusal(8) : jres({ detail: 'This version is published now.' }, 409);
+      }
+      return undefined;
+    });
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    btn('confirm')!.click();
+    await settle();
+    expect(bodyAsk()).toBeNull();
+    expect(toastTexts()).toContain('This version is published now.');
+    expect(w.onRemount).not.toHaveBeenCalled();
+  });
+
+  it('a save into an item deleted meanwhile (404): today\'s message, the window stays, the tree loads on close', async () => {
+    refuseFirstPatch(404);
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    expect(toastTexts()).toContain('Gone');
+    expect(panel()).not.toBeNull();
+    expect(w.onGone).not.toHaveBeenCalled();
+    unmount(cmp!); cmp = null;
+    expect(w.onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a window closed while its rebuild loads never remounts', async () => {
+    refuseFirstPatch();
+    let release!: (v: boolean) => void;
+    const w = win({ onLoadTree: vi.fn(() => new Promise<boolean>((r) => { release = r; })) });
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    btn('confirm')!.click();
+    await settle();
+    expect(w.onLoadTree).toHaveBeenCalledTimes(1);
+    unmount(cmp!); cmp = null;
+    release(true);
+    await settle();
+    expect(w.onRemount).not.toHaveBeenCalled();
+  });
+
+  it('the trash: a refused delete asks "… Delete anyway?"; Delete anyway sends the named number', async () => {
+    let n = 0;
+    const onDeleteItem = vi.fn(async () => {
+      if (n++ === 0) throw new (await import('../lib/api')).ApiError(412, 'Someone else changed this meanwhile.', 'changed_elsewhere', { unit: 'item', by: 'Lars Holm', at, no: 8 });
+    });
+    await render({ item: { change: mark(4) }, modal: { ...win(), onDeleteItem } });
+    trash().click();
+    flushSync();
+    btn('confirm')!.click();
+    await settle();
+    expect(bodyAsk()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this item 5 minutes ago. Delete anyway?');
+    expect(labels()).toEqual(['Delete anyway', 'Cancel']);
+    btn('confirm')!.click();
+    await settle();
+    expect(onDeleteItem.mock.calls).toEqual([[4], [8]]);
+    expect(bodyAsk()).toBeNull();
+  });
+
+  it('the trash: Cancel on "Delete anyway?" reloads the tree and keeps the window', async () => {
+    const onDeleteItem = vi.fn(async () => {
+      throw new (await import('../lib/api')).ApiError(412, 'x', 'changed_elsewhere', { unit: 'item', by: 'Lars Holm', at, no: 8 });
+    });
+    const w = win({ onDeleteItem });
+    await render({ item: { change: mark(4) }, modal: w });
+    trash().click();
+    flushSync();
+    btn('confirm')!.click();
+    await settle();
+    btn('cancel')!.click();
+    await settle();
+    expect(calls(/\/admin-tree$/).length).toBe(1);
+    expect(onDeleteItem).toHaveBeenCalledTimes(1);
+    expect(w.onRemount).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trash());
+  });
+
+  it('the quiz title: a refused save asks in the body-top row; Keep mine sends the named number', async () => {
+    refuseFirstPatch();
+    const w = win();
+    await render({ item: { type: 'quiz', content_md: null, change: mark(4) }, modal: w });
+    panel().querySelector<HTMLButtonElement>('button[aria-label="Edit title"]')!.click();
+    await settle();
+    const field = panel().querySelector<HTMLInputElement>('input.title-input')!;
+    type(field, 'Mine');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn('confirm')!.click();
+    await settle();
+    expect(bases(/\/api\/items\/7$/, 'PATCH')).toEqual(['4', '8']);
+    expect(w.onRemount).toHaveBeenCalledTimes(1);
+  });
+
+  it('the app link: Cancel on the refusal puts focus on the upload button, not ×', async () => {
+    const APP = { id: 5, version_id: 1, filename: 'new.js', file_size: 3, mime_type: 'application/javascript', uploaded_at: '', uploaded_by: 1, is_referenced: false };
+    serve((u, init) => {
+      if (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST') return jres(APP);
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH') return refusal(8);
+      return undefined;
+    });
+    await render({ item: { type: 'interactive_app', script_url: null, change: mark(4) }, modal: win() });
+    const input = panel().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => !!bodyAsk());
+    await settle();
+    btn('cancel')!.click();
+    await settle(); await settle();
+    expect(document.activeElement).toBe(panel().querySelector('[data-action="app-upload"]'));
+  });
+
+  it('the app removal: Cancel on the refusal puts focus back on the script row', async () => {
+    serve((u, init) => (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH' ? refusal(8) : undefined));
+    await render({ item: { type: 'interactive_app', script_url: 'app.js', change: mark(4) }, modal: win() });
+    panel().querySelector<HTMLButtonElement>('[data-action="app-remove"]')!.click();
+    await settle();
+    panel().querySelector<HTMLButtonElement>('.script-row .inline-confirm button.confirm')!.click();
+    await settle();
+    expect(panel().querySelector('.script-row .inline-confirm .warning')!.textContent).toContain('Lars Holm changed this item');
+    panel().querySelector<HTMLButtonElement>('.script-row .inline-confirm button.cancel')!.click();
+    await settle(); await settle();
+    expect((document.activeElement as HTMLElement).dataset.action).toBe('app-remove');
+  });
+
+  it('the app link: refused, the upload is removed; Keep mine uploads and links again with the named number', async () => {
+    const APP = { id: 5, version_id: 1, filename: 'new.js', file_size: 3, mime_type: 'application/javascript', uploaded_at: '', uploaded_by: 1, is_referenced: false };
+    let n = 0;
+    serve((u, init) => {
+      if (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST') return jres(APP);
+      if (/\/api\/items\/7$/.test(u) && init?.method === 'PATCH' && n++ === 0) return refusal(8);
+      return undefined;
+    });
+    const w = win();
+    await render({ item: { type: 'interactive_app', script_url: null, change: mark(4) }, modal: w });
+    const input = panel().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => !!bodyAsk());
+    await settle();
+    expect(calls(/\/api\/assets\/5$/, 'DELETE').length).toBe(1);
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    btn('confirm')!.click();
+    await until(() => w.onRemount.mock.calls.length > 0);
+    expect(calls(/\/api\/versions\/1\/assets$/, 'POST').length).toBe(2);
+    expect(bases(/\/api\/items\/7$/, 'PATCH')).toEqual(['4', '8']);
+  });
+});

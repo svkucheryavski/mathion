@@ -5,6 +5,7 @@
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
+  import { changedElsewhere } from '../../lib/changeMarks';
   import { versionPermissions } from '../../lib/versionPermissions';
   import { mainOnlyReason, refusedAsNotMain, unsavedSuffix } from '../../lib/editorReasons';
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY } from '../../lib/dirtyRegistry.svelte';
@@ -88,6 +89,22 @@
   let closing = false;
   // D9: the item whose DELETE is in flight (freezes ITS modal only).
   let deletingIid = $state<number | null>(null);
+  // P4: raised to remount the open item window after Reload or Keep mine.
+  let windowGen = $state(0);
+  // The rebuild's tree load (true on 'ok'; a load overtaken by a newer stored one counts).
+  // The page's own error line sits behind the window, so a failed Reload also toasts.
+  const RELOAD_FAILED = 'Could not load the latest version.';
+  async function loadForWindow(hold?: () => boolean): Promise<boolean> {
+    const savedVid = vid;
+    const r = await loadAdminTree(savedVid, { force: true, hold });
+    if (r === 'error' && stillOnVid(savedVid)) pushToast(RELOAD_FAILED, 'error');
+    return r === 'ok' || (r === 'discarded' && stillOnVid(savedVid) && currentEditorVersion.value?.version.id === savedVid);
+  }
+  // A save found the open item deleted meanwhile: the tree loads once the window is closed.
+  function goneOnClose() {
+    const savedVid = vid;
+    void tick().then(() => { if (stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true }); });
+  }
   // D9: the item this page just deleted — its stale route is an expected close.
   let deletedIid: number | null = null;
   // D18: the one-shot close signal for the focus effect.
@@ -280,6 +297,8 @@
     try {
       await deleteItem(id, base);
     } catch (e) {
+      // P4: the window asks "… Delete anyway?" itself.
+      if (changedElsewhere(e)) { deletingIid = null; throw e; }
       pushToast(failureText(e, 'Delete failed'), 'error');
       // A 403/409 from a state change mid-confirm: perms must catch up.
       if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
@@ -396,6 +415,14 @@
 
   // ---- Slice-5c D12: version settings modal. ----
   let settingsOpen = $state(false);
+  // P4: the settings dialog's Reload remounts it from a fresh tree (fields and number together); a failed load keeps it.
+  let settingsGen = $state(0);
+  async function reloadSettings() {
+    const savedVid = vid;
+    const r = await loadAdminTree(savedVid, { force: true });
+    if (r === 'error' && stillOnVid(savedVid)) pushToast(RELOAD_FAILED, 'error');
+    if (r === 'ok' && stillOnVid(savedVid) && settingsOpen) settingsGen++;
+  }
   let settingsBtn = $state<HTMLButtonElement>();
   // Declared LAST: a version switch (instance preserved) closes the modal, so
   // it never edits one version while showing another.
@@ -749,7 +776,7 @@
         {@const hostBlock = expansion.expandedBlock}
         {@const hostSeq = expansion.expandedSequence}
         <!-- D1: the item opens over the page; keyed so drafts seed once per item. -->
-        {#key it.id}
+        {#key `${it.id}:${windowGen}`}
           <ItemEditorModal
             {vid}
             version={v}
@@ -762,6 +789,9 @@
             {stillOnVid}
             onRequestClose={requestCloseItem}
             onDeleteItem={deleteOpenItem}
+            onLoadTree={loadForWindow}
+            onRemount={() => { windowGen++; }}
+            onGone={goneOnClose}
             deleting={deletingIid === it.id}
             deleteBusy={deletingIid !== null && deletingIid !== it.id}
           />
@@ -769,8 +799,11 @@
       {/if}
 
       {#if settingsOpen}
-        <VersionSettingsModal {vid} version={v} editable={perms.canEditVersionMeta} {stillOnVid}
-          onClose={() => { settingsOpen = false; void tick().then(() => settingsBtn?.focus()); }} />
+        {#key settingsGen}
+          <VersionSettingsModal {vid} version={v} editable={perms.canEditVersionMeta} {stillOnVid}
+            onReload={reloadSettings}
+            onClose={() => { settingsOpen = false; void tick().then(() => settingsBtn?.focus()); }} />
+        {/key}
       {/if}
 
       <DirtyGuard isDirty={() => dirtyRegistry.isAnyDirty()} onDiscard={() => dirtyRegistry.discardAll()} ask={askPage} />

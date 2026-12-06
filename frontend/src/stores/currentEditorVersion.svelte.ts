@@ -19,11 +19,16 @@
 // onDestroy(clearEditorVersion()) and would otherwise mistake the discarded
 // refetch for a refetch failure (value === null after clear) and toast the
 // misleading "refresh failed — reload to see latest" message.
+//
+// `hold` (overwrite protection): called after the fetch, before storing; true
+// stores nothing and answers 'held'. Such a load takes no token, so it never
+// discards a load already running; every load has a start number, and no load
+// stores a tree that started before the one the store holds.
 
 import { api, ApiError } from '../lib/api';
 import type { AdminTree } from '../lib/types';
 
-export type LoadResult = 'ok' | 'error' | 'discarded';
+export type LoadResult = 'ok' | 'error' | 'discarded' | 'held';
 
 export const currentEditorVersion = $state<{
   value: AdminTree | null;
@@ -33,26 +38,34 @@ export const currentEditorVersion = $state<{
 
 let inflight: { versionId: number; token: number; promise: Promise<LoadResult> } | null = null;
 let token = 0;
+let started = 0;       // start numbers, every load
+let storedStart = 0;   // the start number of the tree held
+let cleared = 0;
+let latestVid: number | null = null;   // the version the last load without hold asked for
 
 export async function loadAdminTree(
   versionId: number,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; hold?: () => boolean } = {},
 ): Promise<LoadResult> {
+  if (opts.hold) return heldLoad(versionId, opts.hold);
   if (!opts.force && inflight && inflight.versionId === versionId) {
     return inflight.promise;
   }
   const myToken = ++token;
+  const myStart = ++started;
+  latestVid = versionId;
   currentEditorVersion.loading = true;
   currentEditorVersion.error = null;
 
   const promise: Promise<LoadResult> = (async () => {
     try {
       const tree = await api.get<AdminTree>(`/api/versions/${versionId}/admin-tree`);
-      if (myToken !== token) return 'discarded';
+      if (myToken !== token || storedStart > myStart) return 'discarded';
       currentEditorVersion.value = tree;
+      storedStart = myStart;
       return 'ok';
     } catch (e) {
-      if (myToken !== token) return 'discarded';
+      if (myToken !== token || storedStart > myStart) return 'discarded';
       currentEditorVersion.error =
         e instanceof ApiError ? e.displayMessage : 'Could not load version.';
       return 'error';
@@ -68,8 +81,30 @@ export async function loadAdminTree(
   return promise;
 }
 
+async function heldLoad(versionId: number, hold: () => boolean): Promise<LoadResult> {
+  const myStart = ++started;
+  const myClear = cleared;
+  const gone = () => myClear !== cleared || storedStart > myStart || (latestVid !== null && latestVid !== versionId);
+  try {
+    const tree = await api.get<AdminTree>(`/api/versions/${versionId}/admin-tree`);
+    if (gone()) return 'discarded';
+    if (hold()) return 'held';
+    currentEditorVersion.value = tree;
+    currentEditorVersion.error = null;
+    storedStart = myStart;
+    return 'ok';
+  } catch (e) {
+    if (gone()) return 'discarded';
+    currentEditorVersion.error = e instanceof ApiError ? e.displayMessage : 'Could not load version.';
+    return 'error';
+  }
+}
+
 export function clearEditorVersion(): void {
   token++;
+  cleared++;
+  storedStart = 0;
+  latestVid = null;
   inflight = null;
   currentEditorVersion.value = null;
   currentEditorVersion.error = null;

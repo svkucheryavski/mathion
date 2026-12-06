@@ -131,6 +131,9 @@ export class ChangeWindow {
     return this.#start();
   }
 
+  /** The window went away: nothing more loads or remounts. */
+  close(): void { this.#done = true; }
+
   requestRebuild(): void {
     if (this.#done) return;
     this.#pending = true;
@@ -164,6 +167,7 @@ export class ChangeWindow {
           return h;
         };
         const ok = await this.#load(hold);
+        if (this.#done) return;           // closed meanwhile
         if (this.#again || held) {
           if (this.#reload || this.#ready()) continue;
           return;                         // typing or a question began meanwhile: still pending

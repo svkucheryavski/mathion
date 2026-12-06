@@ -4,6 +4,7 @@
   import ItemRow from './ItemRow.svelte';
   import TreeAskRow from './TreeAskRow.svelte';
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, type Ask } from '../../lib/askInPlace.svelte';
+  import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import NewItemModal from './NewItemModal.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
   import { versionPermissions } from '../../lib/versionPermissions';
@@ -95,15 +96,25 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameSeq(title: string, base: number) {
+  async function renameSeq(title: string, base: number): Promise<void | 'cancel' | 'reload'> {
     const savedVid = vid;
     const check = stillOnVid;
     const savedSid = seq.id;
     try {
-      await renameSequence(savedSid, title, base);
+      // P4: a refusal asks under the row; Keep mine sends again with the named number.
+      const r = await sendChecked({
+        ask: treeAsk, key: seqKey, base, kind: 'save', layout: 'row', align: 'end',
+        send: (b) => renameSequence(savedSid, title, b), still: () => alive && check(savedVid),
+      });
+      if (r.kind === 'cancel') return 'cancel';
+      if (r.kind === 'reload') {
+        if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return 'reload';
+      }
+      if (r.asked && treeAsk.current === r.asked) treeAsk.settle();
     } catch (e) {
-      // VR-B: a 403/409 reloads the tree so the version's rights re-derive.
-      if (e instanceof ApiError && (e.status === 403 || e.status === 409) && check(savedVid)) {
+      // VR-B: a 403/409 reloads the tree so the version's rights re-derive; a 404 (deleted meanwhile) too.
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 409) && check(savedVid)) {
         void loadAdminTree(savedVid, { force: true });
       }
       throw e;
@@ -138,11 +149,23 @@
       return;
     }
     busy = true;
+    let shown: Ask = q;
+    let refocus = false;
     try {
-      await deleteSequence(savedSid, base);
+      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the tree.
+      const r = await sendChecked({
+        ask: treeAsk, key: seqKey, own: q, base, kind: 'delete', layout: 'row', align: 'end',
+        send: (b) => deleteSequence(savedSid, b), still: () => alive && check(savedVid),
+        onAsk: (x) => { shown = x; },
+      });
+      if (r.kind !== 'done') {
+        refocus = true;
+        if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return;
+      }
       // R54: the row goes with the reload, so the question settles now and
       // focus moves to the block header (never disabled) before the navigate.
-      await settleTo(treeAsk, q, () => document.getElementById(`block-${savedBid}-header`));
+      await settleTo(treeAsk, shown, () => document.getElementById(`block-${savedBid}-header`));
       // Navigate FIRST (no spurious "Sequence not found."), only while the
       // live route still names this sequence; `force` — already confirmed;
       // `replace` — keep the deleted URL out of history. Then reload, gated on
@@ -152,13 +175,15 @@
       }
       if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
     } catch (e) {
+      refocus = true;
       pushToast(failureText(e, 'Delete failed'), 'error');
       if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       // A failure keeps the row: the question stayed busy through the reload
       // above and settles now, back on the trash (R54). After success: nothing.
-      void settleTo(treeAsk, q, seqTrash);
+      void settleTo(treeAsk, shown, seqTrash);
+      if (refocus && alive) void focusAfter(() => firstUsable(seqTrash(), document.getElementById(headerId)));
     }
   }
 
@@ -211,22 +236,36 @@
     const nextId = ids[at + 1] ?? ids[at - 1];
     const final = () => firstUsable(nextId !== undefined ? document.getElementById(`item-${nextId}-open`) : null, addLineEl);
     let interim: HTMLElement | null = null;
+    let shown: Ask = q;
+    let refocus = false;
     busy = true;
     try {
-      await deleteItemOn(itemId, base);
+      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the tree.
+      const r = await sendChecked({
+        ask: treeAsk, key: q.key, own: q, base, kind: 'delete', layout: 'row', align: 'end',
+        send: (b) => deleteItemOn(itemId, b), still: () => alive && check(savedVid),
+        onAsk: (x) => { shown = x; },
+      });
+      if (r.kind !== 'done') {
+        refocus = true;
+        if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return;
+      }
       // The row goes with the reload: settle now, and hold focus on the
       // sequence header (never disabled) meanwhile.
-      interim = await settleTo(treeAsk, q, () => document.getElementById(headerId), { preventScroll: true });
+      interim = await settleTo(treeAsk, shown, () => document.getElementById(headerId), { preventScroll: true });
       if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
       pushToast('Item deleted', 'success');
     } catch (e) {
+      refocus = true;
       pushToast(failureText(e, 'Delete failed'), 'error');
       if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       if (interim) { if (alive) void moveOn(interim, final); }
       // A failure: the question stayed busy through the reload; back to the trash.
-      else void settleTo(treeAsk, q, () => itemTrash(itemId));
+      else void settleTo(treeAsk, shown, () => itemTrash(itemId));
+      if (refocus && alive) void focusAfter(() => firstUsable(itemTrash(itemId), document.getElementById(headerId)));
     }
   }
 

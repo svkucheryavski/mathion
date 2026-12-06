@@ -4,12 +4,13 @@
   // URL (D1). It owns the Title field, the footer Save/Discard (+ ⌘S), the one
   // tracker registered in the page's dirty registry, and the D9 delete freeze.
   // The type body owns everything else through ItemBodyApi (lib/itemBody.ts).
-  import { getContext, onDestroy, tick, untrack } from 'svelte';
+  import { getContext, onDestroy, setContext, tick, untrack } from 'svelte';
   import Modal, { isTopModal } from '../ui/Modal.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Button from '../ui/Button.svelte';
   import AskSlot from '../ui/AskSlot.svelte';
-  import { focusAfter, modalClose, modalPanel, repairFocus, usable, useModalAsk } from '../../lib/askInPlace.svelte';
+  import { firstUsable, focusAfter, modalClose, modalPanel, repairFocus, settleTo, usable, useModalAsk, type Ask } from '../../lib/askInPlace.svelte';
+  import { CHANGE_WINDOW_KEY, ChangeWindow, sendChecked, type CheckedResult } from '../../lib/changedElsewhere.svelte';
   import ItemMark from '../course/ItemMark.svelte';
   import PageBody from './item/PageBody.svelte';
   import VideoBody from './item/VideoBody.svelte';
@@ -19,12 +20,12 @@
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import { structureReason } from '../../lib/editorReasons';
   import { courseAssetContext } from '../../lib/assetContext';
-  import { reportSaveFailure, type ItemBodyApi, type SaveOutcome } from '../../lib/itemBody';
+  import { reportSaveFailure, type ItemBodyApi, type SaveOutcome, type WindowCheckedOpts } from '../../lib/itemBody';
   import { saveItem } from '../../lib/checkedWrites';
   import { loadAdminTree, type LoadResult } from '../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
-  import { ApiError } from '../../lib/api';
-  import { FORBIDDEN_TITLE, InlineEdit, WAIT_TITLE } from '../../lib/quizEdits.svelte';
+  import { ApiError, failureText } from '../../lib/api';
+  import { FORBIDDEN_TITLE, InlineEdit, NOT_SAVED, WAIT_TITLE } from '../../lib/quizEdits.svelte';
   import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
   import type { VersionPermissions } from '../../lib/versionPermissions';
 
@@ -46,10 +47,17 @@
     deleting?: boolean;
     // VR-B: the page's DELETE for ANOTHER item is in flight.
     deleteBusy?: boolean;
+    // Overwrite protection P4: a forced tree load for the rebuild (true on 'ok'), and the remount itself.
+    onLoadTree?: (hold?: () => boolean) => Promise<boolean>;
+    onRemount?: () => void;
+    // A save found the item deleted meanwhile: the page loads the tree once this window closes.
+    onGone?: () => void;
   };
   let {
     vid, version, perms, blockTitle, seqTitle, item, itemIndex, itemCount,
     stillOnVid, onRequestClose, onDeleteItem, deleting = false, deleteBusy = false,
+    onLoadTree = async (hold?: () => boolean) => (await loadAdminTree(vid, { force: true, hold })) === 'ok',
+    onRemount = () => {}, onGone = () => {},
   }: Props = $props();
 
   const uid = $props.id();
@@ -107,7 +115,12 @@
     (saving ? undefined : bodyBusy ? busyWait : saveDirty ? undefined : none);
 
   let alive = true;
-  onDestroy(() => { alive = false; });
+  let gone = false;   // a save got 404: the item was deleted meanwhile
+  onDestroy(() => {
+    alive = false;
+    win.close();
+    if (gone) onGone();
+  });
 
   // ---- Slice-5d: the quiz's inline title (5c D8 rules). It takes the quiz
   //      body's one edit slot, so D10 and the page's DirtyGuard cover it. ----
@@ -138,11 +151,17 @@
       same: (a, b) => a.trim() === b.trim(),
       check: (v) => (v.trim() === '' ? 'Title is required' : null),
       allowed: () => perms.canEditTextFields,
-      send: async (v) => {
+      send: async (v, confirmed, opened) => {
         try {
-          const echo = await saveItem(item.id, { title: v.trim() }, base);
+          const r = await checked({
+            send: (b) => saveItem(item.id, { title: v.trim() }, b),
+            own: confirmed ?? undefined, onAsk: opened, settle: false,
+            back: () => titleEdit?.fieldEl ?? null,
+          });
+          if (r.kind !== 'done') return NOT_SAVED;
+          const echo = r.value;
           if (alive && stillOnVid(savedVid)) { shownTitle = echo.title; pendingTitle = null; }
-          if (stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
+          if (stillOnVid(savedVid) && !win.rebuildPending) void loadAdminTree(savedVid, { force: true });
         } catch (e) {
           if (e instanceof ApiError && (e.status === 403 || e.status === 409) && stillOnVid(savedVid)) {
             void loadAdminTree(savedVid, { force: true });
@@ -191,6 +210,49 @@
     return () => registry.unregister(pageTracker);
   });
 
+  // ---- Overwrite protection P4: this window's number, its questions and its rebuild. ----
+  const win = new ChangeWindow(
+    base,
+    (hold) => onLoadTree(hold),
+    () => onRemount(),
+    () => !saving && !(quizEdits?.inFlight ?? false) && !(registry ? registry.isAnyDirty() : guardDirty),
+  );
+  setContext(CHANGE_WINDOW_KEY, win);
+  // Triggers: the page turns clean (a discard too), a quiz request ends.
+  $effect(() => {
+    const quiet = !(registry ? registry.isAnyDirty() : guardDirty) && !(quizEdits?.inFlight ?? false);
+    if (quiet) untrack(() => void win.maybeRebuild());
+  });
+  const toSave = () => firstUsable(saveBtn, titleEl, modalClose(labelId));
+
+  /** A write from this window; a refusal asks in `ask` (the body-top row by default). */
+  async function checked<T>(o: WindowCheckedOpts<T>): Promise<CheckedResult<T>> {
+    const savedVid = vid;
+    const ask = o.ask ?? bodyAsk;
+    const back = o.back ?? toSave;
+    const closers: (() => void)[] = [];
+    const closeAll = () => { for (const c of closers.splice(0)) c(); };
+    try {
+      const r = await sendChecked({
+        ask, own: o.own, base, kind: 'save', send: o.send, layout: 'row',
+        still: () => alive && stillOnVid(savedVid), cancelTarget: back, errorTarget: back,
+        onAsk: (q) => { closers.push(win.questionOpened()); o.onAsk?.(q); },
+      });
+      if (r.kind === 'reload') { closeAll(); await win.reloadNow(); }
+      else if (r.kind === 'done' && r.kept) {
+        // Before the question settles: its close is the rebuild's trigger outside save().
+        win.requestRebuild();
+        if (o.settle !== false && r.asked) await settleTo(ask, r.asked, back);
+      }
+      return r;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) gone = true;
+      throw e;
+    } finally {
+      closeAll();
+    }
+  }
+
   function resetTitle() {
     titleTracker.reset({ title: savedTitle });
     titleError = null;
@@ -206,8 +268,9 @@
     if (titleDraft === undefined) return { outcome: 'ok' };
     const savedVid = vid;
     try {
-      const echo = await saveItem(item.id, { title: titleDraft }, base);
-      return { outcome: 'ok', savedTitle: echo.title };
+      const r = await checked({ send: (b) => saveItem(item.id, { title: titleDraft }, b) });
+      if (r.kind !== 'done') return { outcome: 'failed' };
+      return { outcome: 'ok', savedTitle: r.value.title };
     } catch (e) {
       reportSaveFailure(e, savedVid, stillOnVid);
       return { outcome: 'failed' };
@@ -238,8 +301,9 @@
       // D10: any success reloads the tree (header, item rows, `used` badges);
       // inputs stay frozen until it settles. Baselines came from the PATCH
       // echoes — nothing is re-seeded from the fresh tree.
+      // A pending rebuild loads the tree itself.
       let refresh: LoadResult = 'discarded';
-      if (stillOnVid(savedVid)) refresh = await loadAdminTree(savedVid, { force: true });
+      if (stillOnVid(savedVid) && !win.rebuildPending) refresh = await loadAdminTree(savedVid, { force: true });
       // 'discarded' = the PATCH landed, only the refetch was superseded → "Saved".
       // A partial outcome's message was already toasted by the body.
       if (res.outcome === 'ok') {
@@ -252,6 +316,7 @@
         // Discard and × were disabled while it ran; a ⌘S from one of them left
         // focus on <body>.
         void repairFocus(saveBtn, titleEl, modalClose(labelId));
+        void win.maybeRebuild();
       }
     }
   }
@@ -301,10 +366,11 @@
     if (bodyAsk.open) { bodyAsk.focusCancel(); return; }
     if (pageHere()) { page!.ask.focusCancel(); return; }
     if (trashDisabled) return;
-    const a = await bodyAsk.ask({
+    const q: Ask = {
       warning: `Delete item "${item.title}"? This cannot be undone.`,
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-item',
-    });
+    };
+    const a = await bodyAsk.ask(q);
     // After the question goes: the trash, else × (the trash disables when the
     // right to delete goes), never <body>.
     const back = () => [trashEl, modalClose(labelId)].find(usable);
@@ -317,16 +383,24 @@
       if (alive && free) void focusAfter(back);
       return;
     }
+    const savedVid = vid;
+    let shown: Ask = q;
     try {
-      await onDeleteItem(base);
+      // P4: a refusal asks "… Delete anyway?" here; the page's DELETE lets only that error through.
+      const r = await sendChecked({
+        ask: bodyAsk, own: q, base, kind: 'delete', layout: 'row',
+        send: (b) => onDeleteItem(b),
+        still: () => alive && stillOnVid(savedVid), cancelTarget: () => back() ?? null, errorTarget: () => back() ?? null,
+        onAsk: (x) => { shown = x; },
+      });
+      // Cancel: the tree loads again; the window keeps its number.
+      if (r.kind === 'cancel' && stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
+    } catch (e) {
+      pushToast(failureText(e, 'Delete failed'), 'error');
     } finally {
       // Success unmounts this modal; a failure brings focus back to the trash
       // if it was still in the question (R54, R57).
-      if (alive) {
-        const free = bodyAsk.focusFree;
-        bodyAsk.settle();
-        if (free) void focusAfter(back);
-      }
+      if (alive) await settleTo(bodyAsk, shown, back);
     }
   }
 
@@ -358,7 +432,8 @@
     const now = deleting;
     if (wasDeleting && !now) {
       void tick().then(() => {
-        if (!alive || !trashEl) return;
+        // A refusal question opened in its place takes focus itself.
+        if (!alive || !trashEl || bodyAsk.open) return;
         const next = !trashEl.disabled
           ? trashEl
           : trashEl.closest('section.modal-panel')
@@ -512,6 +587,7 @@
       <PageBody
         bind:this={body}
         {base}
+        {checked}
         {item}
         {vid}
         {assetContext}
@@ -527,6 +603,7 @@
       <VideoBody
         bind:this={body}
         {base}
+        {checked}
         {item}
         {vid}
         editable={canEditText}
@@ -553,6 +630,7 @@
       <AppBody
         bind:this={body}
         {base}
+        {checked}
         {item}
         {vid}
         editable={canEditText}

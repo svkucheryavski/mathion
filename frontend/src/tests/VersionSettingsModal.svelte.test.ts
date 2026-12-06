@@ -476,3 +476,71 @@ describe('VersionSettingsModal — backlog round (VR-B)', () => {
     pageAsk.ask.dismiss();
   });
 });
+
+describe('VersionSettingsModal — changed elsewhere (overwrite protection P4)', () => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const ask = (cls: 'alt' | 'confirm' | 'cancel') => panel().querySelector<HTMLButtonElement>(`footer.modal-foot .inline-confirm button.${cls}`);
+  const labels = () => [...panel().querySelectorAll<HTMLButtonElement>('footer.modal-foot .inline-confirm .actions button')].map((b) => b.textContent!.trim());
+  const bases = () => fetchSpy.mock.calls.filter(([, i]) => i?.method === 'PATCH').map(([, i]) => new Headers(i!.headers).get('X-Mathion-Base'));
+  function refuseFirst() {
+    let n = 0;
+    fetchSpy.mockImplementation((u: string, i?: RequestInit) => {
+      if (String(u).endsWith('/admin-tree')) return jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] });
+      if (i?.method === 'PATCH') {
+        return n++ === 0
+          ? jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412)
+          : jres(mkVersion());
+      }
+      return jres({});
+    });
+  }
+
+  it('a refused save asks in the footer: who and when, Reload · Keep mine · Cancel', async () => {
+    refuseFirst();
+    render({ version: mkVersion({ change: mark(4) }), onReload: vi.fn() });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    expect(panel().querySelector('footer.modal-foot .inline-confirm .warning')!.textContent!.trim())
+      .toBe('Lars Holm changed the version settings 5 minutes ago.');
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    expect(document.activeElement).toBe(ask('cancel'));
+  });
+
+  it('Keep mine sends the named number, says Saved and closes', async () => {
+    refuseFirst();
+    const onReload = vi.fn();
+    const p = render({ version: mkVersion({ change: mark(4) }), onReload });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    ask('confirm')!.click(); await settle();
+    expect(bases()).toEqual(['4', '8']);
+    expect(toasts.list.map((t) => t.message)).toContain('Saved');
+    expect(p.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel keeps the typed fields; focus goes back to Save', async () => {
+    refuseFirst();
+    const onReload = vi.fn();
+    const p = render({ version: mkVersion({ change: mark(4) }), onReload });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    ask('cancel')!.click(); await settle();
+    expect(input('Label').value).toBe('Mine');
+    expect(p.onClose).not.toHaveBeenCalled();
+    expect(onReload).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(footBtn('Save'));
+    expect(footBtn('Save')!.disabled).toBe(false);
+  });
+
+  it('Reload asks the page to rebuild the dialog and sends nothing more', async () => {
+    refuseFirst();
+    const onReload = vi.fn();
+    const p = render({ version: mkVersion({ change: mark(4) }), onReload });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    ask('alt')!.click(); await settle();
+    expect(onReload).toHaveBeenCalledTimes(1);
+    expect(bases()).toEqual(['4']);
+    expect(p.onClose).not.toHaveBeenCalled();
+  });
+});

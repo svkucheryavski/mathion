@@ -3,17 +3,17 @@
   import { onDestroy, untrack } from 'svelte';
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { makeDirtyTracker } from '../../../lib/dirty.svelte';
-  import { reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { reportSaveFailure, sendOnce, type SaveOutcome, type WindowChecked } from '../../../lib/itemBody';
   import { saveItem } from '../../../lib/checkedWrites';
   import type { AdminTreeItem } from '../../../lib/types';
   import type { AssetContext } from '../../../lib/assetContext';
 
   let {
-    item, base, vid, assetContext, editable, versionDisabled, frozen, stillOnVid,
+    item, base, vid, assetContext, editable, versionDisabled, frozen, stillOnVid, checked,
     saveDirty = $bindable(false), guardDirty = $bindable(false), busy = $bindable(false),
   }: {
     item: AdminTreeItem; base: number; vid: number; assetContext: AssetContext; editable: boolean;
-    versionDisabled: boolean; frozen: boolean; stillOnVid: (v: number) => boolean;
+    versionDisabled: boolean; frozen: boolean; stillOnVid: (v: number) => boolean; checked?: WindowChecked;
     saveDirty?: boolean; guardDirty?: boolean; busy?: boolean;
   } = $props();
 
@@ -40,7 +40,9 @@
     if (tracker.isDirty) body.content_md = tracker.current.content_md;
     if (Object.keys(body).length === 0) return { outcome: 'ok' };
     try {
-      const echo = await saveItem(item.id, body, base);
+      const r = await (checked ?? sendOnce(base))({ send: (b) => saveItem(item.id, body, b) });
+      if (r.kind !== 'done') return { outcome: 'failed' };   // Cancel keeps the text; Reload rebuilds
+      const echo = r.value;
       // D10 per-field write-back: inputs were frozen while the request was out.
       if (alive && 'content_md' in body) {
         saved = echo.content_md ?? '';

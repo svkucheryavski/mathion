@@ -20,7 +20,7 @@
   import { ApiError, failureText } from '../../lib/api';
   import { mapCreateError } from '../../lib/formErrors';
   import { pushToast } from '../../stores/toasts.svelte';
-  import { repairFocus } from '../../lib/askInPlace.svelte';
+  import { repairFocus, focusAfter } from '../../lib/askInPlace.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import IconButton from '../ui/IconButton.svelte';
 
@@ -50,7 +50,8 @@
     onMoveDown: () => void;
     onDelete: () => void;
     // Resolves on success and THROWS on failure (the parent owns the PATCH).
-    onRename: (title: string, base: number) => Promise<void>;
+    // P4: 'cancel' keeps the field and its text; 'reload' closes it (the tree reloads).
+    onRename: (title: string, base: number) => Promise<void | 'cancel' | 'reload'>;
   };
 
   let {
@@ -122,8 +123,9 @@
     if (next === '') { error = 'Title is required'; errorIsTitle = true; return; }
     if (next === (title ?? '').trim()) { await cancelRename(); return; }
     saving = true;
+    let r: void | 'cancel' | 'reload';
     try {
-      await onRename(next, openedBase);
+      r = await onRename(next, openedBase);
     } catch (e) {
       saving = false;
       // The field closed meanwhile (Back, a permission flip): nowhere to
@@ -137,6 +139,8 @@
     }
     saving = false;
     if (!alive || !renaming) return;
+    // Only when focus is free: another row's question may have taken it.
+    if (r === 'cancel') { if (alive) await focusAfter(() => inputEl); return; }
     await cancelRename();
   }
 

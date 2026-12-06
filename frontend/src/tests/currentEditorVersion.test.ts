@@ -164,4 +164,113 @@ describe('currentEditorVersion', () => {
     expect(a).toBe('ok');
     expect(b).toBe('ok');
   });
+
+  describe('a load with hold (overwrite protection: the window rebuild)', () => {
+    const labelled = (label: string) => ({ ...tree(3), version: { ...tree(3).version, label } });
+    // Each GET waits until the test answers it.
+    function gatedGets() {
+      const answer: ((v: unknown) => void)[] = [];
+      vi.spyOn(apiModule.api, 'get').mockImplementation(() => new Promise((r) => { answer.push(r as (v: unknown) => void); }) as Promise<never>);
+      return answer;
+    }
+
+    it('hold true after the fetch: nothing is stored and it answers held', async () => {
+      vi.spyOn(apiModule.api, 'get').mockResolvedValueOnce(labelled('old')).mockResolvedValueOnce(labelled('new'));
+      await loadAdminTree(3);
+      const hold = vi.fn(() => true);
+      expect(await loadAdminTree(3, { force: true, hold })).toBe('held');
+      expect(hold).toHaveBeenCalledTimes(1);
+      expect(currentEditorVersion.value?.version.label).toBe('old');
+    });
+
+    it('hold false: it stores and answers ok, without the loading flag', async () => {
+      const answer = gatedGets();
+      const p = loadAdminTree(3, { force: true, hold: () => false });
+      expect(currentEditorVersion.loading).toBe(false);
+      answer[0](labelled('fresh'));
+      expect(await p).toBe('ok');
+      expect(currentEditorVersion.value?.version.label).toBe('fresh');
+    });
+
+    it('a forced load running when a held load starts still stores its tree', async () => {
+      const answer = gatedGets();
+      const forced = loadAdminTree(3, { force: true });
+      const held = loadAdminTree(3, { force: true, hold: () => true });
+      answer[0](labelled('forced'));
+      expect(await forced).toBe('ok');
+      answer[1](labelled('held'));
+      expect(await held).toBe('held');
+      expect(currentEditorVersion.value?.version.label).toBe('forced');
+    });
+
+    it('a forced load started during a held load and answered first is not overwritten by the older tree', async () => {
+      const answer = gatedGets();
+      const held = loadAdminTree(3, { force: true, hold: () => false });
+      const forced = loadAdminTree(3, { force: true });
+      answer[1](labelled('newer'));
+      expect(await forced).toBe('ok');
+      answer[0](labelled('older'));
+      expect(await held).toBe('discarded');
+      expect(currentEditorVersion.value?.version.label).toBe('newer');
+    });
+
+    it('a load without hold that started earlier never stores over a later-started held tree', async () => {
+      const answer = gatedGets();
+      const forced = loadAdminTree(3, { force: true });
+      const held = loadAdminTree(3, { force: true, hold: () => false });
+      answer[1](labelled('later'));
+      expect(await held).toBe('ok');
+      answer[0](labelled('earlier'));
+      expect(await forced).toBe('discarded');
+      expect(currentEditorVersion.value?.version.label).toBe('later');
+      expect(currentEditorVersion.loading).toBe(false);
+    });
+
+    it('an earlier load without hold that fails after a later held tree was stored sets no error', async () => {
+      const answer: ((v: unknown) => void)[] = [];
+      const fail: ((e: unknown) => void)[] = [];
+      vi.spyOn(apiModule.api, 'get').mockImplementation(() => new Promise((r, j) => { answer.push(r as (v: unknown) => void); fail.push(j); }) as Promise<never>);
+      const forced = loadAdminTree(3, { force: true });
+      const held = loadAdminTree(3, { force: true, hold: () => false });
+      answer[1](labelled('later'));
+      expect(await held).toBe('ok');
+      fail[0](new ApiError(500, 'Boom'));
+      expect(await forced).toBe('discarded');
+      expect(currentEditorVersion.error).toBe(null);
+    });
+
+    it('clearEditorVersion during a held load discards it', async () => {
+      const answer = gatedGets();
+      const held = loadAdminTree(3, { force: true, hold: () => false });
+      clearEditorVersion();
+      answer[0](labelled('x'));
+      expect(await held).toBe('discarded');
+      expect(currentEditorVersion.value).toBe(null);
+    });
+
+    it('a load of another version started meanwhile discards a held load', async () => {
+      const answer = gatedGets();
+      const held = loadAdminTree(3, { force: true, hold: () => false });
+      const other = loadAdminTree(4);
+      answer[0](labelled('v3'));
+      expect(await held).toBe('discarded');
+      answer[1](tree(4));
+      expect(await other).toBe('ok');
+      expect(currentEditorVersion.value?.version.id).toBe(4);
+    });
+
+    it('a held load that stores clears an earlier error', async () => {
+      vi.spyOn(apiModule.api, 'get').mockRejectedValueOnce(new ApiError(500, 'Boom')).mockResolvedValueOnce(labelled('fresh'));
+      expect(await loadAdminTree(3, { force: true, hold: () => false })).toBe('error');
+      expect(await loadAdminTree(3, { force: true, hold: () => false })).toBe('ok');
+      expect(currentEditorVersion.error).toBe(null);
+    });
+
+    it('a failed held load reports the error like any load', async () => {
+      vi.spyOn(apiModule.api, 'get').mockRejectedValueOnce(new ApiError(500, 'Boom'));
+      expect(await loadAdminTree(3, { force: true, hold: () => false })).toBe('error');
+      expect(currentEditorVersion.error).toBe('Boom');
+    });
+  });
 });
+

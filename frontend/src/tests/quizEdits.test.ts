@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  QuizEdits, InlineEdit, DISCARD_PROMPT, type EditHandle, type InlineOptions,
+  QuizEdits, InlineEdit, DISCARD_PROMPT, NOT_SAVED, type EditHandle, type InlineOptions,
 } from '../lib/quizEdits.svelte';
+import { sendChecked } from '../lib/changedElsewhere.svelte';
 import { InPlaceAsk, DISCARD_NAV_ASK, type Ask, type Answer } from '../lib/askInPlace.svelte';
 import { ApiError } from '../lib/api';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
@@ -245,7 +246,7 @@ describe('InlineEdit', () => {
     expect(edits.dirty).toBe(false);
     expect(edits.inFlight).toBe(true);
     await p;
-    expect(send).toHaveBeenCalledWith('new');
+    expect(send).toHaveBeenCalledWith('new', null, expect.any(Function));
     expect(close).toHaveBeenCalledWith(true);
     await new Promise((r) => setTimeout(r, 160));
     expect(edits.message).toBe('Saved');
@@ -373,7 +374,7 @@ describe('InlineEdit', () => {
     ed.keydown(enter);
     expect(enter.defaultPrevented).toBe(true);
     await settle();
-    expect(send).toHaveBeenCalledWith('new');
+    expect(send).toHaveBeenCalledWith('new', null, expect.any(Function));
   });
 
   it('Escape while saving does nothing but is still swallowed', async () => {
@@ -477,7 +478,7 @@ describe('InlineEdit', () => {
     const p = ed.commit();
     ed.asking.answer('confirm');
     await settle();
-    expect(send).toHaveBeenCalledWith('new');
+    expect(send).toHaveBeenCalledWith('new', expect.objectContaining({ confirmLabel: 'Change key' }), expect.any(Function));
     expect(ed.asking.busy).toBe(true);
     expect(ed.saving).toBe(true);
     resolve();
@@ -545,4 +546,136 @@ describe('InlineEdit', () => {
     expect(close).not.toHaveBeenCalled();
     expect(ed.value).toBe('new');
   });
+
+  describe('the contract for changed elsewhere (overwrite protection)', () => {
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const refused = (no: number) =>
+      new ApiError(412, 'Someone else changed this meanwhile.', 'changed_elsewhere', { unit: 'item', by: 'Lars Holm', at, no });
+    // A site's send: a refused save asks in the edit's own ask; cancel/reload resolve NOT_SAVED.
+    function checkedSend(ed: () => InlineEdit<string>, ...answers: unknown[]) {
+      const write = vi.fn(async (_b: number) => { const a = answers.shift(); if (a instanceof Error) throw a; return a; });
+      const send = vi.fn(async (_v: string, confirmed: Ask | null, opened: (q: Ask) => void) => {
+        const r = await sendChecked({ ask: ed().asking, own: confirmed ?? undefined, onAsk: opened, base: 1, kind: 'save', send: write });
+        return r.kind === 'done' ? undefined : NOT_SAVED;
+      });
+      return { send, write };
+    }
+
+    it('a send resolving NOT_SAVED keeps the field open with its text, announces nothing and reports no failure', async () => {
+      vi.useFakeTimers();
+      try {
+        const { ed, edits, close } = make({ send: vi.fn().mockResolvedValue(NOT_SAVED) });
+        ed.value = 'new';
+        await ed.commit();
+        vi.advanceTimersByTime(500);
+        expect(close).not.toHaveBeenCalled();
+        expect(ed.value).toBe('new');
+        expect(ed.error).toBeNull();
+        expect(ed.saving).toBe(false);
+        expect(edits.message).toBe('');
+        expect(toasts.list).toHaveLength(0);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('send receives the confirmed question, still busy', async () => {
+      let seen: [Ask | null, boolean] | null = null;
+      const { ed } = make({ confirm: keyQ, send: vi.fn(async (_v: string, c: Ask | null) => { seen = [c, ed.asking.busy]; }) });
+      ed.value = 'new';
+      const p = ed.commit();
+      const q = ed.asking.current;
+      ed.asking.answer('confirm');
+      await p;
+      expect(seen).toEqual([q, true]);
+    });
+
+    it('Cancel on a refused save keeps the typed text and focus is back in the field', async () => {
+      let ed!: InlineEdit<string>;
+      const { send } = checkedSend(() => ed, refused(4));
+      const m = make({ send });
+      ed = m.ed;
+      ed.value = 'new';
+      const p = ed.commit();
+      await settle();
+      drawn(ed.asking);
+      expect(ed.asking.current).toMatchObject({ confirmLabel: 'Keep mine' });
+      ed.asking.answer('cancel');
+      await p;
+      await settle();
+      expect(m.close).not.toHaveBeenCalled();
+      expect(ed.value).toBe('new');
+      expect(ed.error).toBeNull();
+      expect(document.activeElement).toBe(m.field);
+    });
+
+    it('Keep mine: the second request goes through, the question settles and the field closes', async () => {
+      let ed!: InlineEdit<string>;
+      const { send, write } = checkedSend(() => ed, refused(4), undefined);
+      const m = make({ send });
+      ed = m.ed;
+      ed.value = 'new';
+      const p = ed.commit();
+      await settle();
+      drawn(ed.asking);
+      ed.asking.answer('confirm');
+      await p;
+      expect(write.mock.calls).toEqual([[1], [4]]);
+      expect(ed.asking.open).toBe(false);
+      expect(m.close).toHaveBeenCalledWith(true);
+    });
+
+    it('a refused confirmed save replaces the confirm question in the field\'s own ask', async () => {
+      let ed!: InlineEdit<string>;
+      const { send } = checkedSend(() => ed, refused(4));
+      const m = make({ send, confirm: keyQ });
+      ed = m.ed;
+      ed.value = 'new';
+      const p = ed.commit();
+      const q = ed.asking.current;
+      ed.asking.answer('confirm');
+      await settle();
+      expect(ed.asking.current).not.toBe(q);
+      expect(ed.asking.current).toMatchObject({ confirmLabel: 'Keep mine' });
+      ed.asking.answer('cancel');
+      await p;
+      expect(ed.asking.open).toBe(false);
+      expect(m.close).not.toHaveBeenCalled();
+    });
+
+    it('an edit unmounted while its refusal question waits resolves it as cancel, and its track ends', async () => {
+      let ed!: InlineEdit<string>;
+      const { send, write } = checkedSend(() => ed, refused(4));
+      const m = make({ send });
+      ed = m.ed;
+      ed.value = 'new';
+      const p = ed.commit();
+      await settle();
+      expect(ed.asking.open).toBe(true);
+      expect(m.edits.inFlight).toBe(true);
+      m.detach();
+      await p;
+      expect(ed.asking.open).toBe(false);
+      expect(m.edits.inFlight).toBe(false);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(toasts.list).toHaveLength(0);
+    });
+
+    it('unmounted after its refusal question was answered, it leaves another control\'s question in a shared ask', async () => {
+      const shared = new InPlaceAsk();
+      let ed!: InlineEdit<string>;
+      const { send } = checkedSend(() => ed, refused(4));
+      const m = make({ send, asking: shared });
+      ed = m.ed;
+      ed.value = 'new';
+      const p = ed.commit();
+      await settle();
+      shared.answer('cancel');
+      await p;
+      const theirs = shared.ask({ warning: 'Delete this item?', confirmLabel: 'Delete', tone: 'danger', confirmDataAction: 'confirm-x' });
+      m.detach();
+      expect(shared.open).toBe(true);
+      shared.answer('cancel');
+      expect(await theirs).toBe('cancel');
+    });
+  });
 });
+

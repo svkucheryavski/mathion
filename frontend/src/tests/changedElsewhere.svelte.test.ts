@@ -189,7 +189,7 @@ describe('sendChecked', () => {
     expect(await p).toEqual({ kind: 'cancel' });
   });
 
-  it('a busy question of another row is left alone and the newcomer is dismissed', async () => {
+  it('a busy question of another row is left alone; the refusal is rethrown for the site to report', async () => {
     const other: Ask = { warning: 'Delete B?', confirmLabel: 'Delete', tone: 'danger', confirmDataAction: 'confirm-x', key: 9 };
     void ask.ask(other);
     await settle();
@@ -431,6 +431,22 @@ describe('ChangeWindow', () => {
     expect(runs[1].held).toBe(false);
     expect(remount).toHaveBeenCalledTimes(1);
     expect(w.rebuildPending).toBe(false);
+  });
+
+  it('close() during a rebuild load: no remount, and every later call does nothing', async () => {
+    const { load, runs } = gatedLoad();
+    const remount = vi.fn();
+    const w = new ChangeWindow(5, load, remount, () => quiet);
+    w.requestRebuild();
+    const p = w.maybeRebuild();
+    w.close();
+    runs[0].release();
+    await p;
+    expect(remount).not.toHaveBeenCalled();
+    w.requestRebuild();
+    await w.maybeRebuild();
+    await w.reloadNow();
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('a Reload whose load fails keeps the window and its text', async () => {

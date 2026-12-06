@@ -20,6 +20,9 @@ export const KEY_CONFIRM =
   'attempted — their recorded scores keep the old key. To re-grade everyone, create a new ' +
   'version instead.';
 
+/** A send that did not save (the person answered Cancel or Reload): the field stays, nothing is said. */
+export const NOT_SAVED: unique symbol = Symbol('notSaved');
+
 export type EditHandle = {
   readonly id: string;
   readonly dirty: boolean;
@@ -137,8 +140,9 @@ export type InlineOptions<T> = {
   // False once a 403/409 reload took away the right to this save: the field
   // stays open with its text (never lost silently) but can only be cancelled.
   allowed?: () => boolean;
-  // Throws on failure (an ApiError's message is shown).
-  send: (v: T) => Promise<void>;
+  // Throws on failure (an ApiError's message is shown); NOT_SAVED keeps the field.
+  // `confirmed`: the field's confirm question, still busy. `opened`: report a question opened for this save.
+  send: (v: T, confirmed: Ask | null, opened: (q: Ask) => void) => Promise<void | typeof NOT_SAVED>;
   // The owner unmounts the field. `refocus`: return focus to its opener.
   close: (refocus: boolean) => void;
   // 'reset' keeps the field open and empty after a success (+ Add answer).
@@ -238,12 +242,16 @@ export class InlineEdit<T> {
     }
     this.saving = true;
     let ok = false;
+    let kept = false;
+    // The question this save shows last: the confirm, or one opened for it.
+    let shown: Ask | null = q;
+    const opened = (x: Ask) => { this.#asked = x; shown = x; };
     // R57: after a confirmed save, the field's opener takes focus back only if
     // focus stayed in the question (or nowhere) while the save ran.
     let free = true;
     try {
-      await o.edits.track(o.send(this.value));
-      ok = true;
+      kept = (await o.edits.track(o.send(this.value, q, opened))) === NOT_SAVED;
+      ok = !kept;
     } catch (e) {
       const m = failureText(e, 'Save failed');
       // A save always reports its failure: inline while the field is open on
@@ -255,11 +263,13 @@ export class InlineEdit<T> {
       this.saving = false;
       // #6: the question leaves once the save settles (R54). After a failure
       // focus goes back to the field, which keeps the typed key and the error.
-      if (q) {
-        if (ok) { free = this.asking.focusFree; if (this.asking.current === q) this.asking.settle(); }
-        else await settleTo(this.asking, q, () => this.fieldEl);
+      if (shown) {
+        if (ok) { free = this.asking.focusFree; if (this.asking.current === shown) this.asking.settle(); }
+        else await settleTo(this.asking, shown, () => this.fieldEl);
       }
     }
+    // Not saved: the text stays; after Cancel or Esc focus is back in the field.
+    if (kept) { if (this.#alive) void focusAfter(() => this.fieldEl); return; }
     if (!ok) return;
     // A stale success writes nothing into the modal (spec §Stale responses).
     if (!o.edits.live()) return;

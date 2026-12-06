@@ -14,7 +14,8 @@
   import { scanAppSource } from '../../../lib/appSourceScan';
   import { ApiError, DRAFT_BUSY, failureText } from '../../../lib/api';
   import { overUploadLimit, overLimitSentence, tooLargeSentence } from '../../../lib/uploadLimit.svelte';
-  import { reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { reportSaveFailure, sendOnce, type SaveOutcome, type WindowChecked } from '../../../lib/itemBody';
+  import { changedElsewhere } from '../../../lib/changeMarks';
   import { saveItem } from '../../../lib/checkedWrites';
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../../stores/toasts.svelte';
@@ -23,11 +24,12 @@
   // `item` tolerates undefined: if a tree reload drops the item, a dying branch
   // may re-run this component's effect once with the new prop before teardown.
   let {
-    item, base, vid, editable, versionDisabled, frozen, stillOnVid, busy = $bindable(false),
+    item, base, vid, editable, versionDisabled, frozen, stillOnVid, checked, busy = $bindable(false),
   }: {
     item: AdminTreeItem | undefined; base: number; vid: number; editable: boolean; versionDisabled: boolean;
-    frozen: boolean; stillOnVid: (v: number) => boolean; busy?: boolean;
+    frozen: boolean; stillOnVid: (v: number) => boolean; checked?: WindowChecked; busy?: boolean;
   } = $props();
+  const write: WindowChecked = (o) => (checked ?? sendOnce(base))(o);
 
   let alive = true;
   // #9: the remove asks in place of Replace / Remove (R48: only they freeze).
@@ -124,7 +126,7 @@
     // it, so a failed PATCH would strand an orphan that also blocks a retry
     // with a 409. On failure BEFORE linking, delete it. A reload failure AFTER
     // the link is not an orphan, so clean-up is gated on `linked`.
-    let uploaded: AssetResponse | null = null;
+    let uploaded = null as AssetResponse | null;   // set inside the checked send
     let linked = false;
     try {
       if (stranded !== null) {
@@ -140,10 +142,26 @@
         return;
       }
       if (alive) warnings = scanAppSource(text); // advisory, non-blocking
-      uploaded = await uploadAsset(savedVid, file);
-      await saveItem(itemId, { script_url: uploaded.filename }, base);
+      // A link refused as changed elsewhere removes the upload; Keep mine repeats both steps.
+      const sent = await write({
+        back: () => null,   // Upload is disabled now; the finally below focuses it
+        send: async (b) => {
+          const up = await uploadAsset(savedVid, file);
+          uploaded = up;
+          try {
+            await saveItem(itemId, { script_url: up.filename }, b);
+          } catch (e) {
+            if (changedElsewhere(e)) {
+              uploaded = null;
+              try { await deleteAsset(up.id); } catch { stranded = up.id; }
+            }
+            throw e;
+          }
+        },
+      });
+      if (sent.kind !== 'done') return;   // Cancel or Reload: nothing linked
       linked = true;
-      const r = stillOnVid(savedVid) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
+      const r = stillOnVid(savedVid) && !sent.kept ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (r === 'error') pushToast('Uploaded (refresh failed — reload to see latest)', 'info');
       else pushToast('App uploaded', 'success');
     } catch (err) {
@@ -194,8 +212,12 @@
     uploadError = null;
     keepError = false;
     try {
-      await saveItem(itemId, { script_url: null }, base);
-      const r = stillOnVid(savedVid) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
+      const sent = await write({
+        ask: removeAsk, own: q, back: () => null,   // the row is disabled now; the finally focuses it
+        send: (b) => saveItem(itemId, { script_url: null }, b),
+      });
+      if (sent.kind !== 'done') return;   // Cancel or Reload
+      const r = stillOnVid(savedVid) && !sent.kept ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (alive) warnings = [];
       if (r === 'error') pushToast('Removed (refresh failed — reload to see latest)', 'info');
       else pushToast('App removed', 'success');
@@ -211,6 +233,8 @@
       // R54: the question leaves once the request settles; then the first
       // button — Upload, or Replace after a failure.
       await settleTo(removeAsk, q, () => orModal(rowBtn('app-upload')));
+      // A refusal's question settled to nothing: back to the row, once enabled.
+      if (alive) await focusAfter(() => orModal(rowBtn('app-remove'), rowBtn('app-upload')));
     }
   }
 
@@ -222,8 +246,11 @@
     if (titleDraft === undefined) return { outcome: 'ok' };
     if (!item) return { outcome: 'failed' };
     const savedVid = vid;
+    const itemId = item.id;
     try {
-      const echo = await saveItem(item.id, { title: titleDraft }, base);
+      const r = await write({ send: (b) => saveItem(itemId, { title: titleDraft }, b) });
+      if (r.kind !== 'done') return { outcome: 'failed' };
+      const echo = r.value;
       return { outcome: 'ok', savedTitle: echo.title };
     } catch (e) {
       reportSaveFailure(e, savedVid, stillOnVid);

@@ -7,7 +7,8 @@
   import Modal from '../ui/Modal.svelte';
   import Button from '../ui/Button.svelte';
   import AskSlot from '../ui/AskSlot.svelte';
-  import { DISCARD_ASK, focusAfter, modalClose, repairFocus, useModalAsk } from '../../lib/askInPlace.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, repairFocus, useModalAsk } from '../../lib/askInPlace.svelte';
+  import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { ApiError, failureText } from '../../lib/api';
   import { saveSettings } from '../../lib/checkedWrites';
   import { metaReason } from '../../lib/editorReasons';
@@ -22,8 +23,10 @@
     editable: boolean;
     stillOnVid: (vid: number) => boolean;
     onClose: () => void;
+    // P4: Reload — the page loads the tree and remounts this dialog with its fields and number.
+    onReload?: () => void;
   };
-  let { vid, version, editable, stillOnVid, onClose }: Props = $props();
+  let { vid, version, editable, stillOnVid, onClose, onReload = () => {} }: Props = $props();
 
   const uid = $props.id();
   const labelId = `${uid}-label`;
@@ -127,7 +130,20 @@
     keepError = false;
     saving = true;
     try {
-      await saveSettings(savedVid, body, base);
+      // P4: a refusal asks in the footer; Keep mine sends again with the named number.
+      const r = await sendChecked({
+        ask: footAsk, base, kind: 'save', layout: 'row',
+        send: (b) => saveSettings(savedVid, body, b),
+        still: () => alive && stillOnVid(savedVid),
+        cancelTarget: () => firstUsable(saveEl, modalClose(labelId)),
+        errorTarget: () => firstUsable(saveEl, modalClose(labelId)),
+      });
+      if (r.kind !== 'done') {
+        if (alive) saving = false;
+        if (r.kind === 'reload' && alive) onReload();
+        return;
+      }
+      if (r.asked) footAsk.settle();
     } catch (e) {
       // VR-B: rights changed elsewhere; the reload turns the modal read-only.
       if (e instanceof ApiError && (e.status === 403 || e.status === 409)) {
