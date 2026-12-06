@@ -5,7 +5,7 @@
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
   import { versionPermissions } from '../../lib/versionPermissions';
-  import { mainOnlyReason, unsavedSuffix } from '../../lib/editorReasons';
+  import { mainOnlyReason, refusedAsNotMain, unsavedSuffix } from '../../lib/editorReasons';
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY } from '../../lib/dirtyRegistry.svelte';
   import { deriveExpansion } from '../../lib/deriveExpansion';
   import { handleStaleIdFallback } from '../../lib/handleStaleIdFallback';
@@ -553,6 +553,8 @@
       ok = true;
     } catch (e) {
       pushToast(failureText(e, `Could not ${action}`), 'error');
+      // The role changed meanwhile: the bar shows the person's current rights.
+      if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       // R54: the question settles once the reload has landed. Success: the
@@ -590,6 +592,7 @@
       }
     } catch (e) {
       pushToast(failureText(e, 'Delete failed'), 'error');
+      if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       // A failure: back to the trigger once the bar is back (R54).

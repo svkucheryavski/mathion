@@ -2,6 +2,7 @@
 // place. State is checked BEFORE is_disabled, so "Enable the version first"
 // appears only when enabling would actually unlock the action.
 import type { VersionLifecycleState } from './versionPermissions';
+import { ApiError } from './api';
 
 type V = { state: VersionLifecycleState; is_disabled: boolean };
 
@@ -42,6 +43,10 @@ export function duplicateVersionReason(v: V): string | null {
 export const MAIN_ADMIN_ONLY = 'Only the main admin can do this';
 export function mainOnlyReason(isMainAdmin: boolean): string | null {
   return isMainAdmin ? null : MAIN_ADMIN_ONLY;
+}
+/** The server refused a main-only action: the caller is no longer the main admin. */
+export function refusedAsNotMain(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 403 && e.detail === MAIN_ADMIN_ONLY;
 }
 
 /** The tip on Course admins while the create form is open. */

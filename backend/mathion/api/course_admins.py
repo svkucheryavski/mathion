@@ -21,7 +21,7 @@ MAX_CO_ADMINS = 20
 _IS_MAIN = "This person is the course's main admin"
 _IS_CO = "This person is already a co-admin"
 _FULL = f"A course can have at most {MAX_CO_ADMINS} co-admins"
-_ACCOUNT_GONE = "This account was deleted"
+ACCOUNT_GONE = "This account was deleted"
 
 
 def _locked_course(db: Session, course_id: int) -> Course:
@@ -81,13 +81,13 @@ def add_co_admin(course_id: int, data: CoAdminCreate, db: Session = Depends(get_
     try:
         # Reading the email switch flushes the new row, so the add sits inside the try too.
         db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_CO))
-        queue_email(db, target, course.id, COURSE_CO_ADMIN_ADDED, changed=True)
+        email_result = queue_email(db, target, course.id, COURSE_CO_ADMIN_ADDED, changed=True)
         db.commit()
     except IntegrityError:
         # The course is locked, so the only key this can break is the person's account.
         db.rollback()
-        raise HTTPException(status_code=409, detail=_ACCOUNT_GONE)
-    return _admins(db, course_id)
+        raise HTTPException(status_code=409, detail=ACCOUNT_GONE)
+    return _admins(db, course_id).model_copy(update={"email_result": email_result})
 
 
 @router.delete("/api/courses/{course_id}/co-admins/{user_id}", status_code=204)

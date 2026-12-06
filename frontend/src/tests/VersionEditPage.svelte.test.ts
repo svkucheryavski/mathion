@@ -916,6 +916,44 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
     expect(deletes()).toEqual([]);
     expect([trigger(action)!.disabled, trigger(action)!.title]).toEqual([true, TIP]);
   });
+
+  it.each([
+    ['archive', { state: 'published' }, '/api/versions/1/archive', 'POST', 'h1 a'],
+    ['delete', {}, '/api/versions/1', 'DELETE', '[data-action="version-publish"]'],
+  ] as [string, Partial<AdminTreeVersion>, string, string, string][])('a main admin made a co-admin meanwhile: the refused %s reloads the bar, greyed, focus on the first usable', async (action, over, url, method, focus) => {
+    tree.course.is_main_admin = true;
+    tree.version = mkVersion(over);
+    serve((u, init) => {
+      if (!u.endsWith(url) || init?.method !== method) return undefined;
+      tree.course.is_main_admin = false;   // made a co-admin before this request
+      return jres({ detail: TIP }, 403);
+    });
+    await render();
+    trigger(action)!.click();
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    await settle();
+    expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([[TIP, 'error']]);
+    expect([trigger(action)!.disabled, trigger(action)!.title]).toEqual([true, TIP]);
+    expect(document.activeElement).toBe(target.querySelector(focus));
+  });
+
+  it('another refusal leaves the bar as it was', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.course.is_main_admin = true;
+    serve((u, init) => (u.endsWith('/archive') && init?.method === 'POST' ? jres({ detail: 'Something else' }, 409) : undefined));
+    await render();
+    const trees = () => fetchSpy.mock.calls.filter(([u]) => String(u).endsWith('/admin-tree')).length;
+    const before = trees();
+    trigger('archive')!.click();
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    await settle();
+    expect(trees()).toBe(before);
+    expect(trigger('archive')!.disabled).toBe(false);
+  });
 });
 
 describe('VersionEditPage — a late transition / delete after a version switch (Review Focus 4)', () => {

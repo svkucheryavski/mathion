@@ -56,6 +56,21 @@ def _later(days: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
 
 
+# Course routes that serve no run or student data: course details, authoring, the main admin's own, the caller's own.
+COURSE_ROUTES_NOT_RUNS = {
+    ("GET", "/api/courses/{course_id}"),  # course details
+    ("GET", "/api/courses/by-slug/{slug}"),  # course details
+    ("GET", "/api/courses/{course_id}/admins"),  # authoring
+    ("GET", "/api/courses/{course_id}/versions"),  # authoring
+    ("POST", "/api/courses/{course_id}/versions"),  # authoring
+    ("POST", "/api/courses/{course_id}/archive-import/check"),  # authoring
+    ("POST", "/api/courses/{course_id}/olx-import/check"),  # authoring
+    ("PATCH", "/api/courses/{course_id}"),  # main admin only
+    ("POST", "/api/courses/{course_id}/co-admins"),  # main admin only
+    ("DELETE", "/api/courses/{course_id}/co-admins/{user_id}"),  # main admin only
+    ("GET", "/api/courses/{course_slug}/my-version"),  # the caller's own
+}
+
 # Every route under RUN_PREFIXES: its kind and a valid request for one run.
 RUN_ROUTES = {
     # the course's runs and enrolments
@@ -198,6 +213,12 @@ def test_every_run_route_is_in_the_table():
     # A route added later fails here until it is given a kind.
     found = {route for route in all_routes(app) if route[1].startswith(RUN_PREFIXES)}
     assert found == set(RUN_ROUTES)
+
+
+def test_every_course_route_is_classified():
+    # A new course route fails here until it is listed as a run route or as one outside runs.
+    found = {route for route in all_routes(app) if route[1].startswith("/api/courses/")}
+    assert found == {r for r in RUN_ROUTES if r[1].startswith("/api/courses/")} | COURSE_ROUTES_NOT_RUNS
 
 
 @pytest.mark.parametrize("route", RUN_ROUTES, ids=ROUTE_IDS)

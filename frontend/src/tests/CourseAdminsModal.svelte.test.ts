@@ -446,6 +446,64 @@ describe('CourseAdminsModal: Add co-admin', () => {
     expect(q('.field-err')).toBeNull();
   });
 
+  const NO_EMAIL = "No email went out: email is not set up on this site. Ask the superuser to set it up.";
+  const mailNote = () => all<HTMLElement>('.mail-note').find((n) => txt(n) === NO_EMAIL) ?? null;
+  async function addWith(result: string | null) {
+    answer(`POST ${CO}`, jres({ ...list([LARS, NEW, MAJA]), email_result: result }, 201));
+    await open();
+    type('maja@uni.dk');
+    addBtn().focus();
+    addBtn().click();
+    await settle();
+  }
+
+  it('an add whose email could not go out says so under the field, and the field names the note', async () => {
+    await addWith('email_off');
+    expect(coLines().length).toBe(3);
+    expect(mailNote()!.getAttribute('role')).toBe('status');
+    expect(field().getAttribute('aria-describedby')!.split(' ')).toContain(mailNote()!.id);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('the note fills a status region that is there, empty, before it', async () => {
+    answer(`POST ${CO}`, jres({ ...list([LARS, NEW, MAJA]), email_result: 'email_off' }, 201));
+    await open();
+    const live = q<HTMLElement>('form.add [role="status"]')!;
+    expect(live).not.toBeNull();
+    expect(live.matches(':empty')).toBe(true);
+    type('maja@uni.dk');
+    addBtn().click();
+    await settle();
+    expect(q('form.add [role="status"]')).toBe(live);
+    expect(txt(live)).toBe(NO_EMAIL);
+  });
+
+  it.each(['queued', 'disabled', null])('an add with email result %s shows no note', async (result) => {
+    await addWith(result);
+    expect(coLines().length).toBe(3);
+    expect(mailNote()).toBeNull();
+    expect(field().getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('the note goes when the next address is typed', async () => {
+    await addWith('email_off');
+    expect(mailNote()).not.toBeNull();
+    type('x');
+    await settle();
+    expect(mailNote()).toBeNull();
+  });
+
+  it('the note goes when a co-admin is removed', async () => {
+    await addWith('email_off');
+    expect(mailNote()).not.toBeNull();
+    removeBtn(LARS.id)!.click();
+    flushSync();
+    confirmBtn().click();
+    await settle();
+    expect(calls('DELETE').length).toBe(1);
+    expect(mailNote()).toBeNull();
+  });
+
   it('a focus moved elsewhere while the add runs stays there', async () => {
     const wait = held();
     answer(`POST ${CO}`, wait.promise);

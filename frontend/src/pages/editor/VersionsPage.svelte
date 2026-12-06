@@ -9,7 +9,7 @@
   import ErrorState from '../../components/ui/ErrorState.svelte';
   import EmptyState from '../../components/ui/EmptyState.svelte';
   import VersionBadges from '../../components/editor/VersionBadges.svelte';
-  import { CREATE_OPEN_FIRST, deleteVersionReason, duplicateVersionReason, mainOnlyReason } from '../../lib/editorReasons';
+  import { CREATE_OPEN_FIRST, deleteVersionReason, duplicateVersionReason, mainOnlyReason, refusedAsNotMain } from '../../lib/editorReasons';
   import { DOWNLOAD_FAILED, archiveUrl, checkArchive, startDownload } from '../../lib/versionArchive';
   import { pushToast } from '../../stores/toasts.svelte';
   import AskSlot from '../../components/ui/AskSlot.svelte';
@@ -313,11 +313,12 @@
     } catch (e) {
       const msg = failureText(e, `Could not ${action}`);
       pushToast(msg, 'error');
+      if (refusedAsNotMain(e)) interim = await reloadAfterRefusal(q, id);
     } finally {
       busy = false;
       // The row's toggle, found by version id once `busy` clears: after success
       // the swapped button in the same slot, after a failure the trigger.
-      if (interim) void moveOn(interim, () => toggleBtn(id));
+      if (interim) void moveOn(interim, () => firstUsable(toggleBtn(id), rowTitle(id)));
       else void settleTo(rowAsk, q, () => toggleBtn(id));
     }
   }
@@ -347,6 +348,16 @@
     }
   }
 
+  const rowTitle = (id: number) => document.getElementById(`v-${id}-title`);
+  // The role changed meanwhile: reload so the rows show the person's rights; focus waits on the <h1>.
+  async function reloadAfterRefusal(q: Ask, id: number): Promise<HTMLElement | null> {
+    const interim = await settleTo(rowAsk, q, () => h1El, { preventScroll: true });
+    await load();
+    // Focus moved off the question meanwhile and the reload removed it: back to the row.
+    if (!interim) await repairFocus(rowTitle(id), h1El);
+    return interim;
+  }
+
   async function deleteVersion(v: Version) {
     if (busy || mainReason !== null || deleteVersionReason(v) !== null) return;
     const id = v.id;
@@ -370,6 +381,7 @@
     const nextId = ids[at + 1] ?? ids[at - 1];
     const final = () => firstUsable(nextId !== undefined ? document.getElementById(`v-${nextId}-title`) : null, addLineEl);
     let interim: HTMLElement | null = null;
+    let refused = false;
     busy = true;
     try {
       await api.delete(`/api/versions/${id}`);
@@ -378,9 +390,11 @@
     } catch (e) {
       const msg = failureText(e, 'Could not delete');
       pushToast(msg, 'error');
+      if (refusedAsNotMain(e)) { refused = true; interim = await reloadAfterRefusal(q, id); }
     } finally {
       busy = false;
-      if (interim) void moveOn(interim, final);
+      // A refusal keeps the row: focus goes to its title.
+      if (interim) void moveOn(interim, refused ? () => rowTitle(id) : final);
       else void settleTo(rowAsk, q, () => trashBtn(id));
     }
   }

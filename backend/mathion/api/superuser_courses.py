@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.assets import _asset_dir
-from mathion.api.course_admins import co_admin_order
+from mathion.api.course_admins import ACCOUNT_GONE, co_admin_order
 from mathion.api.lookups import get_or_create_user
 from mathion.api.superuser import require_superuser_panel, require_superuser_panel_write
 from mathion.course_admin_email import queue as queue_admin_email
@@ -38,7 +38,6 @@ _SLUG_TAKEN = "This address is already used by another course"
 _HAS_RUNS = "This course has runs and can't be deleted"
 _CHANGED = "This course changed while it was being deleted. Try again."
 _DELETE_ATTEMPTS = 3
-_ACCOUNT_GONE = "This account was deleted"
 
 
 def _locked_course(db: Session, course_id: int) -> Course:
@@ -102,7 +101,7 @@ def _assigned(db: Session, course: Course, target: User, changed: bool) -> Admin
         # The course is locked, so the only key this can break is the admin's
         # account: a panel delete took its row lock first and committed (D20).
         db.rollback()
-        raise HTTPException(status_code=409, detail=_ACCOUNT_GONE)
+        raise HTTPException(status_code=409, detail=ACCOUNT_GONE)
     return AdminAssignResult(
         course=_rows(db, [course])[0],
         admin=panel_admin(target),

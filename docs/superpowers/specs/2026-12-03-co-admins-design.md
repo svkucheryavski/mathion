@@ -264,11 +264,17 @@ Co-admins    Lars Holm · lars@uni.dk          [Remove]
 - Remove asks first, in place, with the editor's existing confirm.
 - There is one action per row, so no pencil and no edit dialog.
 - A course without a main admin shows "No main admin" in the first line.
+- When an add's email cannot go out because the site's email is not set up, a note under the field says "No
+  email went out: email is not set up on this site. Ask the superuser to set it up." *(final review,
+  2026-12-04)*.
 
 **Main-admin-only buttons for a co-admin** are shown greyed, with the tip "Only the main admin can do
 this" *(my call: a hidden button leaves a co-admin wondering where Delete went)*. They are Delete, Disable
 and Enable on the versions page and Archive, Revert, Disable, Enable and Delete in the editor's bar.
-Publish stays live. The server refuses them regardless.
+Publish stays live. The server refuses them regardless. When it refuses one because the person has
+become a co-admin meanwhile, the page loads the course again, so the buttons show the person's current
+rights *(final review, 2026-12-04)*. A person removed from the course altogether gets today's "Course
+admin access required" and no reload *(Fable, 2026-12-06; owner A)*.
 
 **Course cards** (`/courses`): a co-admin's card has **Edit** but no **Runs** link, and its badge reads
 CO-ADMIN instead of ADMIN *(my call)*. That holds for a co-admin who teaches a run of the course too: they

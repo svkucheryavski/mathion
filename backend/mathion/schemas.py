@@ -533,6 +533,8 @@ class CourseAdminsResponse(BaseModel):
     main: CourseAdminPerson | None
     co_admins: list[CourseAdminPerson]
     max_co_admins: int
+    # Set by an add only: whether the new co-admin's email went out.
+    email_result: Literal["queued", "email_off", "disabled"] | None = None
 
 
 class CoAdminCreate(RunTeacherCreate):

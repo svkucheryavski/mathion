@@ -16,7 +16,7 @@ vi.mock('../lib/api', async (importOriginal) => {
 });
 
 import { navigate } from '../lib/router.svelte';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { loadVersionsPage } from '../lib/versionsPageLoader.svelte';
 import { versionsPageState } from '../lib/versionsPageLoader.svelte';
 import VersionsPage from '../pages/editor/VersionsPage.svelte';
@@ -763,6 +763,7 @@ describe('VersionsPage — Course admins and the main-only buttons (co-admins R5
   beforeEach(() => {
     postMock.mockReset().mockResolvedValue(undefined);
     deleteMock.mockReset().mockResolvedValue(undefined);
+    loads.mockReset().mockResolvedValue(undefined);
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -930,6 +931,65 @@ describe('VersionsPage — Course admins and the main-only buttons (co-admins R5
     expect([btn('#v-1-delete').disabled, btn('#v-1-delete').title]).toEqual([true, TIP]);
     expect([btn('#v-1-toggle').disabled, btn('#v-1-toggle').title]).toEqual([true, TIP]);
     expect(adminsBtn()).not.toBeUndefined();
+  });
+
+  it.each([['Disable v1', '#v-1-toggle', 'post'], ['Delete v1', '#v-1-delete', 'delete']] as const)(
+    'a main admin made a co-admin meanwhile: the refused %s reloads the rows, greyed, focus on the row title', async (label, sel, verb) => {
+      clearToasts();
+      (verb === 'post' ? postMock : deleteMock).mockRejectedValueOnce(new ApiError(403, TIP));
+      versionsPageState.versions = [mkVersion({ id: 1 })];
+      await render();
+      const before = loads.mock.calls.length;
+      loads.mockImplementationOnce(async () => { versionsPageState.course = { ...CO_COURSE }; });
+      byLabel(label)!.click();
+      await settle();
+      rowBtn('confirm').click();
+      await settle();
+      await settle();
+      expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([[TIP, 'error']]);
+      expect(loads.mock.calls.length).toBe(before + 1);
+      expect([btn(sel).disabled, btn(sel).title]).toEqual([true, TIP]);
+      expect(document.activeElement).toBe(document.getElementById('v-1-title'));
+      clearToasts();
+    });
+
+  it('focus moved onto a row title during the request is repaired after the refusal reload', async () => {
+    clearToasts();
+    let refuse!: (e: unknown) => void;
+    deleteMock.mockReturnValueOnce(new Promise((_, rej) => { refuse = rej; }));
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2 })];
+    await render();
+    loads.mockImplementationOnce(async () => {
+      versionsPageState.loading = true;          // the Skeleton replaces the rows
+      flushSync();
+      versionsPageState.course = { ...CO_COURSE };
+      versionsPageState.loading = false;
+    });
+    byLabel('Delete v1')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    document.getElementById('v-2-title')!.focus(); // Shift+Tab away while the request waits
+    refuse(new ApiError(403, TIP));
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(document.getElementById('v-1-title'));
+    clearToasts();
+  });
+
+  it('another refusal of a row action loads nothing and returns focus to the trigger', async () => {
+    deleteMock.mockRejectedValueOnce(new ApiError(409, 'Something else'));
+    versionsPageState.versions = [mkVersion({ id: 1 })];
+    await render();
+    const before = loads.mock.calls.length;
+    byLabel('Delete v1')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    await settle();
+    expect(loads.mock.calls.length).toBe(before);
+    expect(document.activeElement).toBe(btn('#v-1-delete'));
+    clearToasts();
   });
 
   it('a forced click on a greyed row button asks nothing and sends nothing', async () => {

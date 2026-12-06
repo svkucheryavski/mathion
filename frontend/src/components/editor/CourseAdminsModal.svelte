@@ -22,7 +22,9 @@
   const labelId = `${uid}-label`;
   const errId = `${uid}-err`;
   const noteId = `${uid}-note`;
+  const mailId = `${uid}-mail`;
   const WAIT = 'Wait for the request to finish';
+  const NO_EMAIL = 'No email went out: email is not set up on this site. Ask the superuser to set it up.';
 
   let admins = $state.raw<CourseAdmins | null>(null);
   let loading = $state(false);
@@ -31,6 +33,8 @@
   let lost = $state<string | null>(null);
   let email = $state('');
   let addError = $state<string | null>(null);
+  // The last add's email could not go out.
+  let noEmail = $state(false);
   // Only a 409 or 422 is about the address.
   let addInvalid = $state(false);
   let adding = $state(false);
@@ -46,7 +50,7 @@
   const isMain = $derived(course.is_main_admin);
   const busy = $derived(adding || removeAsk.busy);
   const full = $derived(!!admins && admins.co_admins.length >= admins.max_co_admins);
-  const describedBy = $derived([addError ? errId : '', full ? noteId : ''].filter(Boolean).join(' ') || undefined);
+  const describedBy = $derived([addError ? errId : '', noEmail ? mailId : '', full ? noteId : ''].filter(Boolean).join(' ') || undefined);
 
   const removeEl = (id: number | undefined) => (id === undefined ? null
     : modalPanel(labelId)?.querySelector<HTMLElement>(`li.co[data-id="${id}"] [data-action="remove-co-admin"]`) ?? null);
@@ -105,6 +109,7 @@
     if (!address) { emailEl?.focus(); return; }
     addError = null;
     addInvalid = false;
+    noEmail = false;
     removeError = null;
     adding = true;
     try {
@@ -112,6 +117,7 @@
       if (!alive) return;
       admins = got;
       email = '';
+      noEmail = got.email_result === 'email_off';
     } catch (err) {
       if (!alive) return;
       if (accessLost(err)) { void loseAccess(err); return; }
@@ -139,6 +145,7 @@
     if (a === 'cancel') { void focusAfter(() => removeEl(p.id)); return; }
     if (a !== 'confirm') return;
     removeError = null;
+    noEmail = false;
     // Where focus goes after the removal: the next line's Remove, else the previous line's.
     const ids = had.co_admins.map((x) => x.id);
     const at = ids.indexOf(p.id);
@@ -233,10 +240,12 @@
             spellcheck="false" maxlength={254} placeholder="email address" aria-label="Email address"
             bind:value={email} readonly={busy || full}
             aria-invalid={addInvalid ? 'true' : undefined} aria-describedby={describedBy}
-            oninput={() => { addError = null; addInvalid = false; }} />
+            oninput={() => { addError = null; addInvalid = false; noEmail = false; }} />
           <Button type="submit" loading={adding} aria-disabled={full} bind:element={addEl}>Add co-admin</Button>
         </div>
         {#if addError}<p id={errId} class="field-err" role="alert">{addError}</p>{/if}
+        <!-- There before its text, so a screen reader announces the note. -->
+        <p id={mailId} class="mail-note" role="status">{#if noEmail}{NO_EMAIL}{/if}</p>
         {#if full}<p id={noteId} class="add-note">A course can have at most {admins.max_co_admins} co-admins</p>{/if}
       </form>
     {/if}
@@ -293,4 +302,7 @@
   .add-note { margin: 0; font-size: 12px; color: var(--muted); }
   .lost { margin: 0; font-size: 13px; color: var(--text); }
   .lost-act { display: flex; justify-content: flex-end; }
+  .mail-note { margin: 0; font-size: 12px; color: var(--muted); }
+  /* The empty status region takes back the form's gap. */
+  .mail-note:empty { margin-top: -4px; }
 </style>

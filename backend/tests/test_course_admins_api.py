@@ -92,7 +92,7 @@ def test_list_shape(co_admin_course):
     assert [(p["email"], p["has_signed_in"]) for p in body["co_admins"]] == [(c.co.email, True)]
     assert set(body["co_admins"][0]) == {"id", "email", "full_name", "is_disabled", "has_signed_in"}
     assert body["max_co_admins"] == 20
-    assert set(body) == {"main", "co_admins", "max_co_admins"}
+    assert set(body) == {"main", "co_admins", "max_co_admins", "email_result"}
 
 
 def test_list_without_main_admin(co_admin_course, db):
@@ -131,7 +131,7 @@ def test_main_admin_adds_an_unknown_address(co_admin_course, db):
     assert db.query(CourseAdmin).join(User).filter(User.email == "new@uni.dk").one().role == ROLE_CO
     new = [p for p in r.json()["co_admins"] if p["email"] == "new@uni.dk"]
     assert len(new) == 1 and new[0]["has_signed_in"] is False and new[0]["full_name"] is None
-    assert r.json() == c.main_client.get(admins_url(c)).json()
+    assert r.json() == {**c.main_client.get(admins_url(c)).json(), "email_result": "email_off"}
     assert rows(db, c) == sorted(START + [("new@uni.dk", "co")])
     assert emails(db) == []                              # email is not set up in this test
 
@@ -143,6 +143,24 @@ def test_add_queues_the_email(co_admin_course, db, monkeypatch):
     new = db.query(User).filter_by(email="new@uni.dk").one()
     assert [(e.user_id, e.payload, e.sent_at, e.error) for e in emails(db)] == [
         (new.id, {"course_id": c.course.id}, None, None)]
+
+
+@pytest.mark.parametrize("mode, disabled, want", [
+    ("memory", False, "queued"), (None, False, "email_off"), ("memory", True, "disabled")])
+def test_add_says_whether_the_email_goes(co_admin_course, db, make_user, monkeypatch, mode, disabled, want):
+    if mode:
+        monkeypatch.setattr(settings, "email_mode", mode)
+    c = co_admin_course
+    person = make_user(email="person@example.com")
+    person.is_disabled = disabled
+    db.commit()
+    r = add(c.main_client, c, "person@example.com")
+    assert (r.status_code, r.json()["email_result"]) == (201, want)
+
+
+def test_the_list_carries_no_email_result(co_admin_course):
+    c = co_admin_course
+    assert c.main_client.get(admins_url(c)).json()["email_result"] is None
 
 
 def test_superuser_adds(co_admin_course, db, admin_client):
