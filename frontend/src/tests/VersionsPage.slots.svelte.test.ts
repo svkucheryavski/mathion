@@ -24,6 +24,7 @@ import VersionsPage from '../pages/editor/VersionsPage.svelte';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { Version } from '../lib/types';
 import { settle } from './support/settle';
+import { session } from '../stores/session.svelte';
 
 const navigateMock = vi.mocked(navigate);
 
@@ -1033,4 +1034,103 @@ describe('VersionsPage — Course admins and the main-only buttons (co-admins R5
       expect(deleteMock).not.toHaveBeenCalled();
       expect(btn(sel).disabled).toBe(true);
     });
+});
+
+describe('VersionsPage — Delete version when someone else changed it (overwrite protection P4)', () => {
+  const deleteMock = vi.mocked(api.delete);
+  const loadMock = vi.mocked(loadVersionsPage);
+  const askRow = () => target.querySelector<HTMLElement>('li.vrow > .ask-row');
+  const warning = () => askRow()!.querySelector('.warning')!.textContent!.trim();
+  const rowBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`li.vrow > .ask-row .inline-confirm button.${k}`)!;
+  const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+  const twoMin = new Date(Date.now() - 2 * 60_000).toISOString();
+  const refusal = (no: number) =>
+    new ApiError(412, 'Someone else changed this meanwhile.', 'changed_elsewhere', { unit: 'version', by: 'Lars Holm', at: twoMin, no });
+  const bases = () => deleteMock.mock.calls.map(([, o]) => (o as { headers: Record<string, string> }).headers['X-Mathion-Base']);
+  beforeEach(() => {
+    deleteMock.mockReset().mockResolvedValue(undefined);
+    loadMock.mockClear();
+    session.user = {
+      id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    };
+  });
+  afterEach(() => { session.user = null; });
+
+  it('the confirm ends with the last other writer; not when it was me or nobody', async () => {
+    versionsPageState.versions = [
+      mkVersion({ id: 7, tree_change: mark(5, { by_id: 2, by: 'Lars Holm', at: hourAgo }) }),
+      mkVersion({ id: 8, tree_change: mark(5, { by_id: 1, by: 'Me', at: hourAgo }) }),
+      mkVersion({ id: 9, tree_change: mark(0) }),
+    ];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    expect(warning()).toBe('Delete draft version 7? This cannot be undone. Lars Holm changed it 1 hour ago.');
+    rowBtn('cancel').click();
+    await settle();
+    byLabel('Delete v8')!.click();
+    await settle();
+    expect(warning()).toBe('Delete draft version 8? This cannot be undone.');
+    rowBtn('cancel').click();
+    await settle();
+    byLabel('Delete v9')!.click();
+    await settle();
+    expect(warning()).toBe('Delete draft version 9? This cannot be undone.');
+  });
+
+  it('a version copied by someone else that nobody changed names them', async () => {
+    versionsPageState.versions = [mkVersion({ id: 7, tree_change: mark(1, { by_id: 2, by: 'Lars Holm', at: hourAgo }) })];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    expect(warning()).toContain('Lars Holm changed it 1 hour ago.');
+  });
+
+  it('a refusal asks "… Delete anyway?"; Delete anyway sends the named number', async () => {
+    deleteMock.mockRejectedValueOnce(refusal(8));
+    versionsPageState.versions = [mkVersion({ id: 7, tree_change: mark(5) })];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    expect(warning()).toBe('Lars Holm changed this version 2 minutes ago. Delete anyway?');
+    expect(rowBtn('confirm').textContent!.trim()).toBe('Delete anyway');
+    rowBtn('confirm').click();
+    await settle();
+    expect(bases()).toEqual(['5', '8']);
+    expect(toasts.list.map((t) => t.kind)).not.toContain('error');
+  });
+
+  it('a failed "Delete anyway": today\'s message; focus back on the trash', async () => {
+    deleteMock.mockRejectedValueOnce(refusal(8)).mockRejectedValueOnce(new ApiError(409, 'Only a draft can be deleted.'));
+    versionsPageState.versions = [mkVersion({ id: 7, tree_change: mark(5) })];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle(); await settle();
+    expect(toasts.list.map((t) => t.message)).toContain('Only a draft can be deleted.');
+    expect(askRow()).toBeNull();
+    expect(document.activeElement).toBe(byLabel('Delete v7'));
+  });
+
+  it('Cancel on "Delete anyway?" reloads the list; focus back on the trash', async () => {
+    deleteMock.mockRejectedValueOnce(refusal(8));
+    versionsPageState.versions = [mkVersion({ id: 7, tree_change: mark(5) })];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    loadMock.mockClear();
+    rowBtn('cancel').click();
+    await settle();
+    expect(loadMock).toHaveBeenCalledWith('c');
+    expect(bases()).toEqual(['5']);
+    expect(document.activeElement).toBe(byLabel('Delete v7'));
+  });
 });

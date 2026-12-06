@@ -30,18 +30,20 @@
 
   let {
     itemId, base, vid, version, perms, assetContext, stillOnVid,
-    versionDisabled = false,
+    versionDisabled = false, onWrite = () => {},
     guardDirty = $bindable(false), busy = $bindable(false),
   }: {
     itemId: number; base: number; vid: number;
     version: AdminTreeVersion; perms: VersionPermissions; assetContext: AssetContext;
     stillOnVid: (savedVid: number) => boolean;
     versionDisabled?: boolean;
+    onWrite?: (vid: number) => void;   // P4: a quiz write landed in this version
     guardDirty?: boolean; busy?: boolean;
   } = $props();
 
   // `live` is read only after a request settles, when everything below exists.
-  export const edits = new QuizEdits(() => live());
+  const wroteVid = untrack(() => vid);   // keyed per item: a version switch remounts it
+  export const edits = new QuizEdits(() => live(), () => onWrite(wroteVid));
   export async function save(_titleDraft: string | undefined): Promise<SaveOutcome> { return { outcome: 'ok' }; }
   export function validate(): boolean { return true; }
   export function discard(): void { edits.discardAll(); }

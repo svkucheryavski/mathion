@@ -9,6 +9,9 @@ import type { AdminTree, AdminTreeBlock, AdminTreeItem, AdminTreeSequence, Admin
 import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import { settle } from './support/settle';
 import { mark } from './support/mark';
+import { session } from '../stores/session.svelte';
+import { MAIN_ADMIN_ONLY } from '../lib/editorReasons';
+import { currentEditorVersion } from '../stores/currentEditorVersion.svelte';
 
 // Capture the page's real registry so a test can register a dirty tracker
 // without depending on which body a block renders.
@@ -2037,5 +2040,361 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     await settle();
     expect(modal()).toBeNull();
     expect(treeGets()).toBe(before + 1);
+  });
+});
+
+describe('VersionEditPage — Publish, Delete version and the confirm sentence (overwrite protection P4)', () => {
+  const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+  const twoMin = new Date(Date.now() - 2 * 60_000).toISOString();
+  const LARS = (no: number, at: string | null = hourAgo) => mark(no, { by_id: 2, by: 'Lars Holm', at });
+  const ME = (no: number) => mark(no, { by_id: 1, by: 'Me', at: new Date().toISOString() });
+  const refusal = (unit: string, no: number) =>
+    jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit, by: 'Lars Holm', at: twoMin, no }, 412);
+  const barBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.state-actions .inline-confirm button.${k}`)!;
+  const barWarning = () => target.querySelector('.state-actions .inline-confirm .warning')!.textContent!.trim();
+  const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
+  const treeWarning = () => target.querySelector('.tree-ask .inline-confirm .warning')!.textContent!.trim();
+  const bases = (path: string, method: string) => fetchSpy.mock.calls
+    .filter(([u, i]) => String(u) === path && (i as RequestInit | undefined)?.method === method)
+    .map(([, i]) => new Headers((i as RequestInit).headers).get('X-Mathion-Base'));
+  const treeGets = (vid = 1) => fetchSpy.mock.calls.filter(([u]) => String(u) === `/api/versions/${vid}/admin-tree`).length;
+  const noQuestion = () => document.querySelector('[data-action="keep-mine"], [data-action="delete-anyway"], [data-action="publish-anyway"]') === null;
+  beforeEach(() => {
+    session.user = {
+      id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    };
+  });
+  afterEach(() => { session.user = null; });
+  // The server's publish / delete: the first `refused` answers are refusals naming 8, then `after`.
+  function refuse(path: string, method: string, refused = 1, after: () => Promise<Response> = () => jres({})) {
+    let n = 0;
+    serve((url, init) => (url === path && init?.method === method ? (n++ < refused ? refusal('version', 8) : after()) : undefined));
+  }
+
+  describe('the confirm sentence', () => {
+    it('Publish and Delete version end with the last other writer of the version', async () => {
+      tree.version = mkVersion({ tree_change: LARS(4) });
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      expect(barWarning()).toBe('Publish version 1? Students will see it. Lars Holm changed it 1 hour ago.');
+      barBtn('cancel').click();
+      await settle();
+      trigger('delete')!.click();
+      await settle();
+      expect(barWarning()).toBe('Delete version v1? This cannot be undone. Lars Holm changed it 1 hour ago.');
+    });
+
+    it('a version created or copied by someone else that nobody changed names them', async () => {
+      tree.version = mkVersion({ tree_change: LARS(1) });
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      expect(barWarning()).toContain('Lars Holm changed it 1 hour ago.');
+    });
+
+    it('no sentence when I changed it last, or when the time is unknown', async () => {
+      tree.version = mkVersion({ tree_change: ME(4) });
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      expect(barWarning()).toBe('Publish version 1? Students will see it.');
+      barBtn('cancel').click();
+      await settle();
+      tree.version = mkVersion({ tree_change: LARS(4, null) });
+      await loadAdminTree(1, { force: true });
+      await settle();
+      trigger('delete')!.click();
+      await settle();
+      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
+    });
+  });
+
+  describe('Publish and Delete version refused', () => {
+    it('Publish: "… Publish anyway?"; Publish anyway sends the named number', async () => {
+      tree.version = mkVersion({ tree_change: mark(4) });
+      refuse('/api/versions/1/publish', 'POST');
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      expect(barWarning()).toBe('Lars Holm changed this version 2 minutes ago. Publish anyway?');
+      expect(barBtn('confirm').textContent!.trim()).toBe('Publish anyway');
+      barBtn('confirm').click();
+      await settle(); await settle();
+      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['4', '8']);
+      expect(msgs()).toContain('Version published');
+    });
+
+    it('Publish: Cancel reloads the tree; focus back on Publish', async () => {
+      tree.version = mkVersion({ tree_change: mark(4) });
+      refuse('/api/versions/1/publish', 'POST');
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      const before = treeGets();
+      barBtn('cancel').click();
+      await settle(); await settle();
+      expect(treeGets()).toBe(before + 1);
+      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['4']);
+      expect(document.activeElement).toBe(trigger('publish'));
+    });
+
+    it('Delete version: Cancel reloads the tree; Delete anyway sends the named number and leaves the version', async () => {
+      tree.version = mkVersion({ tree_change: mark(4) });
+      refuse('/api/versions/1', 'DELETE', 2);
+      await render();
+      trigger('delete')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      expect(barWarning()).toBe('Lars Holm changed this version 2 minutes ago. Delete anyway?');
+      const before = treeGets();
+      barBtn('cancel').click();
+      await settle(); await settle();
+      expect(treeGets()).toBe(before + 1);
+      trigger('delete')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      expect(barBtn('confirm').textContent!.trim()).toBe('Delete anyway');
+      barBtn('confirm').click();
+      await settle(); await settle();
+      expect(bases('/api/versions/1', 'DELETE')).toEqual(['4', '4', '8']);
+      expect(currentRoute.path).toBe('/courses/c/edit');
+    });
+
+    for (const action of ['publish', 'delete'] as const) {
+      it(`a version switch under "… ${action === 'publish' ? 'Publish' : 'Delete'} anyway?" moves no focus onto the new version's bar`, async () => {
+        tree.version = mkVersion({ tree_change: mark(4) });
+        const other: AdminTree = { ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Spring' }) };
+        let n = 0;
+        const path = action === 'publish' ? '/api/versions/1/publish' : '/api/versions/1';
+        const method = action === 'publish' ? 'POST' : 'DELETE';
+        serve((url, init) => (url === '/api/versions/2/admin-tree' ? jres(structuredClone(other))
+          : url === path && init?.method === method && n++ === 0 ? refusal('version', 8) : undefined));
+        await navigate('/courses/c/edit/v/1', { force: true });
+        await renderRouted();
+        trigger(action)!.click();
+        await settle();
+        barBtn('confirm').click();
+        await settle();
+        expect(target.querySelector('.state-actions .inline-confirm')).not.toBeNull();
+        const before = treeGets(1);
+        await navigate('/courses/c/edit/v/2', { force: true });
+        await settle(); await settle(); await settle();
+        expect(target.querySelector('h1')!.textContent).toBe('Applied Linear Algebra · Spring');
+        expect(treeGets(1)).toBe(before);
+        expect(document.activeElement).not.toBe(trigger(action));
+      });
+    }
+
+    it('a 403 "main admin only" on Publish anyway: today\'s message, and the tree reloads', async () => {
+      tree.version = mkVersion({ tree_change: mark(4) });
+      refuse('/api/versions/1/publish', 'POST', 1, () => jres({ detail: MAIN_ADMIN_ONLY }, 403));
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      const before = treeGets();
+      barBtn('confirm').click();
+      await settle(); await settle();
+      expect(msgs()).toContain(MAIN_ADMIN_ONLY);
+      expect(treeGets()).toBe(before + 1);
+      expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
+    });
+
+    it('a 409 on Publish anyway: today\'s message', async () => {
+      tree.version = mkVersion({ tree_change: mark(4) });
+      refuse('/api/versions/1/publish', 'POST', 1, () => jres({ detail: 'This version has conflicts.' }, 409));
+      await render();
+      trigger('publish')!.click();
+      await settle();
+      barBtn('confirm').click();
+      await settle();
+      barBtn('confirm').click();
+      await settle(); await settle();
+      expect(msgs()).toContain('This version has conflicts.');
+      expect(document.activeElement).toBe(trigger('publish'));
+    });
+  });
+
+  describe('closing an item window after a quiz write', () => {
+    const question = { id: 1, item_id: 30, text_md: 'Q1', text_html: '<p>Q1</p>', type: 'single_choice', order: 1,
+      explanation_md: null, explanation_html: null, correct_numeric: null, precision: null, correct_text: null };
+    let options: { id: number; question_id: number; text: string; text_html: string; is_correct: boolean; order: number }[];
+    const item = (id: number) => tree.blocks[0].sequences[0].items.find((i) => i.id === id);
+    // My own write: the item and the version move on, with me as the writer.
+    function bump() {
+      const it = item(30)!;
+      it.change = ME(it.change.no + 1);
+      tree.version.tree_change = ME(tree.version.tree_change.no + 1);
+    }
+    let holdTree: ((t: AdminTree) => void) | null = null;
+    let holdNext = false;
+    let refuseMark = 0;
+    let holdMark: Promise<void> | null = null;
+    function quiz(url: string, init?: RequestInit): Promise<Response> | undefined {
+      const method = init?.method ?? 'GET';
+      if (url === '/api/items/30/questions') return jres([question]);
+      if (url === '/api/questions/1/options') return jres(structuredClone(options));
+      let m: RegExpExecArray | null;
+      if ((m = /^\/api\/options\/(\d+)$/.exec(url)) && method === 'PATCH') {
+        if (refuseMark > 0) { refuseMark--; return refusal('item', 8); }
+        if (holdMark) { const gate = holdMark; holdMark = null; return gate.then(() => quiz(url, init)!); }
+        const body = JSON.parse(String(init!.body));
+        for (const o of options) if (body.is_correct) o.is_correct = o.id === Number(m[1]);
+        bump();
+        return jres(options.find((o) => o.id === Number(m![1])));
+      }
+      if (url === '/api/items/30' && method === 'DELETE') {
+        tree.blocks[0].sequences[0].items = tree.blocks[0].sequences[0].items.filter((i) => i.id !== 30);
+        return jres({});
+      }
+      if (url === '/api/versions/1/admin-tree' && holdNext) {
+        holdNext = false;
+        return new Promise<Response>((done) => { holdTree = (t) => void jres(t).then(done); });
+      }
+      return undefined;
+    }
+    beforeEach(() => {
+      options = [
+        { id: 11, question_id: 1, text: 'A', text_html: 'A', is_correct: true, order: 1 },
+        { id: 12, question_id: 1, text: 'B', text_html: 'B', is_correct: false, order: 2 },
+      ];
+      holdTree = null; holdNext = false; refuseMark = 0;
+      tree.version = mkVersion({ tree_change: LARS(4) });
+      tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1,
+        items: [mkItem(30, { type: 'quiz', content_md: null, change: LARS(4) }), mkItem(31)], change: mark() }] })];
+      serve(quiz);
+    });
+    async function open(id: number, first = true) {
+      if (first) { await navigate(ITEM(id), { force: true }); await renderRouted(); }
+      else pencil(id)!.click();
+      await settle(); await settle();
+    }
+    const markAnswer = async (n: number) => {
+      modal()!.querySelectorAll<HTMLButtonElement>('button.ans-mark')[n]!.click();
+      await settle(); await settle();
+    };
+    async function close() { xBtn().click(); await waitPop(); }
+
+    it('reloads the tree quietly; the row confirm then names nobody', async () => {
+      await open(30);
+      await markAnswer(1);
+      const before = treeGets();
+      let sawLoading = false;
+      const stop = $effect.root(() => { $effect(() => { if (currentEditorVersion.loading) sawLoading = true; }); });
+      await close();
+      stop();
+      expect(treeGets()).toBe(before + 1);
+      expect(sawLoading).toBe(false);
+      target.querySelector<HTMLButtonElement>('button[aria-label="Delete Item 30"]')!.click();
+      await settle();
+      expect(treeWarning()).toBe('Delete "Item 30"? This cannot be undone.');
+    });
+
+    it('a quiz write that lands after its window closed still reloads the tree', async () => {
+      let release!: () => void;
+      holdMark = new Promise<void>((r) => { release = r; });
+      await open(30);
+      modal()!.querySelectorAll<HTMLButtonElement>('button.ans-mark')[1]!.click();
+      await settle();
+      const before = treeGets();
+      await close();
+      expect(treeGets()).toBe(before);
+      release();
+      await settle(); await settle();
+      expect(treeGets()).toBe(before + 1);
+      target.querySelector<HTMLButtonElement>('button[aria-label="Delete Item 30"]')!.click();
+      await settle();
+      expect(treeWarning()).toBe('Delete "Item 30"? This cannot be undone.');
+    });
+
+    it('closing without a quiz write reloads nothing', async () => {
+      await open(30);
+      const before = treeGets();
+      await close();
+      expect(treeGets()).toBe(before);
+    });
+
+    it('after a quiz write, going straight to another version reloads nothing of the old one; the new tree shows', async () => {
+      const other: AdminTree = { ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Spring' }), blocks: [] };
+      serve((url, init) => (url === '/api/versions/2/admin-tree' ? jres(structuredClone(other)) : quiz(url, init)));
+      await open(30);
+      await markAnswer(1);
+      const before = treeGets(1);
+      await navigate('/courses/c/edit/v/2', { force: true });
+      await settle(); await settle(); await settle();
+      expect(treeGets(1)).toBe(before);
+      expect(target.querySelector('h1')!.textContent).toBe('Applied Linear Algebra · Spring');
+    });
+
+    it('a Keep mine rebuild loads the tree once, not twice', async () => {
+      refuseMark = 1;
+      await open(30);
+      await markAnswer(1);
+      const before = treeGets();
+      modal()!.querySelector<HTMLButtonElement>('[data-action="keep-mine"]')!.click();
+      await settle(); await settle(); await settle();
+      expect(bases('/api/options/12', 'PATCH')).toEqual(['4', '8']);
+      expect(treeGets()).toBe(before + 1);
+    });
+
+    it('a close reload answered late, after another item was opened and typed in: nothing stored; the next close reloads again', async () => {
+      await open(30);
+      await markAnswer(1);
+      holdNext = true;
+      await close();
+      expect(holdTree).not.toBeNull();
+      await open(31, false);
+      const area = modal()!.querySelector<HTMLTextAreaElement>('textarea')!;
+      area.value = '# Typed';
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      const win = modal();
+      const gone = structuredClone(tree);
+      gone.blocks[0].sequences[0].items = gone.blocks[0].sequences[0].items.filter((i) => i.id !== 31);
+      holdTree!(gone);
+      await settle(); await settle();
+      expect(modal()).toBe(win);
+      expect(modal()!.querySelector('textarea')!.value).toBe('# Typed');
+      expect(pencil(31)).not.toBeNull();
+      const before = treeGets();
+      [...modal()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Discard')!.click();
+      await settle();
+      await close();
+      expect(treeGets()).toBe(before + 1);
+    });
+
+    it('a person alone never gets a question: write, close, write again, close; then a row delete and Publish send the numbers on screen', async () => {
+      await open(30);
+      await markAnswer(1);
+      await close();
+      await open(30, false);
+      await markAnswer(0);
+      await close();
+      expect(item(30)!.change.no).toBe(6);
+      expect(noQuestion()).toBe(true);
+      target.querySelector<HTMLButtonElement>('button[aria-label="Delete Item 30"]')!.click();
+      await settle();
+      expect(treeWarning()).toBe('Delete "Item 30"? This cannot be undone.');
+      target.querySelector<HTMLButtonElement>('.tree-ask .inline-confirm button.confirm')!.click();
+      await settle(); await settle();
+      expect(bases('/api/items/30', 'DELETE')).toEqual(['6']);
+      trigger('publish')!.click();
+      await settle();
+      expect(barWarning()).toBe('Publish version 1? Students will see it.');
+      barBtn('confirm').click();
+      await settle(); await settle();
+      expect(bases('/api/versions/1/publish', 'POST')).toEqual([String(currentEditorVersion.value!.version.tree_change.no)]);
+      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['6']);
+      expect(noQuestion()).toBe(true);
+    });
   });
 });

@@ -2,6 +2,9 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, failureText } from '../../lib/api';
   import { deleteVersion as deleteVersionOn } from '../../lib/checkedWrites';
+  import { sendChecked } from '../../lib/changedElsewhere.svelte';
+  import { withLastChange } from '../../lib/changeMarks';
+  import { session } from '../../stores/session.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import Button from '../../components/ui/Button.svelte';
@@ -364,7 +367,8 @@
     const id = v.id;
     const base = v.tree_change?.no ?? 0;   // the list this confirm opened on (Rule 2)
     const q: Ask = {
-      warning: `Delete draft version ${id}? This cannot be undone.`, confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end',
+      warning: withLastChange(`Delete draft version ${id}? This cannot be undone.`, v.tree_change, session.user?.id ?? null),
+      confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end',
       confirmDataAction: 'confirm-delete-version', key: id,
     };
     const a = await rowAsk.ask(q);
@@ -384,20 +388,30 @@
     const final = () => firstUsable(nextId !== undefined ? document.getElementById(`v-${nextId}-title`) : null, addLineEl);
     let interim: HTMLElement | null = null;
     let refused = false;
+    let shown: Ask = q;
+    let back = false;
     busy = true;
     try {
-      await deleteVersionOn(id, base);
-      interim = await settleTo(rowAsk, q, () => h1El, { preventScroll: true });
+      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the list.
+      const r = await sendChecked({
+        ask: rowAsk, key: id, own: q, base, kind: 'delete', layout: 'row', align: 'end',
+        send: (b) => deleteVersionOn(id, b), still: () => versions.some((x) => x.id === id),
+        onAsk: (x) => { shown = x; },   // after Cancel, focus waits for the reload (the trash is disabled until then)
+      });
+      if (r.kind !== 'done') { back = true; await load(); return; }
+      interim = await settleTo(rowAsk, shown, () => h1El, { preventScroll: true });
       await load();
     } catch (e) {
       const msg = failureText(e, 'Could not delete');
       pushToast(msg, 'error');
-      if (refusedAsNotMain(e)) { refused = true; interim = await reloadAfterRefusal(q, id); }
+      if (refusedAsNotMain(e)) { refused = true; interim = await reloadAfterRefusal(shown, id); }
+      else back = shown !== q;   // a failed "Delete anyway": its question is settled already
     } finally {
       busy = false;
       // A refusal keeps the row: focus goes to its title.
       if (interim) void moveOn(interim, refused ? () => rowTitle(id) : final);
-      else void settleTo(rowAsk, q, () => trashBtn(id));
+      else void settleTo(rowAsk, shown, () => trashBtn(id));
+      if (back) void focusAfter(() => firstUsable(trashBtn(id), h1El));
     }
   }
 

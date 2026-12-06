@@ -52,12 +52,14 @@
     onRemount?: () => void;
     // A save found the item deleted meanwhile: the page loads the tree once this window closes.
     onGone?: () => void;
+    // P4: a quiz write landed in this window (the page reloads the tree when it closes).
+    onQuizWrite?: (vid: number) => void;
   };
   let {
     vid, version, perms, blockTitle, seqTitle, item, itemIndex, itemCount,
     stillOnVid, onRequestClose, onDeleteItem, deleting = false, deleteBusy = false,
     onLoadTree = async (hold?: () => boolean) => (await loadAdminTree(vid, { force: true, hold })) === 'ok',
-    onRemount = () => {}, onGone = () => {},
+    onRemount = () => {}, onGone = () => {}, onQuizWrite = () => {},
   }: Props = $props();
 
   const uid = $props.id();
@@ -626,6 +628,7 @@
         {assetContext}
         {versionDisabled}
         {stillOnVid}
+        onWrite={onQuizWrite}
         bind:guardDirty={bodyGuardDirty}
         bind:busy={bodyBusy}
       />

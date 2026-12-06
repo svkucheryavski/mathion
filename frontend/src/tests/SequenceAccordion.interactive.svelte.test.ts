@@ -8,6 +8,7 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeBlock, AdminTreeItem, AdminTreeSequence, AdminTreeVersion } from '../lib/types';
 import { settle } from './support/settle';
 import { mark } from './support/mark';
+import { session } from '../stores/session.svelte';
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -933,5 +934,41 @@ describe('SequenceAccordion — changed elsewhere (overwrite protection P4)', ()
     await settle();
     expect(titleInput(target)).toBeNull();
     expect(treeLoads()).toBe(before + 1);
+  });
+});
+
+describe('SequenceAccordion — the row delete names the last other writer (overwrite protection P4)', () => {
+  const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+  const warning = (t: HTMLElement) => t.querySelector('.tree-ask .inline-confirm .warning')!.textContent!.trim();
+  beforeEach(() => {
+    session.user = {
+      id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    };
+  });
+  afterEach(() => { session.user = null; });
+  const confirmFor = (change: ReturnType<typeof mark>) => {
+    const { target } = mountAccordion(mkSeq({ items: [{ ...item, change }] }));
+    itemTrash(target, 'Page').click(); flushSync();
+    return warning(target);
+  };
+
+  it('someone else changed the item last: the confirm ends with who and when', () => {
+    expect(confirmFor(mark(4, { by_id: 2, by: 'Lars Holm', at: hourAgo })))
+      .toBe('Delete "Page"? This cannot be undone. Lars Holm changed it 1 hour ago.');
+  });
+
+  it('an item just created by someone else names them too', () => {
+    expect(confirmFor(mark(1, { by_id: 2, by: 'Lars Holm', at: hourAgo }))).toContain('Lars Holm changed it 1 hour ago.');
+  });
+
+  it('a gone account reads "Someone"', () => {
+    expect(confirmFor(mark(4, { by_id: null, by: null, at: hourAgo }))).toContain('Someone changed it 1 hour ago.');
+  });
+
+  it('no sentence when I changed it last, or when nobody did', () => {
+    expect(confirmFor(mark(4, { by_id: 1, by: 'Me', at: hourAgo }))).toBe('Delete "Page"? This cannot be undone.');
+    cleanup?.(); cleanup = null; document.body.innerHTML = '';
+    expect(confirmFor(mark(0))).toBe('Delete "Page"? This cannot be undone.');
   });
 });

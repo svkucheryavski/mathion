@@ -24,6 +24,9 @@
 // stores nothing and answers 'held'. Such a load takes no token, so it never
 // discards a load already running; every load has a start number, and no load
 // stores a tree that started before the one the store holds.
+//
+// `quiet` (the close reload): never sets `loading`, and a failure keeps the
+// old tree and sets no error. It takes no token either, like a held load.
 
 import { api, ApiError } from '../lib/api';
 import type { AdminTree } from '../lib/types';
@@ -45,9 +48,9 @@ let latestVid: number | null = null;   // the version the last load without hold
 
 export async function loadAdminTree(
   versionId: number,
-  opts: { force?: boolean; hold?: () => boolean } = {},
+  opts: { force?: boolean; hold?: () => boolean; quiet?: boolean } = {},
 ): Promise<LoadResult> {
-  if (opts.hold) return heldLoad(versionId, opts.hold);
+  if (opts.hold || opts.quiet) return heldLoad(versionId, opts.hold ?? (() => false), !!opts.quiet);
   if (!opts.force && inflight && inflight.versionId === versionId) {
     return inflight.promise;
   }
@@ -81,7 +84,7 @@ export async function loadAdminTree(
   return promise;
 }
 
-async function heldLoad(versionId: number, hold: () => boolean): Promise<LoadResult> {
+async function heldLoad(versionId: number, hold: () => boolean, quiet: boolean): Promise<LoadResult> {
   const myStart = ++started;
   const myClear = cleared;
   const gone = () => myClear !== cleared || storedStart > myStart || (latestVid !== null && latestVid !== versionId);
@@ -95,7 +98,7 @@ async function heldLoad(versionId: number, hold: () => boolean): Promise<LoadRes
     return 'ok';
   } catch (e) {
     if (gone()) return 'discarded';
-    currentEditorVersion.error = e instanceof ApiError ? e.displayMessage : 'Could not load version.';
+    if (!quiet) currentEditorVersion.error = e instanceof ApiError ? e.displayMessage : 'Could not load version.';
     return 'error';
   }
 }

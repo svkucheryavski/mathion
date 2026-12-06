@@ -22,6 +22,8 @@ export type DirtyRegistry = {
   register(t: RegisteredTracker): void;
   unregister(t: RegisteredTracker): void;
   isAnyDirty(): boolean;
+  // A field or window is open (trackers register only while open).
+  hasOpen(): boolean;
   discardAll(): void;
 };
 
@@ -34,6 +36,7 @@ export function createDirtyRegistry(): DirtyRegistry {
       for (const t of registry) if (t.isDirty) return true;
       return false;
     },
+    hasOpen() { return registry.size > 0; },
     discardAll() {
       // Snapshot first: a discard closes its field, and that field's $effect
       // cleanup unregisters the tracker — never mutate the set mid-iteration.

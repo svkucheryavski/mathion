@@ -5,7 +5,9 @@
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
-  import { changedElsewhere } from '../../lib/changeMarks';
+  import { changedElsewhere, withLastChange } from '../../lib/changeMarks';
+  import { sendChecked } from '../../lib/changedElsewhere.svelte';
+  import { session } from '../../stores/session.svelte';
   import { versionPermissions } from '../../lib/versionPermissions';
   import { mainOnlyReason, refusedAsNotMain, unsavedSuffix } from '../../lib/editorReasons';
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY } from '../../lib/dirtyRegistry.svelte';
@@ -27,6 +29,7 @@
   import ItemEditorModal from '../../components/editor/ItemEditorModal.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import type { RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
+  import type { ChangeMark } from '../../lib/types';
 
   type Props = {
     courseSlug: string;
@@ -58,7 +61,7 @@
   const rowAsking = $derived(pageAsk.open && page.hosts.length === 0);
   // R53: one question for the whole course tree (#3, #4, #5), provided to
   // every accordion; it goes when the route moves on and with the page.
-  useTreeAsk();
+  const treeAsk = useTreeAsk();
 
   const tree = $derived(currentEditorVersion.value);
   const loadError = $derived(currentEditorVersion.error);
@@ -104,6 +107,28 @@
   function goneOnClose() {
     const savedVid = vid;
     void tick().then(() => { if (stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true }); });
+  }
+  // P4: the version whose item window saw a quiz write; closing the window reloads its tree quietly,
+  // so a confirm's sentence does not name the previous writer after my own quiz edits.
+  let quizWroteOn: number | null = null;
+  // A quiet load stores nothing while the person has something open: it could remove it.
+  function quietHold(): boolean {
+    return routeIid !== null || settingsOpen || pageAsk.open || barAsk.open || treeAsk.open || dirtyRegistry.hasOpen();
+  }
+  // The write's own version; a write that lands after its window closed reloads at once.
+  function noteQuizWrite(savedVid: number) {
+    if (!stillOnVid(savedVid)) return;
+    quizWroteOn = savedVid;
+    if (routeIid === null) closeReload();
+  }
+  function closeReload() {
+    const savedVid = quizWroteOn;
+    if (savedVid === null) return;
+    if (!stillOnVid(savedVid)) { quizWroteOn = null; return; }
+    void loadAdminTree(savedVid, { force: true, quiet: true, hold: quietHold }).then((r) => {
+      // Held or failed: the next close tries again.
+      if (r === 'ok' && quizWroteOn === savedVid) quizWroteOn = null;
+    });
   }
   // D9: the item this page just deleted — its stale route is an expected close.
   let deletedIid: number | null = null;
@@ -152,6 +177,9 @@
         if (prevRouteIid !== null) {
           lastClosedIid = prevRouteIid;
           justClosedItem = true;
+          // The item's own delete reloads the tree already.
+          if (deletedIid !== null && String(deletedIid) === prevRouteIid) quizWroteOn = null;
+          else closeReload();
         }
         mountedOnItem = false;   // every later open is in-page
         openedFromPage = false;
@@ -534,10 +562,11 @@
   // D3: transitions are never blocked by an open draft. Publish / archive /
   // disable make every field read-only (closing open drafts), so their
   // question warns; revert and enable never drop a draft.
-  function transitionText(action: Transition, v: number): string {
+  function transitionText(action: Transition, v: number, m: ChangeMark | undefined): string {
     const suffix = unsavedSuffix(dirtyRegistry.isAnyDirty());
     switch (action) {
-      case 'publish': return `Publish version ${v}? Students will see it.${suffix}`;
+      // P4: who changed the version last, when not me.
+      case 'publish': return withLastChange(`Publish version ${v}? Students will see it.${suffix}`, m, session.user?.id ?? null);
       case 'archive': return `Archive version ${v}?${suffix}`;
       case 'revert': return `Revert version ${v} to created?`;
       case 'disable': return `Disable version ${v}?${suffix}`;
@@ -553,9 +582,10 @@
   async function transition(action: Transition) {
     if (busy || mainOnly(action)) return;
     const savedVid = vid;
-    const base = tree?.version.tree_change.no ?? 0;   // the tree this confirm opened on (Rule 2)
+    const m = tree?.version.tree_change;
+    const base = m?.no ?? 0;   // the tree this confirm opened on (Rule 2)
     const q: Ask = {
-      warning: () => transitionText(action, savedVid),   // a getter: the suffix stays current
+      warning: () => transitionText(action, savedVid, m),   // a getter: the suffix stays current
       confirmLabel: VERB[action], tone: 'primary', layout: 'row', confirmDataAction: `confirm-${action}`,
     };
     const a = await barAsk.ask(q);
@@ -568,10 +598,23 @@
       return;
     }
     let ok = false;
+    let shown: Ask = q;
+    let back = false;
     busy = true;
     try {
-      if (action === 'publish') await publishVersion(savedVid, base);
-      else await api.post(`/api/versions/${savedVid}/${action}`);
+      if (action === 'publish') {
+        // P4: a refusal asks "… Publish anyway?"; Cancel reloads the tree.
+        const r = await sendChecked({
+          ask: barAsk, own: q, base, kind: 'publish', layout: 'row',
+          send: (b) => publishVersion(savedVid, b), still: () => stillOnVid(savedVid),
+          onAsk: (x) => { shown = x; },
+        });
+        if (r.kind !== 'done') {
+          back = true;
+          if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
+          return;
+        }
+      } else await api.post(`/api/versions/${savedVid}/${action}`);
       // A version switch mid-request: a forced reload of the old version would
       // discard the new version's load and strand the page on its Skeleton.
       if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
@@ -582,6 +625,7 @@
       pushToast(`Version ${past[action]}`, 'success');
       ok = true;
     } catch (e) {
+      back = shown !== q;   // a failed "Publish anyway": its question is settled already
       pushToast(failureText(e, `Could not ${action}`), 'error');
       // The role changed meanwhile: the bar shows the person's current rights.
       if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
@@ -589,7 +633,8 @@
       busy = false;
       // R54: the question settles once the reload has landed. Success: the
       // first button of the new bar; a failure: the trigger first.
-      void settleTo(barAsk, q, ok ? barFirst : () => firstUsable(barBtn(action), barFirst()));
+      void settleTo(barAsk, shown, ok ? barFirst : () => firstUsable(barBtn(action), barFirst()));
+      if (back && stillOnVid(savedVid)) void focusAfter(() => firstUsable(barBtn(action), barFirst()));   // not after a version switch
     }
   }
 
@@ -597,9 +642,11 @@
     if (busy || mainReason !== null) return;
     const savedVid = vid;
     const savedSlug = courseSlug;
-    const base = tree?.version.tree_change.no ?? 0;   // Rule 2
+    const m = tree?.version.tree_change;
+    const base = m?.no ?? 0;   // Rule 2
     const q: Ask = {
-      warning: () => `Delete version v${savedVid}? This cannot be undone.${unsavedSuffix(dirtyRegistry.isAnyDirty())}`,
+      warning: () => withLastChange(
+        `Delete version v${savedVid}? This cannot be undone.${unsavedSuffix(dirtyRegistry.isAnyDirty())}`, m, session.user?.id ?? null),
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-version',
     };
     const a = await barAsk.ask(q);
@@ -610,9 +657,21 @@
       withdraw(barAsk, q, () => firstUsable(barBtn('delete'), barFirst()));
       return;
     }
+    let shown: Ask = q;
+    let back = false;
     busy = true;
     try {
-      await deleteVersionOn(savedVid, base);
+      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the tree.
+      const r = await sendChecked({
+        ask: barAsk, own: q, base, kind: 'delete', layout: 'row',
+        send: (b) => deleteVersionOn(savedVid, b), still: () => stillOnVid(savedVid),
+        onAsk: (x) => { shown = x; },
+      });
+      if (r.kind !== 'done') {
+        back = true;
+        if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
+        return;
+      }
       // force: the user already answered the question — no second DirtyGuard
       // question. replace: Back must not return to the deleted version. Only
       // while still on it — after a version switch, a forced navigate would
@@ -622,12 +681,14 @@
         void navigate(`/courses/${savedSlug}/edit`, { replace: true, force: true });
       }
     } catch (e) {
+      back = shown !== q;   // a failed "Delete anyway": its question is settled already
       pushToast(failureText(e, 'Delete failed'), 'error');
       if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       // A failure: back to the trigger once the bar is back (R54).
-      void settleTo(barAsk, q, () => firstUsable(barBtn('delete'), barFirst()));
+      void settleTo(barAsk, shown, () => firstUsable(barBtn('delete'), barFirst()));
+      if (back && stillOnVid(savedVid)) void focusAfter(() => firstUsable(barBtn('delete'), barFirst()));   // not after a version switch
     }
   }
 </script>
@@ -792,6 +853,7 @@
             onLoadTree={loadForWindow}
             onRemount={() => { windowGen++; }}
             onGone={goneOnClose}
+            onQuizWrite={noteQuizWrite}
             deleting={deletingIid === it.id}
             deleteBusy={deletingIid !== null && deletingIid !== it.id}
           />

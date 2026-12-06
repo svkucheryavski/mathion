@@ -48,7 +48,11 @@ export type EditHandle = {
 export class QuizEdits {
   /** The modal is still showing this version (spec §Stale responses: `alive && vid === savedVid`). */
   readonly live: () => boolean;
-  constructor(live: () => boolean = () => true) { this.live = live; }
+  #onWrite: () => void;
+  constructor(live: () => boolean = () => true, onWrite: () => void = () => {}) {
+    this.live = live;
+    this.#onWrite = onWrite;
+  }
 
   // RAW, never $state: $state would wrap each plain handle in a new proxy, so
   // release(h) / `active === h` would never match and the slot would leak.
@@ -122,10 +126,14 @@ export class QuizEdits {
     this.#sayTimer = setTimeout(() => { this.message = text; }, 150);
   }
 
-  /** Count a request toward `inFlight`. */
+  /** Count a request toward `inFlight`; one that succeeds is reported as a write. */
   async track<T>(p: Promise<T>): Promise<T> {
     this.#pending += 1;
-    try { return await p; } finally { this.#pending -= 1; }
+    try {
+      const v = await p;
+      this.#onWrite();
+      return v;
+    } finally { this.#pending -= 1; }
   }
 
   #drop(a: EditHandle): void {

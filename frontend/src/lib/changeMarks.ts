@@ -35,6 +35,12 @@ export function changedSentence(c: Changed, now: Date): string {
   return `${who(c.by)} changed ${UNIT_WORDS[c.unit]}${when(c.at, now)}.`;
 }
 
+/** A confirm's text with the last other writer's sentence after it, when there is one. */
+export function withLastChange(text: string, m: ChangeMark | null | undefined, meId: number | null): string {
+  const s = m ? lastChangeSentence(m, meId, new Date()) : null;
+  return s ? `${text} ${s}` : text;
+}
+
 /** A confirm's "Lars Holm changed it 1 hour ago.", or null when nobody else changed it. */
 export function lastChangeSentence(m: ChangeMark, meId: number | null, now: Date): string | null {
   if (m.at === null || (m.by_id !== null && m.by_id === meId)) return null;

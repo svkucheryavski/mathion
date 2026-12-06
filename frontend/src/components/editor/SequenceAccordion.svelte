@@ -5,6 +5,8 @@
   import TreeAskRow from './TreeAskRow.svelte';
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, type Ask } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
+  import { withLastChange } from '../../lib/changeMarks';
+  import { session } from '../../stores/session.svelte';
   import NewItemModal from './NewItemModal.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
   import { versionPermissions } from '../../lib/versionPermissions';
@@ -216,9 +218,11 @@
     if (busy || !canStructure) return;
     const savedVid = vid;
     const check = stillOnVid;
-    const base = seq.items.find((i) => i.id === itemId)?.change.no ?? 0;   // Rule 2
+    const mark = seq.items.find((i) => i.id === itemId)?.change;
+    const base = mark?.no ?? 0;   // Rule 2
     const q: Ask = {
-      warning: `Delete "${itemTitle}"? This cannot be undone.`,   // D3: never the unsaved suffix
+      // D3: never the unsaved suffix; P4: who changed it last, when not me.
+      warning: withLastChange(`Delete "${itemTitle}"? This cannot be undone.`, mark, session.user?.id ?? null),
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end', confirmDataAction: 'confirm-delete-item', key: `item-${itemId}`,
     };
     const a = await treeAsk.ask(q);

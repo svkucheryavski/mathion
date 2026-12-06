@@ -272,5 +272,41 @@ describe('currentEditorVersion', () => {
       expect(currentEditorVersion.error).toBe('Boom');
     });
   });
-});
 
+  describe('a quiet load (overwrite protection: the close reload)', () => {
+    it('stores the tree without the loading flag', async () => {
+      let answer!: (v: unknown) => void;
+      vi.spyOn(apiModule.api, 'get').mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+      const p = loadAdminTree(3, { force: true, quiet: true });
+      expect(currentEditorVersion.loading).toBe(false);
+      answer(tree(3));
+      expect(await p).toBe('ok');
+      expect(currentEditorVersion.value?.version.id).toBe(3);
+      expect(currentEditorVersion.loading).toBe(false);
+    });
+
+    it('a failure keeps the old tree, sets no error and answers error', async () => {
+      vi.spyOn(apiModule.api, 'get').mockResolvedValueOnce(tree(3)).mockRejectedValueOnce(new ApiError(500, 'Boom'));
+      await loadAdminTree(3);
+      const old = currentEditorVersion.value;
+      expect(await loadAdminTree(3, { force: true, quiet: true })).toBe('error');
+      expect(currentEditorVersion.value).toBe(old);
+      expect(currentEditorVersion.error).toBe(null);
+      expect(currentEditorVersion.loading).toBe(false);
+    });
+
+    it('with hold: a held answer stores nothing', async () => {
+      vi.spyOn(apiModule.api, 'get').mockResolvedValueOnce(tree(3)).mockResolvedValueOnce(tree(3));
+      await loadAdminTree(3);
+      const old = currentEditorVersion.value;
+      expect(await loadAdminTree(3, { force: true, quiet: true, hold: () => true })).toBe('held');
+      expect(currentEditorVersion.value).toBe(old);
+    });
+
+    it('with hold: a failure sets no error either', async () => {
+      vi.spyOn(apiModule.api, 'get').mockRejectedValueOnce(new ApiError(500, 'Boom'));
+      expect(await loadAdminTree(3, { force: true, quiet: true, hold: () => false })).toBe('error');
+      expect(currentEditorVersion.error).toBe(null);
+    });
+  });
+});
