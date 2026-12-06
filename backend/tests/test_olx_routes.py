@@ -1206,3 +1206,101 @@ def test_status_built_export_without_blocks(auth_client, db, test_user):
     version.label = FINAL
     db.commit()
     assert auth_client.get(f"/api/versions/{version.id}/olx-import/status").json() == {"state": "built"}
+
+
+# --- discard and status after someone changed the draft
+
+
+def _co_draft(w, label=UNFINISHED):
+    r = w.co_client.post(f"/api/courses/{w.course.id}/versions", json={"label": label, "info_md": ""})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _discard(client, vid):
+    return client.post(f"/api/versions/{vid}/olx-import/discard")
+
+
+def _state(client, vid):
+    return client.get(f"/api/versions/{vid}/olx-import/status").json()
+
+
+def test_discard_keeps_a_changed_draft(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w, label="Real draft")
+    b = w.main_client.post(f"/api/versions/{vid}/blocks", json={"title": "B", "info": ""}).json()["id"]
+    assert w.co_client.delete(f"/api/blocks/{b}").status_code == 204
+    assert w.co_client.patch(f"/api/versions/{vid}", json={"label": UNFINISHED}).status_code == 200
+    r = _discard(w.co_client, vid)
+    assert r.status_code == 409, r.text
+    assert (r.json()["error_code"], r.json()["reason"]) == ("import_kept", "changed")
+    db.expire_all()
+    assert db.get(CourseVersion, vid) is not None
+
+
+def test_discard_keeps_a_draft_its_importer_changed(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w)
+    assert w.co_client.patch(f"/api/versions/{vid}", json={"max_quiz_attempts": 4}).status_code == 200
+    r = _discard(w.co_client, vid)
+    assert r.status_code == 409, r.text
+    assert r.json()["reason"] == "changed"
+    assert (r.json()["change"]["by_id"], r.json()["change"]["by"], r.json()["change"]["no"]) == (w.co.id, "Co Admin", 1)
+
+
+def test_discard_still_deletes_an_untouched_draft(co_admin_course, db, asset_tmpdir):
+    w = co_admin_course
+    vid = _co_draft(w)
+    _upload(w.co_client, vid, "fig-1.png", FILES["fig-1.png"].read_bytes())   # files raise nothing
+    assert _discard(w.co_client, vid).status_code == 204
+    db.expire_all()
+    assert db.get(CourseVersion, vid) is None
+
+
+def test_discard_names_the_other_person_first(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w)
+    assert w.main_client.patch(f"/api/versions/{vid}", json={"max_quiz_attempts": 5}).status_code == 200
+    assert w.co_client.patch(f"/api/versions/{vid}", json={"max_quiz_attempts": 4}).status_code == 200
+    r = _discard(w.co_client, vid)
+    assert r.json()["reason"] == "changed"
+    change = r.json()["change"]
+    assert (change["by_id"], change["by"], change["no"]) == (w.main.id, "Main Admin", 2) and change["at"]
+
+
+def test_discard_reasons_built_and_changed(co_admin_course, db):
+    w = co_admin_course
+    relabelled = _co_draft(w, label="Mine")
+    r = _discard(w.co_client, relabelled)
+    assert (r.status_code, r.json()["reason"]) == (409, "built")
+    by_hand = _co_draft(w)
+    assert w.co_client.post(f"/api/versions/{by_hand}/blocks", json={"title": "B", "info": ""}).status_code == 201
+    r = _discard(w.co_client, by_hand)
+    assert (r.status_code, r.json()["reason"]) == (409, "changed")
+
+
+def test_discard_a_pre_upgrade_draft_with_a_block_names_nobody(auth_client, db, test_user):
+    course, version = _admin_course(db, test_user)
+    db.add(Block(version_id=version.id, title="B", slug="b", order=1, info="", info_html=""))
+    db.commit()
+    r = _discard(auth_client, version.id)
+    assert (r.status_code, r.json()["reason"]) == (409, "changed")
+    assert r.json()["change"] == {"no": 0, "by_id": None, "by": None, "at": None}
+
+
+def test_status_names_another_admins_block(co_admin_course):
+    w = co_admin_course
+    vid = _co_draft(w)
+    assert w.main_client.post(f"/api/versions/{vid}/blocks", json={"title": "B", "info": ""}).status_code == 201
+    body = _state(w.co_client, vid)
+    assert body["state"] == "changed"
+    assert (body["change"]["by_id"], body["change"]["by"], body["change"]["no"]) == (w.main.id, "Main Admin", 1)
+
+
+def test_status_own_blocks_relabelled_and_untouched(co_admin_course):
+    w = co_admin_course
+    own = _co_draft(w)
+    assert w.co_client.post(f"/api/versions/{own}/blocks", json={"title": "B", "info": ""}).status_code == 201
+    assert _state(w.co_client, own) == {"state": "built"}
+    assert _state(w.co_client, _co_draft(w, label="Mine")) == {"state": "built"}
+    assert _state(w.co_client, _co_draft(w)) == {"state": "empty"}

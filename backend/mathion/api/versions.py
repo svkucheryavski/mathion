@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from mathion.api.change_marks import TREE, check_base, raise_numbers, read_base, record_creation
+from mathion.api.change_marks import TREE, check_base, mark_json, names_for, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -21,7 +21,7 @@ from mathion.dependencies import get_current_user
 from mathion.markdown import render_markdown
 from mathion.models import AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, Question, Run, RunTeacher, Sequence
 from mathion.models_auth import StudentEnrollment, User
-from mathion.schemas import VersionCreate, VersionDuplicateRequest, VersionRenderRequest, VersionRenderResponse, VersionResponse, VersionUpdate
+from mathion.schemas import ChangeMark, VersionCreate, VersionDuplicateRequest, VersionRenderRequest, VersionRenderResponse, VersionResponse, VersionUpdate
 from mathion.site_settings import copy_over_limit, load as load_site
 
 router = APIRouter(tags=["versions"])
@@ -218,7 +218,6 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
         CourseAdmin.course_id == course_id,
     ))))
     if is_admin:
-        # Admin path — unchanged.
         versions = db.execute(
             select(CourseVersion)
             .where(CourseVersion.course_id == course_id)
@@ -226,7 +225,9 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
             .offset(offset)
             .limit(limit)
         ).scalars().all()
-        return versions
+        names = names_for(db, versions, [TREE])
+        return [VersionResponse.model_validate(v).model_copy(
+                    update={"tree_change": ChangeMark(**mark_json(v, names, TREE))}) for v in versions]
 
     # Teacher path: only versions pinned by a RunTeacher row of this user on
     # any run of this course. Returned id ASC (oldest first) — distinct

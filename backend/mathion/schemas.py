@@ -101,6 +101,13 @@ class VersionRenderResponse(BaseModel):
     html: str
 
 
+class ChangeMark(BaseModel):
+    no: int
+    by_id: int | None
+    by: str | None
+    at: datetime | None
+
+
 class VersionResponse(BaseModel):
     id: int
     course_id: int
@@ -113,6 +120,7 @@ class VersionResponse(BaseModel):
     created_at: datetime
     published_at: datetime | None
     archived_at: datetime | None
+    tree_change: ChangeMark | None = None              # the admin list only
 
     model_config = {"from_attributes": True}
 

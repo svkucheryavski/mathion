@@ -110,3 +110,56 @@ def test_admin_tree_timestamps_match_typescript_contract(admin_client):
     assert isinstance(v["content_updated_at"], str) and v["content_updated_at"]
     assert v["published_at"] is None
     assert v["archived_at"] is None
+    for mark in (v["change"], v["tree_change"]):
+        assert set(mark) == {"no", "by_id", "by", "at"}
+        assert mark["no"] == 0 and isinstance(mark["by_id"], int) and isinstance(mark["at"], str)
+
+
+def _main_tree(w):
+    """A version the main admin wrote: block, sequence and page, then the version id."""
+    c = w.main_client
+    v = c.post(f"/api/courses/{w.course.id}/versions", json={"label": "M", "info_md": ""}).json()["id"]
+    b = c.post(f"/api/versions/{v}/blocks", json={"title": "B", "info": ""}).json()["id"]
+    s = c.post(f"/api/blocks/{b}/sequences", json={"title": "S"}).json()["id"]
+    c.post(f"/api/sequences/{s}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    return v, b
+
+
+def test_admin_tree_rows_carry_their_marks(co_admin_course):
+    w = co_admin_course
+    v, _ = _main_tree(w)
+    body = w.main_client.get(f"/api/versions/{v}/admin-tree").json()
+    block = body["blocks"][0]
+    seq = block["sequences"][0]
+    item = seq["items"][0]
+    for row in (block, seq, item):
+        assert set(row["change"]) == {"no", "by_id", "by", "at"}
+        assert (row["change"]["no"], row["change"]["by_id"], row["change"]["by"]) == (0, w.main.id, "Main Admin")
+
+
+def test_admin_tree_names_each_writer(co_admin_course):
+    w = co_admin_course
+    v, b = _main_tree(w)
+    assert w.co_client.patch(f"/api/blocks/{b}", json={"title": "Co's"}).status_code == 200
+    body = w.main_client.get(f"/api/versions/{v}/admin-tree").json()
+    block = body["blocks"][0]
+    seq = block["sequences"][0]
+    item = seq["items"][0]
+    assert (block["change"]["no"], block["change"]["by"]) == (1, "Co Admin") and block["change"]["at"]
+    assert (seq["change"]["no"], seq["change"]["by"]) == (0, "Main Admin")
+    assert (item["change"]["no"], item["change"]["by"]) == (0, "Main Admin") and item["change"]["at"]
+    assert (body["version"]["tree_change"]["no"], body["version"]["tree_change"]["by"]) == (4, "Co Admin")
+    assert (body["version"]["change"]["no"], body["version"]["change"]["by"]) == (0, "Main Admin")
+
+
+def test_admin_tree_a_deleted_writer_is_nobody(co_admin_course, db):
+    from mathion.models_auth import User
+
+    w = co_admin_course
+    v, b = _main_tree(w)
+    assert w.co_client.patch(f"/api/blocks/{b}", json={"title": "Co's"}).status_code == 200
+    db.delete(db.get(User, w.co.id))
+    db.commit()
+    block = w.main_client.get(f"/api/versions/{v}/admin-tree").json()["blocks"][0]
+    assert (block["change"]["no"], block["change"]["by_id"], block["change"]["by"]) == (1, None, None)
+    assert block["change"]["at"]

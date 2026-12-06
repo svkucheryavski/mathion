@@ -19,6 +19,7 @@ from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Block, Course, CourseVersion
+from mathion.api.change_marks import TREE, changed_after, mark_json, names_for, person_name
 from mathion.models_auth import User
 from mathion.olx.apply import NOT_IN_DRAFT, ApplyRefused, apply, check_importer
 from mathion.olx.bundle import BuildBody, CheckBody
@@ -177,10 +178,28 @@ def _course_admin_version(db: Session, user: User, version_id: int) -> None:
     require_course_admin(db, user, version.course_id)
 
 
-def _lock_nowait(db: Session, version_id: int) -> str | None:
-    """The version's label under a no-wait lock; None when it is gone."""
-    return db.execute(select(CourseVersion.label).where(CourseVersion.id == version_id)
-                      .with_for_update(nowait=True, key_share=True)).scalar_one_or_none()
+def _lock_nowait(db: Session, version_id: int) -> CourseVersion | None:
+    """The version under a no-wait lock; None when it is gone."""
+    return db.execute(select(CourseVersion).where(CourseVersion.id == version_id)
+                      .with_for_update(nowait=True, key_share=True)
+                      .execution_options(populate_existing=True)).scalar_one_or_none()
+
+
+def _built(version: CourseVersion) -> bool:
+    """Built: no longer a draft, or the unfinished prefix is gone (a build removes it)."""
+    return version.state != "created" or not version.label.startswith(UNFINISHED_PREFIXES)
+
+
+def _changed_mark(db: Session, version: CourseVersion, user_id: int) -> dict:
+    """Who changed the draft since it was made: someone else first, then the caller, else nobody."""
+    changer = changed_after(version, 0, user_id, TREE)
+    if changer is not None:
+        name = person_name(db.get(User, changer.by_id)) if changer.by_id is not None else None
+        return {"no": changer.no, "by_id": changer.by_id, "by": name,
+                "at": changer.at.isoformat() if changer.at else None}
+    if not version.tree_change_no:
+        return {"no": 0, "by_id": None, "by": None, "at": None}
+    return mark_json(version, names_for(db, [version], [TREE]), TREE)
 
 
 @router.get("/api/versions/{version_id}/olx-import/status")
@@ -188,16 +207,20 @@ def status(version_id: int, user: User = Depends(get_current_user), db: Session 
     try:
         _course_admin_version(db, user, version_id)
         try:
-            label = _lock_nowait(db, version_id)
+            version = _lock_nowait(db, version_id)
         except OperationalError as exc:
             if getattr(exc.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
                 raise
             return {"state": "running"}
-        if label is None:                                # discarded after the admin check
+        if version is None:                              # discarded after the admin check
             raise HTTPException(status_code=404, detail="Version not found")
         # a build sets the final label, so a built draft with no blocks is still built
-        built = not label.startswith(UNFINISHED_PREFIXES) or db.scalar(select(exists().where(Block.version_id == version_id)))
-        return {"state": "built" if built else "empty"}
+        if _built(version):
+            return {"state": "built"}
+        if changed_after(version, 0, user.id, TREE) is not None:
+            return {"state": "changed", "change": _changed_mark(db, version, user.id)}
+        has_block = db.scalar(select(exists().where(Block.version_id == version_id)))
+        return {"state": "built" if has_block else "empty"}
     finally:
         db.rollback()
 
@@ -216,10 +239,12 @@ def discard(version_id: int, user: User = Depends(get_current_user), db: Session
     if version.is_disabled:
         db.rollback()
         raise HTTPException(status_code=403, detail="Version is disabled")
-    built = db.scalar(select(exists().where(Block.version_id == version_id)))
-    if version.state != "created" or not version.label.startswith(UNFINISHED_PREFIXES) or built:
+    built = _built(version)
+    if built or version.tree_change_no or db.scalar(select(exists().where(Block.version_id == version_id))):
+        change = mark_json(version, names_for(db, [version], [TREE]), TREE) if built else _changed_mark(db, version, user.id)
         db.rollback()
-        return JSONResponse(status_code=409, content={"detail": KEPT, "error_code": "import_kept"})
+        return JSONResponse(status_code=409, content={"detail": KEPT, "error_code": "import_kept",
+                                                      "reason": "built" if built else "changed", "change": change})
     db.delete(version)
     db.commit()
     shutil.rmtree(os.path.join(settings.asset_path, "courses", str(version_id)), ignore_errors=True)

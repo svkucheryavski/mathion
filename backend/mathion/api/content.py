@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from mathion.api.change_marks import TREE, mark_json, names_for
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Sequence
@@ -121,6 +122,7 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
         raise HTTPException(status_code=404, detail="Version not found")
     require_course_admin(db, user, version.course_id)
 
+    # the version is read before the blocks: its numbers are never newer than the content shown
     blocks = db.execute(
         select(Block)
         .where(Block.version_id == version_id)
@@ -131,6 +133,8 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
         )
         .order_by(Block.order, Block.id)
     ).unique().scalars().all()
+    seqs = [s for b in blocks for s in b.sequences]
+    names = names_for(db, [version, *blocks, *seqs, *(it for s in seqs for it in s.items)], ["", TREE])
 
     return {
         "course": {"id": version.course.id, "name": version.course.name, "slug": version.course.slug,
@@ -148,6 +152,8 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
             "published_at": version.published_at.isoformat() if version.published_at else None,
             "archived_at": version.archived_at.isoformat() if version.archived_at else None,
             "content_updated_at": version.content_updated_at.isoformat(),
+            "change": mark_json(version, names),
+            "tree_change": mark_json(version, names, TREE),
         },
         "blocks": [
             {
@@ -158,6 +164,7 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
                 "order": b.order,
                 "info": b.info,
                 "info_html": b.info_html,
+                "change": mark_json(b, names),
                 "sequences": sorted(
                     [
                         {
@@ -166,6 +173,7 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
                             "title": s.title,
                             "slug": s.slug,
                             "order": s.order,
+                            "change": mark_json(s, names),
                             "items": sorted(
                                 [
                                     {
@@ -180,6 +188,7 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
                                         "video_url": it.video_url,
                                         "script_url": it.script_url,
                                         "questions_count": len(it.questions) if it.questions is not None else 0,
+                                        "change": mark_json(it, names),
                                     }
                                     for it in s.items
                                 ],

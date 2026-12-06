@@ -483,3 +483,25 @@ def test_delete_created_version_removes_its_folder(admin_client, asset_tmpdir):
     (folder / "x.png").write_bytes(b"x")
     assert admin_client.delete(f"/api/versions/{version['id']}").status_code == 204
     assert not folder.exists()
+
+
+def test_admin_list_carries_the_tree_mark(co_admin_course):
+    w = co_admin_course
+    v = w.main_client.post(f"/api/courses/{w.course.id}/versions", json={"label": "M", "info_md": ""}).json()["id"]
+    assert w.co_client.post(f"/api/versions/{v}/blocks", json={"title": "B", "info": ""}).status_code == 201
+    rows = {r["id"]: r for r in w.main_client.get(f"/api/courses/{w.course.id}/versions").json()}
+    assert rows[v]["tree_change"]["no"] == 1
+    assert (rows[v]["tree_change"]["by_id"], rows[v]["tree_change"]["by"]) == (w.co.id, "Co Admin")
+    assert rows[v]["tree_change"]["at"]
+
+
+def test_teacher_list_has_no_tree_mark(teacher_client, teacher_user, seed_publishable_version, admin_client, db):
+    from mathion.models import RunTeacher
+    course, version = seed_publishable_version()
+    run = admin_client.post(f"/api/courses/{course['id']}/runs",
+                            json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31",
+                                  "groups_enabled": False}).json()
+    db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
+    db.commit()
+    rows = teacher_client.get(f"/api/courses/{course['id']}/versions").json()
+    assert rows and all(r["tree_change"] is None for r in rows)
