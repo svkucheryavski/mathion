@@ -11,7 +11,8 @@
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { pushToast } from '../../../stores/toasts.svelte';
-  import { updateQuestion, type AuthoringQuestion } from '../../../lib/quizAuthoring';
+  import type { AuthoringQuestion } from '../../../lib/quizAuthoring';
+  import { updateQuestion } from '../../../lib/checkedWrites';
 
   let { q, n, onClose }: { q: AuthoringQuestion; n: number; onClose: (refocus: boolean) => void } = $props();
   const ctx = getContext<QuizCtx>(QUIZ_CTX);
@@ -67,7 +68,7 @@
     error = null;
     saving = true;
     try {
-      const echo = await ctx.edits.track(updateQuestion(qid, { explanation_md: md }));
+      const echo = await ctx.edits.track(updateQuestion(qid, { explanation_md: md }, ctx.base));
       // As InlineEdit.commit: never left saving, and a stale success says nothing.
       saving = false;
       ctx.patch(qid, { explanation_md: echo.explanation_md, explanation_html: echo.explanation_html });

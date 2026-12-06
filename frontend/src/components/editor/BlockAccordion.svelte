@@ -10,6 +10,7 @@
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask } from '../../lib/askInPlace.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
+  import { deleteBlock as deleteBlockOn, renameBlock as renameBlockOn } from '../../lib/checkedWrites';
   import { pushToast } from '../../stores/toasts.svelte';
   import { currentEditorVersion, loadAdminTree } from '../../stores/currentEditorVersion.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -107,11 +108,11 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameBlock(title: string) {
+  async function renameBlock(title: string, base: number) {
     const savedVid = vid;
     const savedBid = block.id;
     try {
-      await api.patch(`/api/blocks/${savedBid}`, { title });
+      await renameBlockOn(savedBid, title, base);
     } catch (e) {
       // VR-B: a 403/409 reloads the tree so the version's rights re-derive.
       if (e instanceof ApiError && (e.status === 403 || e.status === 409) && stillOnVid(savedVid)) {
@@ -130,6 +131,7 @@
     const savedSlug = courseSlug;
     const savedId = block.id;
     const title = block.title;
+    const base = block.change.no;   // the tree this confirm opened on (Rule 2)
     const q: Ask = {
       // A getter: the suffix follows the page while it asks.
       warning: () => `Delete block "${title}"? This cannot be undone.${unsavedSuffix(dirty.isAnyDirty())}`,
@@ -155,7 +157,7 @@
     const nextId = at < 0 ? undefined : (ids[at + 1] ?? ids[at - 1]);
     busy = true;
     try {
-      await api.delete(`/api/blocks/${savedId}`);
+      await deleteBlockOn(savedId, base);
       const interim = nextId !== undefined
         ? await settleTo(treeAsk, q, () => document.getElementById(`block-${nextId}-header`))
         : await settleTo(treeAsk, q, courseLink, { preventScroll: true });
@@ -349,6 +351,7 @@
     level="block"
     {mode}
     title={block.title}
+    changeNo={block.change.no}
     slug={block.slug}
     {index}
     {expanded}

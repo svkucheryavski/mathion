@@ -12,9 +12,10 @@
   import Button from '../../ui/Button.svelte';
   import { fetchAssetSource, uploadAsset, deleteAsset, type AssetResponse } from '../../../lib/assets';
   import { scanAppSource } from '../../../lib/appSourceScan';
-  import { api, ApiError, DRAFT_BUSY, failureText } from '../../../lib/api';
+  import { ApiError, DRAFT_BUSY, failureText } from '../../../lib/api';
   import { overUploadLimit, overLimitSentence, tooLargeSentence } from '../../../lib/uploadLimit.svelte';
-  import { patchItem, reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { saveItem } from '../../../lib/checkedWrites';
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../../stores/toasts.svelte';
   import type { AdminTreeItem } from '../../../lib/types';
@@ -22,9 +23,9 @@
   // `item` tolerates undefined: if a tree reload drops the item, a dying branch
   // may re-run this component's effect once with the new prop before teardown.
   let {
-    item, vid, editable, versionDisabled, frozen, stillOnVid, busy = $bindable(false),
+    item, base, vid, editable, versionDisabled, frozen, stillOnVid, busy = $bindable(false),
   }: {
-    item: AdminTreeItem | undefined; vid: number; editable: boolean; versionDisabled: boolean;
+    item: AdminTreeItem | undefined; base: number; vid: number; editable: boolean; versionDisabled: boolean;
     frozen: boolean; stillOnVid: (v: number) => boolean; busy?: boolean;
   } = $props();
 
@@ -140,7 +141,7 @@
       }
       if (alive) warnings = scanAppSource(text); // advisory, non-blocking
       uploaded = await uploadAsset(savedVid, file);
-      await api.patch(`/api/items/${itemId}`, { script_url: uploaded.filename });
+      await saveItem(itemId, { script_url: uploaded.filename }, base);
       linked = true;
       const r = stillOnVid(savedVid) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (r === 'error') pushToast('Uploaded (refresh failed — reload to see latest)', 'info');
@@ -193,7 +194,7 @@
     uploadError = null;
     keepError = false;
     try {
-      await api.patch(`/api/items/${itemId}`, { script_url: null });
+      await saveItem(itemId, { script_url: null }, base);
       const r = stillOnVid(savedVid) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (alive) warnings = [];
       if (r === 'error') pushToast('Removed (refresh failed — reload to see latest)', 'info');
@@ -222,7 +223,7 @@
     if (!item) return { outcome: 'failed' };
     const savedVid = vid;
     try {
-      const echo = await patchItem(item.id, { title: titleDraft });
+      const echo = await saveItem(item.id, { title: titleDraft }, base);
       return { outcome: 'ok', savedTitle: echo.title };
     } catch (e) {
       reportSaveFailure(e, savedVid, stillOnVid);

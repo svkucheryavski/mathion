@@ -15,9 +15,9 @@
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { pushToast } from '../../../stores/toasts.svelte';
   import {
-    listOptions, createOption, updateOption, deleteOption, reorderOptions,
-    type AuthoringOption, type AuthoringQuestion,
+    listOptions, reorderOptions, type AuthoringOption, type AuthoringQuestion,
   } from '../../../lib/quizAuthoring';
+  import { createOption, deleteOption, updateOption } from '../../../lib/checkedWrites';
 
   let { q, n, options = $bindable(null), autoAdd = false, onAutoAddDone = () => {} }: {
     q: AuthoringQuestion; n: number; options?: AuthoringOption[] | null;
@@ -198,7 +198,7 @@
     const cur = (options ?? []).find((x) => x.id === id);
     if (!cur) return;
     const next = multiple ? !cur.is_correct : true;
-    const echo = await act(`mark:${id}`, () => updateOption(id, { is_correct: next }));
+    const echo = await act(`mark:${id}`, () => updateOption(id, { is_correct: next }, ctx.base));
     if (!echo || !alive()) return;
     // Only is_correct is written back; single choice clears the others (D12).
     options = (options ?? []).map((x) =>
@@ -249,7 +249,7 @@
       check: (v) => (v.trim() === '' ? 'Enter the answer text' : null),
       allowed: () => ctx.canText,
       send: async (v) => {
-        const echo = await locked(`text:${o.id}`, () => updateOption(o.id, { text: v.trim() }));
+        const echo = await locked(`text:${o.id}`, () => updateOption(o.id, { text: v.trim() }, ctx.base));
         if (alive()) options = (options ?? []).map((x) => (x.id === o.id ? { ...x, text: echo.text, text_html: echo.text_html } : x));
       },
       close: (refocus) => {
@@ -275,7 +275,7 @@
       allowed: () => ctx.canStruct,
       send: async (v) => {
         const first = !multiple && (options ?? []).length === 0;   // D14
-        const created = await locked('add', () => createOption(q.id, { text: v.trim(), is_correct: first }));
+        const created = await locked('add', () => createOption(q.id, { text: v.trim(), is_correct: first }, ctx.base));
         if (!alive()) return;
         options = [...(options ?? []), created];
         void tick().then(() => addWrap?.querySelector<HTMLInputElement>('input')?.focus());
@@ -328,7 +328,7 @@
     await focusAfter(() => trashEl(o.id));
     const ids = (options ?? []).map((x) => x.id);
     const idx = ids.indexOf(o.id);
-    const ok = await act(`delete:${o.id}`, async () => { await deleteOption(o.id); return true; });
+    const ok = await act(`delete:${o.id}`, async () => { await deleteOption(o.id, ctx.base); return true; });
     if (!ok || !alive()) return;
     options = (options ?? []).filter((x) => x.id !== o.id);
     await tick();

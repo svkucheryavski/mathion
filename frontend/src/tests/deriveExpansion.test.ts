@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { deriveExpansion } from '../lib/deriveExpansion';
 import type { AdminTree } from '../lib/types';
+import { mark } from './support/mark';
 
 function makeTree(): AdminTree {
   return {
@@ -17,7 +18,7 @@ function makeTree(): AdminTree {
       created_at: '2026-05-01T00:00:00Z',
       published_at: null,
       archived_at: null,
-      content_updated_at: '2026-05-01T00:00:00Z',
+      content_updated_at: '2026-05-01T00:00:00Z', change: mark(), tree_change: mark(),
     },
     blocks: [
       {
@@ -28,9 +29,10 @@ function makeTree(): AdminTree {
         order: 1,
         info: '',
         info_html: '',
+        change: mark(),
         sequences: [
-          { id: 1000, block_id: 100, title: 'S1', slug: 's1', order: 1, items: [] },
-          { id: 1001, block_id: 100, title: 'S2', slug: 's2', order: 2, items: [] },
+          { id: 1000, block_id: 100, title: 'S1', slug: 's1', order: 1, items: [], change: mark() },
+          { id: 1001, block_id: 100, title: 'S2', slug: 's2', order: 2, items: [], change: mark() },
         ],
       },
       {
@@ -41,8 +43,9 @@ function makeTree(): AdminTree {
         order: 2,
         info: '',
         info_html: '',
+        change: mark(),
         sequences: [
-          { id: 1002, block_id: 101, title: 'S3', slug: 's3', order: 1, items: [] },
+          { id: 1002, block_id: 101, title: 'S3', slug: 's3', order: 1, items: [], change: mark() },
         ],
       },
     ],
@@ -122,7 +125,7 @@ describe('deriveExpansion', () => {
 describe('deriveExpansion — the item level (Slice-5b D19)', () => {
   const item = (id: number, sequence_id: number) => ({
     id, sequence_id, title: `I${id}`, slug: `i${id}`, order: 1, type: 'static_page' as const,
-    content_md: '', content_html: '', video_url: null, script_url: null, questions_count: 0,
+    content_md: '', content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(),
   });
   function treeWithItems() {
     const t = makeTree();

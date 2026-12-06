@@ -8,6 +8,7 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeBlock, AdminTreeItem, AdminTreeSequence, AdminTreeVersion } from '../lib/types';
 import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import { settle } from './support/settle';
+import { mark } from './support/mark';
 
 // Capture the page's real registry so a test can register a dirty tracker
 // without depending on which body a block renders.
@@ -36,11 +37,11 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: 'Autumn 2026 revision', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
   };
 }
 function mkBlock(id: number, over: Partial<AdminTreeBlock> = {}): AdminTreeBlock {
-  return { id, version_id: 1, title: `Block ${id}`, slug: `b${id}`, order: id, info: '', info_html: '', sequences: [], ...over };
+  return { id, version_id: 1, title: `Block ${id}`, slug: `b${id}`, order: id, info: '', info_html: '', change: mark(), sequences: [], ...over };
 }
 
 let tree: AdminTree;
@@ -303,7 +304,7 @@ describe('VersionEditPage — "+ Add block" (Slice-5c T3)', () => {
   };
 
   it('shown at every depth on a created version, after the blocks list (user 2026-10-08)', async () => {
-    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [] }] })];
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [], change: mark() }] })];
     const props = await renderReactive();
     const after = () => {
       const list = target.querySelector('section.blocks .blocks-list')!;
@@ -698,6 +699,20 @@ describe('VersionEditPage — state bar (T4)', () => {
     expect(posts()).toContain('/api/versions/1/publish');
   });
 
+  it('Publish sends the whole-version number of the tree on screen when the confirm opened', async () => {
+    tree.version = mkVersion({ tree_change: mark(4) });
+    await render();
+    trigger('publish')!.click();
+    await settle();
+    tree.version = mkVersion({ tree_change: mark(9) });   // a reload under the open confirm
+    await loadAdminTree(1, { force: true });
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    const sent = fetchSpy.mock.calls.find(([u, init]) => String(u) === '/api/versions/1/publish' && (init as RequestInit).method === 'POST');
+    expect(new Headers((sent![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('4');
+  });
+
   it('#20: a publish refreshes the page to the new state; focus goes to the first button of the new bar', async () => {
     await render();
     tree.version = mkVersion({ state: 'published' }); // the server's state after the POST
@@ -802,6 +817,20 @@ describe('VersionEditPage — state bar (T4)', () => {
     await settle();
     expect(fetchSpy.mock.calls.filter(([u, init]) => String(u) === '/api/versions/1' && (init as RequestInit).method === 'DELETE')).toHaveLength(1);
     expect(currentRoute.path).toBe('/courses/c/edit');
+  });
+
+  it('delete-version sends the whole-version number of the tree on screen when the confirm opened', async () => {
+    tree.version = mkVersion({ tree_change: mark(4) });
+    await render();
+    trigger('delete')!.click();
+    await settle();
+    tree.version = mkVersion({ tree_change: mark(9) });   // a reload under the open confirm
+    await loadAdminTree(1, { force: true });
+    await settle();
+    barBtn('confirm').click();
+    await settle();
+    const sent = fetchSpy.mock.calls.find(([u, init]) => String(u) === '/api/versions/1' && (init as RequestInit).method === 'DELETE');
+    expect(new Headers((sent![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('4');
   });
 
   it('delete-version replaces the history entry, so Back skips the deleted version', async () => {
@@ -1050,7 +1079,7 @@ describe('VersionEditPage — a create-sequence draft and a confirmed collapse (
 });
 
 describe('VersionEditPage — tree deletes (T5b, Polish 1 #3, #5)', () => {
-  const seq20: AdminTreeSequence = { id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [] };
+  const seq20: AdminTreeSequence = { id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [], change: mark() };
 
   it('deleting the expanded block lands on the version with no "Block not found."; focus ends on "+ Add block"', async () => {
     serve((url, init) => {
@@ -1129,7 +1158,7 @@ describe('VersionEditPage — tree deletes (T5b, Polish 1 #3, #5)', () => {
 function mkItem(id: number, over: Partial<AdminTreeItem> = {}): AdminTreeItem {
   return {
     id, sequence_id: 20, title: `Item ${id}`, slug: `i${id}`, order: id, type: 'static_page',
-    content_md: `body ${id}`, content_html: '', video_url: null, script_url: null, questions_count: 0, ...over,
+    content_md: `body ${id}`, content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(), ...over,
   };
 }
 const SEQ = '/courses/c/edit/v/1/blocks/10/sequences/20';
@@ -1171,7 +1200,7 @@ function holdDelete(id: number) {
 
 describe('VersionEditPage — the item modal (Slice-5b T3b)', () => {
   beforeEach(() => {
-    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)] }] })];
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)], change: mark() }] })];
   });
   async function openFromPage(id = 30) {
     await navigate(SEQ, { force: true });
@@ -1594,7 +1623,7 @@ describe('VersionEditPage — the item modal (Slice-5b T3b)', () => {
 
 // ---- Slice-5c T1: focus by depth ----
 describe('VersionEditPage — focus by depth (Slice-5c T1)', () => {
-  const seq20: AdminTreeSequence = { id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [] };
+  const seq20: AdminTreeSequence = { id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [], change: mark() };
   const canvas = () => target.querySelector('.canvas')!;
   const depthOf = () => ['d0', 'd1', 'd2'].filter((c) => canvas().classList.contains(c));
 

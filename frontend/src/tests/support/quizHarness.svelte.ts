@@ -12,6 +12,7 @@ import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
+import { mark } from './mark';
 
 export function resp(body: unknown, status = 200): Response {
   return {
@@ -43,17 +44,17 @@ export function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersio
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
   };
 }
 function quizItem(over: Partial<AdminTreeItem> = {}): AdminTreeItem {
   return {
     id: 7, sequence_id: 3, title: 'Test me', slug: 'test-me', order: 1, type: 'quiz',
-    content_md: null, content_html: '', video_url: null, script_url: null, questions_count: 0, ...over,
+    content_md: null, content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(), ...over,
   } as AdminTreeItem;
 }
 
-type Call = { method: string; path: string; body: unknown };
+type Call = { method: string; path: string; body: unknown; base: string | null };
 type Handler = (path: string, method: string) => Promise<Response> | undefined;
 const html = (md: string | null) => (md == null ? null : `<p>${md}</p>`);
 
@@ -99,7 +100,7 @@ export class QuizServer {
     const method = init?.method ?? 'GET';
     // JSON bodies are parsed; an upload's FormData is kept as is.
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
-    this.calls.push({ method, path, body });
+    this.calls.push({ method, path, body, base: new Headers(init?.headers).get('X-Mathion-Base') });
     this.#pendingBody.set(path, body);
     for (const h of this.#holds) {
       const r = h(path, method);

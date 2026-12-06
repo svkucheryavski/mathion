@@ -7,6 +7,7 @@ import { navigate, currentRoute, __resetGuardsForTests } from '../lib/router.sve
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeBlock, AdminTreeItem, AdminTreeSequence, AdminTreeVersion } from '../lib/types';
 import { settle } from './support/settle';
+import { mark } from './support/mark';
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -22,18 +23,18 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 1, label: '', created_at: '2026-01-01T00:00:00Z', published_at: null,
-    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', ...over,
+    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
   };
 }
 const item: AdminTreeItem = {
   id: 9, sequence_id: 2, title: 'Page', slug: 'page', order: 1, type: 'static_page',
-  content_md: '', content_html: '', video_url: null, script_url: null, questions_count: 0,
+  content_md: '', content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(),
 };
 function mkSeq(over: Partial<AdminTreeSequence> = {}): AdminTreeSequence {
-  return { id: 2, block_id: 3, title: 'Seq', slug: 'seq', order: 1, items: [], ...over };
+  return { id: 2, block_id: 3, title: 'Seq', slug: 'seq', order: 1, items: [], change: mark(), ...over };
 }
 function mkTree(seq: AdminTreeSequence, version = mkVersion()): AdminTree {
-  const block: AdminTreeBlock = { id: 3, version_id: 1, title: 'Block', slug: 'block', order: 1, info: '', info_html: '', sequences: [seq] };
+  const block: AdminTreeBlock = { id: 3, version_id: 1, title: 'Block', slug: 'block', order: 1, info: '', info_html: '', change: mark(), sequences: [seq] };
   return { course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version, blocks: [block] };
 }
 
@@ -633,6 +634,41 @@ describe('SequenceAccordion — item rows (T6)', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="Open Page"]')!.click();
     await settle();
     expect(currentRoute.path).toBe('/courses/c/edit/v/1/blocks/3/sequences/2/items/9');
+  });
+
+  // Rule 2: a row action sends the number of the tree on screen when its confirm opened.
+  const baseOf = (path: string, method: string) => {
+    const c = (fetchSpy.mock.calls as [string, RequestInit | undefined][]).filter(([u, i]) => u === path && i?.method === method);
+    expect(c).toHaveLength(1);
+    return new Headers(c[0][1]!.headers).get('X-Mathion-Base');
+  };
+
+  it('a sequence delete sends the number the confirm opened with', async () => {
+    const { target, props } = mountAccordion(mkSeq({ change: mark(4) }));
+    trash(target).click();
+    flushSync();
+    props.seq = mkSeq({ change: mark(9) });   // a reload under the open confirm
+    flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    expect(baseOf('/api/sequences/2', 'DELETE')).toBe('4');
+  });
+
+  it('an item row delete sends the row\'s number from when the confirm opened', async () => {
+    const { target, props } = mountAccordion(mkSeq({ items: [{ ...item, change: mark(4) }] }));
+    itemTrash(target, 'Page').click();
+    flushSync();
+    props.seq = mkSeq({ items: [{ ...item, change: mark(9) }] });
+    flushSync();
+    askBtn(target, 'confirm').click();
+    await settle();
+    expect(baseOf('/api/items/9', 'DELETE')).toBe('4');
+  });
+
+  it('a sequence rename sends the sequence\'s number', async () => {
+    const { target } = mountAccordion(mkSeq({ change: mark(4) }));
+    await renameTo(target, 'Renamed');
+    expect(baseOf('/api/sequences/2', 'PATCH')).toBe('4');
   });
 
   it('an item delete never carries the unsaved suffix (D3)', async () => {

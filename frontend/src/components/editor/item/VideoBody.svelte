@@ -7,14 +7,15 @@
   import { makeDirtyTracker } from '../../../lib/dirty.svelte';
   import { normalizeVideoUrl } from '../../../lib/normalizeVideoUrl';
   import { safeIframeUrl } from '../../../lib/safeIframeUrl';
-  import { patchItem, reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { saveItem } from '../../../lib/checkedWrites';
   import type { AdminTreeItem } from '../../../lib/types';
 
   let {
-    item, vid, editable, frozen, stillOnVid,
+    item, base, vid, editable, frozen, stillOnVid,
     saveDirty = $bindable(false), guardDirty = $bindable(false),
   }: {
-    item: AdminTreeItem; vid: number; editable: boolean; frozen: boolean;
+    item: AdminTreeItem; base: number; vid: number; editable: boolean; frozen: boolean;
     stillOnVid: (v: number) => boolean;
     saveDirty?: boolean; guardDirty?: boolean;
   } = $props();
@@ -81,7 +82,7 @@
     if (tracker.isDirty) body.video_url = normalizeVideoUrl(tracker.current.video_url);
     if (Object.keys(body).length === 0) return { outcome: 'ok' };
     try {
-      const echo = await patchItem(item.id, body);
+      const echo = await saveItem(item.id, body, base);
       if (alive && 'video_url' in body) {
         saved = echo.video_url ?? '';
         tracker.reset({ video_url: saved });

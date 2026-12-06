@@ -8,7 +8,8 @@
   import Button from '../ui/Button.svelte';
   import AskSlot from '../ui/AskSlot.svelte';
   import { DISCARD_ASK, focusAfter, modalClose, repairFocus, useModalAsk } from '../../lib/askInPlace.svelte';
-  import { api, ApiError, failureText } from '../../lib/api';
+  import { ApiError, failureText } from '../../lib/api';
+  import { saveSettings } from '../../lib/checkedWrites';
   import { metaReason } from '../../lib/editorReasons';
   import { pushToast } from '../../stores/toasts.svelte';
   import { loadAdminTree } from '../../stores/currentEditorVersion.svelte';
@@ -28,8 +29,9 @@
   const labelId = `${uid}-label`;
   const attemptsErrId = `${uid}-attempts-err`;
   const labelErrId = `${uid}-label-err`;
-  // Seeded once per open (the modal mounts per open).
+  // Seeded once per open (the modal mounts per open), with the settings' number (Rule 2).
   const initial = untrack(() => ({ label: version.label, info: version.info_md, attempts: String(version.max_quiz_attempts) }));
+  const base = untrack(() => version.change.no);
   let label = $state(initial.label);
   let info = $state(initial.info);
   // A string draft (no bind: on type=number, which would coerce it to a number).
@@ -125,7 +127,7 @@
     keepError = false;
     saving = true;
     try {
-      await api.patch(`/api/versions/${savedVid}`, body);
+      await saveSettings(savedVid, body, base);
     } catch (e) {
       // VR-B: rights changed elsewhere; the reload turns the modal read-only.
       if (e instanceof ApiError && (e.status === 403 || e.status === 409)) {

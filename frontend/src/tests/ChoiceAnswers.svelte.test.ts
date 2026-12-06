@@ -4,6 +4,7 @@ import {
 } from './support/quizHarness.svelte';
 import { KEY_CONFIRM, DISCARD_PROMPT, WAIT_TITLE, FORBIDDEN_TITLE } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
+import { mark } from './support/mark';
 
 afterEach(cleanup);
 
@@ -42,6 +43,16 @@ describe('Choice answers — the marker (5d T5)', () => {
     expect(optWrites(s).map((c) => [c.method, c.path, c.body])).toEqual([['PATCH', '/api/options/12', { is_correct: true }]]);
     expect(marks()).toEqual([false, true, false]);
     expect(document.activeElement).toBe(marker(rows(cards()[0])[1]));
+  });
+
+  it("a marker write sends the window's number, not a reloaded tree's (Rule 2)", async () => {
+    const s = single();
+    const { props } = await renderQuiz(s, { item: { change: mark(4) } });
+    props.modal.item = { ...props.modal.item, change: mark(9) };
+    await settle();
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    expect(optWrites(s).map((c) => [c.method, c.path, c.base])).toEqual([['PATCH', '/api/options/12', '4']]);
   });
 
   it('single choice: clicking the one correct answer does nothing', async () => {

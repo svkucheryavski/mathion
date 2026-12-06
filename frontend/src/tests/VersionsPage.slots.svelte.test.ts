@@ -18,6 +18,7 @@ vi.mock('../lib/api', async (importOriginal) => {
 import { navigate } from '../lib/router.svelte';
 import { api, ApiError } from '../lib/api';
 import { loadVersionsPage } from '../lib/versionsPageLoader.svelte';
+import { mark } from './support/mark';
 import { versionsPageState } from '../lib/versionsPageLoader.svelte';
 import VersionsPage from '../pages/editor/VersionsPage.svelte';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
@@ -453,15 +454,25 @@ describe('VersionsPage — row actions through the slots', () => {
     expect(postMock).toHaveBeenCalledWith('/api/versions/7/enable');
   });
 
-  it('Delete sends DELETE /api/versions/{id} and no transition', async () => {
+  it('Delete sends DELETE /api/versions/{id} with the listed number, and no transition', async () => {
+    versionsPageState.versions = [mkVersion({ id: 7, tree_change: mark(5) })];
+    await render();
+    byLabel('Delete v7')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    expect(deleteMock).toHaveBeenCalledWith('/api/versions/7', { headers: { 'X-Mathion-Base': '5' } });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('a listed version without a number sends 0', async () => {
     versionsPageState.versions = [mkVersion({ id: 7 })];
     await render();
     byLabel('Delete v7')!.click();
     await settle();
     rowBtn('confirm').click();
     await settle();
-    expect(deleteMock).toHaveBeenCalledWith('/api/versions/7');
-    expect(postMock).not.toHaveBeenCalled();
+    expect(deleteMock).toHaveBeenCalledWith('/api/versions/7', { headers: { 'X-Mathion-Base': '0' } });
   });
 
   it('#17, #18: the question sits under its row; Cancel sends nothing and returns to the trigger, one question at a time', async () => {

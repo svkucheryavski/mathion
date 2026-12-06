@@ -7,6 +7,7 @@ import { clearEditorVersion } from '../stores/currentEditorVersion.svelte';
 import { clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeItem } from '../lib/types';
 import { settle } from './support/settle';
+import { mark } from './support/mark';
 
 // Slice-5b T3b: a routing smoke test through the REAL App + router + store —
 // the item route renders VersionEditPage's modal, Back returns to the tree,
@@ -39,7 +40,7 @@ async function waitPop() { await tick0(); await tick0(); await settle(); await s
 function mkItem(id: number, over: Partial<AdminTreeItem> = {}): AdminTreeItem {
   return {
     id, sequence_id: 20, title: `Item ${id}`, slug: `i${id}`, order: id, type: 'static_page',
-    content_md: `body ${id}`, content_html: '', video_url: null, script_url: null, questions_count: 0, ...over,
+    content_md: `body ${id}`, content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(), ...over,
   };
 }
 let tree: AdminTree;
@@ -56,11 +57,12 @@ beforeEach(async () => {
     version: {
       id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
       max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-      published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z',
+      published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(),
     },
     blocks: [{
       id: 10, version_id: 1, title: 'Block 10', slug: 'b10', order: 1, info: '', info_html: '',
-      sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)] }],
+      change: mark(),
+      sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)], change: mark() }],
     }],
   };
   fetchSpy.mockReset();

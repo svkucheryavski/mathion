@@ -10,6 +10,7 @@ export const QUIZ_CTX = Symbol('quiz');
 export type QuizCtx = {
   readonly edits: QuizEdits;
   readonly itemId: number;
+  readonly base: number;          // the item window's number (Rule 2)
   readonly assetContext: AssetContext;
   readonly canText: boolean;      // text fields and the answer key (created, published)
   readonly canStruct: boolean;    // add, move, delete (created)

@@ -8,6 +8,7 @@ import { routes } from '../routes';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeBlock, AdminTreeSequence, AdminTreeVersion } from '../lib/types';
 import { settle } from './support/settle';
+import { mark } from './support/mark';
 
 // Real router + store; fetch stubbed. Route-derived props are getters over
 // currentRoute, as App.svelte supplies them, so `expanded` follows navigate().
@@ -25,11 +26,11 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 1, label: '', created_at: '2026-01-01T00:00:00Z', published_at: null,
-    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', ...over,
+    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
   };
 }
 function mkBlock(over: Partial<AdminTreeBlock> = {}): AdminTreeBlock {
-  return { id: 3, version_id: 1, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', sequences: [], ...over };
+  return { id: 3, version_id: 1, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', change: mark(), sequences: [], ...over };
 }
 
 // The admin-tree GET serves `served`; each fetch records the route path at that
@@ -55,7 +56,7 @@ function deferredDelete(path: string) {
   return d;
 }
 function mkSeq(id: number, over: Partial<AdminTreeSequence> = {}): AdminTreeSequence {
-  return { id, block_id: 3, title: `S ${id}`, slug: `s${id}`, order: id, items: [], ...over };
+  return { id, block_id: 3, title: `S ${id}`, slug: `s${id}`, order: id, items: [], change: mark(), ...over };
 }
 
 let target: HTMLDivElement;
@@ -144,8 +145,8 @@ describe('BlockAccordion — header (T5a)', () => {
   it('a reorder is not blocked by an open draft (D3)', async () => {
     await navigate('/courses/c/edit/v/1/blocks/3', { force: true });
     mountBlock(mkBlock({ sequences: [
-      { id: 7, block_id: 3, title: 'S one', slug: 's1', order: 1, items: [] },
-      { id: 8, block_id: 3, title: 'S two', slug: 's2', order: 2, items: [] },
+      { id: 7, block_id: 3, title: 'S one', slug: 's1', order: 1, items: [], change: mark() },
+      { id: 8, block_id: 3, title: 'S two', slug: 's2', order: 2, items: [], change: mark() },
     ] }));
     await settle();
     await dirtyBlockTitle();
@@ -246,6 +247,23 @@ describe('BlockAccordion — body (T5b)', () => {
     await settle();
     expect(target.querySelector('.tree-ask')).toBeNull();
     expect(document.activeElement?.id).toBe('block-3-header');
+  });
+
+  it('a delete and a rename send the block\'s number (Rule 2)', async () => {
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    trash().click();
+    flushSync();
+    treeBtn('confirm').click();
+    await settle();
+    const sent = (fetchSpy.mock.calls as [string, RequestInit | undefined][])
+      .filter(([u, i]) => u === '/api/blocks/3' && i?.method !== undefined && i.method !== 'GET')
+      .map(([, i]) => [i!.method, new Headers(i!.headers).get('X-Mathion-Base')]);
+    expect(sent).toEqual([['PATCH', '4'], ['DELETE', '4']]);
   });
 
   it('delete success while another block is expanded: reload only, no navigate', async () => {

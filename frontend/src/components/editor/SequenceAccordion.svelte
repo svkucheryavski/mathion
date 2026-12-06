@@ -10,6 +10,7 @@
   import { unsavedSuffix } from '../../lib/editorReasons';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
+  import { deleteItem as deleteItemOn, deleteSequence, renameSequence } from '../../lib/checkedWrites';
   import { pushToast } from '../../stores/toasts.svelte';
   import { currentEditorVersion, loadAdminTree } from '../../stores/currentEditorVersion.svelte';
   import type { AdminTreeBlock, AdminTreeSequence } from '../../lib/types';
@@ -94,12 +95,12 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameSeq(title: string) {
+  async function renameSeq(title: string, base: number) {
     const savedVid = vid;
     const check = stillOnVid;
     const savedSid = seq.id;
     try {
-      await api.patch(`/api/sequences/${savedSid}`, { title });
+      await renameSequence(savedSid, title, base);
     } catch (e) {
       // VR-B: a 403/409 reloads the tree so the version's rights re-derive.
       if (e instanceof ApiError && (e.status === 403 || e.status === 409) && check(savedVid)) {
@@ -120,6 +121,7 @@
     const savedSid = seq.id;
     const savedSlug = courseSlug;
     const title = seq.title;
+    const base = seq.change.no;   // the tree this confirm opened on (Rule 2)
     const q: Ask = {
       // A getter: the suffix follows the page while it asks.
       warning: () => `Delete sequence "${title}"? This cannot be undone.${unsavedSuffix(dirty.isAnyDirty())}`,
@@ -137,7 +139,7 @@
     }
     busy = true;
     try {
-      await api.delete(`/api/sequences/${savedSid}`);
+      await deleteSequence(savedSid, base);
       // R54: the row goes with the reload, so the question settles now and
       // focus moves to the block header (never disabled) before the navigate.
       await settleTo(treeAsk, q, () => document.getElementById(`block-${savedBid}-header`));
@@ -189,6 +191,7 @@
     if (busy || !canStructure) return;
     const savedVid = vid;
     const check = stillOnVid;
+    const base = seq.items.find((i) => i.id === itemId)?.change.no ?? 0;   // Rule 2
     const q: Ask = {
       warning: `Delete "${itemTitle}"? This cannot be undone.`,   // D3: never the unsaved suffix
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end', confirmDataAction: 'confirm-delete-item', key: `item-${itemId}`,
@@ -210,7 +213,7 @@
     let interim: HTMLElement | null = null;
     busy = true;
     try {
-      await api.delete(`/api/items/${itemId}`);
+      await deleteItemOn(itemId, base);
       // The row goes with the reload: settle now, and hold focus on the
       // sequence header (never disabled) meanwhile.
       interim = await settleTo(treeAsk, q, () => document.getElementById(headerId), { preventScroll: true });
@@ -289,6 +292,7 @@
     level="sequence"
     {mode}
     title={seq.title}
+    changeNo={seq.change.no}
     slug={seq.slug}
     {index}
     {expanded}

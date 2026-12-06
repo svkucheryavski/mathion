@@ -30,31 +30,18 @@ export interface OptionCreateBody { text: string; is_correct: boolean; }
 export interface OptionUpdateBody { text?: string; is_correct?: boolean; }
 export interface OrderEntry { id: number; order: number; }
 
-// ---- API wrappers (thin; errors propagate as ApiError from lib/api) ----
+// ---- API wrappers (thin; errors propagate as ApiError). Checked writes: lib/checkedWrites. ----
 export const listQuestions = (itemId: number) =>
   api.get<AuthoringQuestion[]>(`/api/items/${itemId}/questions`);
 export const createQuestion = (itemId: number, body: QuestionCreateBody) =>
   api.post<AuthoringQuestion>(`/api/items/${itemId}/questions`, body);
-export const updateQuestion = (qid: number, body: QuestionUpdateBody) =>
-  api.patch<AuthoringQuestion>(`/api/questions/${qid}`, body);
-export const deleteQuestion = (qid: number) =>
-  api.delete(`/api/questions/${qid}`);
 export const reorderQuestions = (itemId: number, order: OrderEntry[]) =>
   api.post<void>(`/api/items/${itemId}/questions/reorder`, { order });
 
 export const listOptions = (qid: number) =>
   api.get<AuthoringOption[]>(`/api/questions/${qid}/options`);
-export const createOption = (qid: number, body: OptionCreateBody) =>
-  api.post<AuthoringOption>(`/api/questions/${qid}/options`, body);
-export const updateOption = (oid: number, body: OptionUpdateBody) =>
-  api.patch<AuthoringOption>(`/api/options/${oid}`, body);
-export const deleteOption = (oid: number) =>
-  api.delete(`/api/options/${oid}`);
 export const reorderOptions = (qid: number, order: OrderEntry[]) =>
   api.post<void>(`/api/questions/${qid}/options/reorder`, { order });
-
-export const renameItem = (itemId: number, title: string) =>
-  api.patch<{ id: number; title: string }>(`/api/items/${itemId}`, { title });
 
 // ---- Numeric-answer validation (§8.3) ----
 // Validate the EXPANDED scale, computed arithmetically — never materialize a

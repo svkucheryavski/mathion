@@ -19,12 +19,12 @@
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import { structureReason } from '../../lib/editorReasons';
   import { courseAssetContext } from '../../lib/assetContext';
-  import { patchItem, reportSaveFailure, type ItemBodyApi, type SaveOutcome } from '../../lib/itemBody';
+  import { reportSaveFailure, type ItemBodyApi, type SaveOutcome } from '../../lib/itemBody';
+  import { saveItem } from '../../lib/checkedWrites';
   import { loadAdminTree, type LoadResult } from '../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import { ApiError } from '../../lib/api';
   import { FORBIDDEN_TITLE, InlineEdit, WAIT_TITLE } from '../../lib/quizEdits.svelte';
-  import { renameItem } from '../../lib/quizAuthoring';
   import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
   import type { VersionPermissions } from '../../lib/versionPermissions';
 
@@ -40,8 +40,8 @@
     itemCount: number;
     stillOnVid: (savedVid: number) => boolean;
     onRequestClose: () => void;
-    // #19: called after the body-top question's Delete; resolves when the page's DELETE settles.
-    onDeleteItem: () => Promise<void>;
+    // #19: called after the body-top question's Delete with the window's number; resolves when the page's DELETE settles.
+    onDeleteItem: (base: number) => Promise<void>;
     // D9: the page's DELETE for THIS item is in flight.
     deleting?: boolean;
     // VR-B: the page's DELETE for ANOTHER item is in flight.
@@ -68,6 +68,8 @@
   const { own: bodyAsk, page, here: pageHere } = useModalAsk(labelId, () => quizEdits?.question ?? null);
   const hasFoot = $derived(canEditText && !isQuiz);
   const asking = $derived(bodyAsk.open || pageHere());
+  // Rule 2: the number this window was filled with; a tree reload never changes it.
+  const base = untrack(() => item.change.no);
   // Memoised per vid (as ItemEditPage did): bodies compare it by identity.
   const assetContext = $derived(courseAssetContext(vid));
 
@@ -138,7 +140,7 @@
       allowed: () => perms.canEditTextFields,
       send: async (v) => {
         try {
-          const echo = await renameItem(item.id, v.trim());
+          const echo = await saveItem(item.id, { title: v.trim() }, base);
           if (alive && stillOnVid(savedVid)) { shownTitle = echo.title; pendingTitle = null; }
           if (stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
         } catch (e) {
@@ -204,7 +206,7 @@
     if (titleDraft === undefined) return { outcome: 'ok' };
     const savedVid = vid;
     try {
-      const echo = await patchItem(item.id, { title: titleDraft });
+      const echo = await saveItem(item.id, { title: titleDraft }, base);
       return { outcome: 'ok', savedTitle: echo.title };
     } catch (e) {
       reportSaveFailure(e, savedVid, stillOnVid);
@@ -316,7 +318,7 @@
       return;
     }
     try {
-      await onDeleteItem();
+      await onDeleteItem(base);
     } finally {
       // Success unmounts this modal; a failure brings focus back to the trash
       // if it was still in the question (R54, R57).
@@ -509,6 +511,7 @@
     {#if item.type === 'static_page'}
       <PageBody
         bind:this={body}
+        {base}
         {item}
         {vid}
         {assetContext}
@@ -523,6 +526,7 @@
     {:else if item.type === 'video'}
       <VideoBody
         bind:this={body}
+        {base}
         {item}
         {vid}
         editable={canEditText}
@@ -534,6 +538,7 @@
     {:else if item.type === 'quiz'}
       <QuizBody
         bind:this={body}
+        {base}
         itemId={item.id}
         {vid}
         {version}
@@ -547,6 +552,7 @@
     {:else if item.type === 'interactive_app'}
       <AppBody
         bind:this={body}
+        {base}
         {item}
         {vid}
         editable={canEditText}

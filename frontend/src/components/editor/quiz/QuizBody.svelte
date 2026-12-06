@@ -16,9 +16,10 @@
   import { InPlaceAsk, firstUsable, focusAfter, settleTo, withdraw, type Ask } from '../../../lib/askInPlace.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import {
-    listQuestions, createQuestion, deleteQuestion, reorderQuestions,
+    listQuestions, createQuestion, reorderQuestions,
     type AuthoringQuestion, type QuestionCreateBody,
   } from '../../../lib/quizAuthoring';
+  import { deleteQuestion } from '../../../lib/checkedWrites';
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../../stores/toasts.svelte';
   import type { SaveOutcome } from '../../../lib/itemBody';
@@ -27,11 +28,11 @@
   import type { AssetContext } from '../../../lib/assetContext';
 
   let {
-    itemId, vid, version, perms, assetContext, stillOnVid,
+    itemId, base, vid, version, perms, assetContext, stillOnVid,
     versionDisabled = false,
     guardDirty = $bindable(false), busy = $bindable(false),
   }: {
-    itemId: number; vid: number;
+    itemId: number; base: number; vid: number;
     version: AdminTreeVersion; perms: VersionPermissions; assetContext: AssetContext;
     stillOnVid: (savedVid: number) => boolean;
     versionDisabled?: boolean;
@@ -307,7 +308,7 @@
     busyQuestions.add(qid);
     deletingId = qid;
     try {
-      await edits.track(deleteQuestion(qid));
+      await edits.track(deleteQuestion(qid, base));
       if (!live()) return;
       // R54: the card goes, and its question with it, so the question settles
       // first; focus moves on only if it was in the question or on the card
@@ -337,6 +338,7 @@
   setContext<QuizCtx>(QUIZ_CTX, {
     edits,
     get itemId() { return itemId; },
+    get base() { return base; },
     get assetContext() { return assetContext; },
     get canText() { return perms.canEditTextFields; },
     get canStruct() { return perms.canEditStructure; },

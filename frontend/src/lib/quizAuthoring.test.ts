@@ -54,9 +54,7 @@ describe('validateNumericAnswer (§8.3)', () => {
 
 import * as apiModule from './api';
 import {
-  listQuestions, createQuestion, updateQuestion, deleteQuestion,
-  reorderQuestions, renameItem,
-  listOptions, createOption, updateOption, deleteOption, reorderOptions,
+  listQuestions, createQuestion, reorderQuestions, listOptions, reorderOptions,
 } from './quizAuthoring';
 
 describe('quizAuthoring wrappers', () => {
@@ -76,18 +74,6 @@ describe('quizAuthoring wrappers', () => {
       { text_md: 'Q?', type: 'numeric_answer', correct_numeric: 3, precision: 0 });
   });
 
-  it('updateQuestion PATCHes the question path', async () => {
-    const spy = vi.spyOn(apiModule.api, 'patch').mockResolvedValue({} as never);
-    await updateQuestion(9, { text_md: 'new' });
-    expect(spy).toHaveBeenCalledWith('/api/questions/9', { text_md: 'new' });
-  });
-
-  it('deleteQuestion DELETEs the question path', async () => {
-    const spy = vi.spyOn(apiModule.api, 'delete').mockResolvedValue();
-    await deleteQuestion(9);
-    expect(spy).toHaveBeenCalledWith('/api/questions/9');
-  });
-
   it('reorderQuestions POSTs {order} to the reorder path', async () => {
     const spy = vi.spyOn(apiModule.api, 'post').mockResolvedValue(undefined as never);
     await reorderQuestions(7, [{ id: 2, order: 1 }, { id: 1, order: 2 }]);
@@ -95,34 +81,10 @@ describe('quizAuthoring wrappers', () => {
       { order: [{ id: 2, order: 1 }, { id: 1, order: 2 }] });
   });
 
-  it('renameItem PATCHes the item title', async () => {
-    const spy = vi.spyOn(apiModule.api, 'patch').mockResolvedValue({ id: 7, title: 'T' } as never);
-    await renameItem(7, 'T');
-    expect(spy).toHaveBeenCalledWith('/api/items/7', { title: 'T' });
-  });
-
   it('listOptions GETs the question options path', async () => {
     const spy = vi.spyOn(apiModule.api, 'get').mockResolvedValue([]);
     await listOptions(9);
     expect(spy).toHaveBeenCalledWith('/api/questions/9/options');
-  });
-
-  it('createOption POSTs the body to the question options path', async () => {
-    const spy = vi.spyOn(apiModule.api, 'post').mockResolvedValue({} as never);
-    await createOption(9, { text: 'A', is_correct: true });
-    expect(spy).toHaveBeenCalledWith('/api/questions/9/options', { text: 'A', is_correct: true });
-  });
-
-  it('updateOption PATCHes the option path', async () => {
-    const spy = vi.spyOn(apiModule.api, 'patch').mockResolvedValue({} as never);
-    await updateOption(5, { is_correct: false });
-    expect(spy).toHaveBeenCalledWith('/api/options/5', { is_correct: false });
-  });
-
-  it('deleteOption DELETEs the option path', async () => {
-    const spy = vi.spyOn(apiModule.api, 'delete').mockResolvedValue();
-    await deleteOption(5);
-    expect(spy).toHaveBeenCalledWith('/api/options/5');
   });
 
   it('reorderOptions POSTs {order} to the question options reorder path', async () => {

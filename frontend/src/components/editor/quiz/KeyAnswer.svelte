@@ -14,8 +14,9 @@
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { decimalsText, formatNumber, sameNumber, toleranceText } from '../../../lib/quizFormat';
   import {
-    updateQuestion, validateNumericAnswer, type AuthoringQuestion, type QuestionUpdateBody,
+    validateNumericAnswer, type AuthoringQuestion, type QuestionUpdateBody,
   } from '../../../lib/quizAuthoring';
+  import { updateQuestion } from '../../../lib/checkedWrites';
 
   let { q, n }: { q: AuthoringQuestion; n: number } = $props();
   const ctx = getContext<QuizCtx>(QUIZ_CTX);
@@ -66,7 +67,7 @@
   async function sendKey(body: QuestionUpdateBody) {
     ctx.busyQuestions.add(q.id);
     try {
-      const echo = await ctx.edits.track(updateQuestion(q.id, body));
+      const echo = await ctx.edits.track(updateQuestion(q.id, body, ctx.base));
       const fields: Record<string, unknown> = {};
       for (const k of Object.keys(body)) fields[k] = echo[k as keyof AuthoringQuestion];
       ctx.patch(q.id, fields as Partial<AuthoringQuestion>);

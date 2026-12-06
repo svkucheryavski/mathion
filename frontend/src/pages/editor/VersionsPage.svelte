@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, failureText } from '../../lib/api';
+  import { deleteVersion as deleteVersionOn } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import Button from '../../components/ui/Button.svelte';
@@ -361,6 +362,7 @@
   async function deleteVersion(v: Version) {
     if (busy || mainReason !== null || deleteVersionReason(v) !== null) return;
     const id = v.id;
+    const base = v.tree_change?.no ?? 0;   // the list this confirm opened on (Rule 2)
     const q: Ask = {
       warning: `Delete draft version ${id}? This cannot be undone.`, confirmLabel: 'Delete', tone: 'danger', layout: 'row', align: 'end',
       confirmDataAction: 'confirm-delete-version', key: id,
@@ -384,7 +386,7 @@
     let refused = false;
     busy = true;
     try {
-      await api.delete(`/api/versions/${id}`);
+      await deleteVersionOn(id, base);
       interim = await settleTo(rowAsk, q, () => h1El, { preventScroll: true });
       await load();
     } catch (e) {

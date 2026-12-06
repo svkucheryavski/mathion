@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setContext, onDestroy, tick, untrack } from 'svelte';
   import { api, failureText } from '../../lib/api';
+  import { deleteItem, deleteVersion as deleteVersionOn, publishVersion } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
@@ -267,8 +268,8 @@
   }
 
   // D9: page-owned, so the reload, toast and focus survive the modal's unmount.
-  // The item modal asked first (#19) and awaits this.
-  async function deleteOpenItem() {
+  // The item modal asked first (#19) and awaits this, with the window's number.
+  async function deleteOpenItem(base: number) {
     const it = expansion.expandedItem;
     if (!it || deletingIid !== null || !perms?.canEditStructure) return;
     const id = it.id;
@@ -277,7 +278,7 @@
     const seqPath = seqUrl();
     deletingIid = id;
     try {
-      await api.delete(`/api/items/${id}`);
+      await deleteItem(id, base);
     } catch (e) {
       pushToast(failureText(e, 'Delete failed'), 'error');
       // A 403/409 from a state change mid-confirm: perms must catch up.
@@ -525,6 +526,7 @@
   async function transition(action: Transition) {
     if (busy || mainOnly(action)) return;
     const savedVid = vid;
+    const base = tree?.version.tree_change.no ?? 0;   // the tree this confirm opened on (Rule 2)
     const q: Ask = {
       warning: () => transitionText(action, savedVid),   // a getter: the suffix stays current
       confirmLabel: VERB[action], tone: 'primary', layout: 'row', confirmDataAction: `confirm-${action}`,
@@ -541,7 +543,8 @@
     let ok = false;
     busy = true;
     try {
-      await api.post(`/api/versions/${savedVid}/${action}`);
+      if (action === 'publish') await publishVersion(savedVid, base);
+      else await api.post(`/api/versions/${savedVid}/${action}`);
       // A version switch mid-request: a forced reload of the old version would
       // discard the new version's load and strand the page on its Skeleton.
       if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
@@ -567,6 +570,7 @@
     if (busy || mainReason !== null) return;
     const savedVid = vid;
     const savedSlug = courseSlug;
+    const base = tree?.version.tree_change.no ?? 0;   // Rule 2
     const q: Ask = {
       warning: () => `Delete version v${savedVid}? This cannot be undone.${unsavedSuffix(dirtyRegistry.isAnyDirty())}`,
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-version',
@@ -581,7 +585,7 @@
     }
     busy = true;
     try {
-      await api.delete(`/api/versions/${savedVid}`);
+      await deleteVersionOn(savedVid, base);
       // force: the user already answered the question — no second DirtyGuard
       // question. replace: Back must not return to the deleted version. Only
       // while still on it — after a version switch, a forced navigate would

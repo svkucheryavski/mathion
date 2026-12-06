@@ -6,6 +6,7 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTreeVersion } from '../lib/types';
 import { PageAsk, PAGE_ASK_KEY } from '../lib/askInPlace.svelte';
 import { settle } from './support/settle';
+import { mark } from './support/mark';
 
 const fetchSpy = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -15,7 +16,7 @@ function jres(body: unknown, status = 200) {
 }
 function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return { id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: 'Hello', info_html: '<p>Hello</p>',
-    max_quiz_attempts: 3, label: 'Draft', created_at: '', published_at: null, archived_at: null, content_updated_at: '', ...over };
+    max_quiz_attempts: 3, label: 'Draft', created_at: '', published_at: null, archived_at: null, content_updated_at: '', change: mark(), tree_change: mark(), ...over };
 }
 let target: HTMLDivElement; let cmp: ReturnType<typeof mount> | null = null; let registry: DirtyRegistry;
 beforeEach(() => {
@@ -60,6 +61,20 @@ describe('VersionSettingsModal (Slice-5c T5, D12)', () => {
     expect(reloads()).toBe(1);
     expect(toasts.list.map((t) => t.message)).toContain('Saved');
     expect(p.onClose).toHaveBeenCalledTimes(1);
+  });
+  it('Save sends the settings number the dialog opened with, even after the tree loads again', async () => {
+    target = document.createElement('div'); document.body.appendChild(target);
+    registry = createDirtyRegistry();
+    const p = $state({ vid: 1, version: mkVersion({ change: mark(4), tree_change: mark(7) }), editable: true, stillOnVid: () => true, onClose: vi.fn() });
+    cmp = mount(VersionSettingsModal, { target, props: p, context: new Map([[DIRTY_REGISTRY_KEY, registry]]) });
+    flushSync();
+    p.version = mkVersion({ change: mark(9), tree_change: mark(11) });
+    flushSync();
+    type(input('Label'), 'New Label');
+    footBtn('Save')!.click(); await settle();
+    const sent = fetchSpy.mock.calls.filter(([, i]) => i?.method === 'PATCH');
+    expect(sent).toHaveLength(1);
+    expect(new Headers(sent[0][1]!.headers).get('X-Mathion-Base')).toBe('4');
   });
   // Ported from VersionMetaForm.label (deleted): a label edit sends {label} only.
   it('a Label edit PATCHes {label} only', async () => {

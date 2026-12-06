@@ -14,6 +14,7 @@ import { navigate } from '../lib/router.svelte';
 import { DRAFT_BUSY } from '../lib/api';
 import { structureReason } from '../lib/editorReasons';
 import { settle, until } from './support/settle';
+import { mark } from './support/mark';
 
 // Real store, real bodies; only fetch is stubbed.
 const fetchSpy = vi.fn();
@@ -32,13 +33,13 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
   };
 }
 function mkItem(over: Partial<AdminTreeItem> = {}): AdminTreeItem {
   return {
     id: 7, sequence_id: 3, title: 'Eigenvalues', slug: 'eig', order: 1, type: 'static_page',
-    content_md: '# Hi', content_html: '', video_url: null, script_url: null, questions_count: 0, ...over,
+    content_md: '# Hi', content_html: '', video_url: null, script_url: null, questions_count: 0, change: mark(), ...over,
   };
 }
 const textQ = {
@@ -259,6 +260,46 @@ describe('ItemEditorModal — header and Title (T3a)', () => {
     type(titleInput(), 'Eigen');
     expect(trash().disabled).toBe(true);
     expect(trash().title).toBe('Delete this item — save or discard changes first');
+  });
+});
+
+const sentBase = (re: RegExp, method: string) => {
+  const c = calls(re, method);
+  expect(c.length).toBe(1);
+  return new Headers(c[0][1]!.headers).get('X-Mathion-Base');
+};
+
+describe('ItemEditorModal — the number it sends (overwrite protection, Rule 2)', () => {
+  it('the window keeps the number it opened with when the tree loads again', async () => {
+    await render({ item: { change: mark(4) } });
+    props.modal.item = mkItem({ change: mark(9) });   // the reloaded tree's copy
+    await settle();
+    type(textarea(), '# Changed');
+    footBtn('Save').click();
+    await settle();
+    expect(sentBase(/\/api\/items\/7$/, 'PATCH')).toBe('4');
+  });
+
+  it("the window's trash sends the window's number", async () => {
+    await render({ item: { change: mark(4) } });
+    props.modal.item = mkItem({ change: mark(9) });
+    await settle();
+    trash().click();
+    flushSync();
+    bodyAskBtn('confirm')!.click();
+    await settle();
+    expect(props.modal.onDeleteItem).toHaveBeenCalledWith(4);
+  });
+
+  it("the quiz's checked writes send the window's number too", async () => {
+    await render({ item: { type: 'quiz', content_md: null, change: mark(4) } });
+    props.modal.item = mkItem({ type: 'quiz', content_md: null, change: mark(9) });
+    await settle();
+    panel().querySelector<HTMLButtonElement>('button[aria-label="Delete question 1"]')!.click();
+    await settle();
+    panel().querySelector<HTMLButtonElement>('.qask .inline-confirm button.confirm')!.click();
+    await settle();
+    expect(sentBase(/\/api\/questions\/51$/, 'DELETE')).toBe('4');
   });
 });
 
@@ -1204,8 +1245,8 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
     serve((u) => (u.includes('/assets/') ? Promise.resolve(resp("getElementById('app-root')")) : undefined));
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const p = $state<{ item: AdminTreeItem | undefined; vid: number; editable: boolean; versionDisabled: boolean; frozen: boolean; stillOnVid: () => boolean }>({
-      item: mkItem({ type: 'interactive_app', script_url: 'app.js' }), vid: 1, editable: true,
+    const p = $state<{ item: AdminTreeItem | undefined; base: number; vid: number; editable: boolean; versionDisabled: boolean; frozen: boolean; stillOnVid: () => boolean }>({
+      item: mkItem({ type: 'interactive_app', script_url: 'app.js' }), base: 0, vid: 1, editable: true,
       versionDisabled: false, frozen: false, stillOnVid: () => true,
     });
     const c = mount(AppBody, { target: host, props: p });
@@ -1224,8 +1265,8 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
   it('AppBody tolerates `item` going undefined (a dying branch re-running its effect)', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const p = $state<{ item: AdminTreeItem | undefined; vid: number; editable: boolean; versionDisabled: boolean; frozen: boolean; stillOnVid: () => boolean }>({
-      item: mkItem({ type: 'interactive_app', script_url: 'app.js' }), vid: 1, editable: true,
+    const p = $state<{ item: AdminTreeItem | undefined; base: number; vid: number; editable: boolean; versionDisabled: boolean; frozen: boolean; stillOnVid: () => boolean }>({
+      item: mkItem({ type: 'interactive_app', script_url: 'app.js' }), base: 0, vid: 1, editable: true,
       versionDisabled: false, frozen: false, stillOnVid: () => true,
     });
     const c = mount(AppBody, { target: host, props: p });

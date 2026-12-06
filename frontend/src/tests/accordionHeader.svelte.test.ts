@@ -22,7 +22,7 @@ function render(over: Record<string, any> = {}) {
   document.body.appendChild(target);
   registry = createDirtyRegistry();
   const props = $state({
-    headerId: 'h', panelId: 'p', level: 'sequence' as 'block' | 'sequence', mode: 'open-focus' as HeaderMode, title: 'Linear combinations' as string | null,
+    headerId: 'h', panelId: 'p', level: 'sequence' as 'block' | 'sequence', mode: 'open-focus' as HeaderMode, title: 'Linear combinations' as string | null, changeNo: 0,
     slug: 'linear-combinations' as string | null, index: 1, expanded: true, busy: false, canStructure: true, canEditTitle: true,
     canReorderUp: true, canReorderDown: true, deleteBlockedReason: null as string | null,
     onToggle: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn(), onDelete: vi.fn(),
@@ -220,11 +220,12 @@ describe('AccordionHeader — inline title (D8)', () => {
     expect(document.activeElement).toBe(input());
     expect(document.getElementById('h')).toBe(input());
   });
-  it('Enter saves through onRename with the trimmed title, then closes and refocuses ✎', async () => {
-    const p = render();
+  it('Enter saves through onRename with the trimmed title and the number the rename opened with, then closes and refocuses ✎', async () => {
+    const p = render({ changeNo: 3 });
     pencil()!.click(); await settle();
+    p.changeNo = 5;   // the tree loads again under the open field
     type('  Combinations  '); key('Enter'); await settle();
-    expect(p.onRename).toHaveBeenCalledWith('Combinations');
+    expect(p.onRename).toHaveBeenCalledWith('Combinations', 3);
     expect(input()).toBeNull();
     expect(document.activeElement).toBe(pencil());
   });
@@ -233,7 +234,7 @@ describe('AccordionHeader — inline title (D8)', () => {
     pencil()!.click(); await settle();
     type('Combinations');
     btn('Save the sequence title')!.click(); await settle();
-    expect(p.onRename).toHaveBeenCalledWith('Combinations');
+    expect(p.onRename).toHaveBeenCalledWith('Combinations', 0);
     expect(input()).toBeNull();
   });
   it('Esc cancels without a request and refocuses ✎', async () => {

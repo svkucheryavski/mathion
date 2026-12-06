@@ -30,6 +30,8 @@
     level: 'block' | 'sequence';
     mode: HeaderMode;
     title: string | null;
+    // The unit's number in the tree on screen; a rename keeps the one it opened with (Rule 2).
+    changeNo: number;
     // Only for the accessible-name fallback; never shown (D5).
     slug: string | null;
     index: number;
@@ -48,11 +50,11 @@
     onMoveDown: () => void;
     onDelete: () => void;
     // Resolves on success and THROWS on failure (the parent owns the PATCH).
-    onRename: (title: string) => Promise<void>;
+    onRename: (title: string, base: number) => Promise<void>;
   };
 
   let {
-    headerId, panelId, level, mode, title, slug, index, expanded, busy,
+    headerId, panelId, level, mode, title, changeNo, slug, index, expanded, busy,
     canStructure, canEditTitle, canReorderUp, canReorderDown, deleteBlockedReason,
     onToggle, onMoveUp, onMoveDown, onDelete, onRename,
   }: Props = $props();
@@ -84,6 +86,7 @@
   let saving = $state(false);
   // The title the field opened with; the flip toast compares the draft to it.
   let opened = '';
+  let openedBase = 0;
   let inputEl = $state<HTMLInputElement>();
   let pencilEl = $state<HTMLButtonElement>();
   let alive = true;
@@ -97,6 +100,7 @@
     if (!canEditTitle || busy || saving) return;
     draft = title ?? '';
     opened = draft;
+    openedBase = changeNo;
     error = null;
     renaming = true;
     await tick();
@@ -119,7 +123,7 @@
     if (next === (title ?? '').trim()) { await cancelRename(); return; }
     saving = true;
     try {
-      await onRename(next);
+      await onRename(next, openedBase);
     } catch (e) {
       saving = false;
       // The field closed meanwhile (Back, a permission flip): nowhere to

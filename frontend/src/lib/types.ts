@@ -225,6 +225,9 @@ export type Course = {
   is_main_admin: boolean;   // main admin or superuser
 };
 
+// Overwrite protection: a unit's number and its last writer (null: none since the upgrade, or account gone).
+export type ChangeMark = { no: number; by_id: number | null; by: string | null; at: string | null };
+
 // VersionResponse — list/detail payload from /api/courses/{cid}/versions and
 // /api/versions/{vid}. AdminTreeVersion adds `content_updated_at` for the
 // admin-tree response only; do not conflate the two.
@@ -240,10 +243,14 @@ export type Version = {
   created_at: string;
   published_at: string | null;
   archived_at: string | null;
+  // The admin list only; missing reads as 0 (older is harmless).
+  tree_change?: ChangeMark | null;
 };
 
 export type AdminTreeVersion = Version & {
   content_updated_at: string;
+  change: ChangeMark;         // the settings
+  tree_change: ChangeMark;    // the whole version
 };
 
 export type AdminTreeItem = {
@@ -258,6 +265,7 @@ export type AdminTreeItem = {
   video_url: string | null;
   script_url: string | null;
   questions_count: number;
+  change: ChangeMark;
 };
 
 export type AdminTreeSequence = {
@@ -267,6 +275,7 @@ export type AdminTreeSequence = {
   slug: string;
   order: number;
   items: AdminTreeItem[];
+  change: ChangeMark;
 };
 
 export type AdminTreeBlock = {
@@ -278,6 +287,7 @@ export type AdminTreeBlock = {
   info: string;
   info_html: string;
   sequences: AdminTreeSequence[];
+  change: ChangeMark;
 };
 
 export type AdminTree = {

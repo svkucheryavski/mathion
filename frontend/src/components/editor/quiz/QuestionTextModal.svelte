@@ -12,7 +12,8 @@
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { TYPE_LABEL } from '../../../lib/quizFormat';
   import { pushToast } from '../../../stores/toasts.svelte';
-  import { updateQuestion, type AuthoringQuestion } from '../../../lib/quizAuthoring';
+  import type { AuthoringQuestion } from '../../../lib/quizAuthoring';
+  import { updateQuestion } from '../../../lib/checkedWrites';
 
   let { q, n, onClose }: { q: AuthoringQuestion; n: number; onClose: (refocus: boolean) => void } = $props();
   const ctx = getContext<QuizCtx>(QUIZ_CTX);
@@ -70,7 +71,7 @@
     error = null;
     saving = true;
     try {
-      const echo = await ctx.edits.track(updateQuestion(qid, { text_md: value }));
+      const echo = await ctx.edits.track(updateQuestion(qid, { text_md: value }, ctx.base));
       // As InlineEdit.commit: never left saving, and a stale success says nothing.
       saving = false;
       ctx.patch(qid, { text_md: echo.text_md, text_html: echo.text_html });

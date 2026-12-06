@@ -3,11 +3,12 @@ import { mount, unmount, flushSync } from 'svelte';
 import ItemRow from '../components/editor/ItemRow.svelte';
 import ItemMark from '../components/course/ItemMark.svelte';
 import type { AdminTreeItem } from '../lib/types';
+import { mark } from './support/mark';
 
 const item = (over: Partial<AdminTreeItem> = {}): AdminTreeItem => ({
   id: 1, sequence_id: 9, title: 'Pop quiz', slug: 'pop-quiz', order: 1,
   type: 'quiz', content_md: null, content_html: null, video_url: null,
-  script_url: null, questions_count: 3, ...over,
+  script_url: null, questions_count: 3, change: mark(), ...over,
 });
 
 let cleanup: (() => void) | null = null;

@@ -3,15 +3,16 @@
   import { onDestroy, untrack } from 'svelte';
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { makeDirtyTracker } from '../../../lib/dirty.svelte';
-  import { patchItem, reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { reportSaveFailure, type SaveOutcome } from '../../../lib/itemBody';
+  import { saveItem } from '../../../lib/checkedWrites';
   import type { AdminTreeItem } from '../../../lib/types';
   import type { AssetContext } from '../../../lib/assetContext';
 
   let {
-    item, vid, assetContext, editable, versionDisabled, frozen, stillOnVid,
+    item, base, vid, assetContext, editable, versionDisabled, frozen, stillOnVid,
     saveDirty = $bindable(false), guardDirty = $bindable(false), busy = $bindable(false),
   }: {
-    item: AdminTreeItem; vid: number; assetContext: AssetContext; editable: boolean;
+    item: AdminTreeItem; base: number; vid: number; assetContext: AssetContext; editable: boolean;
     versionDisabled: boolean; frozen: boolean; stillOnVid: (v: number) => boolean;
     saveDirty?: boolean; guardDirty?: boolean; busy?: boolean;
   } = $props();
@@ -39,7 +40,7 @@
     if (tracker.isDirty) body.content_md = tracker.current.content_md;
     if (Object.keys(body).length === 0) return { outcome: 'ok' };
     try {
-      const echo = await patchItem(item.id, body);
+      const echo = await saveItem(item.id, body, base);
       // D10 per-field write-back: inputs were frozen while the request was out.
       if (alive && 'content_md' in body) {
         saved = echo.content_md ?? '';
