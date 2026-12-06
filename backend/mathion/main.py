@@ -14,6 +14,7 @@ from starlette.datastructures import MutableHeaders
 
 from mathion.api.auth import router as auth_router
 from mathion.api.branding import favicon_ico, router as branding_router
+from mathion.api.change_marks import CHANGED_ELSEWHERE, ChangedElsewhere
 from mathion.api.blocks import router as blocks_router
 from mathion.api.content import router as content_router
 from mathion.api.preview import router as preview_router
@@ -173,6 +174,15 @@ async def _validation_error(request: Request, exc: RequestValidationError):
             "detail": [{"loc": list(e.get("loc", ())), "msg": e.get("msg", "")} for e in exc.errors()],
         })
     return await request_validation_exception_handler(request, exc)
+
+
+@app.exception_handler(ChangedElsewhere)
+async def _changed_elsewhere(request: Request, exc: ChangedElsewhere):
+    """Overwrite protection P3: someone else changed the unit after the request's base."""
+    return JSONResponse(status_code=412, content={
+        "detail": CHANGED_ELSEWHERE, "error_code": "changed_elsewhere", "unit": exc.unit,
+        "by": exc.by, "at": exc.at.isoformat() if exc.at else None, "no": exc.no,
+    })
 
 
 app.include_router(auth_router)

@@ -43,7 +43,18 @@ class CourseAdmin(Base):
     user: Mapped["User"] = relationship()
 
 
-class CourseVersion(Base):
+class ChangeMarkMixin:
+    """A unit's change number, its last writer, and the latest writer before a different one."""
+
+    change_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    other_change_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    other_changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    other_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CourseVersion(ChangeMarkMixin, Base):
     __tablename__ = "course_versions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -59,12 +70,19 @@ class CourseVersion(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     content_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    # The whole-version unit; the mixin's columns are the version settings.
+    tree_change_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    tree_changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    tree_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tree_other_change_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tree_other_changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    tree_other_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     course: Mapped["Course"] = relationship(back_populates="versions")
     blocks: Mapped[list["Block"]] = relationship(back_populates="version", cascade="all, delete-orphan", order_by="Block.order, Block.id")
 
 
-class Block(Base):
+class Block(ChangeMarkMixin, Base):
     __tablename__ = "blocks"
     __table_args__ = (
         UniqueConstraint("version_id", "slug", name="uq_block_version_slug"),
@@ -83,7 +101,7 @@ class Block(Base):
     sequences: Mapped[list["Sequence"]] = relationship(back_populates="block", cascade="all, delete-orphan", order_by="Sequence.order, Sequence.id")
 
 
-class Sequence(Base):
+class Sequence(ChangeMarkMixin, Base):
     __tablename__ = "sequences"
     __table_args__ = (
         UniqueConstraint("block_id", "slug", name="uq_sequence_block_slug"),
@@ -100,7 +118,7 @@ class Sequence(Base):
     items: Mapped[list["Item"]] = relationship(back_populates="sequence", cascade="all, delete-orphan", order_by="Item.order, Item.id")
 
 
-class Item(Base):
+class Item(ChangeMarkMixin, Base):
     __tablename__ = "items"
     __table_args__ = (
         UniqueConstraint("sequence_id", "slug", name="uq_item_sequence_slug"),
