@@ -143,8 +143,10 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
 
 
 @router.post("/api/versions/{version_id}/olx-import/build", response_model=OlxBuildResponse)
-def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = Depends(get_db)):
+def build(admin_body: tuple[int, bytes] = Depends(version_body), user: User = Depends(get_current_user),
+          db: Session = Depends(get_db)):
     version_id, raw = admin_body
+    user_id = user.id                                    # read before the rollback below
     body = _parse(BuildBody, raw)
     limits = site_limits(db)
     db.rollback()
@@ -154,7 +156,7 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = D
         return JSONResponse(status_code=409, content={"detail": f"The import is blocked: {blockers[0]['text']}",
                                                       "blockers": blockers})
     try:
-        removed = apply(plan, version_id, db, body.date)
+        removed = apply(plan, version_id, db, body.date, user_id)
         commit_delete(db, removed)                       # files go only after the commit
     except ApplyRefused as exc:
         db.rollback()

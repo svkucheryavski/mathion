@@ -1,7 +1,10 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from mathion.api.change_marks import raise_numbers
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -45,6 +48,11 @@ def _get_version_for_option(db: Session, option_id: int) -> tuple[AnswerOption, 
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     return option, version
+
+
+def _raise_item(db: Session, version: CourseVersion, item_id: int, user: User) -> None:
+    """A quiz write changes its item."""
+    raise_numbers(version, db.get(Item, item_id), user.id, datetime.now(timezone.utc))
 
 
 def _lock_question(db: Session, question_id: int) -> Question:
@@ -119,7 +127,8 @@ def create_question(item_id: int, data: QuestionCreate, db: Session = Depends(ge
     db.add(question)
     db.flush()
     sync_asset_references(db, version.id, [data.text_md, data.explanation_md], {"question_id": question.id})
-    bump_content_updated_at(version)
+    _raise_item(db, version, item_id, user)
+    bump_content_updated_at(version)                   # after the item: the version row is written last
     db.commit()
     db.refresh(question)
     return question
@@ -161,7 +170,6 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
         question.explanation_html = render_with_assets(db, version.id, question.explanation_md)
     if "text_md" in updates or "explanation_md" in updates:
         sync_asset_references(db, version.id, [question.text_md, question.explanation_md], {"question_id": question.id})
-        bump_content_updated_at(version)
 
     # Validate invariants after update (prevent breaking published quiz)
     if question.type == "numeric_answer" and question.correct_numeric is None:
@@ -169,6 +177,9 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     if question.type == "text_answer" and not (question.correct_text or "").strip():
         raise HTTPException(status_code=422, detail="correct_text cannot be empty for text_answer questions")
 
+    _raise_item(db, version, question.item_id, user)
+    if "text_md" in updates or "explanation_md" in updates:
+        bump_content_updated_at(version)               # after the item: the version row is written last
     db.commit()
     db.refresh(question)
     return question
@@ -188,6 +199,7 @@ def delete_question(question_id: int, db: Session = Depends(get_db), user: User 
     # database cascade then removes the answer rows after the question row.
     _lock_question(db, question_id)
     db.delete(question)
+    _raise_item(db, version, question.item_id, user)
     db.commit()
 
 
@@ -214,6 +226,7 @@ def reorder_questions(item_id: int, data: ReorderRequest, db: Session = Depends(
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         q = db.get(Question, entry.id)
         q.order = entry.order
+    _raise_item(db, version, item_id, user)
     db.commit()
     return {"status": "ok"}
 
@@ -248,6 +261,7 @@ def create_option(question_id: int, data: OptionCreate, db: Session = Depends(ge
     db.flush()
     if option.is_correct and question.type == "single_choice":
         _clear_other_correct(db, question_id, option.id)
+    _raise_item(db, version, question.item_id, user)
     db.commit()
     db.refresh(option)
     return option
@@ -310,6 +324,7 @@ def update_option(option_id: int, data: OptionUpdate, db: Session = Depends(get_
             if correct_count == 0:
                 raise HTTPException(status_code=422, detail="At least one option must be correct")
 
+    _raise_item(db, version, db.get(Question, option.question_id).item_id, user)
     db.commit()
     db.refresh(option)
     return option
@@ -332,6 +347,7 @@ def delete_option(option_id: int, db: Session = Depends(get_db), user: User = De
     if option is None:
         raise HTTPException(status_code=404, detail="Option not found")
     db.delete(option)
+    _raise_item(db, version, db.get(Question, option.question_id).item_id, user)
     db.commit()
 
 
@@ -358,5 +374,6 @@ def reorder_options(question_id: int, data: ReorderRequest, db: Session = Depend
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         opt = db.get(AnswerOption, entry.id)
         opt.order = entry.order
+    _raise_item(db, version, question.item_id, user)
     db.commit()
     return {"status": "ok"}

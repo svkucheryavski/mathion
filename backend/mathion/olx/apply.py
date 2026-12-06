@@ -1,10 +1,11 @@
 """Write a converted plan into a draft version, inside the caller's transaction."""
-from datetime import date
+from datetime import date, datetime, timezone
 
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
+from mathion.api.change_marks import raise_numbers, record_creation
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
@@ -58,9 +59,10 @@ def _files(plan: Plan, version_id: int, db: Session) -> None:
             plan.report.add("skipped", "", f"The file “{upload.source}” {why}")
 
 
-def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanItem) -> list[str]:
+def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanItem, user_id: int, now: datetime) -> list[str]:
     item = Item(sequence_id=sequence_id, title=p.title, slug=p.slug, order=order, type=p.type,
                 content_md=p.content_md, content_html="", video_url=p.video_url, script_url=p.app_target)
+    record_creation(item, user_id, now)
     db.add(item)
     db.flush()
     # the same steps as the item and question editors
@@ -80,24 +82,28 @@ def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanIte
     return removed
 
 
-def apply(plan: Plan, version_id: int, db: Session, day: date) -> list[str]:
+def apply(plan: Plan, version_id: int, db: Session, day: date, user_id: int) -> list[str]:
     """Create the plan's content; returns script files to unlink after the caller commits."""
     _before_lock()
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # as authoring writes, before the row
     version = lock_empty_draft(db, version_id)
     _files(plan, version_id, db)
     removed: list[str] = []
+    now = datetime.now(timezone.utc)
     for bn, pb in enumerate(plan.blocks, 1):
         block = Block(version_id=version_id, title=pb.title, slug=pb.slug, order=bn, info="", info_html="")
+        record_creation(block, user_id, now)
         db.add(block)
         db.flush()
         for sn, ps in enumerate(pb.sequences, 1):
             seq = Sequence(block_id=block.id, title=ps.title, slug=ps.slug, order=sn)
+            record_creation(seq, user_id, now)
             db.add(seq)
             db.flush()
             for n, p in enumerate(ps.items, 1):
-                removed += _item(db, version_id, seq.id, n, p)
+                removed += _item(db, version_id, seq.id, n, p, user_id, now)
     version.label = final_label(plan.course_name, day)
     bump_content_updated_at(version)
+    raise_numbers(version, version, user_id, now)
     db.flush()
     return removed

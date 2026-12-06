@@ -1,5 +1,6 @@
 import os
 import shutil
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
@@ -97,23 +98,26 @@ def collect_referenced_filenames(db: Session, source: "CourseVersion") -> set[st
     return names
 
 
-def clone_version_content(db: Session, source, new) -> None:
+def clone_version_content(db: Session, source, new, user_id: int) -> None:
     """Deep-copy source's Block->Sequence->Item->Question->AnswerOption tree into
     `new` (a freshly-flushed, asset-populated version). Renders each markdown
     field against `new`'s assets and rebuilds AssetReference rows so every URL and
     reference points at the new version. Assumes copy_version_assets has already
     run for `new`. Slugs copy verbatim — uniqueness is scoped to the fresh empty
-    parents, so no collision is possible."""
+    parents, so no collision is possible. Every copied unit starts at 0 with `user_id` as its writer."""
+    from mathion.api.change_marks import record_creation
     from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
     from mathion.markdown import render_markdown
     from mathion.models import AnswerOption, Block, Item, Question, Sequence
 
+    now = new.changed_at or datetime.now(timezone.utc)   # the version's own creation time
     src_blocks = db.execute(
         select(Block).where(Block.version_id == source.id).order_by(Block.order, Block.id)
     ).scalars().all()
     for sb in src_blocks:
         nb = Block(version_id=new.id, title=sb.title, slug=sb.slug, order=sb.order,
                    info=sb.info, info_html=render_markdown(sb.info or ""))
+        record_creation(nb, user_id, now)
         db.add(nb)
         db.flush()
 
@@ -122,6 +126,7 @@ def clone_version_content(db: Session, source, new) -> None:
         ).scalars().all()
         for ss in src_seqs:
             ns = Sequence(block_id=nb.id, title=ss.title, slug=ss.slug, order=ss.order)
+            record_creation(ns, user_id, now)
             db.add(ns)
             db.flush()
 
@@ -132,6 +137,7 @@ def clone_version_content(db: Session, source, new) -> None:
                 ni = Item(sequence_id=ns.id, title=si.title, slug=si.slug, order=si.order,
                           type=si.type, video_url=si.video_url,
                           content_md=None, content_html="", script_url=None)
+                record_creation(ni, user_id, now)
                 db.add(ni)
                 db.flush()
 

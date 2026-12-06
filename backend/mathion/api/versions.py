@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
+from mathion.api.change_marks import TREE, raise_numbers, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -24,6 +25,13 @@ from mathion.schemas import VersionCreate, VersionDuplicateRequest, VersionRende
 from mathion.site_settings import copy_over_limit, load as load_site
 
 router = APIRouter(tags=["versions"])
+
+
+def _record_new(version: CourseVersion, user_id: int) -> None:
+    """A new version starts at 0 in both units, its creator the writer."""
+    now = datetime.now(timezone.utc)
+    record_creation(version, user_id, now)
+    record_creation(version, user_id, now, TREE)
 
 
 @router.post("/api/courses/{course_id}/versions", status_code=201, response_model=VersionResponse)
@@ -55,6 +63,7 @@ def create_version(course_id: int, data: VersionCreate, db: Session = Depends(ge
         max_quiz_attempts=data.max_quiz_attempts,
         label=data.label,
     )
+    _record_new(version, user.id)
     db.add(version)
     db.flush()
 
@@ -122,6 +131,7 @@ def duplicate_version(
         info_html="",
         max_quiz_attempts=source.max_quiz_attempts,
     )
+    _record_new(new, user.id)
     db.add(new)
     db.flush()
     new_id = new.id
@@ -131,7 +141,7 @@ def duplicate_version(
         copy_version_assets(db, source.id, new.id, user.id)
         new.info_html = render_with_assets(db, new.id, new.info_md)
         sync_asset_references(db, new.id, [new.info_md], {"info_version_id": new.id})
-        clone_version_content(db, source, new)
+        clone_version_content(db, source, new, user.id)
         db.commit()
     except Exception:
         db.rollback()
@@ -178,6 +188,7 @@ def update_version(
         version.label = updates["label"]
 
     bump_content_updated_at(version)
+    raise_numbers(version, version, user.id, datetime.now(timezone.utc))
     db.commit()
     db.refresh(version)
     return version

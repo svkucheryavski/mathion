@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Literal, NamedTuple
 
 from fastapi import HTTPException, Request
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session, object_session
 
 from mathion.models_auth import User
 
@@ -49,16 +49,35 @@ def record_creation(row, user_id: int, now: datetime, prefix: str = "") -> None:
     setattr(row, f"{prefix}changed_at", now)
 
 
-def record_change(row, user_id: int, now: datetime, prefix: str = "") -> None:
+def record_change(row, user_id: int, now: datetime, prefix: str = "") -> bool:
+    """True when the old last facts moved to the "other" facts."""
     last_by = getattr(row, f"{prefix}changed_by_id")
     no = getattr(row, f"{prefix}change_no") or 0
-    if last_by is None or last_by != user_id:
+    moved = last_by is None or last_by != user_id
+    if moved:
         setattr(row, f"{prefix}other_change_no", no)
         setattr(row, f"{prefix}other_changed_by_id", last_by)
         setattr(row, f"{prefix}other_changed_at", getattr(row, f"{prefix}changed_at"))
         setattr(row, f"{prefix}changed_by_id", user_id)
     setattr(row, f"{prefix}changed_at", now)
     setattr(row, f"{prefix}change_no", no + 1)
+    return moved
+
+
+def _record_stored(row, user_id: int, now: datetime, prefix: str = "") -> None:
+    """record_change, the moved writer copied from the stored row: an account deleted meanwhile is NULL."""
+    if record_change(row, user_id, now, prefix) and inspect(row).persistent:
+        setattr(row, f"{prefix}other_changed_by_id", getattr(type(row), f"{prefix}changed_by_id"))
+
+
+def raise_numbers(version, unit_row, user_id: int, now: datetime) -> None:
+    """A change: the unit's number (if any), then the whole version's, the version row written last."""
+    if unit_row is not None:
+        _record_stored(unit_row, user_id, now)
+    session = object_session(version)
+    if session is not None:
+        session.flush()
+    _record_stored(version, user_id, now, TREE)
 
 
 def changed_after(row, base: int, user_id: int, prefix: str = "") -> Changer | None:

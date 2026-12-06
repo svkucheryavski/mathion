@@ -7,6 +7,7 @@ import re
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, BinaryIO
 
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 from mathion.api import advisory
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
 from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
+from mathion.api.change_marks import raise_numbers, record_creation
 from mathion.api.olx_import import MAX_ERRORS
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
@@ -351,10 +353,12 @@ def check_archive(body: ImportBody, limits: Limits) -> Checked:
                    doc.version.label.strip()[:200], doc.made_by[:100], doc.version.max_quiz_attempts)
 
 
-def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: ArchiveItem) -> list[str]:
+def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: ArchiveItem,
+                user_id: int, now: datetime) -> list[str]:
     """One item with its questions, written as duplicate writes them."""
     item = Item(sequence_id=sequence_id, title=p.title, slug=p.slug, order=order, type=p.type,
                 video_url=p.video_url, content_md=None, content_html="", script_url=None)
+    record_creation(item, user_id, now)
     db.add(item)
     db.flush()
     removed: list[str] = []
@@ -443,7 +447,8 @@ def store_archive_file(db: Session, version_id: int, name: str, src: BinaryIO, u
     return fresh
 
 
-def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry]) -> list[str]:
+def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry],
+                  user_id: int) -> list[str]:
     """Write a checked archive into the locked empty draft; returns script files to unlink after the commit."""
     version_id = version.id
     stored = dict(db.execute(select(Asset.filename, Asset.file_size).where(Asset.version_id == version_id)).all())
@@ -453,22 +458,26 @@ def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: l
         raise ApplyRefused(409, "These files of the archive are not in the draft as checked: "
                            + ", ".join(_q(n) for n in missing[:MAX_ERRORS]) + more + ".")
     removed: list[str] = []
+    now = datetime.now(timezone.utc)
     for bn, pb in enumerate(doc.blocks, 1):
         block = Block(version_id=version_id, title=pb.title, slug=pb.slug, order=bn,
                       info=pb.info, info_html=render_markdown(pb.info or ""))
+        record_creation(block, user_id, now)
         db.add(block)
         db.flush()
         for sn, ps in enumerate(pb.sequences, 1):
             seq = Sequence(block_id=block.id, title=ps.title, slug=ps.slug, order=sn)
+            record_creation(seq, user_id, now)
             db.add(seq)
             db.flush()
             for n, p in enumerate(ps.items, 1):
-                removed += _write_item(db, version_id, seq.id, n, p)
+                removed += _write_item(db, version_id, seq.id, n, p, user_id, now)
     version.info_md = doc.version.info_md
     version.info_html = render_with_assets(db, version_id, doc.version.info_md)
     sync_asset_references(db, version_id, [doc.version.info_md], {"info_version_id": version_id})
     version.max_quiz_attempts = doc.version.max_quiz_attempts
     version.label = doc.version.label.strip()
     bump_content_updated_at(version)
+    raise_numbers(version, version, user_id, now)
     db.flush()
     return removed

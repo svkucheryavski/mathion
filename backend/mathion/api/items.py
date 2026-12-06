@@ -1,10 +1,12 @@
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api.change_marks import raise_numbers, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.assets import commit_delete
@@ -87,6 +89,8 @@ def create_item(sequence_id: int, data: ItemCreate, db: Session = Depends(get_db
         type=data.type, content_md=data.content_md, content_html="",
         video_url=data.video_url, script_url=data.script_url,
     )
+    now = datetime.now(timezone.utc)
+    record_creation(item, user.id, now)
     db.add(item)
     try:
         db.flush()
@@ -97,7 +101,8 @@ def create_item(sequence_id: int, data: ItemCreate, db: Session = Depends(get_db
             detail="An item with the same auto-generated slug already exists in this sequence — choose a different title.",
         )
     item.content_html = _process_content_md(db, version, item.id, data.content_md)
-    bump_content_updated_at(version)
+    raise_numbers(version, None, user.id, now)
+    bump_content_updated_at(version)                   # after the item: the version row is written last
     db.commit()
     db.refresh(item)
     return item
@@ -221,7 +226,6 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), u
         except HTTPException:
             db.rollback()
             raise
-        bump_content_updated_at(version)
 
     # Validate type invariants after applying patch.
     #
@@ -258,6 +262,9 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), u
         raise HTTPException(status_code=422, detail="video_url cannot be null for video items")
 
     advisory.interleave_hook("item_saved")
+    raise_numbers(version, item, user.id, datetime.now(timezone.utc))
+    if "content_md" in updates:
+        bump_content_updated_at(version)               # after the item: the version row is written last
     commit_delete(db, removed_script_files)           # GC'd script files go only after the commit
     db.refresh(item)
     return item
@@ -284,6 +291,7 @@ def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depend
     if item.type == "interactive_app":
         removed_script_files = sync_script_reference(db, version.id, item.id, None)
     db.delete(item)
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     commit_delete(db, removed_script_files)
 
 
@@ -309,5 +317,6 @@ def reorder_items(sequence_id: int, data: ReorderRequest, db: Session = Depends(
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         item = db.get(Item, entry.id)
         item.order = entry.order
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
     return {"status": "ok"}

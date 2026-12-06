@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.asset_render import render_without_assets
+from mathion.api.change_marks import raise_numbers, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api.text_utils import slugify
 from mathion.api.lookups import INT4_MAX, get_or_404
@@ -89,8 +92,11 @@ def create_block(version_id: int, data: BlockCreate, db: Session = Depends(get_d
         info=data.info,
         info_html=render_without_assets(data.info),
     )
+    now = datetime.now(timezone.utc)
+    record_creation(block, user.id, now)
     db.add(block)
     try:
+        raise_numbers(version, None, user.id, now)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -185,6 +191,7 @@ def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db)
     for field, value in updates.items():
         setattr(block, field, value)
     try:
+        raise_numbers(version, block, user.id, datetime.now(timezone.utc))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -212,6 +219,7 @@ def delete_block(block_id: int, db: Session = Depends(get_db), user: User = Depe
     if has_seq is not None:
         raise HTTPException(status_code=409, detail="Cannot delete block: remove its sequences first")
     db.delete(block)
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
 
 
@@ -236,6 +244,7 @@ def reorder_blocks(version_id: int, data: ReorderRequest, db: Session = Depends(
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         block = db.get(Block, entry.id)
         block.order = entry.order
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
     return {"status": "ok"}
 
@@ -288,8 +297,11 @@ def create_sequence(block_id: int, data: SequenceCreate, db: Session = Depends(g
         )
     next_order = current_max_order + 1
     seq = Sequence(block_id=block_id, title=data.title, slug=slug, order=next_order)
+    now = datetime.now(timezone.utc)
+    record_creation(seq, user.id, now)
     db.add(seq)
     try:
+        raise_numbers(version, None, user.id, now)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -377,6 +389,7 @@ def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depend
     for field, value in updates.items():
         setattr(seq, field, value)
     try:
+        raise_numbers(version, seq, user.id, datetime.now(timezone.utc))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -407,6 +420,7 @@ def delete_sequence(sequence_id: int, db: Session = Depends(get_db), user: User 
     if has_item is not None:
         raise HTTPException(status_code=409, detail="Cannot delete sequence: remove its items first")
     db.delete(seq)
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
 
 
@@ -434,5 +448,6 @@ def reorder_sequences(block_id: int, data: ReorderRequest, db: Session = Depends
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         seq = db.get(Sequence, entry.id)
         seq.order = entry.order
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
     return {"status": "ok"}

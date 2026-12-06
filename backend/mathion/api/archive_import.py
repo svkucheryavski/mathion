@@ -28,7 +28,8 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
 
 
 @router.post("/api/versions/{version_id}/archive-import/build")
-def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = Depends(get_db)) -> dict:
+def build(admin_body: tuple[int, bytes] = Depends(version_body), user: User = Depends(get_current_user),
+          db: Session = Depends(get_db)) -> dict:
     version_id, raw = admin_body
     body = _parse(ImportBody, raw)
     try:
@@ -38,7 +39,7 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), db: Session = D
         if c.reasons or c.doc is None:
             db.rollback()
             return JSONResponse(status_code=409, content={"detail": f"The import is blocked: {c.reasons[0]}"})
-        removed = write_archive(db, version, c.doc, body.files)
+        removed = write_archive(db, version, c.doc, body.files, user.id)
         commit_delete(db, removed)                       # commits; files go only after the commit
     except ApplyRefused as exc:
         db.rollback()

@@ -158,7 +158,7 @@ def _build_full_source(admin_client, db):
     return course, v, {"logo.png", "sp.png", "vid.png", "quiz.png", "tq.png", "exp.png", "app.js"}
 
 
-def test_clone_version_content_full_fidelity(admin_client, db):
+def test_clone_version_content_full_fidelity(admin_client, db, superuser):
     course, src_v, _ = _build_full_source(admin_client, db)
     source = db.get(CourseVersion, src_v["id"])
 
@@ -167,7 +167,7 @@ def test_clone_version_content_full_fidelity(admin_client, db):
                         max_quiz_attempts=source.max_quiz_attempts)
     db.add(new); db.flush()
     copy_version_assets(db, source.id, new.id, None)
-    clone_version_content(db, source, new)
+    clone_version_content(db, source, new, superuser.id)
     db.commit()
 
     new_blocks = db.query(Block).filter(Block.version_id == new.id).all()

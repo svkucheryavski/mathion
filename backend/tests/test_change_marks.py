@@ -261,3 +261,43 @@ def test_changed_elsewhere_answer(client):
         "at": _at(1).isoformat(),
         "no": 4,
     }
+
+
+def test_a_writer_deleted_during_the_request_is_copied_as_nobody(db, draft, people):
+    from mathion.api.change_marks import raise_numbers
+    from mathion.database import SessionLocal
+    from mathion.models_auth import User
+
+    version, _, _, item = draft
+    a, b, _ = people
+    raise_numbers(version, item, a.id, _at(1))
+    db.commit()
+    a_id, b_id = a.id, b.id
+    assert (item.changed_by_id, version.tree_changed_by_id) == (a_id, a_id)   # loaded: the request's view
+    other = SessionLocal()
+    try:
+        other.delete(other.get(User, a_id))
+        other.commit()
+    finally:
+        other.close()
+    raise_numbers(version, item, b_id, _at(2))
+    db.commit()
+    db.refresh(item)
+    db.refresh(version)
+    assert (item.change_no, item.changed_by_id, item.other_change_no, item.other_changed_by_id) == (2, b_id, 1, None)
+    assert (version.tree_change_no, version.tree_other_change_no, version.tree_other_changed_by_id) == (2, 1, None)
+
+
+def test_raise_numbers_moves_the_stored_writer_to_other(db, draft, people):
+    from mathion.api.change_marks import raise_numbers
+
+    version, _, _, item = draft
+    a, b, _ = people
+    raise_numbers(version, item, a.id, _at(1))
+    db.commit()
+    raise_numbers(version, item, b.id, _at(2))
+    db.commit()
+    db.refresh(item)
+    db.refresh(version)
+    assert (item.changed_by_id, item.other_change_no, item.other_changed_by_id, item.other_changed_at) == (b.id, 1, a.id, _at(1))
+    assert (version.tree_changed_by_id, version.tree_other_change_no, version.tree_other_changed_by_id) == (b.id, 1, a.id)

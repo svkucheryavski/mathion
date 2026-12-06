@@ -302,6 +302,7 @@ def test_build_twice_is_409_no_duplicates(auth_client, db, test_user):
 def test_simultaneous_builds_one_wins(auth_client, db, test_user):
     _, version = _admin_course(db, test_user)
     _upload_all(auth_client, version.id)
+    uid = test_user.id
     barrier = threading.Barrier(2)
     results = []
 
@@ -310,7 +311,7 @@ def test_simultaneous_builds_one_wins(auth_client, db, test_user):
         s = SessionLocal()
         try:
             barrier.wait()
-            apply(plan, version.id, s, date(2026, 11, 18))
+            apply(plan, version.id, s, date(2026, 11, 18), uid)
             s.commit()
             results.append("ok")
         except ApplyRefused as exc:
@@ -354,7 +355,7 @@ def test_script_files_unlinked_only_after_commit(auth_client, db, test_user, mon
     script.write_text("x")
     seen = []
     real_commit = db.commit
-    monkeypatch.setattr(olx_import, "apply", lambda plan, vid, s, day: [str(script)])
+    monkeypatch.setattr(olx_import, "apply", lambda plan, vid, s, day, user_id: [str(script)])
 
     def commit():
         seen.append(script.exists())
@@ -382,23 +383,23 @@ def test_apply_refused_maps_to_http(auth_client, db, test_user, monkeypatch):
     version.is_disabled = True
     db.commit()
     with pytest.raises(ApplyRefused) as exc:
-        apply(plan, version.id, db, day)
+        apply(plan, version.id, db, day, test_user.id)
     assert exc.value.status == 403
     db.rollback()
     version.is_disabled, version.state = False, "published"
     db.commit()
     with pytest.raises(ApplyRefused) as exc:
-        apply(plan, version.id, db, day)
+        apply(plan, version.id, db, day, test_user.id)
     assert exc.value.status == 409
     db.rollback()
     with pytest.raises(ApplyRefused) as exc:
-        apply(plan, 999999, db, day)
+        apply(plan, 999999, db, day, test_user.id)
     assert exc.value.status == 404
     db.rollback()
     version.state = "created"
     db.commit()
     for status in (403, 404, 409):
-        def refuse(plan, vid, s, day, status=status):
+        def refuse(plan, vid, s, day, user_id, status=status):
             raise ApplyRefused(status, "refused")
         monkeypatch.setattr(olx_import, "apply", refuse)
         r = _build(auth_client, version.id)
@@ -442,8 +443,8 @@ def test_build_rollback_on_error_leaves_no_rows(auth_client, db, test_user, monk
     _, version = _admin_course(db, test_user)
     _upload_all(auth_client, version.id)
 
-    def boom(plan, vid, s, day):
-        apply(plan, vid, s, day)
+    def boom(plan, vid, s, day, user_id):
+        apply(plan, vid, s, day, user_id)
         raise RuntimeError("mid-way")
     monkeypatch.setattr(olx_import, "apply", boom)
     with pytest.raises(RuntimeError):
@@ -1022,7 +1023,7 @@ def test_apply_reads_the_locked_row_fresh(auth_client, db, test_user):
         other.commit()
         other.close()
         with pytest.raises(ApplyRefused) as exc:
-            apply(plan, version.id, mine, date(2026, 11, 18))
+            apply(plan, version.id, mine, date(2026, 11, 18), test_user.id)
         assert exc.value.status == 409
     finally:
         mine.rollback()
@@ -1114,7 +1115,7 @@ def test_apply_records_uploads_missing_from_the_draft(auth_client, db, test_user
     _upload_all(auth_client, version.id)
     body = {**CHECK, "static": CHECK["static"] + [{"path": "x/extra.pdf", "size": 5, "skipped": None}]}
     plan = convert(CheckBody.model_validate(body), LIMITS)
-    apply(plan, version.id, db, date(2026, 11, 18))
+    apply(plan, version.id, db, date(2026, 11, 18), test_user.id)
     db.rollback()
     assert plan.not_uploaded == {"x/extra.pdf"}
 
