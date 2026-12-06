@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from mathion.api.change_marks import raise_numbers
+from mathion.api.change_marks import check_base, raise_numbers, read_base
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -48,6 +48,11 @@ def _get_version_for_option(db: Session, option_id: int) -> tuple[AnswerOption, 
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     return option, version
+
+
+def _check_item(db: Session, item_id: int, base: int | None, user: User) -> None:
+    """A quiz write is checked against its item."""
+    check_base(db, db.get(Item, item_id), base, user.id, "item")
 
 
 def _raise_item(db: Session, version: CourseVersion, item_id: int, user: User) -> None:
@@ -145,11 +150,13 @@ def list_questions(item_id: int, db: Session = Depends(get_db), user: User = Dep
 
 
 @router.patch("/api/questions/{question_id}", response_model=QuestionResponse)
-def update_question(question_id: int, data: QuestionUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_question(question_id: int, data: QuestionUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    base: int | None = Depends(read_base)):
     question, version = _get_version_for_question(db, question_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     question, version = _get_version_for_question(db, question_id)
     require_course_admin(db, user, version.course_id)
+    _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state == "archived":
@@ -186,11 +193,13 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
 
 
 @router.delete("/api/questions/{question_id}", status_code=204)
-def delete_question(question_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_question(question_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    base: int | None = Depends(read_base)):
     question, version = _get_version_for_question(db, question_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     question, version = _get_version_for_question(db, question_id)
     require_course_admin(db, user, version.course_id)
+    _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -232,11 +241,14 @@ def reorder_questions(item_id: int, data: ReorderRequest, db: Session = Depends(
 
 
 @router.post("/api/questions/{question_id}/options", status_code=201, response_model=OptionResponse)
-def create_option(question_id: int, data: OptionCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def create_option(question_id: int, data: OptionCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                  base: int | None = Depends(read_base)):
     question, version = _get_version_for_question(db, question_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     question, version = _get_version_for_question(db, question_id)
     require_course_admin(db, user, version.course_id)
+    if data.is_correct and question.type == "single_choice":   # it would clear another correct answer
+        _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -278,11 +290,13 @@ def list_options(question_id: int, db: Session = Depends(get_db), user: User = D
 
 
 @router.patch("/api/options/{option_id}", response_model=OptionResponse)
-def update_option(option_id: int, data: OptionUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_option(option_id: int, data: OptionUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                  base: int | None = Depends(read_base)):
     option, version = _get_version_for_option(db, option_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     option, version = _get_version_for_option(db, option_id)
     require_course_admin(db, user, version.course_id)
+    _check_item(db, db.get(Question, option.question_id).item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state == "archived":
@@ -331,11 +345,13 @@ def update_option(option_id: int, data: OptionUpdate, db: Session = Depends(get_
 
 
 @router.delete("/api/options/{option_id}", status_code=204)
-def delete_option(option_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_option(option_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                  base: int | None = Depends(read_base)):
     option, version = _get_version_for_option(db, option_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     option, version = _get_version_for_option(db, option_id)
     require_course_admin(db, user, version.course_id)
+    _check_item(db, db.get(Question, option.question_id).item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":

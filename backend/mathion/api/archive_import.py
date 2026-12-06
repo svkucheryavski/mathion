@@ -34,7 +34,7 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), user: User = De
     body = _parse(ImportBody, raw)
     try:
         limits = site_limits(db)
-        version = lock_archive_draft(db, version_id)     # held during the check, so a status call says running
+        version = lock_archive_draft(db, version_id, user.id)   # held during the check, so a status call says running
         c = check_archive(body, limits)
         if c.reasons or c.doc is None:
             db.rollback()

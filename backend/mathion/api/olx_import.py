@@ -20,7 +20,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Block, Course, CourseVersion
 from mathion.models_auth import User
-from mathion.olx.apply import NOT_IN_DRAFT, ApplyRefused, apply
+from mathion.olx.apply import NOT_IN_DRAFT, ApplyRefused, apply, check_importer
 from mathion.olx.bundle import BuildBody, CheckBody
 from mathion.olx.convert import UNFINISHED, convert, final_label
 from mathion.olx.files import site_limits
@@ -151,6 +151,8 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), user: User = De
     limits = site_limits(db)
     db.rollback()
     plan = convert(body, limits)
+    check_importer(db, get_or_404(db, CourseVersion, version_id), user_id)   # after the conversion, before its 409
+    db.rollback()
     if plan.report.blockers:
         blockers = _lines(plan.report.blockers)
         return JSONResponse(status_code=409, content={"detail": f"The import is blocked: {blockers[0]['text']}",

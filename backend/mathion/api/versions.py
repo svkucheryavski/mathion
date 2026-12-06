@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from mathion.api.change_marks import TREE, raise_numbers, record_creation
+from mathion.api.change_marks import TREE, check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -163,10 +163,12 @@ def update_version(
     data: VersionUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    base: int | None = Depends(read_base),
 ):
     lock_draft(db, version_id)                         # before the version is read
     version = get_or_404(db, CourseVersion, version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, version, base, user.id, "settings")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -248,10 +250,12 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
 
 
 @router.post("/api/versions/{version_id}/publish", response_model=VersionResponse)
-def publish_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def publish_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    base: int | None = Depends(read_base)):
     lock_draft(db, version_id)                         # before the version is read
     version = get_or_404(db, CourseVersion, version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, version, base, user.id, "version", TREE)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -438,10 +442,12 @@ def revert_version(version_id: int, db: Session = Depends(get_db), user: User = 
 
 
 @router.delete("/api/versions/{version_id}", status_code=204)
-def delete_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                   base: int | None = Depends(read_base)):
     lock_draft(db, version_id)                         # as authoring writes, before any row
     version = get_or_404(db, CourseVersion, version_id)
     require_main_admin(db, user, version.course_id)
+    check_base(db, version, base, user.id, "version", TREE)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":

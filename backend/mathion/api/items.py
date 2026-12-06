@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from mathion.api.change_marks import raise_numbers, record_creation
+from mathion.api.change_marks import check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.assets import commit_delete
@@ -119,13 +119,15 @@ def list_items(sequence_id: int, limit: int = 100, offset: int = 0, db: Session 
 
 
 @router.patch("/api/items/{item_id}", response_model=ItemResponse)
-def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                base: int | None = Depends(read_base)):
     item = get_or_404(db, Item, item_id)
     version = _get_version_for_item(db, item)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     item = get_or_404(db, Item, item_id)
     version = _get_version_for_item(db, item)
     require_course_admin(db, user, version.course_id)
+    check_base(db, item, base, user.id, "item")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
 
@@ -271,13 +273,15 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), u
 
 
 @router.delete("/api/items/{item_id}", status_code=204)
-def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                base: int | None = Depends(read_base)):
     item = get_or_404(db, Item, item_id)
     version = _get_version_for_item(db, item)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     item = get_or_404(db, Item, item_id)
     version = _get_version_for_item(db, item)
     require_course_admin(db, user, version.course_id)
+    check_base(db, item, base, user.id, "item")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":

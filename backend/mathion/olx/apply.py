@@ -5,7 +5,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
-from mathion.api.change_marks import raise_numbers, record_creation
+from mathion.api.change_marks import TREE, check_base, raise_numbers, record_creation
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
@@ -27,20 +27,29 @@ def _before_lock() -> None:
     """Test seam: runs after authorisation, before the version lock."""
 
 
-def lock_empty_draft(db: Session, version_id: int) -> CourseVersion:
+def lock_draft_row(db: Session, version_id: int) -> CourseVersion:
     version = db.execute(
         select(CourseVersion).where(CourseVersion.id == version_id)
         .with_for_update().execution_options(populate_existing=True)
     ).scalar_one_or_none()
     if version is None:
         raise ApplyRefused(404, "Version not found")
+    return version
+
+
+def check_importer(db: Session, version: CourseVersion, user_id: int) -> None:
+    """A build is refused when someone else changed the draft since it was made."""
+    check_base(db, version, 0, user_id, "version", TREE)
+
+
+def refuse_unless_empty(db: Session, version: CourseVersion) -> None:
+    version_id = version.id
     if version.is_disabled:
         raise ApplyRefused(403, "Version is disabled")
     if version.state != "created":
         raise ApplyRefused(409, "Can only import into a draft version")
     if db.scalar(select(exists().where(Block.version_id == version_id))):
         raise ApplyRefused(409, "This draft already has content; import into a new draft")
-    return version
 
 
 def _files(plan: Plan, version_id: int, db: Session) -> None:
@@ -86,7 +95,9 @@ def apply(plan: Plan, version_id: int, db: Session, day: date, user_id: int) -> 
     """Create the plan's content; returns script files to unlink after the caller commits."""
     _before_lock()
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)   # as authoring writes, before the row
-    version = lock_empty_draft(db, version_id)
+    version = lock_draft_row(db, version_id)
+    check_importer(db, version, user_id)
+    refuse_unless_empty(db, version)
     _files(plan, version_id, db)
     removed: list[str] = []
     now = datetime.now(timezone.utc)

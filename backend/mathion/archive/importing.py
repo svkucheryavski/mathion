@@ -26,7 +26,7 @@ from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
 from mathion.config import settings
 from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
-from mathion.olx.apply import ApplyRefused, lock_empty_draft
+from mathion.olx.apply import ApplyRefused, check_importer, lock_draft_row, refuse_unless_empty
 from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
 from mathion.olx.files import Limits
 
@@ -382,10 +382,13 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
     return removed
 
 
-def lock_archive_draft(db: Session, version_id: int) -> CourseVersion:
-    """Lock the empty archive draft as authoring writes do: the advisory lock, then the row."""
+def lock_archive_draft(db: Session, version_id: int, importer: int | None = None) -> CourseVersion:
+    """Lock the empty archive draft as authoring writes do: the advisory lock, then the row; the build names its importer."""
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_VERSION_INFO, version_id)
-    version = lock_empty_draft(db, version_id)
+    version = lock_draft_row(db, version_id)
+    if importer is not None:
+        check_importer(db, version, importer)
+    refuse_unless_empty(db, version)
     if not version.label.startswith(ARCHIVE_UNFINISHED):
         raise ApplyRefused(409, NOT_ARCHIVE_DRAFT)
     return version

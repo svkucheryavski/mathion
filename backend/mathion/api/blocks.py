@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.asset_render import render_without_assets
-from mathion.api.change_marks import raise_numbers, record_creation
+from mathion.api.change_marks import check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api.text_utils import slugify
 from mathion.api.lookups import INT4_MAX, get_or_404
@@ -127,13 +127,15 @@ def list_blocks(version_id: int, limit: int = 100, offset: int = 0, db: Session 
 
 
 @router.patch("/api/blocks/{block_id}", response_model=BlockResponse)
-def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                 base: int | None = Depends(read_base)):
     block = get_or_404(db, Block, block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     block = get_or_404(db, Block, block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, block, base, user.id, "block")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     state = version.state
@@ -204,13 +206,15 @@ def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db)
 
 
 @router.delete("/api/blocks/{block_id}", status_code=204)
-def delete_block(block_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_block(block_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                 base: int | None = Depends(read_base)):
     block = get_or_404(db, Block, block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
     block = get_or_404(db, Block, block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, block, base, user.id, "block")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
@@ -325,7 +329,8 @@ def list_sequences(block_id: int, limit: int = 100, offset: int = 0, db: Session
 
 
 @router.patch("/api/sequences/{sequence_id}", response_model=SequenceResponse)
-def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    base: int | None = Depends(read_base)):
     seq = get_or_404(db, Sequence, sequence_id)
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
@@ -334,6 +339,7 @@ def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depend
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, seq, base, user.id, "sequence")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     state = version.state
@@ -402,7 +408,8 @@ def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depend
 
 
 @router.delete("/api/sequences/{sequence_id}", status_code=204)
-def delete_sequence(sequence_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_sequence(sequence_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    base: int | None = Depends(read_base)):
     seq = get_or_404(db, Sequence, sequence_id)
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
@@ -411,6 +418,7 @@ def delete_sequence(sequence_id: int, db: Session = Depends(get_db), user: User 
     block = get_or_404(db, Block, seq.block_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     require_course_admin(db, user, version.course_id)
+    check_base(db, seq, base, user.id, "sequence")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
