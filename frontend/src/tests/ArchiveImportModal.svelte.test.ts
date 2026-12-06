@@ -24,6 +24,7 @@ import { blobKey } from '../lib/olx/types';
 import type { Version } from '../lib/types';
 import { clearToasts, toasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { session } from '../stores/session.svelte';
 
 type Reply = { status: number; body?: unknown } | 'network';
 type Queued = Reply | (() => Promise<Response>);
@@ -358,5 +359,97 @@ describe('ArchiveImportModal', () => {
     g.dismiss();
     draft.release({ status: 500 });
     await settle();
+  });
+});
+
+describe('ArchiveImportModal — a draft someone changed (overwrite protection P4)', () => {
+  const fiveMin = () => new Date(Date.now() - 5 * 60_000).toISOString();
+  const LARS = () => ({ no: 3, by_id: 2, by: 'Lars Holm', at: fiveMin() });
+  const ME = () => ({ no: 3, by_id: 1, by: 'Me', at: fiveMin() });
+  const NOBODY = { no: 0, by_id: null, by: null, at: null };
+  const refused = () => ({ status: 412, body: { detail: 'x', error_code: 'changed_elsewhere', unit: 'version', by: 'Lars Holm', at: fiveMin(), no: 3 } });
+  const keptChanged = (change: object) => ({ status: 409, body: { detail: 'kept', error_code: 'import_kept', reason: 'changed', change } });
+  const STOPPED_TEXT = 'Lars Holm changed this draft 5 minutes ago, so the import stopped and the draft was kept. Start the import again.';
+  beforeEach(() => {
+    session.user = {
+      id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    };
+  });
+  afterEach(() => { session.user = null; });
+
+  async function importWith(build: unknown[], status?: unknown[]) {
+    await render();
+    await pickAndCheck();
+    routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+    routes[UP] = [{ status: 201, body: asset('a.png') }, { status: 201, body: asset('b.js') }];
+    routes[BUILD] = build as never;
+    if (status) routes[statusUrl(9)] = status as never;
+    act('import')!.click();
+    await settle();
+  }
+
+  it('a refused build says who changed the draft and that it was kept; no Delete, never built', async () => {
+    await importWith([refused()]);
+    expect(text('.arc-failed')).toBe(STOPPED_TEXT);
+    expect(act('delete-draft')).toBeNull();
+    expect(panel().querySelector('.arc-done, .arc-done-note')).toBeNull();
+    expect(act('open-draft')).toBeNull();
+  });
+
+  it('the same when the build answer is lost and the status says changed', async () => {
+    await importWith([{ status: 502, body: {} }], [{ status: 200, body: { state: 'changed', change: LARS() } }]);
+    expect(text('.arc-failed')).toBe(STOPPED_TEXT);
+    expect(act('delete-draft')).toBeNull();
+    expect(panel().querySelector('.arc-done, .arc-done-note')).toBeNull();
+  });
+
+  for (const [who, change, said] of [
+    ['someone else', LARS, 'Lars Holm changed this draft 5 minutes ago, so it was kept.'],
+    ['me', ME, 'You changed this draft, so it was kept.'],
+    ['nobody named', () => NOBODY, 'This draft was changed, so it was kept.'],
+  ] as const) {
+    it(`Delete the unfinished draft, kept as changed by ${who}: says so, and offers no Delete again`, async () => {
+      await render();
+      await pickAndCheck();
+      routes[DRAFT_URL] = [{ status: 201, body: mkVersion({ id: 9 }) }];
+      routes[UP] = [{ status: 415, body: { detail: 'File type not allowed' } }];
+      act('import')!.click();
+      await settle();
+      routes[discardUrl(9)] = [keptChanged(change())];
+      act('delete-draft')!.click();
+      await settle();
+      expect(text('.arc-failed')).toBe(said);
+      expect(act('delete-draft')).toBeNull();
+      expect(panel().querySelector('.arc-done, .arc-done-note')).toBeNull();
+    });
+  }
+
+  for (const [who, change, said] of [
+    ['someone else', LARS, 'Lars Holm changed “Archive (unfinished): A” 5 minutes ago, so it was kept.'],
+    ['me', ME, 'You changed “Archive (unfinished): A”, so it was kept.'],
+    ['nobody named', () => NOBODY, '“Archive (unfinished): A” was changed, so it was kept.'],
+  ] as const) {
+    it(`the unfinished list: a draft kept as changed by ${who} stays listed and says so`, async () => {
+      routes[statusUrl(4)] = [{ status: 200, body: { state: 'empty' } }];
+      routes[discardUrl(4)] = [keptChanged(change())];
+      await render({ versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' })] });
+      const del = () => panel().querySelector<HTMLButtonElement>('[aria-label="Delete Archive (unfinished): A"]');
+      del()!.focus();
+      del()!.click();
+      await settle();
+      expect([...panel().querySelectorAll('.arc-draft-label')].map((e) => e.textContent)).toEqual(['Archive (unfinished): A']);
+      expect(text('.arc-drafts-note')).toBe(said);
+      expect(document.activeElement).toBe(del());
+    });
+  }
+
+  it('the unfinished list: a draft found built keeps today\'s sentence', async () => {
+    routes[statusUrl(4)] = [{ status: 200, body: { state: 'empty' } }];
+    routes[discardUrl(4)] = [{ status: 409, body: { detail: 'kept', error_code: 'import_kept', reason: 'built', change: NOBODY } }];
+    await render({ versions: [mkVersion({ id: 4, label: 'Archive (unfinished): A' })] });
+    panel().querySelector<HTMLButtonElement>('[aria-label="Delete Archive (unfinished): A"]')!.click();
+    await settle();
+    expect(text('.arc-drafts-note')).toBe('“Archive (unfinished): A” was built meanwhile, so it was kept.');
   });
 });

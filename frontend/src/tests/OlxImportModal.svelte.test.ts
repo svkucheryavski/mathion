@@ -28,6 +28,7 @@ import { blobKey, type CheckResponse, type ReportLine } from '../lib/olx/types';
 import type { Version } from '../lib/types';
 import { clearToasts, toasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
+import { session } from '../stores/session.svelte';
 
 type Reply = { status: number; body?: unknown } | 'network';
 type Queued = Reply | (() => Promise<Response>);
@@ -1043,4 +1044,79 @@ describe('OlxImportModal — after an unmount nothing answers back', () => {
     await settle();
     expectSilent();
   });
+});
+
+describe('OlxImportModal — a draft someone changed (overwrite protection P4)', () => {
+  const fiveMin = () => new Date(Date.now() - 5 * 60_000).toISOString();
+  const LARS = () => ({ no: 3, by_id: 2, by: 'Lars Holm', at: fiveMin() });
+  const ME = () => ({ no: 3, by_id: 1, by: 'Me', at: fiveMin() });
+  const NOBODY = { no: 0, by_id: null, by: null, at: null };
+  const refused = () => ({ status: 412, body: { detail: 'x', error_code: 'changed_elsewhere', unit: 'version', by: 'Lars Holm', at: fiveMin(), no: 3 } });
+  const keptChanged = (change: object) => ({ status: 409, body: { detail: 'kept', error_code: 'import_kept', reason: 'changed', change } });
+  const STOPPED_TEXT = 'Lars Holm changed this draft 5 minutes ago, so the import stopped and the draft was kept. Start the import again.';
+  beforeEach(() => {
+    session.user = {
+      id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
+      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    };
+  });
+  afterEach(() => { session.user = null; });
+
+  const BLOCKED = { status: 409, body: { detail: 'The import is blocked: x', blockers: [] } };
+
+  it('a refused build says who changed the draft and that it was kept; no Delete, never built', async () => {
+    await toCheck();
+    await startImport({ [BUILD]: [refused()] });
+    expect(text('.olx-failed')).toBe(STOPPED_TEXT);
+    expect(act('delete-draft')).toBeNull();
+    expect(act('keep')).toBeNull();
+    expect(act('close')).not.toBeNull();
+    expect(panel().querySelector('.olx-done, .olx-done-note')).toBeNull();
+    expect(act('open-draft')).toBeNull();
+  });
+
+  it('the same when the build answer is lost and the status says changed', async () => {
+    await toCheck();
+    await startImport({ [BUILD]: [{ status: 502 }], [STATUS]: [{ status: 200, body: { state: 'changed', change: LARS() } }] });
+    expect(text('.olx-failed')).toBe(STOPPED_TEXT);
+    expect(act('delete-draft')).toBeNull();
+    expect(panel().querySelector('.olx-done, .olx-done-note')).toBeNull();
+  });
+
+  for (const [who, change, said] of [
+    ['someone else', LARS, 'Lars Holm changed this draft 5 minutes ago, so it was kept.'],
+    ['me', ME, 'You changed this draft, so it was kept.'],
+    ['nobody named', () => NOBODY, 'This draft was changed, so it was kept.'],
+  ] as const) {
+    it(`Delete the unfinished draft, kept as changed by ${who}: says so, and offers no Delete again`, async () => {
+      await toCheck();
+      await startImport({ [BUILD]: [BLOCKED] });
+      routes[discardUrl(9)] = [keptChanged(change())];
+      act('delete-draft')!.click();
+      await settle();
+      expect(text('.olx-failed')).toBe(said);
+      expect(act('delete-draft')).toBeNull();
+      expect(panel().querySelector('.olx-done, .olx-done-note')).toBeNull();
+      expect(props.onClose).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const [who, change, said] of [
+    ['someone else', LARS, 'Lars Holm changed “Open edX (unfinished): Chem” 5 minutes ago, so it was kept.'],
+    ['me', ME, 'You changed “Open edX (unfinished): Chem”, so it was kept.'],
+    ['nobody named', () => NOBODY, '“Open edX (unfinished): Chem” was changed, so it was kept.'],
+  ] as const) {
+    it(`the unfinished list: a draft kept as changed by ${who} stays listed and says so`, async () => {
+      routes[statusUrl(5)] = [{ status: 200, body: { state: 'empty' } }];
+      routes[discardUrl(5)] = [keptChanged(change())];
+      await render({ versions: [mkVersion({ id: 5, label: 'Open edX (unfinished): Chem' })] });
+      const del = () => panel().querySelector<HTMLButtonElement>('button[aria-label="Delete Open edX (unfinished): Chem"]');
+      del()!.focus();
+      del()!.click();
+      await settle();
+      expect([...panel().querySelectorAll('.olx-draft-label')].map((e) => e.textContent)).toEqual(['Open edX (unfinished): Chem']);
+      expect(text('.olx-drafts-note')).toBe(said);
+      expect(document.activeElement).toBe(del());
+    });
+  }
 });

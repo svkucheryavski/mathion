@@ -7,13 +7,14 @@
   import { failureText } from '../../lib/api';
   import { getAuthConfig } from '../../lib/auth.svelte';
   import { navigate } from '../../lib/router.svelte';
+  import { session } from '../../stores/session.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import {
     focusAfter, InPlaceAsk, modalClose, modalPanel, refused, repairFocus, type Ask, type GuardAsk,
   } from '../../lib/askInPlace.svelte';
   import { readExport, ReadError, type ReadResult } from '../../lib/olx/readExport';
   import {
-    assembleBuildBody, buildStatus, checkBuildSize, checkImport, createDraft, discardDraft, localDate, markPresent, reportText, runBuild,
+    assembleBuildBody, buildStatus, checkBuildSize, checkImport, createDraft, discardDraft, keptText, stoppedText, localDate, markPresent, reportText, runBuild,
     uploadAll, type BuildOutcome, type UploadProgress,
   } from '../../lib/olx/run';
   import { UnfinishedDrafts } from '../../lib/olx/unfinishedDrafts.svelte';
@@ -230,6 +231,8 @@
     if (out.kind === 'done') { result = { report: out.report, label: out.label }; go('done'); }
     else if (out.kind === 'committed-unknown') { result = { report: null, label: null }; go('done'); }
     else if (out.kind === 'running') go('running');
+    // P3: refused because someone changed the draft; it is kept, never reported as built.
+    else if (out.kind === 'changed') fail({ message: stoppedText(out.changed), canDiscard: false, retry: false });
     else fail({ message: out.message, canDiscard: out.canDiscard, retry: false });
   }
 
@@ -250,6 +253,7 @@
     if (gone) return;
     if (r === 'deleted') { pushToast('The unfinished draft was deleted.', 'success'); onClose(); }
     else if (r === 'built') { result = { report: null, label: null }; go('done'); }
+    else if (typeof r === 'object') fail({ message: keptText(r.change, session.user?.id ?? null), canDiscard: false, retry: false });
     else deleteError = 'Could not delete the draft. Try again.';
   }
 
@@ -261,6 +265,11 @@
     if (gone) return;
     const at = drafts.findIndex((x) => x.id === v.id);
     if (r === 'failed') { draftsNote = `Could not delete “${v.label}”. Try again.`; return; }
+    if (typeof r === 'object') {   // changed meanwhile: it stays listed
+      draftsNote = keptText(r.change, session.user?.id ?? null, v.label);
+      void repairFocus(document.getElementById(`${uid}-draft-${v.id}`)?.closest('button'), exportEl);
+      return;
+    }
     removed = new Set([...removed, v.id]);
     draftsNote = r === 'built' ? `“${v.label}” was built meanwhile, so it was kept.` : `“${v.label}” was deleted.`;
     const next = drafts[at] ?? drafts[at - 1];

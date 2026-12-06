@@ -90,6 +90,15 @@ describe('archive import run', () => {
     expect(await buildArchiveImport(7, BODY)).toMatchObject({ kind: 'failed', canDiscard: true });
   });
 
+  it('buildArchiveImport: a refusal, or a lost answer whose status says changed, is changed', async () => {
+    const at = '2026-12-06T10:00:00Z';
+    routes[BUILD] = [{ status: 412, body: { detail: 'x', error_code: 'changed_elsewhere', unit: 'version', by: 'Lars Holm', at, no: 3 } }];
+    expect(await buildArchiveImport(7, BODY)).toEqual({ kind: 'changed', changed: { unit: 'version', by: 'Lars Holm', at, no: 3 } });
+    routes[BUILD] = [{ status: 504 }];
+    routes[STATUS] = [{ status: 200, body: { state: 'changed', change: { no: 3, by_id: 2, by: 'Lars Holm', at } } }];
+    expect(await buildArchiveImport(7, BODY)).toEqual({ kind: 'changed', changed: { unit: 'version', by: 'Lars Holm', at, no: 3 } });
+  });
+
   it('a refused archive file fails the upload instead of being skipped', async () => {
     routes[FILES] = [{ status: 400, body: { detail: 'The file “a.png” is empty.' } }];
     const progress: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };

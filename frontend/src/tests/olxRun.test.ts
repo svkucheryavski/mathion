@@ -434,6 +434,30 @@ describe('drafts and builds', () => {
     expect(await discardDraft(VID)).toBe('deleted');
   });
 
+  it('runBuild on a refusal (412) is changed: who and when, never failed or built', async () => {
+    const at = '2026-12-06T10:00:00Z';
+    routes[BUILD] = [{ status: 412, body: { detail: 'x', error_code: 'changed_elsewhere', unit: 'version', by: 'Lars Holm', at, no: 3 } }];
+    expect(await runBuild(VID, buildBody)).toEqual({ kind: 'changed', changed: { unit: 'version', by: 'Lars Holm', at, no: 3 } });
+  });
+
+  it('a lost build answer whose status says changed is changed, never committed-unknown', async () => {
+    const at = '2026-12-06T10:00:00Z';
+    routes[BUILD] = [err(502), 'network'];
+    routes[STATUS] = [{ status: 200, body: { state: 'changed', change: { no: 3, by_id: 2, by: 'Lars Holm', at } } },
+      { status: 200, body: { state: 'changed', change: { no: 0, by_id: null, by: null, at: null } } }];
+    expect(await runBuild(VID, buildBody)).toEqual({ kind: 'changed', changed: { unit: 'version', by: 'Lars Holm', at, no: 3 } });
+    expect(await runBuild(VID, buildBody)).toEqual({ kind: 'changed', changed: { unit: 'version', by: null, at: '', no: 0 } });
+  });
+
+  it('discardDraft reads why a draft was kept', async () => {
+    const change = { no: 3, by_id: 2, by: 'Lars Holm', at: '2026-12-06T10:00:00Z' };
+    const kept = (reason?: string) => ({ status: 409, body: { detail: 'kept', error_code: 'import_kept', ...(reason ? { reason, change } : {}) } });
+    routes[DISCARD] = [kept('built'), kept('changed'), kept()];
+    expect(await discardDraft(VID)).toBe('built');
+    expect(await discardDraft(VID)).toEqual({ kept: 'changed', change });
+    expect(await discardDraft(VID)).toBe('built');   // an older server names no reason
+  });
+
   it('discardDraft treats a busy 409 as a failure, not as built', async () => {
     routes[DISCARD] = [err(409, 'This version is being published or copied — try again in a moment.')];
     expect(await discardDraft(VID)).toBe('failed');

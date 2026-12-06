@@ -2,7 +2,9 @@
 import { api, ApiError, failureText, REQUEST_ERROR_MESSAGE, SERVER_ERROR_MESSAGE } from '../api';
 import { listAssets, uploadAsset, type AssetResponse } from '../assets';
 import { scanAppSource } from '../appSourceScan';
-import type { Version } from '../types';
+import { changedElsewhere, type Changed } from '../changeMarks';
+import { lastActiveText } from '../relativeTime';
+import type { ChangeMark, Version } from '../types';
 import { blobKey, type BuildBody, type CheckBody, type CheckResponse, type PlannedUpload, type ReportLine } from './types';
 
 /** Upload statuses that refuse the file itself. */
@@ -12,7 +14,10 @@ export const REFUSAL = new Set([400, 413, 415, 422]);
 export type UploadProgress = { outcome: Map<string, 'done' | 'refused'>; lines: ReportLine[]; uncertain: Set<string> };
 export type UploadResult = { kind: 'done' } | { kind: 'retry'; message: string } | { kind: 'failed'; message: string };
 export type BuildOutcome = { kind: 'done'; report: ReportLine[]; label: string } | { kind: 'committed-unknown' }
-  | { kind: 'running' } | { kind: 'failed'; message: string; canDiscard: boolean };
+  | { kind: 'running' } | { kind: 'failed'; message: string; canDiscard: boolean }
+  | { kind: 'changed'; changed: Changed };   // P3: someone else changed the draft, so the build was refused
+/** Why discard answered: a draft kept as changed names who changed it (P4). */
+export type Discarded = 'deleted' | 'built' | 'failed' | { kept: 'changed'; change: ChangeMark };
 
 export const BUILD_CAPS = { bytes: 40 * 1024 * 1024, lines: 20000, where: 600, text: 2000 };
 
@@ -164,6 +169,8 @@ export async function runBuild(versionId: number, body: BuildBody): Promise<Buil
     if (!Array.isArray(res?.report) || typeof res.label !== 'string') return { kind: 'committed-unknown' }; // a 2xx means it committed
     return { kind: 'done', report: res.report as ReportLine[], label: res.label };
   } catch (e) {
+    const changed = changedElsewhere(e);
+    if (changed) return { kind: 'changed', changed };
     const status = statusOf(e);
     if (status === 0 || status >= 500) return buildStatus(versionId); // a timeout or proxy error: the build may have committed
     return { kind: 'failed', message: blockedText(e) ?? detailOf(e), canDiscard: status !== 404 && status !== 403 }; // gone, or discard refused too
@@ -181,8 +188,9 @@ function blockedText(e: unknown): string | null {
 
 export async function buildStatus(versionId: number): Promise<BuildOutcome> {
   try {
-    const { state } = await api.get<{ state: string }>(`/api/versions/${versionId}/olx-import/status`);
+    const { state, change } = await api.get<{ state: string; change?: ChangeMark }>(`/api/versions/${versionId}/olx-import/status`);
     if (state === 'built') return { kind: 'committed-unknown' };
+    if (state === 'changed') return { kind: 'changed', changed: { unit: 'version', by: change?.by ?? null, at: change?.at ?? '', no: change?.no ?? 0 } };
     if (state === 'empty') return { kind: 'failed', message: NOT_BUILT, canDiscard: true };
     return { kind: 'running' };
   } catch (e) {
@@ -201,15 +209,33 @@ export async function draftIsBuilt(versionId: number): Promise<boolean> {
   }
 }
 
-export async function discardDraft(versionId: number): Promise<'deleted' | 'built' | 'failed'> {
+export async function discardDraft(versionId: number): Promise<Discarded> {
   try {
     await api.post<void>(`/api/versions/${versionId}/olx-import/discard`);
     return 'deleted';
   } catch (e) {
     const status = statusOf(e);
-    if (status === 409 && e instanceof ApiError && e.errorCode === 'import_kept') return 'built'; // a busy 409 is a failure
+    if (status === 409 && e instanceof ApiError && e.errorCode === 'import_kept') { // a busy 409 is a failure
+      const b = (e.body ?? {}) as { reason?: unknown; change?: ChangeMark };
+      return b.reason === 'changed' && b.change ? { kept: 'changed', change: b.change } : 'built'; // an older server names no reason
+    }
     return status === 404 ? 'deleted' : 'failed';
   }
+}
+
+const when = (at: string | null, now: Date) => (at ? ` ${lastActiveText(at, now)}` : '');
+
+/** A refused build: "Lars Holm changed this draft 5 minutes ago, so the import stopped …". */
+export function stoppedText(c: Changed, now: Date = new Date()): string {
+  return `${c.by || 'Someone'} changed this draft${when(c.at, now)}, so the import stopped and the draft was kept. Start the import again.`;
+}
+
+/** A draft discard kept as changed: by someone, by me, or by nobody named; `name` for a listed draft. */
+export function keptText(m: ChangeMark, meId: number | null, name?: string, now: Date = new Date()): string {
+  const it = name ? `“${name}”` : 'this draft';
+  if (m.by_id !== null && m.by_id === meId) return `You changed ${it}, so it was kept.`;
+  if (m.by_id === null && m.by === null && m.at === null) return `${name ? it : 'This draft'} was changed, so it was kept.`;
+  return `${m.by || 'Someone'} changed ${it}${when(m.at, now)}, so it was kept.`;
 }
 
 /** YYYY-MM-DD in local time. */

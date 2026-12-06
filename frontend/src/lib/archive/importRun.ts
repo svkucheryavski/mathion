@@ -1,5 +1,6 @@
 // The archive import's network steps; drafts, uploads, status and discard are the Open edX import's own.
 import { api } from '../api';
+import { changedElsewhere } from '../changeMarks';
 import { uploadAsset } from '../assets';
 import { buildStatus, detailOf, statusOf, uploadAll, type BuildOutcome, type UploadProgress, type UploadResult } from '../olx/run';
 import type { CheckSummary, PlannedUpload } from '../olx/types';
@@ -48,6 +49,8 @@ export async function buildArchiveImport(versionId: number, body: ImportBody): P
     if (typeof res?.label !== 'string') return { kind: 'committed-unknown' }; // a 2xx means it committed
     return { kind: 'done', report: [], label: res.label };
   } catch (e) {
+    const changed = changedElsewhere(e);
+    if (changed) return { kind: 'changed', changed };   // P3: someone else changed the draft
     const status = statusOf(e);
     if (status === 0 || status >= 500) return buildStatus(versionId); // a timeout or proxy error: the build may have committed
     return { kind: 'failed', message: detailOf(e), canDiscard: status !== 404 && status !== 403 };
