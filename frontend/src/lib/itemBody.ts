@@ -29,11 +29,13 @@ export type ItemBodyApi = {
 };
 
 // Overwrite protection P4: a write from the item window, sent with the window's
-// number; a refusal asks in `ask` (default: the body-top row). Keep mine
+// number; a refusal asks in `ask` (default: the footer, or the body-top row without one). Keep mine
 // rebuilds the window, Reload rebuilds it at once.
 export type WindowCheckedOpts<T> = {
   send: (base: number) => Promise<T>;
   ask?: InPlaceAsk;
+  // The window's body-top row, not the footer: a write started inside the body.
+  top?: boolean;
   own?: Ask;
   // Focus after Cancel, Reload or a failed resend; default Save, Title or ×.
   back?: () => HTMLElement | null;

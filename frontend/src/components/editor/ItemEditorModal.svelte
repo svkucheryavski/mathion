@@ -9,7 +9,7 @@
   import IconButton from '../ui/IconButton.svelte';
   import Button from '../ui/Button.svelte';
   import AskSlot from '../ui/AskSlot.svelte';
-  import { firstUsable, focusAfter, modalClose, modalPanel, repairFocus, settleTo, usable, useModalAsk, type Ask } from '../../lib/askInPlace.svelte';
+  import { InPlaceAsk, firstUsable, focusAfter, modalClose, modalPanel, repairFocus, settleTo, usable, useModalAsk, type Ask } from '../../lib/askInPlace.svelte';
   import { CHANGE_WINDOW_KEY, ChangeWindow, sendChecked, type CheckedResult } from '../../lib/changedElsewhere.svelte';
   import ItemMark from '../course/ItemMark.svelte';
   import PageBody from './item/PageBody.svelte';
@@ -75,9 +75,12 @@
   //      the top modal (R46). Without a footer (a quiz, a read-only item) the
   //      page question asks in the body-top row too; R53 keeps the two apart.
   // A quiz edit's own question counts too (R53); quizEdits is read only once mounted.
-  const { own: bodyAsk, page, here: pageHere } = useModalAsk(labelId, () => quizEdits?.question ?? null);
+  // A refused Save asks in the footer, in place of Discard and Save (owner, 2026-12-07).
+  const footAsk = new InPlaceAsk();
+  const { own: bodyAsk, page, here: pageHere } = useModalAsk(labelId, () => (footAsk.open ? footAsk : quizEdits?.question ?? null));
+  $effect(() => () => footAsk.dismiss());
   const hasFoot = $derived(canEditText && !isQuiz);
-  const asking = $derived(bodyAsk.open || pageHere());
+  const asking = $derived(bodyAsk.open || footAsk.open || pageHere());
   // Rule 2: the number this window was filled with; a tree reload never changes it.
   const base = untrack(() => item.change.no);
   // Memoised per vid (as ItemEditPage did): bodies compare it by identity.
@@ -227,10 +230,10 @@
   });
   const toSave = () => firstUsable(saveBtn, titleEl, modalClose(labelId));
 
-  /** A write from this window; a refusal asks in `ask` (the body-top row by default). */
+  /** A write from this window; a refusal asks in `ask`: by default the footer, or the body-top row without one or with `top`. */
   async function checked<T>(o: WindowCheckedOpts<T>): Promise<CheckedResult<T>> {
     const savedVid = vid;
-    const ask = o.ask ?? bodyAsk;
+    const ask = o.ask ?? (hasFoot && !o.top ? footAsk : bodyAsk);
     const back = o.back ?? toSave;
     const closers: (() => void)[] = [];
     const closeAll = () => { for (const c of closers.splice(0)) c(); };
@@ -507,7 +510,9 @@
 
 {#snippet foot()}
   <span class="dirty mono">{saveDirty ? 'unsaved changes' : ''}</span>
-  {#if pageHere()}
+  {#if footAsk.open}
+    <AskSlot ask={footAsk} />
+  {:else if pageHere()}
     <AskSlot ask={page!.ask} />
   {:else}
     <Button

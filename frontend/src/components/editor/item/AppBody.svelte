@@ -144,6 +144,7 @@
       if (alive) warnings = scanAppSource(text); // advisory, non-blocking
       // A link refused as changed elsewhere removes the upload; Keep mine repeats both steps.
       const sent = await write({
+        top: true,
         back: () => null,   // Upload is disabled now; the finally below focuses it
         send: async (b) => {
           const up = await uploadAsset(savedVid, file);

@@ -1645,6 +1645,10 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
   const refusal = (no: number) => jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'item', by: 'Lars Holm', at, no }, 412);
   const btn = (cls: 'alt' | 'confirm' | 'cancel') => bodyAsk()?.querySelector<HTMLButtonElement>(`button.${cls}`) ?? null;
   const labels = () => [...(bodyAsk()?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => b.textContent!.trim());
+  // A refused Save asks in the footer, in place of Discard and Save (owner, 2026-12-07).
+  const saveAsk = () => panel().querySelector<HTMLElement>('footer.modal-foot .ask-slot .inline-confirm');
+  const sbtn = (cls: 'alt' | 'confirm' | 'cancel') => saveAsk()?.querySelector<HTMLButtonElement>(`button.${cls}`) ?? null;
+  const slabels = () => [...(saveAsk()?.querySelectorAll<HTMLButtonElement>('.actions button') ?? [])].map((b) => b.textContent!.trim());
   const bases = (re: RegExp, method: string) => calls(re, method).map(([, init]) => new Headers(init!.headers).get('X-Mathion-Base'));
   // The first PATCH is refused with number 8; later ones echo.
   function refuseFirstPatch(code = 412) {
@@ -1660,15 +1664,33 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     onLoadTree: vi.fn(async () => true), onRemount: vi.fn(), onGone: vi.fn(), ...over,
   });
 
-  it('a refused save asks in the body-top row: who and when, Reload · Keep mine · Cancel', async () => {
+  it('a refused save asks in the footer, in place of Discard and Save: who and when, Reload · Keep mine · Cancel', async () => {
     refuseFirstPatch();
     await render({ item: { change: mark(4) }, modal: win() });
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    expect(bodyAsk()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this item 5 minutes ago.');
-    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
-    expect(document.activeElement).toBe(btn('cancel'));
+    expect(saveAsk()!.querySelector('.warning')!.textContent!.trim()).toBe('Lars Holm changed this item 5 minutes ago.');
+    expect(slabels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    expect(document.activeElement).toBe(sbtn('cancel'));
+    expect(bodyAsk()).toBeNull();
+    expect(footBtn('Save')).toBeUndefined();
+    expect(footBtn('Discard')).toBeUndefined();
+    expect(dirtyText()).toBe('unsaved changes');
+  });
+
+  it('while the footer asks, × and the trash wait (the save is open) and nothing asks in the body-top row', async () => {
+    refuseFirstPatch();
+    const w = win();
+    await render({ item: { change: mark(4) }, modal: w });
+    type(textarea(), '# Mine');
+    footBtn('Save').click();
+    await settle();
+    expect(closeBtn().disabled).toBe(true);
+    expect(trash().disabled).toBe(true);
+    expect(bodyAsk()).toBeNull();
+    expect(saveAsk()).not.toBeNull();
+    expect(panel().querySelector('.body-rest')!.hasAttribute('inert')).toBe(true);   // R48: the rest waits
   });
 
   it('Keep mine sends the named number, says Saved, then rebuilds the window from a held tree load', async () => {
@@ -1678,11 +1700,11 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    btn('confirm')!.click();
+    sbtn('confirm')!.click();
     await settle();
     expect(bases(/\/api\/items\/7$/, 'PATCH')).toEqual(['4', '8']);
     expect(toastTexts()).toContain('Saved');
-    expect(bodyAsk()).toBeNull();
+    expect(saveAsk()).toBeNull();
     expect(w.onLoadTree).toHaveBeenCalledTimes(1);
     expect(typeof (w.onLoadTree.mock.calls[0] as unknown[])[0]).toBe('function');
     expect(w.onRemount).toHaveBeenCalledTimes(1);
@@ -1696,7 +1718,7 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    btn('alt')!.click();
+    sbtn('alt')!.click();
     await settle();
     expect(calls(/\/api\/items\/7$/, 'PATCH').length).toBe(1);
     expect(w.onLoadTree).toHaveBeenCalledTimes(1);
@@ -1711,7 +1733,7 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    btn('cancel')!.click();
+    sbtn('cancel')!.click();
     await settle();
     expect(textarea().value).toBe('# Mine');
     expect(dirtyText()).toBe('unsaved changes');
@@ -1733,9 +1755,9 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    btn('confirm')!.click();
+    sbtn('confirm')!.click();
     await settle();
-    expect(bodyAsk()).toBeNull();
+    expect(saveAsk()).toBeNull();
     expect(toastTexts()).toContain('This version is published now.');
     expect(w.onRemount).not.toHaveBeenCalled();
   });
@@ -1762,7 +1784,7 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     type(textarea(), '# Mine');
     footBtn('Save').click();
     await settle();
-    btn('confirm')!.click();
+    sbtn('confirm')!.click();
     await settle();
     expect(w.onLoadTree).toHaveBeenCalledTimes(1);
     unmount(cmp!); cmp = null;

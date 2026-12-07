@@ -1868,7 +1868,10 @@ describe('VersionEditPage — the page question (Polish 1 D38, R46–R48)', () =
 describe('VersionEditPage — the item window rebuild (overwrite protection P4)', () => {
   const at = new Date(Date.now() - 5 * 60_000).toISOString();
   const refusal = (no: number) => jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'item', by: 'Lars Holm', at, no }, 412);
+  // A refused Save asks in the footer (owner, 2026-12-07).
   const ask = (cls: 'alt' | 'confirm' | 'cancel') =>
+    document.querySelector<HTMLButtonElement>(`section.modal-panel footer.modal-foot .ask-slot .inline-confirm button.${cls}`);
+  const topAsk = (cls: 'alt' | 'confirm' | 'cancel') =>
     document.querySelector<HTMLButtonElement>(`section.modal-panel .modal-body > .ask-slot .inline-confirm button.${cls}`);
   const area = () => modal()!.querySelector<HTMLTextAreaElement>('textarea')!;
   const save = () => [...modal()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!;
@@ -1970,8 +1973,8 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     const input = modal()!.querySelector<HTMLInputElement>('input[type="file"]')!;
     Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    for (let i = 0; i < 20 && !ask('confirm'); i++) await settle();
-    ask('confirm')!.click();
+    for (let i = 0; i < 20 && !topAsk('confirm'); i++) await settle();
+    topAsk('confirm')!.click();   // the upload started in the body: the body-top row
     for (let i = 0; i < 20 && patches().length < 2; i++) await settle();
     await settle();
     expect(modal()).toBe(first);                     // the unsaved title holds the rebuild
@@ -1983,6 +1986,21 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     save().click();
     await settle();
     expect(patchBases()).toEqual(['4', '8', '9']);
+  });
+
+  it('R53: while a refused save asks in the footer, Back is refused; focus goes to its Cancel', async () => {
+    serve(refuseOnce());
+    await open();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    expect(ask('cancel')).not.toBeNull();
+    ask('alt')!.focus();
+    history.back();
+    await waitPop();
+    expect(currentRoute.path).toBe(ITEM(30));
+    expect(document.activeElement).toBe(ask('cancel'));
+    expect(modal()!.querySelectorAll('.inline-confirm')).toHaveLength(1);
   });
 
   it('Keep mine on the quiz title rebuilds the window: a fresh GET of the questions', async () => {
@@ -1998,7 +2016,7 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     typeInto(field, 'Mine');
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    ask('confirm')!.click();
+    topAsk('confirm')!.click();   // a quiz has no footer: the body-top row
     await settle(); await settle();
     expect(patchBases()).toEqual(['4', '8']);
     expect(qGets()).toBe(2);
