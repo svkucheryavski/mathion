@@ -101,7 +101,8 @@ The design has failed, even if it works, if:
   numbered above the last published one, so this never collides with another block. The database refuses two
   blocks of one version with the same order, checked at commit, so a reorder that swaps two blocks still
   works. The upgrade looks for existing ties (two blocks created at the same moment before a guard existed),
-  reports them, and moves the later-created block to the version's highest order plus one. In a version without old gaps, a block's stored order then
+  reports them, and moves every block from the second tied one on past the version's highest order, keeping
+  their sequence and reusing no number (plan call 10). In a version without old gaps, a block's stored order then
   equals its position.
   - Today's numbering is mixed. Screens number blocks by position. Mini-project titles, emails and file names
     use the stored order, which keeps gaps after a delete.
@@ -299,7 +300,8 @@ Version 3 · 2 of 4 blocks published            [Live preview] [Archive]
 - **Reference records:** rebuilt once for every version from its content (B5).
 - **Drafts:** no block is published.
 - **`state`:** not changed by the upgrade.
-- **Nothing a student or teacher sees changes at the upgrade.**
+- **Nothing a student or teacher sees changes at the upgrade**, except in a version with old ties: there the
+  moved blocks' new numbers show at once in mini-project titles, and in the names of files uploaded later.
 
 ### B9. Docs
 

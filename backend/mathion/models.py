@@ -86,6 +86,8 @@ class Block(ChangeMarkMixin, Base):
     __tablename__ = "blocks"
     __table_args__ = (
         UniqueConstraint("version_id", "slug", name="uq_block_version_slug"),
+        # Checked at commit, so a reorder may swap two orders.
+        UniqueConstraint("version_id", "order", name="uq_block_version_order", deferrable=True, initially="DEFERRED"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -96,6 +98,14 @@ class Block(ChangeMarkMixin, Base):
     info: Mapped[str] = mapped_column(Text, nullable=False, default="")
     info_html: Mapped[str] = mapped_column(Text, nullable=False, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The block's subtree unit, as on CourseVersion; the mixin's columns are the block's own fields.
+    tree_change_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    tree_changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    tree_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tree_other_change_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tree_other_changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    tree_other_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     version: Mapped["CourseVersion"] = relationship(back_populates="blocks")
     sequences: Mapped[list["Sequence"]] = relationship(back_populates="block", cascade="all, delete-orphan", order_by="Sequence.order, Sequence.id")
@@ -221,8 +231,9 @@ class Asset(Base):
 
 class AssetReference(Base):
     """Tracks where an asset is referenced. Each row points to exactly one
-    owner via item_id, question_id, or info_version_id (info_md on a course
-    version). is_referenced for an asset is "any row exists for this asset_id".
+    owner via item_id, question_id, info_version_id (info_md on a course
+    version) or block_id (a block's info). is_referenced for an asset is "any
+    row exists for this asset_id".
     """
     __tablename__ = "asset_references"
 
@@ -231,6 +242,7 @@ class AssetReference(Base):
     item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=True, index=True)
     question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), nullable=True, index=True)
     info_version_id: Mapped[int | None] = mapped_column(ForeignKey("course_versions.id", ondelete="CASCADE"), nullable=True, index=True)
+    block_id: Mapped[int | None] = mapped_column(ForeignKey("blocks.id", ondelete="CASCADE"), nullable=True, index=True)
 
 
 class Run(Base):
