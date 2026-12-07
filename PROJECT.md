@@ -177,7 +177,7 @@ A user may have one or several roles. The roles (except *superuser* role) are as
 
 *superuser* a user who can do everything, including adding courses and assigne other users as administrators of a course.
 
-*admin*: a superuser for a specific course, can create new versions, modify them, assign teachers and invite students. A course has one main admin, set by the superuser. The main admin can add co-admins, who write and publish the course but do not archive, revert, disable, enable or delete a version and manage no runs.
+*admin*: a superuser for a specific course, can create new versions, modify them, assign teachers and invite students. A course has one main admin, set by the superuser. The main admin can add co-admins, who write and publish the course but do not archive, revert, disable, enable or delete a version and manage no runs. When an admin saves something that another admin changed after it was opened, the editor names who changed it and when, and asks whether to reload, keep their own change or cancel.
 
 *teacher*: also for a specific course, can invite students, answer questions, evaluate assingments, check student progress.
 

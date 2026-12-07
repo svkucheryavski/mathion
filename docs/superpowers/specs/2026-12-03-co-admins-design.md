@@ -446,6 +446,11 @@ The question appears in place, where the action was started, with the editor's e
 - Publish, delete a version:
   **"Lars Holm changed this version 2 minutes ago. Publish anyway?"** — Publish anyway · Cancel
 
+A window's Save asks in the window's footer, in place of Discard and Save, near the button that was pressed:
+the item window as the version settings window already did *(owner, 2026-12-07, from the Safari pass)*. In
+the item window, the trash's question, an app upload and a quiz window's title ask at the top of the window,
+under its header; any other quiz edit asks at the edit itself.
+
 What the answers do:
 
 - **Reload** loads the tree again and then builds the open window anew from it. A quiz body is mounted
@@ -570,11 +575,15 @@ Work on the editor that the sections above imply and a plan should count:
 ## Left to the builder
 
 - How the base travels (a request header fits every case, including deletes), its name, and the status and
-  code of "changed elsewhere".
-- How the server stores the six facts per unit (P2), and their names.
+  code of "changed elsewhere". Settled: the header `X-Mathion-Base` on every method, DELETE included;
+  status 412 with `error_code: "changed_elsewhere"` *(plan, 2026-12-04)*.
+- How the server stores the six facts per unit (P2), and their names. Settled: six columns on each unit
+  (`change_no`, `changed_by_id`, `changed_at` and the `other_` three); a version has a second six, `tree_…`,
+  for the whole version *(plan, 2026-12-04)*.
 - The names of the new columns, flags, checks and endpoints, where this text does not fix them.
 - Whether a save that changes nothing raises the number (raising it always is simplest and errs on the safe
-  side).
+  side). Settled: it raises it; a settings save with no field returns early and raises nothing *(plan,
+  2026-12-04)*.
 - The order of the work. A natural one: roles on the server, roles on the screens, numbers on the server,
   questions in the editor, the reload on coming back to the tab. Each half can be built and reviewed on its
   own; they are merged together.
@@ -587,3 +596,23 @@ Work on the editor that the sections above imply and a plan should count:
     own draft's settings while the files upload, and the build is then blocked.
   - The guard's base 0 is fixed on the server. The rule "a request without a base is not compared" does
     not exempt the build, also for a tab opened before the upgrade.
+
+  Settled: discard's "kept" answer says `built` or `changed` and, for `changed`, who and when. The window
+  says "Lars Holm changed this draft 5 minutes ago, so the import stopped and the draft was kept. Start the
+  import again." for a refused build, and "… so it was kept." (or "You changed this draft, so it was
+  kept.") for a refused Delete; a built draft keeps today's sentence. The build's base 0 is fixed on the
+  server *(plan, 2026-12-04)*.
+
+### Other calls of the overwrite-protection plan
+
+- The question's unit words: "this item", "this block", "this sequence", "the version settings", "this
+  version" *(plan, 2026-12-04)*.
+- The buttons are Reload, Keep mine, Cancel, in that order, with Cancel focused. Keep mine is red, because
+  it replaces someone's work. Reload has the tip "Shows their version. What you typed here and did not save
+  is lost." *(plan, 2026-12-04)*.
+- A delete or publish confirm names the last other writer at its end, when there is one: "Delete "Intro"?
+  This cannot be undone. Lars Holm changed it 1 hour ago." *(plan, 2026-12-04)*.
+- "A request is running" (P5) is one count of requests on their way. "Nothing open" is read from the page:
+  no dialog, no in-place question, no title being renamed and no open field *(plan, 2026-12-04)*.
+- The versions list carries the number for the course's admins and for superusers; a teacher's list does
+  not carry it *(plan, 2026-12-04)*.
