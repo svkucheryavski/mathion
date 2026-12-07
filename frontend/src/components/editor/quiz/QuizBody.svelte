@@ -30,7 +30,7 @@
 
   let {
     itemId, base, vid, version, perms, assetContext, stillOnVid,
-    versionDisabled = false, onWrite = () => {},
+    versionDisabled = false, onWrite = () => {}, onGone = () => {},
     guardDirty = $bindable(false), busy = $bindable(false),
   }: {
     itemId: number; base: number; vid: number;
@@ -38,6 +38,7 @@
     stillOnVid: (savedVid: number) => boolean;
     versionDisabled?: boolean;
     onWrite?: (vid: number) => void;   // P4: a quiz write landed in this version
+    onGone?: () => void;   // a write got 404: the item may be gone
     guardDirty?: boolean; busy?: boolean;
   } = $props();
 
@@ -159,6 +160,7 @@
   // On 403/409 the tree reloads so permissions re-derive; when that removed the
   // focused control, focus falls back (R6).
   function failed(e: unknown, qid: number | null = null): string {
+    if (e instanceof ApiError && e.status === 404) onGone();   // the item may be gone: the tree loads on close
     if (e instanceof ApiError && (e.status === 403 || e.status === 409) && stillOnVid(savedVid)) {
       void loadAdminTree(savedVid, { force: true }).then(async () => {
         await tick();

@@ -111,6 +111,9 @@ export class ChangeWindow {
 
   get rebuildPending(): boolean { return this.#pending; }
 
+  /** A rebuild waits and no load runs: the window holds an older tree until it starts. */
+  get held(): boolean { return this.#pending && !this.#loading && !this.#done; }
+
   /** Counts a question as open; the returned function closes it (once) and tries the rebuild. */
   questionOpened(): () => void {
     this.#open++;

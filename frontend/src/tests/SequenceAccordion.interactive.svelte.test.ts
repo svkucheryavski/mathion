@@ -918,6 +918,19 @@ describe('SequenceAccordion — changed elsewhere (overwrite protection P4)', ()
     expect(titleInput(target)).toBeNull();
   });
 
+  it('while a refused rename asks, the title counts as unsaved; Discard closes the field and its question and sends nothing more', async () => {
+    refuseFirst('/api/sequences/2', 'PATCH', 'sequence');
+    const { target, registry } = mountAccordion(mkSeq({ change: mark(4) }));
+    await renameTo(target, 'Mine');
+    expect(labels(target)).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    expect(registry.isAnyDirty()).toBe(true);
+    registry.discardAll();
+    await settle();
+    expect(q(target)).toBeNull();
+    expect(titleInput(target)).toBeNull();
+    expect(sent('/api/sequences/2', 'PATCH')).toEqual(['4']);
+  });
+
   it('the sequence rename: Cancel keeps the typed title in the field; Reload closes it and loads the tree', async () => {
     refuseFirst('/api/sequences/2', 'PATCH', 'sequence');
     const { target } = mountAccordion(mkSeq({ change: mark(4) }));

@@ -7,7 +7,7 @@
   import { versionPermissions } from '../../lib/versionPermissions';
   import { unsavedSuffix } from '../../lib/editorReasons';
   import TreeAskRow from './TreeAskRow.svelte';
-  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask } from '../../lib/askInPlace.svelte';
+  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
@@ -109,7 +109,7 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameBlock(title: string, base: number): Promise<void | 'cancel' | 'reload'> {
+  async function renameBlock(title: string, base: number, onAsk: (ask: InPlaceAsk, q: Ask) => void): Promise<void | 'cancel' | 'reload'> {
     const savedVid = vid;
     const savedBid = block.id;
     try {
@@ -117,6 +117,7 @@
       const r = await sendChecked({
         ask: treeAsk, key: askKey, base, kind: 'save', layout: 'row', align: 'end',
         send: (b) => renameBlockOn(savedBid, title, b), still: () => stillOnVid(savedVid),
+        onAsk: (q) => onAsk(treeAsk, q),
       });
       if (r.kind === 'cancel') return 'cancel';
       if (r.kind === 'reload') {

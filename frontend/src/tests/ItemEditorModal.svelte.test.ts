@@ -1776,6 +1776,35 @@ describe('ItemEditorModal — changed elsewhere (overwrite protection P4)', () =
     expect(w.onGone).toHaveBeenCalledTimes(1);
   });
 
+  it('a quiz write into an item deleted meanwhile (404): the tree loads once the window closes', async () => {
+    serve((u, init) => (/\/api\/questions\/51$/.test(u) && init?.method === 'DELETE' ? jres({ detail: 'Question not found' }, 404) : undefined));
+    const w = win();
+    await render({ item: { type: 'quiz', content_md: null, change: mark(4) }, modal: w });
+    panel().querySelector<HTMLButtonElement>('button[aria-label="Delete question 1"]')!.click();
+    await settle();
+    panel().querySelector<HTMLButtonElement>('.qask .inline-confirm button.confirm')!.click();
+    await settle();
+    expect(toastTexts()).toContain('Question not found');
+    expect(w.onGone).not.toHaveBeenCalled();
+    unmount(cmp!); cmp = null;
+    expect(w.onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unchecked quiz write into an item deleted meanwhile (moving a question, 404): the tree loads once the window closes', async () => {
+    serve((u, init) => {
+      if (u.endsWith('/questions') && (init?.method ?? 'GET') === 'GET') return jres([textQ, { ...textQ, id: 52, order: 2 }]);
+      if (/\/questions\/reorder$/.test(u)) return jres({ detail: 'Item not found' }, 404);
+      return undefined;
+    });
+    const w = win();
+    await render({ item: { type: 'quiz', content_md: null, change: mark(4) }, modal: w });
+    panel().querySelector<HTMLButtonElement>('button[aria-label="Move question 1 down"]')!.click();
+    await settle(); await settle();
+    expect(toastTexts()).toContain('Item not found');
+    unmount(cmp!); cmp = null;
+    expect(w.onGone).toHaveBeenCalledTimes(1);
+  });
+
   it('a window closed while its rebuild loads never remounts', async () => {
     refuseFirstPatch();
     let release!: (v: boolean) => void;

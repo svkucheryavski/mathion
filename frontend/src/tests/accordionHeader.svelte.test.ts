@@ -225,7 +225,7 @@ describe('AccordionHeader — inline title (D8)', () => {
     pencil()!.click(); await settle();
     p.changeNo = 5;   // the tree loads again under the open field
     type('  Combinations  '); key('Enter'); await settle();
-    expect(p.onRename).toHaveBeenCalledWith('Combinations', 3);
+    expect(p.onRename).toHaveBeenCalledWith('Combinations', 3, expect.any(Function));
     expect(input()).toBeNull();
     expect(document.activeElement).toBe(pencil());
   });
@@ -234,7 +234,7 @@ describe('AccordionHeader — inline title (D8)', () => {
     pencil()!.click(); await settle();
     type('Combinations');
     btn('Save the sequence title')!.click(); await settle();
-    expect(p.onRename).toHaveBeenCalledWith('Combinations', 0);
+    expect(p.onRename).toHaveBeenCalledWith('Combinations', 0, expect.any(Function));
     expect(input()).toBeNull();
   });
   it('Esc cancels without a request and refocuses ✎', async () => {

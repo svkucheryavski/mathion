@@ -20,7 +20,7 @@
   import { ApiError, failureText } from '../../lib/api';
   import { mapCreateError } from '../../lib/formErrors';
   import { pushToast } from '../../stores/toasts.svelte';
-  import { repairFocus, focusAfter } from '../../lib/askInPlace.svelte';
+  import { repairFocus, focusAfter, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import IconButton from '../ui/IconButton.svelte';
 
@@ -51,7 +51,8 @@
     onDelete: () => void;
     // Resolves on success and THROWS on failure (the parent owns the PATCH).
     // P4: 'cancel' keeps the field and its text; 'reload' closes it (the tree reloads).
-    onRename: (title: string, base: number) => Promise<void | 'cancel' | 'reload'>;
+    // `onAsk` names the question a refusal opened, so the title stays unsaved while it waits.
+    onRename: (title: string, base: number, onAsk: (ask: InPlaceAsk, q: Ask) => void) => Promise<void | 'cancel' | 'reload'>;
   };
 
   let {
@@ -123,9 +124,10 @@
     if (next === '') { error = 'Title is required'; errorIsTitle = true; return; }
     if (next === (title ?? '').trim()) { await cancelRename(); return; }
     saving = true;
+    waitOn = null;
     let r: void | 'cancel' | 'reload';
     try {
-      r = await onRename(next, openedBase);
+      r = await onRename(next, openedBase, (ask, q) => { waitOn = { ask, q }; });
     } catch (e) {
       saving = false;
       // The field closed meanwhile (Back, a permission flip): nowhere to
@@ -159,12 +161,19 @@
 
   const changed = () => draft.trim() !== (title ?? '').trim();
 
+  // P4: the question a refused rename waits on.
+  let waitOn = $state.raw<{ ask: InPlaceAsk; q: Ask } | null>(null);
+  const waiting = () => saving && waitOn !== null && waitOn.ask.current === waitOn.q && !waitOn.ask.busy;
+
   // Unsaved registration: optional outside the editor.
   const registry = getContext<DirtyRegistry | undefined>(DIRTY_REGISTRY_KEY);
   const tracker: RegisteredTracker = {
-    // VR-B: no prompt while the save is in flight; it lands anyway.
-    get isDirty() { return renaming && !saving && changed(); },
-    discard() { renaming = false; error = null; },
+    // VR-B: no prompt while the save is in flight; it lands anyway. P4: one waiting on its question asks.
+    get isDirty() { return renaming && (!saving || waiting()) && changed(); },
+    discard() {
+      if (waiting()) waitOn!.ask.dismiss();   // its Keep mine would send the discarded title
+      renaming = false; error = null;
+    },
   };
   $effect(() => {
     if (!registry || !renaming) return;

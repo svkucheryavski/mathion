@@ -1023,6 +1023,23 @@ describe('BlockAccordion — changed elsewhere (overwrite protection P4)', () =>
     expect(q()).toBeNull();
   });
 
+  it('while a refused rename asks, the title counts as unsaved; Discard closes the field and its question', async () => {
+    refuseFirst('PATCH');
+    await expand();
+    mountBlock(mkBlock({ change: mark(4) }));
+    await settle();
+    await dirtyBlockTitle();
+    enter(titleInput()!);
+    await settle();
+    expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
+    expect(registry.isAnyDirty()).toBe(true);
+    registry.discardAll();
+    await settle();
+    expect(q()).toBeNull();
+    expect(titleInput()).toBeNull();
+    expect(sent('PATCH')).toEqual(['4']);
+  });
+
   it('Cancel on a refused rename keeps the field and the typed title; focus back in it', async () => {
     refuseFirst('PATCH');
     await expand();

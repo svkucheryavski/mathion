@@ -5,7 +5,7 @@
   // Save sends only the title. Previews the stored app in the real
   // strict-sandboxed frame (fetch → inline). NEVER renders a stored filename as
   // a link (security §6/§9).
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { getContext, onDestroy, tick, untrack } from 'svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, repairFocus, settleTo, withdraw, type Ask } from '../../../lib/askInPlace.svelte';
   import InteractiveFrame from '../../items/InteractiveFrame.svelte';
@@ -16,6 +16,7 @@
   import { overUploadLimit, overLimitSentence, tooLargeSentence } from '../../../lib/uploadLimit.svelte';
   import { reportSaveFailure, sendOnce, type SaveOutcome, type WindowChecked } from '../../../lib/itemBody';
   import { changedElsewhere } from '../../../lib/changeMarks';
+  import { CHANGE_WINDOW_KEY, type ChangeWindow } from '../../../lib/changedElsewhere.svelte';
   import { saveItem } from '../../../lib/checkedWrites';
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../../stores/toasts.svelte';
@@ -106,6 +107,20 @@
     });
   }
 
+  // The last clean-up failed (e.g. the version was busy): retry it so this upload does not hit "already exists".
+  async function clearStranded() {
+    if (stranded === null) return;
+    try { await deleteAsset(stranded); stranded = null; } catch (e) {
+      // only a busy version or an unreachable server is worth another try
+      if (e instanceof ApiError && e.status < 500 && e.detail !== DRAFT_BUSY) stranded = null;
+    }
+  }
+
+  // P4: the window's rebuild after Keep mine.
+  const win = getContext<ChangeWindow | undefined>(CHANGE_WINDOW_KEY);
+  // Load the tree after a write, unless Keep mine's rebuild is loading it now.
+  const needsLoad = (kept: boolean) => !kept || !win || win.held;
+
   async function onFileChosen(e: Event) {
     if (uploadBusy || frozen || !item) return;
     // Pin before any await: `item` is live and `vid` can change under us.
@@ -129,13 +144,6 @@
     let uploaded = null as AssetResponse | null;   // set inside the checked send
     let linked = false;
     try {
-      if (stranded !== null) {
-        // the last clean-up failed (e.g. the version was busy): retry it so this upload does not hit "already exists"
-        try { await deleteAsset(stranded); stranded = null; } catch (e) {
-          // only a busy version or an unreachable server is worth another try
-          if (e instanceof ApiError && e.status < 500 && e.detail !== DRAFT_BUSY) stranded = null;
-        }
-      }
       const text = await readText(file);
       if (text.trim() === '') {
         if (alive) uploadError = 'The file is empty — choose a non-empty .js file.';
@@ -147,6 +155,7 @@
         top: true,
         back: () => null,   // Upload is disabled now; the finally below focuses it
         send: async (b) => {
+          await clearStranded();   // also before Keep mine's second upload
           const up = await uploadAsset(savedVid, file);
           uploaded = up;
           try {
@@ -162,7 +171,7 @@
       });
       if (sent.kind !== 'done') return;   // Cancel or Reload: nothing linked
       linked = true;
-      const r = stillOnVid(savedVid) && !sent.kept ? await loadAdminTree(savedVid, { force: true }) : 'ok';
+      const r = stillOnVid(savedVid) && needsLoad(sent.kept) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (r === 'error') pushToast('Uploaded (refresh failed — reload to see latest)', 'info');
       else pushToast('App uploaded', 'success');
     } catch (err) {
@@ -218,7 +227,7 @@
         send: (b) => saveItem(itemId, { script_url: null }, b),
       });
       if (sent.kind !== 'done') return;   // Cancel or Reload
-      const r = stillOnVid(savedVid) && !sent.kept ? await loadAdminTree(savedVid, { force: true }) : 'ok';
+      const r = stillOnVid(savedVid) && needsLoad(sent.kept) ? await loadAdminTree(savedVid, { force: true }) : 'ok';
       if (alive) warnings = [];
       if (r === 'error') pushToast('Removed (refresh failed — reload to see latest)', 'info');
       else pushToast('App removed', 'success');

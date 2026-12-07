@@ -1988,6 +1988,49 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     expect(patchBases()).toEqual(['4', '8', '9']);
   });
 
+  it('Keep mine on an app upload while the title is unsaved: the app row shows the new file at once; the title stays', async () => {
+    const APP = { id: 5, version_id: 1, filename: 'new.js', file_size: 3, mime_type: 'application/javascript', uploaded_at: '', uploaded_by: 1, is_referenced: false };
+    tree.blocks[0].sequences[0].items[0] = mkItem(30, { type: 'interactive_app', content_md: null, change: mark(4) });
+    const refuse = refuseOnce();
+    serve((url, init) => (url === '/api/versions/1/assets' && init?.method === 'POST' ? jres(APP) : refuse(url, init)));
+    await open();
+    const first = modal();
+    typeInto(titleField(), 'Unsaved title');
+    const input = modal()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 20 && !topAsk('confirm'); i++) await settle();
+    topAsk('confirm')!.click();
+    for (let i = 0; i < 20 && patches().length < 2; i++) await settle();
+    await settle(); await settle();
+    expect(modal()).toBe(first);                     // the unsaved title still holds the rebuild
+    expect(modal()!.querySelector('.script-name')!.textContent!.trim()).toBe('new.js');
+    expect(titleField().value).toBe('Unsaved title');
+  });
+
+  it('a refused app upload whose clean-up failed: Keep mine removes the left file before uploading again', async () => {
+    const APP = { id: 5, version_id: 1, filename: 'new.js', file_size: 3, mime_type: 'application/javascript', uploaded_at: '', uploaded_by: 1, is_referenced: false };
+    tree.blocks[0].sequences[0].items[0] = mkItem(30, { type: 'interactive_app', content_md: null, change: mark(4) });
+    const refuse = refuseOnce();
+    let deletes = 0;
+    serve((url, init) => {
+      if (url === '/api/versions/1/assets' && init?.method === 'POST') return jres(APP);
+      if (url === '/api/assets/5' && init?.method === 'DELETE') return deletes++ === 0 ? jres({ detail: 'Server error' }, 500) : jres({});
+      return refuse(url, init);
+    });
+    await open();
+    const input = modal()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(["getElementById('app-root')"], 'new.js', { type: 'application/javascript' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 20 && !topAsk('confirm'); i++) await settle();
+    topAsk('confirm')!.click();
+    for (let i = 0; i < 20 && patches().length < 2; i++) await settle();
+    const order = (fetchSpy.mock.calls as [string, RequestInit | undefined][])
+      .filter(([u, i]) => (u === '/api/versions/1/assets' && i?.method === 'POST') || u === '/api/assets/5')
+      .map(([, i]) => i!.method);
+    expect(order).toEqual(['POST', 'DELETE', 'DELETE', 'POST']);
+  });
+
   it('R53: while a refused save asks in the footer, Back is refused; focus goes to its Cancel', async () => {
     serve(refuseOnce());
     await open();

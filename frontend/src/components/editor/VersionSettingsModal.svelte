@@ -54,8 +54,11 @@
   const dirty = $derived(editable && (label !== initial.label || info !== initial.info || attempts !== initial.attempts));
 
   const registry = getContext<DirtyRegistry | undefined>(DIRTY_REGISTRY_KEY);
-  // A running Save is not unsaved work: the guard does not ask over it.
-  const tracker: RegisteredTracker = { get isDirty() { return dirty && !saving; }, discard() { onClose(); } };
+  // A running Save is not unsaved work; one waiting on its question still is.
+  const tracker: RegisteredTracker = {
+    get isDirty() { return dirty && (!saving || (footAsk.open && !footAsk.busy)); },
+    discard() { onClose(); },
+  };
   $effect(() => {
     if (!registry) return;
     registry.register(tracker);

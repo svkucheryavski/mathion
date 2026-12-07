@@ -634,6 +634,7 @@
         {versionDisabled}
         {stillOnVid}
         onWrite={onQuizWrite}
+        onGone={() => { gone = true; }}
         bind:guardDirty={bodyGuardDirty}
         bind:busy={bodyBusy}
       />

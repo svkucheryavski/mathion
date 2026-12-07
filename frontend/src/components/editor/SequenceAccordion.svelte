@@ -3,7 +3,7 @@
   import AccordionHeader, { type HeaderMode } from './AccordionHeader.svelte';
   import ItemRow from './ItemRow.svelte';
   import TreeAskRow from './TreeAskRow.svelte';
-  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, type Ask } from '../../lib/askInPlace.svelte';
+  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { withLastChange } from '../../lib/changeMarks';
   import { session } from '../../stores/session.svelte';
@@ -98,7 +98,7 @@
 
   // D8: the header's inline title. One PATCH; a failure propagates to the
   // header (inline error); only the follow-up refresh is guarded.
-  async function renameSeq(title: string, base: number): Promise<void | 'cancel' | 'reload'> {
+  async function renameSeq(title: string, base: number, onAsk: (ask: InPlaceAsk, q: Ask) => void): Promise<void | 'cancel' | 'reload'> {
     const savedVid = vid;
     const check = stillOnVid;
     const savedSid = seq.id;
@@ -107,6 +107,7 @@
       const r = await sendChecked({
         ask: treeAsk, key: seqKey, base, kind: 'save', layout: 'row', align: 'end',
         send: (b) => renameSequence(savedSid, title, b), still: () => alive && check(savedVid),
+        onAsk: (q) => onAsk(treeAsk, q),
       });
       if (r.kind === 'cancel') return 'cancel';
       if (r.kind === 'reload') {

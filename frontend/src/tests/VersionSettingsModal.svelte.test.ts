@@ -506,6 +506,27 @@ describe('VersionSettingsModal — changed elsewhere (overwrite protection P4)',
     expect(document.activeElement).toBe(ask('cancel'));
   });
 
+  it('while a refused save asks, the typed fields count as unsaved; not while Keep mine sends', async () => {
+    let release!: () => void; let n = 0;
+    fetchSpy.mockImplementation((u: string, i?: RequestInit) => {
+      if (String(u).endsWith('/admin-tree')) return jres({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] });
+      if (i?.method === 'PATCH') {
+        return n++ === 0
+          ? jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412)
+          : new Promise<void>((r) => { release = r; }).then(() => jres(mkVersion()));
+      }
+      return jres({});
+    });
+    render({ version: mkVersion({ change: mark(4) }), onReload: vi.fn() });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    expect(ask('cancel')).not.toBeNull();
+    expect(registry.isAnyDirty()).toBe(true);
+    ask('confirm')!.click(); await settle();
+    expect(registry.isAnyDirty()).toBe(false);
+    release(); await settle();
+  });
+
   it('Keep mine sends the named number, says Saved and closes', async () => {
     refuseFirst();
     const onReload = vi.fn();
