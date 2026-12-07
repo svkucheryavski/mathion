@@ -1,7 +1,7 @@
 # Publishing by block — design
 
 Status: rev 3 (2026-12-07), approved by the owner on 2026-12-07 (shown in four pages). Codex has not read it
-yet: it reads the design and its plan together on or after 2026-12-10, before any code is built (owner). The owner's decisions are marked *(owner)*, with the date
+yet: building starts first, and on or after 2026-12-10 it reads the design, the plan and the code so far (owner). The owner's decisions are marked *(owner)*, with the date
 when it was not this conversation; the calls I made are marked *(my call)* and are open to correction.
 
 Rev 1 was read by a builder check (2 questions: one answered by the owner, one settled as a call) and by two
