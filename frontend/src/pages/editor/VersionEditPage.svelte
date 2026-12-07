@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setContext, onDestroy, tick, untrack } from 'svelte';
-  import { api, failureText } from '../../lib/api';
+  import { api, failureText, requestsRunning } from '../../lib/api';
   import { deleteItem, deleteVersion as deleteVersionOn, publishVersion } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
@@ -128,6 +128,28 @@
     void loadAdminTree(savedVid, { force: true, quiet: true, hold: quietHold }).then((r) => {
       // Held or failed: the next close tries again.
       if (r === 'ok' && quizWroteOn === savedVid) quizWroteOn = null;
+    });
+  }
+  // P5: coming back to the tab reloads the tree quietly when nothing is open or running.
+  let tabReloadedAt = -Infinity;
+  function tabHold(): boolean {
+    return quietHold() || requestsRunning() > 0
+      || document.querySelector('[role="dialog"], .inline-confirm, .acc-row.renaming') !== null;
+  }
+  function onTabShown() {
+    // No tree and no error: the first load is still on its way. A failed one is tried again.
+    if (document.visibilityState !== 'visible' || !vidValid || (!currentEditorVersion.value && !currentEditorVersion.error)) return;
+    if (Date.now() - tabReloadedAt < 10_000 || tabHold()) return;
+    const savedVid = vid;
+    let was: Element | null = null;   // the focus just before the tree is stored
+    const hold = () => { if (tabHold()) return true; was = document.activeElement; return false; };
+    void loadAdminTree(savedVid, { force: true, quiet: true, hold }).then(async (r) => {
+      if (r !== 'ok') return;
+      tabReloadedAt = Date.now();
+      await tick();
+      // Only when the new tree removed the focused control.
+      if (!was || was === document.body || was.isConnected || !stillOnVid(savedVid)) return;
+      void repairFocus(lastFocusedTarget ? document.getElementById(lastFocusedTarget) : null, courseLinkEl);
     });
   }
   // D9: the item this page just deleted — its stale route is an expected close.
@@ -692,6 +714,8 @@
     }
   }
 </script>
+
+<svelte:document onvisibilitychange={onTabShown} />
 
 {#snippet backToVersions()}
   <Button variant="secondary" onclick={() => navigate(`/courses/${courseSlug}/edit`)}>Back to versions</Button>

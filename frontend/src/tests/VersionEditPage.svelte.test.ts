@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import VersionEditPage from '../pages/editor/VersionEditPage.svelte';
 import { clearEditorVersion, loadAdminTree } from '../stores/currentEditorVersion.svelte';
+import { api } from '../lib/api';
 import { navigate, currentRoute, matchRoute, __resetGuardsForTests } from '../lib/router.svelte';
 import { routes } from '../routes';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
@@ -2396,5 +2397,245 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       expect(bases('/api/versions/1/publish', 'POST')).toEqual(['6']);
       expect(noQuestion()).toBe(true);
     });
+  });
+});
+
+describe('VersionEditPage — coming back to the tab (overwrite protection P5)', () => {
+  let hidden = false;
+  const treeGets = () => fetchSpy.mock.calls.filter(([u]) => String(u) === '/api/versions/1/admin-tree').length;
+  function show(vis: boolean) {
+    hidden = !vis;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  async function back() { show(false); show(true); await settle(); await settle(); }
+  const blockShown = (t: string) => [...target.querySelectorAll('.acc-row.block h3.hd')].some((e) => e.textContent!.includes(t));
+  let holdNext = false;
+  let failNext = false;
+  let release: ((t: AdminTree) => void) | null = null;
+  function tab(url: string): Promise<Response> | undefined {
+    if (url !== '/api/versions/1/admin-tree') return undefined;
+    if (failNext) { failNext = false; return jres({ detail: 'down' }, 503); }
+    if (holdNext) {
+      holdNext = false;
+      return new Promise<Response>((done) => { release = (t) => void jres(t).then(done); });
+    }
+    return undefined;
+  }
+  beforeEach(() => {
+    hidden = false; holdNext = false; failNext = false; release = null;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1,
+      items: [mkItem(30), mkItem(31)], change: mark() }] })];
+    serve(tab);
+  });
+  afterEach(() => {
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    vi.useRealTimers();
+  });
+
+  it('reloads the tree quietly when nothing is open: no Skeleton, the new tree shows', async () => {
+    await renderRouted();
+    const before = treeGets();
+    tree.blocks[0].title = 'Renamed elsewhere';
+    let sawLoading = false;
+    const stop = $effect.root(() => { $effect(() => { if (currentEditorVersion.loading) sawLoading = true; }); });
+    await back();
+    stop();
+    expect(treeGets()).toBe(before + 1);
+    expect(sawLoading).toBe(false);
+    expect(blockShown('Renamed elsewhere')).toBe(true);
+  });
+
+  it('going hidden reloads nothing', async () => {
+    await renderRouted();
+    const before = treeGets();
+    show(false);
+    await settle();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not twice within 10 s; after 10 s it reloads again', async () => {
+    await renderRouted();
+    const before = treeGets();
+    await back();
+    vi.setSystemTime(Date.now() + 9_000);
+    await back();
+    expect(treeGets()).toBe(before + 1);
+    vi.setSystemTime(Date.now() + 1_500);
+    await back();
+    expect(treeGets()).toBe(before + 2);
+  });
+
+  it('a failed quiet reload shows no banner, keeps the tree, and does not start the pause', async () => {
+    await renderRouted();
+    const before = treeGets();
+    failNext = true;
+    await back();
+    expect(treeGets()).toBe(before + 1);
+    expect(target.querySelector('.refresh-err')).toBeNull();
+    expect(currentEditorVersion.error).toBeNull();
+    expect(blockShown('Block 10')).toBe(true);
+    expect(toasts.list).toEqual([]);
+    await back();
+    expect(treeGets()).toBe(before + 2);
+  });
+
+  it('not with an item window open', async () => {
+    await navigate(ITEM(30), { force: true });
+    await renderRouted();
+    await settle();
+    expect(modal()).not.toBeNull();
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not with the settings dialog open', async () => {
+    await renderRouted();
+    target.querySelector<HTMLButtonElement>('.editor-heading button[aria-label="Version settings"]')!.click();
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not with an in-place question open', async () => {
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Delete Item 30"]')!.click();
+    await settle();
+    expect(target.querySelector('.inline-confirm')).not.toBeNull();
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not with a title being renamed, even unchanged', async () => {
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Edit the sequence title"]')!.click();
+    await settle();
+    expect(target.querySelector('.acc-row.renaming')).not.toBeNull();
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not with the add-block field open, even empty', async () => {
+    await renderRouted();
+    [...target.querySelectorAll<HTMLButtonElement>('button.add-line')].find((b) => b.textContent!.includes('Add block'))!.click();
+    await settle();
+    expect(target.querySelector('input[aria-label="New block title"]')).not.toBeNull();
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+  });
+
+  it('not while a request is running; once it ends, a return reloads', async () => {
+    await renderRouted();
+    let done!: (r: Response) => void;
+    serve((url) => (url === '/api/slow' ? new Promise<Response>((r) => { done = r; }) : tab(url)));
+    const slow = api.get('/api/slow');
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before);
+    void jres({}).then(done);
+    await slow;
+    await back();
+    expect(treeGets()).toBe(before + 1);
+  });
+
+  it('a first load that failed is tried again on return; the tree then shows', async () => {
+    failNext = true;
+    await renderRouted();
+    expect(target.textContent).toContain("Couldn't load");
+    await back();
+    expect(blockShown('Block 10')).toBe(true);
+  });
+
+  it('any dialog or in-place question in the document holds it, even one outside the page', async () => {
+    await renderRouted();
+    const before = treeGets();
+    for (const html of ['<div role="dialog"></div>', '<div class="inline-confirm"></div>']) {
+      const el = document.createElement('div');
+      el.innerHTML = html;
+      document.body.appendChild(el);
+      await back();
+      expect(treeGets()).toBe(before);
+      el.remove();
+    }
+    await back();
+    expect(treeGets()).toBe(before + 1);
+  });
+
+  it('a request that starts while the reload is on its way: nothing stored, no pause; a later return reloads', async () => {
+    await renderRouted();
+    holdNext = true;
+    const before = treeGets();
+    await back();
+    let done!: (r: Response) => void;
+    serve((url) => (url === '/api/slow' ? new Promise<Response>((r) => { done = r; }) : tab(url)));
+    const slow = api.get('/api/slow');
+    const moved = structuredClone(tree);
+    moved.blocks[0].title = 'Moved elsewhere';
+    release!(moved);
+    await settle(); await settle();
+    expect(blockShown('Block 10')).toBe(true);
+    void jres({}).then(done);
+    await slow;
+    await back();
+    expect(treeGets()).toBe(before + 2);
+  });
+
+  it('focus already on <body> stays there: the reload moves nothing', async () => {
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    tree.blocks[0].title = 'Renamed elsewhere';
+    await back();
+    expect(blockShown('Renamed elsewhere')).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a reload that removes the focused control puts focus back on the page, not <body>', async () => {
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    pencil(30)!.focus();
+    expect(document.activeElement).toBe(pencil(30));
+    tree.blocks[0].sequences[0].items = [mkItem(31)];
+    await back();
+    expect(pencil(30)).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(target.contains(document.activeElement)).toBe(true);
+  });
+
+  it('a reload answered after the person opened an item and typed: nothing stored, the window and text stay; a later return reloads', async () => {
+    await renderRouted();
+    holdNext = true;
+    const before = treeGets();
+    await back();
+    expect(treeGets()).toBe(before + 1);
+    await navigate(ITEM(30), { force: true });
+    await settle(); await settle();
+    typeInto(titleField(), 'Item 30 edited');
+    await settle();
+    const gone = structuredClone(tree);
+    gone.blocks[0].sequences[0].items = [mkItem(31)];
+    release!(gone);
+    await settle(); await settle();
+    expect(modal()).not.toBeNull();
+    expect(titleField().value).toBe('Item 30 edited');
+    expect(currentEditorVersion.value!.blocks[0].sequences[0].items.map((i) => i.id)).toEqual([30, 31]);
+    typeInto(titleField(), 'Item 30');
+    await settle();
+    xBtn().click();
+    await waitPop();
+    expect(modal()).toBeNull();
+    const now = treeGets();
+    await back();
+    expect(treeGets()).toBe(now + 1);
   });
 });

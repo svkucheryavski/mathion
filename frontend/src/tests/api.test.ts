@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { ApiError, REQUEST_ERROR_MESSAGE, SERVER_ERROR_MESSAGE, api, loadFailureText } from '../lib/api';
+import { ApiError, REQUEST_ERROR_MESSAGE, SERVER_ERROR_MESSAGE, api, loadFailureText, requestsRunning } from '../lib/api';
 import * as events from '../lib/events';
 
 describe('lib/api', () => {
@@ -245,5 +245,32 @@ describe('loadFailureText', () => {
     expect(loadFailureText(new ApiError(404, 'Run not found.'))).toBe('Run not found.');
     expect(loadFailureText(new TypeError('Failed to fetch'))).toBe('Check your connection and try again.');
     expect(loadFailureText(new SyntaxError('Unexpected token <'))).toBe(SERVER_ERROR_MESSAGE);
+  });
+});
+
+describe('requestsRunning (overwrite protection P5)', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it('counts a request from its start until it answers, fails or throws', async () => {
+    const answers: ((r: Response) => void)[] = [];
+    let fail!: (e: unknown) => void;
+    const spy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise<Response>((r) => answers.push(r)))
+      .mockImplementationOnce(() => new Promise<Response>((r) => answers.push(r)))
+      .mockImplementationOnce(() => new Promise<Response>((_, no) => { fail = no; }));
+    expect(requestsRunning()).toBe(0);
+    const ok = api.get('/api/a');
+    const bad = api.post('/api/b', {}).catch(() => 'refused');
+    const lost = api.patch('/api/c', {}).catch(() => 'lost');
+    expect(requestsRunning()).toBe(3);
+    answers[0](new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    await ok;
+    expect(requestsRunning()).toBe(2);
+    answers[1](new Response('{}', { status: 409, headers: { 'content-type': 'application/json' } }));
+    expect(await bad).toBe('refused');
+    expect(requestsRunning()).toBe(1);
+    fail(new TypeError('network'));
+    expect(await lost).toBe('lost');
+    expect(requestsRunning()).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });

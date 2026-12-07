@@ -65,7 +65,20 @@ export function errorDetail(res: Response, body: unknown, fallback: string): str
 
 export type RequestOpts = RequestInit & { skipAuthRedirect?: boolean };
 
+// P5: requests on their way, any method.
+let running = 0;
+export function requestsRunning(): number { return running; }
+
 async function request<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  running++;
+  try {
+    return await send<T>(path, opts);
+  } finally {
+    running--;
+  }
+}
+
+async function send<T>(path: string, opts: RequestOpts): Promise<T> {
   const { skipAuthRedirect, headers: callerHeaders, ...init } = opts;
   // Build via Headers class so X-Requested-With is set LAST and wins over any
   // caller-provided value (a regression in an earlier revision had spread
