@@ -106,10 +106,12 @@ def seed() -> None:
         block1 = Block(
             version_id=version.id, title="Getting Started", slug="getting-started", order=1,
             info="Intro material.", info_html=render_markdown("Intro material."),
+            published_at=version.published_at,
         )
         block2 = Block(
             version_id=version.id, title="Practice", slug="practice", order=2,
             info="Try a quiz.", info_html=render_markdown("Try a quiz."),
+            published_at=version.published_at,
         )
         db.add_all([block1, block2])
         db.flush()

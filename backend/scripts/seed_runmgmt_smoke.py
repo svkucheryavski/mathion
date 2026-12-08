@@ -62,7 +62,8 @@ def seed() -> None:
         db.flush()
 
         block = Block(version_id=version.id, title="Intro", slug="intro", order=1,
-                      info="Smoke intro.", info_html=render_markdown("Smoke intro."))
+                      info="Smoke intro.", info_html=render_markdown("Smoke intro."),
+                      published_at=version.published_at)
         db.add(block)
         db.flush()
 

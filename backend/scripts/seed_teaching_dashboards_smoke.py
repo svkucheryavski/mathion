@@ -48,7 +48,8 @@ def _get_or_create_run_student(db, run_id: int, user_id: int, group_id) -> "RunS
     return rs
 
 
-def _get_or_create_block(db, version_id: int, title: str, slug: str, order: int) -> "Block":
+def _get_or_create_block(db, version, title: str, slug: str, order: int) -> "Block":
+    version_id = version.id
     block = db.execute(
         select(Block).where(Block.version_id == version_id, Block.slug == slug)
     ).scalar_one_or_none()
@@ -61,6 +62,7 @@ def _get_or_create_block(db, version_id: int, title: str, slug: str, order: int)
             order=order,
             info=info,
             info_html=render_markdown(info),
+            published_at=version.published_at if version.state in ("published", "archived") else None,
         )
         db.add(block)
         db.flush()
@@ -329,11 +331,11 @@ def seed() -> None:
         # ------------------------------------------------------------------ #
         # Step 4: 5 additional Blocks on the version (direct ORM)
         # ------------------------------------------------------------------ #
-        block_lr = _get_or_create_block(db, version.id, "Linear regression", "linear-regression", 2)
-        block_mv = _get_or_create_block(db, version.id, "Multivariate", "multivariate", 3)
-        block_dg = _get_or_create_block(db, version.id, "Diagnostics", "diagnostics", 4)
-        block_ts = _get_or_create_block(db, version.id, "Time series", "time-series", 5)
-        block_cp = _get_or_create_block(db, version.id, "Capstone", "capstone", 6)
+        block_lr = _get_or_create_block(db, version, "Linear regression", "linear-regression", 2)
+        block_mv = _get_or_create_block(db, version, "Multivariate", "multivariate", 3)
+        block_dg = _get_or_create_block(db, version, "Diagnostics", "diagnostics", 4)
+        block_ts = _get_or_create_block(db, version, "Time series", "time-series", 5)
+        block_cp = _get_or_create_block(db, version, "Capstone", "capstone", 6)
 
         # ------------------------------------------------------------------ #
         # Step 5: 3 Sequences on Intro block

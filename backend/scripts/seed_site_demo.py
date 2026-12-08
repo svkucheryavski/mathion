@@ -264,7 +264,8 @@ def _build_version(db: Session, version: CourseVersion, blocks: list[dict],
 
     for b_order, b in enumerate(blocks, start=1):
         block = Block(version_id=version.id, title=b["title"], slug=slugify(b["title"]), order=b_order,
-                      info=b["info"], info_html=render_markdown(b["info"]))
+                      info=b["info"], info_html=render_markdown(b["info"]),
+                      published_at=version.published_at)   # published and archived versions: every block
         db.add(block)
         db.flush()
         for s_order, (s_title, items) in enumerate(b["sequences"], start=1):

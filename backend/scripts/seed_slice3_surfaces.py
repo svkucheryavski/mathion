@@ -52,7 +52,7 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session as DBSession
 
 # `_asset_dir` is private, and imported anyway on purpose: it is the single
@@ -344,6 +344,12 @@ def seed(ungrouped: bool = False) -> None:
     try:
         version = _demo_version(db)
         assert version is not None  # required=True raises rather than returning
+        # Runs and mini-projects need a published version whose blocks are all published.
+        hidden = db.scalar(select(func.count(Block.id)).where(
+            Block.version_id == version.id, Block.published_at.is_(None)))
+        if version.state != "published" or hidden:
+            raise SystemExit(f"The newest version of '{DEMO_SLUG}' is not fully published. "
+                             "Run `python -m scripts.seed_demo` first.")
         remove(db, version)
 
         student = _get_or_create_user(db, DEV_EMAIL, "Dev")
@@ -426,6 +432,7 @@ def seed(ungrouped: bool = False) -> None:
             block = Block(
                 version_id=version.id, title=title, slug=slug, order=order,
                 info=info, info_html=render_markdown(info),
+                published_at=version.published_at,
             )
             db.add(block)
             db.flush()

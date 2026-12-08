@@ -167,3 +167,15 @@ def test_seed_twice_gives_the_same_result(db, asset_tmpdir, apps_dir):
     first = counts()
     seed(db, asset_tmpdir, apps_dir)
     assert counts() == first
+
+
+def test_seed_blocks_are_published(db, asset_tmpdir, apps_dir):
+    seed(db, asset_tmpdir, apps_dir)
+    course = db.scalar(select(Course).where(Course.slug == "applied-statistics"))
+    assert sorted(v.state for v in course.versions) == ["archived", "published"]
+    for version in course.versions:
+        blocks = db.scalars(select(Block).where(Block.version_id == version.id)).all()
+        assert version.published_at is not None
+        assert blocks and all(b.published_at == version.published_at for b in blocks)
+    mps = db.scalars(select(MiniProject).join(Run).where(Run.version_id == _published(db).id)).all()
+    assert mps and all(mp.block.published_at is not None for mp in mps)

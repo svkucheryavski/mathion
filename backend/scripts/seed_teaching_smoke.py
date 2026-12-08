@@ -92,6 +92,7 @@ def seed() -> None:
             order=1,
             info=block_md,
             info_html=render_markdown(block_md),
+            published_at=version.published_at,
         )
         db.add(block)
         db.flush()
