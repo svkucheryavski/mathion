@@ -11,7 +11,7 @@
   import Skeleton from '../../ui/Skeleton.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import NewQuestionModal from './NewQuestionModal.svelte';
-  import { ApiError, failureText } from '../../../lib/api';
+  import { Abandoned, ApiError, failureText } from '../../../lib/api';
   import { QuizEdits, WAIT_TITLE, whenFree } from '../../../lib/quizEdits.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, settleTo, withdraw, type Ask } from '../../../lib/askInPlace.svelte';
   import { QUIZ_CTX, type QuizChecked, type QuizCtx } from '../../../lib/quizContext';
@@ -107,11 +107,11 @@
 
   // After a failed structure write: the server's list, without the loading
   // state, so open cards and their edits stay mounted.
-  async function resync() {
+  async function resync(calm: () => boolean = () => true) {
     const my = ++loadToken;
     try {
       const list = await listQuestions(itemId);
-      if (my === loadToken && live()) questions = sorted(list);
+      if (my === loadToken && live() && calm()) questions = sorted(list);
     } catch {
       if (my === loadToken && live()) {
         // A secondary notice under the write's own error toast.
@@ -138,8 +138,18 @@
       } else if (r.kind === 'cancel') {
         // As in the tree: Cancel on "Delete anyway?" shows the latest (a pending rebuild loads it anyway).
         if (o.kind === 'delete' && live()) {
-          if (!win?.rebuildPending) void loadAdminTree(savedVid, { force: true });
-          await o.refresh?.();
+          // Something else unsaved or asking: the window's rebuild loads the latest once it is calm.
+          const own = closers.length;
+          const calm = () => {
+            if (!win || win.calm(own)) return true;
+            win.requestRebuild();
+            return false;
+          };
+          if (calm()) {
+            if (!win?.rebuildPending) void loadAdminTree(savedVid, { force: true });
+            // A read: one abandoned when its editor went has nothing to report.
+            try { await o.refresh?.(calm); } catch (e) { if (!(e instanceof Abandoned)) throw e; }
+          }
         }
       } else if (r.kept) {
         // Before the question settles: its close may start the rebuild.
@@ -353,11 +363,11 @@
         ask: cardAsk, key: qid, own: q, kind: 'delete', align: 'end', back, settle: false,
         still: () => questions.some((x) => x.id === qid),
         // Cancel: the latest list under the quiz lock; a re-ordered or removed card loses focus, so repair it.
-        refresh: async () => {
+        refresh: async (calm) => {
           await whenFree(() => quizLock, () => alive);
           quizLock = true;
           deletingId = qid;   // its trash stays enabled (focus never drops)
-          try { await resync(); } finally { if (alive) { quizLock = false; deletingId = null; } }
+          try { await resync(calm); } finally { if (alive) { quizLock = false; deletingId = null; } }
           await tick();
           if (live() && dropped()) (questions.some((x) => x.id === qid) ? back() : fallbackTarget(nearOf(qid, ids)))?.focus();
         },

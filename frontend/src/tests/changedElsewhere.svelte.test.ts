@@ -266,6 +266,20 @@ describe('ChangeWindow', () => {
     expect(new ChangeWindow(5, async () => true, () => {}, () => true).base).toBe(5);
   });
 
+  it('calm: nothing unsaved and no question open beyond the caller\'s own', () => {
+    const w = new ChangeWindow(5, async () => true, () => {}, () => quiet);
+    expect(w.calm()).toBe(true);
+    const close1 = w.questionOpened();
+    expect(w.calm()).toBe(false);
+    expect(w.calm(1)).toBe(true);
+    const close2 = w.questionOpened();
+    expect(w.calm(1)).toBe(false);
+    close2(); close1();
+    expect(w.calm()).toBe(true);
+    quiet = false;
+    expect(w.calm()).toBe(false);
+  });
+
   it('maybeRebuild waits while a counted question is open or the window is not quiet, then runs once both clear', async () => {
     const { load, runs } = gatedLoad();
     const remount = vi.fn();

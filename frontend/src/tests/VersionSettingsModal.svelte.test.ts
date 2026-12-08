@@ -564,4 +564,24 @@ describe('VersionSettingsModal — changed elsewhere (overwrite protection P4)',
     expect(bases()).toEqual(['4']);
     expect(p.onClose).not.toHaveBeenCalled();
   });
+
+  it('the fields stay locked while Reload fetches; a failed reload unlocks them', async () => {
+    refuseFirst();
+    let done!: () => void;
+    const onReload = vi.fn(() => new Promise<void>((r) => { done = r; }));
+    const p = render({ version: mkVersion({ change: mark(4) }), onReload });
+    type(input('Label'), 'Mine');
+    footBtn('Save')!.click(); await settle();
+    ask('alt')!.click(); await settle();
+    expect(input('Label').readOnly).toBe(true);
+    expect(registry.isAnyDirty()).toBe(false);
+    const x = panel().querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    expect(x.disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
+    expect(p.onClose).not.toHaveBeenCalled();
+    done(); await settle();
+    expect(input('Label').readOnly).toBe(false);
+    expect(x.disabled).toBe(false);
+    expect(p.onClose).not.toHaveBeenCalled();
+  });
 });

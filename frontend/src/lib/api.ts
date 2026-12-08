@@ -37,9 +37,15 @@ export class ApiError extends Error {
 /** Polish 3: what a write that never reached the server (a fetch TypeError) says. */
 export const OFFLINE_MESSAGE = 'Could not reach server. Check your connection.';
 
+/** A queued write whose editor closed while it waited: it was never sent. */
+export class Abandoned extends Error {
+  constructor() { super('Not saved: the editor closed before this change was sent.'); }
+}
+
 /** A failed write's sentence: the server's, OFFLINE_MESSAGE for a fetch TypeError, else `fallback`. */
 export function failureText(e: unknown, fallback: string): string {
   if (e instanceof ApiError) return e.displayMessage;
+  if (e instanceof Abandoned) return e.message;
   return e instanceof TypeError ? OFFLINE_MESSAGE : fallback;
 }
 

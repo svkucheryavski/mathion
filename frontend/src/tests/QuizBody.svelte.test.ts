@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { QuizServer, q, renderQuiz, cleanup, settle, cards, byName, text, CHANGED } from './support/quizHarness.svelte';
+import { QuizServer, q, opt, renderQuiz, cleanup, settle, cards, byName, text, typeInto, CHANGED } from './support/quizHarness.svelte';
 import { mark } from './support/mark';
+import { toasts } from '../stores/toasts.svelte';
 
 afterEach(cleanup);
 
@@ -102,6 +103,81 @@ describe('QuizBody — a refused question delete (overwrite protection P4)', () 
     g.release();
     await settle(); await settle();
     expect(byName(cards()[1], 'Move question 2 up')!.disabled).toBe(false);
+  });
+
+  it('Cancel while another card holds unsaved text keeps that card; the rebuild waits for it', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    s.refuseNext('DELETE', /^\/api\/questions\/2$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[1], 'Delete question 2')!.click();
+    await settle();
+    btn(cards()[1], 'confirm').click();
+    await settle();
+    expect(cardAsk(cards()[1])).not.toBeNull();
+    byName(cards()[0], 'Edit question 1')!.click();
+    await settle();
+    const area = cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!;
+    typeInto(area, 'Mine, not saved');
+    await settle();
+    s.questions.splice(0, 1);                                   // Lars deleted question 1
+    const qGets = () => s.calls.filter((c) => c.method === 'GET' && c.path === '/api/items/7/questions').length;
+    const before = qGets();
+    btn(cards()[1], 'cancel').click();
+    await settle(); await settle();
+    expect(cards().length).toBe(2);
+    expect(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Mine, not saved');
+    expect(qGets()).toBe(before);
+    expect(r.remounts()).toBe(0);
+    typeInto(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!, 'Q1');   // back to the saved text
+    await settle(); await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+    expect(cards().map((c) => c.dataset.qId)).toEqual(['2']);
+  });
+
+  it('Delete anyway waiting for an answer write, then the window closes: the delete is never sent, and a toast says so', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })], [opt(11, 1, 'Eleven', true), opt(12, 1, 'Twelve')]);
+    s.refuseNext('DELETE', /^\/api\/questions\/1$/);
+    const mv = s.hold('PATCH', /^\/api\/options\/12$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[0], 'Delete question 1')!.click();
+    await settle();
+    btn(cards()[0], 'confirm').click();
+    await settle();
+    cards()[0]!.querySelectorAll<HTMLButtonElement>('li.ans-row button.ans-mark')[1]!.click();
+    await settle();
+    expect(s.calls.some((c) => c.method === 'PATCH' && c.path === '/api/options/12')).toBe(true);
+    btn(cards()[0], 'confirm').click();
+    await settle();
+    const before = toasts.list.length;
+    r.closeModal();
+    mv.release();
+    await new Promise((res) => setTimeout(res, 120));
+    await settle(); await settle();
+    expect(bases(s)).toEqual(['4']);
+    expect(toasts.list.slice(before).map((t) => t.message)).toEqual(['Not saved: the editor closed before this change was sent.']);
+  });
+
+  it('text typed into another card while Cancel re-fetches keeps that card; the rebuild waits for it', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    s.refuseNext('DELETE', /^\/api\/questions\/2$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    byName(cards()[1], 'Delete question 2')!.click();
+    await settle();
+    btn(cards()[1], 'confirm').click();
+    await settle();
+    byName(cards()[0], 'Edit question 1')!.click();
+    await settle();
+    const g = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    btn(cards()[1], 'cancel').click();
+    await settle();
+    typeInto(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!, 'Typed meanwhile');
+    await settle();
+    s.questions.splice(0, 1);                                   // Lars deleted question 1
+    g.release();
+    await settle(); await settle();
+    expect(cards().length).toBe(2);
+    expect(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Typed meanwhile');
+    expect(r.remounts()).toBe(0);
   });
 
   it('Delete anyway loads the tree once: the rebuild\'s load', async () => {

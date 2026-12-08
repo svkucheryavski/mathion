@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  QuizEdits, InlineEdit, DISCARD_PROMPT, NOT_SAVED, type EditHandle, type InlineOptions,
+  QuizEdits, InlineEdit, DISCARD_PROMPT, NOT_SAVED, whenFree, type EditHandle, type InlineOptions,
 } from '../lib/quizEdits.svelte';
+import { Abandoned, ApiError } from '../lib/api';
 import { sendChecked } from '../lib/changedElsewhere.svelte';
 import { InPlaceAsk, DISCARD_NAV_ASK, type Ask, type Answer } from '../lib/askInPlace.svelte';
-import { ApiError } from '../lib/api';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { settle } from './support/settle';
 
@@ -306,6 +306,22 @@ describe('InlineEdit', () => {
     await p;
     expect(toasts.list.map((t) => t.message)).toEqual(['Boom']);
     expect(ed.error).toBeNull();
+  });
+
+  it('a send abandoned before it started (its window closed while it waited) says it was not saved', async () => {
+    let live = true;
+    const edits = new QuizEdits(() => live);
+    const ed = new InlineEdit<string>({
+      id: 'x', edits, initial: 'old', same: (a, b) => a === b, check: () => null,
+      send: () => Promise.reject(new Abandoned()), close: vi.fn(),
+    });
+    ed.attach();
+    ed.value = 'new';
+    live = false;
+    await ed.commit();
+    expect(toasts.list.map((t) => t.message)).toEqual(['Not saved: the editor closed before this change was sent.']);
+    expect(ed.error).toBeNull();
+    expect(ed.saving).toBe(false);
   });
 
   it('a save the version no longer allows sends nothing; the field and its text stay', async () => {
@@ -679,3 +695,23 @@ describe('InlineEdit', () => {
   });
 });
 
+
+describe('whenFree', () => {
+  it('waits while held, then resolves when free', async () => {
+    let held = true;
+    const p = whenFree(() => held, () => true);
+    setTimeout(() => { held = false; }, 60);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it('throws Abandoned when its window goes away while it waits', async () => {
+    let alive = true;
+    const p = whenFree(() => true, () => alive);
+    setTimeout(() => { alive = false; }, 60);
+    await expect(p).rejects.toBeInstanceOf(Abandoned);
+  });
+
+  it('throws Abandoned at once when the window is already gone', async () => {
+    await expect(whenFree(() => false, () => false)).rejects.toBeInstanceOf(Abandoned);
+  });
+});
