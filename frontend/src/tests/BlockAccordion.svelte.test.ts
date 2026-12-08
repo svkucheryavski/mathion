@@ -26,11 +26,11 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 1, label: '', created_at: '2026-01-01T00:00:00Z', published_at: null,
-    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 function mkBlock(over: Partial<AdminTreeBlock> = {}): AdminTreeBlock {
-  return { id: 3, version_id: 1, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', change: mark(), sequences: [], ...over };
+  return { id: 3, version_id: 1, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', change: mark(), tree_change: mark(), published_at: null, sequences: [], ...over };
 }
 
 // The admin-tree GET serves `served`; each fetch records the route path at that
@@ -759,6 +759,7 @@ describe('BlockAccordion — focus shading (Slice-5c T1)', () => {
 describe('BlockAccordion — header (Slice-5c T2)', () => {
   const pencil = () => target.querySelector<HTMLButtonElement>('button[aria-label="Edit the block title"]');
   const up = () => target.querySelector<HTMLButtonElement>('button[aria-label="Move block up: Vectors"]');
+  const down = () => target.querySelector<HTMLButtonElement>('button[aria-label="Move block down: Vectors"]');
   const trash = () => target.querySelector<HTMLButtonElement>('button[aria-label="Delete block Vectors"]');
   async function expand() { await navigate('/courses/c/edit/v/1/blocks/3', { force: true }); await settle(); }
 
@@ -871,16 +872,38 @@ describe('BlockAccordion — header (Slice-5c T2)', () => {
     expect(trash()!.title).toBe('Remove its sequences first');
   });
 
-  it('published: ✎ only — no arrows, no trash, no +', async () => {
+  it('a published block: ✎ only — no arrows, no trash, no +', async () => {
     currentEditorVersion.value!.version = mkVersion({ state: 'published' });
     await expand();
-    mountBlock();
+    mountBlock(mkBlock({ published_at: '2026-12-03T10:00:00Z' }));
     await settle();
     expect(pencil()).not.toBeNull();
     expect(pencil()!.disabled).toBe(false);
     expect(up()).toBeNull();
     expect(trash()).toBeNull();
     expect(addLine()).toBeUndefined();
+  });
+
+  it('an unpublished block of a published version keeps its arrows, trash and +', async () => {
+    currentEditorVersion.value!.version = mkVersion({ state: 'published' });
+    await expand();
+    mountBlock(mkBlock(), { index: 1, blockCount: 2 });
+    await settle();
+    expect(pencil()!.disabled).toBe(false);
+    expect(up()).not.toBeNull();
+    expect(trash()).not.toBeNull();
+    expect(addLine()).not.toBeUndefined();
+  });
+
+  it('an unpublished block below a published one cannot move up, and says why', async () => {
+    currentEditorVersion.value!.version = mkVersion({ state: 'published' });
+    currentEditorVersion.value!.blocks = [mkBlock({ id: 2, published_at: '2026-12-03T10:00:00Z' }), mkBlock()];
+    await expand();
+    mountBlock(mkBlock(), { index: 2, blockCount: 3 });
+    await settle();
+    expect(up()!.disabled).toBe(true);
+    expect(up()!.title).toBe('Move up — the block above is published');
+    expect(down()!.disabled).toBe(false);
   });
 
   it('archived and disabled: no ✎, no arrows, no trash', async () => {

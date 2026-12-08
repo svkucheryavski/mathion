@@ -54,14 +54,13 @@ describe('createRun', () => {
   it('POSTs body without version_id', async () => {
     const f = mockFetch(201, sample);
     vi.stubGlobal('fetch', f);
-    const body = { title: 'X', start_date: '2026-09-01', end_date: '2026-12-15', groups_enabled: true };
+    const body = { version_id: 3, title: 'X', start_date: '2026-09-01', end_date: '2026-12-15', groups_enabled: true };
     const result = await createRun(42, body);
     expect(result).toEqual(sample);
     const calls0 = f.mock.calls as unknown[][];
     expect(calls0[0][0]).toBe('/api/courses/42/runs');
     const init0 = calls0[0][1] as RequestInit;
     expect(JSON.parse(init0.body as string)).toEqual(body);
-    expect(JSON.parse(init0.body as string)).not.toHaveProperty('version_id');
   });
 });
 
@@ -118,10 +117,10 @@ describe('401 emits unauthorized', () => {
   });
 });
 
-describe('type contract: RunCreateRequest has no version_id', () => {
+describe('type contract: RunCreateRequest names its version', () => {
   it('compile-time check via type assertion', () => {
-    // @ts-expect-error — version_id is not a valid key on RunCreateRequest
-    const _bad: import('../lib/types').RunCreateRequest = { title: '', start_date: '', end_date: '', groups_enabled: true, version_id: 1 };
+    // @ts-expect-error — version_id is required on RunCreateRequest
+    const _bad: import('../lib/types').RunCreateRequest = { title: '', start_date: '', end_date: '', groups_enabled: true };
     expect(_bad).toBeDefined();
   });
 });

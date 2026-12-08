@@ -17,7 +17,7 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 7, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: 'Autumn', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 
@@ -32,7 +32,7 @@ beforeEach(async () => {
     course: { id: 1, name: 'Algebra', slug: 'c', is_main_admin: true },
     version: mkVersion(),
     blocks: [{ id: 10, version_id: 7, title: 'B', slug: 'b', order: 1, info: '', info_html: '',
-      change: mark(),
+      change: mark(), tree_change: mark(), published_at: null,
       sequences: [{ id: 20, block_id: 10, title: 'S', slug: 's', order: 1, items: [], change: mark() }] }],
   };
   globalThis.fetch = vi.fn((url: string) => Promise.resolve({

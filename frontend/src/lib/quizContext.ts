@@ -28,9 +28,9 @@ export type QuizCtx = {
   readonly edits: QuizEdits;
   readonly itemId: number;
   readonly assetContext: AssetContext;
-  readonly canText: boolean;      // text fields and the answer key (created, published)
-  readonly canStruct: boolean;    // add, move, delete (created)
-  readonly published: boolean;    // answer-key changes confirm first
+  readonly canText: boolean;      // text fields and the answer key (not archived)
+  readonly canStruct: boolean;    // add, move, delete (an unpublished block)
+  readonly published: boolean;    // a published block: answer-key changes confirm first
   readonly disabled: boolean;     // plain source, no rendered HTML (5b D6)
   readonly busyQuestions: SvelteSet<number>;  // the per-question lock
   readonly quizLock: boolean;     // the per-quiz lock (question add, move, delete)

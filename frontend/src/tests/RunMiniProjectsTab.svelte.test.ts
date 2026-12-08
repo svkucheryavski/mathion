@@ -31,8 +31,8 @@ function jres(body: unknown, status = 200) {
 }
 
 const blocks: BlockResponse[] = [
-  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
-  { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 1, info: '', info_html: '' },
+  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+  { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
 const baseCourse: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
@@ -211,7 +211,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('409 on non-locked delete: flips row into force-confirm view (spec line 525)', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -280,7 +280,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('force-delete fails (5xx): surfaces deleteError banner, keeps force-confirm view open, clears checkbox', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const lockedMp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -314,7 +314,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('a failed force delete focuses the panel\'s checkbox', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const lockedMp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -346,7 +346,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('an admin\'s 409 on a still-unlocked row toasts the server message', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -379,7 +379,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('an admin\'s 409 whose refetch drops the row closes the confirm and moves focus on', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -420,7 +420,7 @@ describe('RunMiniProjectsTab', () => {
 
   it.each(NOT_MAIN)('a teacher\'s 409 on a still-unlocked row toasts the server message, not the submissions banner (%s)', async (_who, flags) => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -451,7 +451,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('409 on non-locked delete + refetch ALSO fails: surfaces deleteError banner, resets confirm state', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -496,7 +496,7 @@ describe('RunMiniProjectsTab', () => {
 
   it('successful normal delete refetches BOTH miniProjects and assets (keeps is_referenced in sync)', async () => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const mp: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -757,7 +757,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     // force-confirm <div> must remain hidden for someone who is not the main admin even
     // when deleteConfirmId is still set from the prior click.
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const unlocked: MiniProjectResponse = {
       id: 1, run_id: 10, block_id: 1, title: 'Mini project for Block 0',
@@ -831,7 +831,7 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
 
   it.each(NOT_MAIN)('teacher: a row that turns locked while its confirm is open swaps to the danger panel with Force delete disabled (%s)', async (_who, flags) => {
     const localBlocks: BlockResponse[] = [
-      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+      { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const unlocked = mkMp({ is_published: true });
     const locked = mkMp({ is_published: true, first_submitted_at: '2026-04-15T10:00:00Z' });
@@ -906,8 +906,8 @@ describe('RunMiniProjectsTab — 6a restyle', () => {
 
   it('"Block {n}" follows list position, not the stored order (R13)', async () => {
     const gapBlocks: BlockResponse[] = [
-      { id: 5, version_id: 7, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '' },
-      { id: 9, version_id: 7, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '' },
+      { id: 5, version_id: 7, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+      { id: 9, version_id: 7, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     const { target } = mountMpTab({ blocks: gapBlocks, miniProjects: [mkMp({ id: 1, block_id: 9 }), mkMp({ id: 2, block_id: 5 })] });
     await settle();

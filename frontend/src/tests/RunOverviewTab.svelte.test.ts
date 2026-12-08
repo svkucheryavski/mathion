@@ -30,7 +30,7 @@ const makeRun = (over: Partial<RunResponse> = {}): RunResponse => ({
 const makeVersion = (over: Partial<Version> = {}): Version => ({
   id: 99, course_id: 1, state: 'published', is_disabled: false, info_md: '', info_html: '',
   max_quiz_attempts: 3, label: 'Spring 2026', created_at: '2026-01-01', published_at: '2026-01-02',
-  archived_at: null, ...over,
+  archived_at: null, block_count: 0, published_block_count: 0, ...over,
 });
 
 function okRes(body: unknown, status = 200): Response {

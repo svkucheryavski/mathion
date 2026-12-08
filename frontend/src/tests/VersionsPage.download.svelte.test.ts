@@ -30,7 +30,7 @@ function mkVersion(over: Partial<Version> = {}): Version {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false,
     info_md: '', info_html: '', max_quiz_attempts: 3, label: '',
-    created_at: '2026-01-01T00:00:00Z', published_at: null, archived_at: null,
+    created_at: '2026-01-01T00:00:00Z', published_at: null, archived_at: null, block_count: 0, published_block_count: 0,
     ...over,
   };
 }

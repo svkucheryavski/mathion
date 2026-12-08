@@ -1,14 +1,15 @@
 <script lang="ts">
   import { setContext, onDestroy, tick, untrack } from 'svelte';
   import { api, failureText, requestsRunning } from '../../lib/api';
-  import { deleteItem, deleteVersion as deleteVersionOn, publishVersion } from '../../lib/checkedWrites';
+  import { deleteItem, deleteVersion as deleteVersionOn } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
   import { changedElsewhere, withLastChange } from '../../lib/changeMarks';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { session } from '../../stores/session.svelte';
-  import { versionPermissions } from '../../lib/versionPermissions';
+  import { blockPermissions, versionPermissions } from '../../lib/versionPermissions';
+  import { archiveNote } from '../../lib/blockPublishing';
   import { mainOnlyReason, refusedAsNotMain, unsavedSuffix } from '../../lib/editorReasons';
   import { createDirtyRegistry, DIRTY_REGISTRY_KEY } from '../../lib/dirtyRegistry.svelte';
   import { deriveExpansion } from '../../lib/deriveExpansion';
@@ -29,7 +30,6 @@
   import ItemEditorModal from '../../components/editor/ItemEditorModal.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import type { RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
-  import type { ChangeMark } from '../../lib/types';
 
   type Props = {
     courseSlug: string;
@@ -338,7 +338,8 @@
   // The item modal asked first (#19) and awaits this, with the window's number.
   async function deleteOpenItem(base: number) {
     const it = expansion.expandedItem;
-    if (!it || deletingIid !== null || !perms?.canEditStructure) return;
+    const itemsBlock = expansion.expandedBlock;
+    if (!it || !itemsBlock || !v || deletingIid !== null || !blockPermissions(v, itemsBlock).canEditStructure) return;
     const id = it.id;
     const savedVid = vid;
     const savedSid = routeSid;
@@ -455,9 +456,9 @@
     return () => dirtyRegistry.unregister(createTracker);
   });
 
-  // canStructure-flip $effect: reset create form when canEditStructure flips false.
+  // Reset the create form when adding a block is no longer allowed.
   $effect(() => {
-    if (perms && !perms.canEditStructure && creating) {
+    if (perms && !perms.canAddBlock && creating) {
       resetCreate();
       creating = false;
     }
@@ -499,7 +500,7 @@
   });
 
   async function openAdd() {
-    if (posting || busy || !perms?.canEditStructure) return;
+    if (posting || busy || !perms?.canAddBlock) return;
     creating = true;
     await tick();
     titleEl?.focus();
@@ -513,7 +514,7 @@
   }
 
   async function submitCreateBlock() {
-    if (createBusy || busy || !perms?.canEditStructure || !newTitle.trim()) return;
+    if (createBusy || busy || !perms?.canAddBlock || !newTitle.trim()) return;
     const savedVid = vid;
     createErrors = {};
     createGlobalError = null;
@@ -562,8 +563,10 @@
     const blocks = [...tree.blocks];
     const target = idx + dir;
     if (target < 0 || target >= blocks.length) return;
+    // Published blocks stay where they are.
+    if (blocks[idx].published_at !== null || blocks[target].published_at !== null) return;
     [blocks[idx], blocks[target]] = [blocks[target], blocks[idx]];
-    const order = blocks.map((b, i) => ({ id: b.id, order: i + 1 }));
+    const order = blocks.filter((b) => b.published_at === null).map((b, i) => ({ id: b.id, order: i + 1 }));
     const savedVid = vid;
     busy = true;
     try {
@@ -580,39 +583,34 @@
     }
   }
 
-  type Transition = 'publish' | 'archive' | 'revert' | 'disable' | 'enable';
-  // Everything but Publish is the main admin's.
-  const mainOnly = (action: Transition) => action !== 'publish' && mainReason !== null;
-  const VERB: Record<Transition, string> = {
-    publish: 'Publish', archive: 'Archive', revert: 'Revert', disable: 'Disable', enable: 'Enable',
-  };
-  // D3: transitions are never blocked by an open draft. Publish / archive /
-  // disable make every field read-only (closing open drafts), so their
-  // question warns; revert and enable never drop a draft.
-  function transitionText(action: Transition, v: number, m: ChangeMark | undefined): string {
+  type Transition = 'archive' | 'disable' | 'enable';
+  // Every version action is the main admin's.
+  const mainOnly = () => mainReason !== null;
+  const VERB: Record<Transition, string> = { archive: 'Archive', disable: 'Disable', enable: 'Enable' };
+  // D3: transitions are never blocked by an open draft. Archive / disable
+  // make every field read-only (closing open drafts), so their question
+  // warns; enable never drops a draft.
+  function transitionText(action: Transition, v: number): string {
     const suffix = unsavedSuffix(dirtyRegistry.isAnyDirty());
     switch (action) {
-      // P4: who changed the version last, when not me.
-      case 'publish': return withLastChange(`Publish version ${v}? Students will see it.${suffix}`, m, session.user?.id ?? null);
-      case 'archive': return `Archive version ${v}?${suffix}`;
-      case 'revert': return `Revert version ${v} to created?`;
+      case 'archive': {
+        const note = tree ? archiveNote(tree.blocks, tree.version.run_count) : '';
+        return `Archive version ${v}?${note ? ` ${note}` : ''}${suffix}`;
+      }
       case 'disable': return `Disable version ${v}?${suffix}`;
       case 'enable': return `Enable version ${v}?`;
     }
   }
   function offered(action: Transition): boolean {
-    if (!perms || mainOnly(action)) return false;
-    return { publish: perms.canPublish, archive: perms.canArchive, revert: perms.canRevert,
-             disable: perms.canDisable, enable: perms.canEnable }[action];
+    if (!perms || mainOnly()) return false;
+    return { archive: perms.canArchive, disable: perms.canDisable, enable: perms.canEnable }[action];
   }
 
   async function transition(action: Transition) {
-    if (busy || mainOnly(action)) return;
+    if (busy || mainOnly()) return;
     const savedVid = vid;
-    const m = tree?.version.tree_change;
-    const base = m?.no ?? 0;   // the tree this confirm opened on (Rule 2)
     const q: Ask = {
-      warning: () => transitionText(action, savedVid, m),   // a getter: the suffix stays current
+      warning: () => transitionText(action, savedVid),   // a getter: the suffix stays current
       confirmLabel: VERB[action], tone: 'primary', layout: 'row', confirmDataAction: `confirm-${action}`,
     };
     const a = await barAsk.ask(q);
@@ -625,34 +623,16 @@
       return;
     }
     let ok = false;
-    let shown: Ask = q;
-    let back = false;
     busy = true;
     try {
-      if (action === 'publish') {
-        // P4: a refusal asks "… Publish anyway?"; Cancel reloads the tree.
-        const r = await sendChecked({
-          ask: barAsk, own: q, base, kind: 'publish', layout: 'row',
-          send: (b) => publishVersion(savedVid, b), still: () => stillOnVid(savedVid),
-          onAsk: (x) => { shown = x; },
-        });
-        if (r.kind !== 'done') {
-          back = true;
-          if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
-          return;
-        }
-      } else await api.post(`/api/versions/${savedVid}/${action}`);
+      await api.post(`/api/versions/${savedVid}/${action}`);
       // A version switch mid-request: a forced reload of the old version would
       // discard the new version's load and strand the page on its Skeleton.
       if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
-      const past: Record<Transition, string> = {
-        publish: 'published', archive: 'archived', revert: 'reverted',
-        disable: 'disabled', enable: 'enabled',
-      };
+      const past: Record<Transition, string> = { archive: 'archived', disable: 'disabled', enable: 'enabled' };
       pushToast(`Version ${past[action]}`, 'success');
       ok = true;
     } catch (e) {
-      back = shown !== q;   // a failed "Publish anyway": its question is settled already
       pushToast(failureText(e, `Could not ${action}`), 'error');
       // The role changed meanwhile: the bar shows the person's current rights.
       if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
@@ -660,8 +640,7 @@
       busy = false;
       // R54: the question settles once the reload has landed. Success: the
       // first button of the new bar; a failure: the trigger first.
-      void settleTo(barAsk, shown, ok ? barFirst : () => firstUsable(barBtn(action), barFirst()));
-      if (back && stillOnVid(savedVid)) void focusAfter(() => firstUsable(barBtn(action), barFirst()));   // not after a version switch
+      void settleTo(barAsk, q, ok ? barFirst : () => firstUsable(barBtn(action), barFirst()));
     }
   }
 
@@ -779,7 +758,7 @@
         <!-- 5c: the card head is gone, but block h3s keep an h2 parent. -->
         <h2 id={blocksHeadingId} class="sr-only">Blocks</h2>
         {#if tree.blocks.length === 0}
-          <EmptyState title={v.state === 'created' ? 'No blocks yet' : 'This version has no blocks.'} />
+          <EmptyState title={perms.canAddBlock ? 'No blocks yet' : 'This version has no blocks.'} />
         {:else}
           <ul class="blocks-list">
             {#each tree.blocks as block, i (block.id)}
@@ -801,7 +780,7 @@
           </ul>
         {/if}
 
-        {#if perms.canEditStructure}
+        {#if perms.canAddBlock}
           {#if creating}
             <form class="add-row" onsubmit={(e) => { e.preventDefault(); void submitCreateBlock(); }}>
               <div class="add-field">
@@ -839,15 +818,9 @@
         {:else}
           {@const mainOff = mainReason !== null}
           {@const mainTip = mainReason ?? undefined}
-          {#if perms.canPublish}
-            <Button variant="primary" data-action="version-publish" disabled={busy} onclick={() => void transition('publish')}>Publish</Button>
-          {/if}
-          <!-- Co-admins R5: the rest is the main admin's; a co-admin sees them greyed, with the tip. -->
+          <!-- Co-admins R5: the main admin's; a co-admin sees them greyed, with the tip. -->
           {#if perms.canArchive}
             <Button variant="secondary" data-action="version-archive" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('archive')}>Archive</Button>
-          {/if}
-          {#if perms.canRevert}
-            <Button variant="secondary" data-action="version-revert" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('revert')}>Revert</Button>
           {/if}
           {#if perms.canDisable}
             <Button variant="secondary" data-action="version-disable" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('disable')}>Disable</Button>
@@ -870,7 +843,8 @@
           <ItemEditorModal
             {vid}
             version={v}
-            {perms}
+            perms={blockPermissions(v, hostBlock)}
+            block={hostBlock}
             blockTitle={hostBlock.title}
             seqTitle={hostSeq.title}
             item={it}

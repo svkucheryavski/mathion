@@ -16,28 +16,42 @@ const CASES: [S, boolean, { meta: string | null; structure: string | null; text:
     del: 'Delete — enable the version first', dup: 'Duplicate — enable the version first',
   }],
   ['published', false, {
-    meta: 'Only a created version can change its info', structure: 'Only a created version can change its structure',
+    meta: 'Only a created version can change its info', structure: null,
     text: null, del: 'Delete — only for a created version', dup: null,
   }],
   ['published', true, {
-    meta: 'Only a created version can change its info', structure: 'Only a created version can change its structure',
+    meta: 'Only a created version can change its info', structure: 'Enable the version first',
     text: 'Enable the version first', del: 'Delete — only for a created version', dup: 'Duplicate — enable the version first',
   }],
   ['archived', false, {
-    meta: 'Only a created version can change its info', structure: 'Only a created version can change its structure',
+    meta: 'Only a created version can change its info', structure: 'Archived versions are read-only',
     text: 'Archived versions are read-only', del: 'Delete — only for a created version', dup: null,
   }],
   ['archived', true, {
-    meta: 'Only a created version can change its info', structure: 'Only a created version can change its structure',
+    meta: 'Only a created version can change its info', structure: 'Archived versions are read-only',
     text: 'Archived versions are read-only', del: 'Delete — only for a created version', dup: 'Duplicate — enable the version first',
   }],
 ];
 
+const DRAFT = { published_at: null };
+const FROZEN = 'This block is published: it can only be corrected, not restructured.';
+
 describe('editorReasons', () => {
+  // Archived first, then a published block, then disabled.
+  it('structureReason names a published block after an archived version, before a disabled one', () => {
+    const PUB = { published_at: '2026-12-03T10:00:00Z' };
+    expect(structureReason(v('archived', false), PUB)).toBe('Archived versions are read-only');
+    expect(structureReason(v('archived', true), PUB)).toBe('Archived versions are read-only');
+    expect(structureReason(v('published', false), PUB)).toBe(FROZEN);
+    expect(structureReason(v('published', true), PUB)).toBe(FROZEN);
+    expect(structureReason(v('created', true), PUB)).toBe(FROZEN);
+    expect(structureReason(v('created', false), PUB)).toBe(FROZEN);
+  });
+
   for (const [state, dis, want] of CASES) {
     it(`${state}${dis ? ' + disabled' : ''}`, () => {
       expect(metaReason(v(state, dis))).toBe(want.meta);
-      expect(structureReason(v(state, dis))).toBe(want.structure);
+      expect(structureReason(v(state, dis), DRAFT)).toBe(want.structure);
       expect(textReason(v(state, dis))).toBe(want.text);
       expect(deleteVersionReason(v(state, dis))).toBe(want.del);
       expect(duplicateVersionReason(v(state, dis))).toBe(want.dup);

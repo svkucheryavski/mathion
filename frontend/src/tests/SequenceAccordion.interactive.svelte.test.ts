@@ -24,7 +24,7 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 1, label: '', created_at: '2026-01-01T00:00:00Z', published_at: null,
-    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 const item: AdminTreeItem = {
@@ -34,8 +34,10 @@ const item: AdminTreeItem = {
 function mkSeq(over: Partial<AdminTreeSequence> = {}): AdminTreeSequence {
   return { id: 2, block_id: 3, title: 'Seq', slug: 'seq', order: 1, items: [], change: mark(), ...over };
 }
-function mkTree(seq: AdminTreeSequence, version = mkVersion()): AdminTree {
-  const block: AdminTreeBlock = { id: 3, version_id: 1, title: 'Block', slug: 'block', order: 1, info: '', info_html: '', change: mark(), sequences: [seq] };
+// A published or archived version's block is published, unless `blockPublished` says otherwise.
+function mkTree(seq: AdminTreeSequence, version = mkVersion(), blockPublished = version.state !== 'created'): AdminTree {
+  const published_at = blockPublished ? '2026-12-03T10:00:00Z' : null;
+  const block: AdminTreeBlock = { id: 3, version_id: 1, title: 'Block', slug: 'block', order: 1, info: '', info_html: '', change: mark(), tree_change: mark(), published_at, sequences: [seq] };
   return { course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version, blocks: [block] };
 }
 
@@ -73,8 +75,8 @@ afterEach(() => {
 });
 
 // Direct mount: the required `stillOnVid` is a stub the test controls.
-function mountAccordion(seq: AdminTreeSequence = mkSeq(), version = mkVersion()) {
-  const tree = mkTree(seq, version);
+function mountAccordion(seq: AdminTreeSequence = mkSeq(), version = mkVersion(), blockPublished?: boolean) {
+  const tree = mkTree(seq, version, blockPublished);
   currentEditorVersion.value = tree;
   const target = document.createElement('div');
   document.body.appendChild(target);
@@ -482,6 +484,13 @@ describe('SequenceAccordion — "+ Add item" opens the New item modal (Slice-5c 
   it('published: no "+ Add item"', () => {
     const { target } = mountAccordion(mkSeq(), mkVersion({ state: 'published' }));
     expect(addItem(target)).toBeUndefined();
+  });
+
+  it('an unpublished block of a published version: "+ Add item", the trash and the item arrows', () => {
+    const { target } = mountAccordion(mkSeq({ items: [item] }), mkVersion({ state: 'published' }), false);
+    expect(addItem(target)).not.toBeUndefined();
+    expect(trash(target)).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Delete Page"]')).not.toBeNull();
   });
 
   it('empty items: "No items yet." when editable, "No items." otherwise', () => {

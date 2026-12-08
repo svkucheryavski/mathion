@@ -9,7 +9,7 @@
   import { session } from '../../stores/session.svelte';
   import NewItemModal from './NewItemModal.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
-  import { versionPermissions } from '../../lib/versionPermissions';
+  import { blockPermissions } from '../../lib/versionPermissions';
   import { unsavedSuffix } from '../../lib/editorReasons';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
@@ -78,7 +78,7 @@
     document.getElementById(`item-${id}-open`)?.closest('li')?.querySelector<HTMLElement>('[data-action="delete-item"]');
 
   const version = $derived(currentEditorVersion.value?.version ?? null);
-  const perms = $derived(version ? versionPermissions(version) : null);
+  const perms = $derived(version ? blockPermissions(version, block) : null);
   const canStructure = $derived(perms?.canEditStructure ?? false);
   const canEditTitle = $derived(perms?.canEditTextFields ?? false);
 

@@ -824,8 +824,8 @@ describe('RunProgressTab', () => {
     });
     vi.stubGlobal('fetch', mockFetch(200, body));
     mountTab(1, { blocks: [
-      { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '' },
-      { id: 7, version_id: 1, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '' },
+      { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+      { id: 7, version_id: 1, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ] });
     await settle();
     expect(Array.from(host.querySelectorAll('th.block-header')).map((th) => th.textContent?.trim()))
@@ -850,8 +850,8 @@ describe('RunProgressTab', () => {
       students: [],
     });
     const blocks = [
-      { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '' },
-      { id: 7, version_id: 1, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '' },
+      { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+      { id: 7, version_id: 1, title: 'Matrices', slug: 'm', order: 3, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
     ];
     // The text a sighted user sees: everything outside .sr-only.
     const visible = (el: Element) => {

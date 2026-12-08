@@ -6742,10 +6742,8 @@ src1 "VersionsPage greys a row's Enable, Disable and Delete for a co-admin, with
   'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'enable'"'"')}' \
   'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'disable'"'"')}' \
   'disabled={busy || mainReason !== null || delReason !== null} onclick={() => void deleteVersion(v)}'
-src1 "VersionEditPage greys Archive, Revert, Disable and Enable for a co-admin, with the tip; Publish is untouched" $EDIT_PAGE \
-  '<Button variant="primary" data-action="version-publish" disabled={busy} onclick={() => void transition('"'"'publish'"'"')}>Publish</Button>' \
+src1 "VersionEditPage greys Archive, Disable and Enable for a co-admin, with the tip" $EDIT_PAGE \
   'data-action="version-archive" disabled={busy || mainOff} title={mainTip}' \
-  'data-action="version-revert" disabled={busy || mainOff} title={mainTip}' \
   'data-action="version-disable" disabled={busy || mainOff} title={mainTip}' \
   'data-action="version-enable" disabled={busy || mainOff} title={mainTip}'
 

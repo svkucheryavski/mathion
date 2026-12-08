@@ -22,7 +22,7 @@ const runFx = (id = 10) => ({
   is_published: true, groups_enabled: true,
 });
 const version = { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false };
-const block = { id: 1, version_id: 99, title: 'Vectors', slug: 'vectors', order: 0, info: '', info_html: '' };
+const block = { id: 1, version_id: 99, title: 'Vectors', slug: 'vectors', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' };
 const mp = {
   id: 5, run_id: 10, block_id: 1, title: 'Vectors project', assignment_md: 'See ![fig](fig.png)',
   assignment_html: '', soft_deadline: null, hard_deadline: null, resubmission_deadline: null,

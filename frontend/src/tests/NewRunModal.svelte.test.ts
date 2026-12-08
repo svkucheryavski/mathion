@@ -81,13 +81,12 @@ describe('NewRunModal', () => {
     unmount(cmp);
   });
 
-  it('submits payload WITHOUT version_id and navigates on success', async () => {
+  it('submits the pinned version_id and navigates on success', async () => {
     fetchSpy.mockImplementation((url: string, init: RequestInit) => {
       expect(url).toContain('/api/courses/1/runs');
       expect(init.method).toBe('POST');
       const body = JSON.parse(init.body as string);
-      expect(body).toEqual({ title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30', groups_enabled: false });
-      expect('version_id' in body).toBe(false);
+      expect(body).toEqual({ version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30', groups_enabled: false });
       return Promise.resolve({
         ok: true,
         status: 201,

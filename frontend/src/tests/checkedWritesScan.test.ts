@@ -11,10 +11,9 @@ const POST = String.raw`api\.post` + GENERIC + String.raw`\(\s*` + '`';
 const VAR = String.raw`\$\{(?:[^{}]|\{[^{}]*\})*\}`;
 const UNCHECKED = [
   new RegExp(CALL + String.raw`/api/(?:items|blocks|sequences|questions|options)/`),
-  // The version itself, the options of a question, publish: whatever follows the variable but a deeper path.
+  // The version itself, the options of a question: whatever follows the variable but a deeper path.
   new RegExp(CALL + String.raw`/api/versions/` + VAR + '(?!/)'),
   new RegExp(POST + String.raw`/api/questions/` + VAR + '/options(?!/)'),
-  new RegExp(POST + String.raw`/api/versions/` + VAR + String.raw`/publish(?![\w/])`),
   // A path built some other way, on the same line as the call.
   new RegExp(String.raw`api\.(?:patch|delete)\b[^;\n]*/api/(?:items|blocks|sequences|questions|options)/`),
 ];
@@ -35,7 +34,6 @@ describe('checked writes', () => {
     expect(unchecked('await api.delete(`/api/sequences/${savedSid}`)')).toBe(true);
     expect(unchecked('await api.delete(`/api/versions/${id}`)')).toBe(true);
     expect(unchecked('api.post<AuthoringOption>(`/api/questions/${qid}/options`, body)')).toBe(true);
-    expect(unchecked('await api.post(`/api/versions/${vid}/publish`)')).toBe(true);
     expect(unchecked("api.patch<Pick<ItemEcho, 'title'>>(`/api/items/${id}`, body)")).toBe(true);
     expect(unchecked('api.delete(`/api/versions/${ids[at] ?? fallback({ x: 1 })}`)')).toBe(true);
     expect(unchecked("await api.delete('/api/items/' + id)")).toBe(true);

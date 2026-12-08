@@ -5,7 +5,7 @@ import AppBody from '../components/editor/item/AppBody.svelte';
 import * as editorStore from '../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import { clearEditorVersion } from '../stores/currentEditorVersion.svelte';
-import { versionPermissions } from '../lib/versionPermissions';
+import { blockPermissions, versionPermissions } from '../lib/versionPermissions';
 import type { AdminTreeItem, AdminTreeVersion } from '../lib/types';
 import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import type { PageAsk } from '../lib/askInPlace.svelte';
@@ -33,7 +33,7 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 function mkItem(over: Partial<AdminTreeItem> = {}): AdminTreeItem {
@@ -72,6 +72,7 @@ function serve(extra: (url: string, init?: RequestInit) => Promise<Response> | u
   });
 }
 
+const PUB = '2026-12-03T10:00:00Z';
 let target: HTMLDivElement;
 let cmp: ReturnType<typeof mount> | null = null;
 let registry: DirtyRegistry | null = null;
@@ -81,9 +82,11 @@ let props: any;
 
 async function render(over: { item?: Partial<AdminTreeItem>; version?: Partial<AdminTreeVersion>; modal?: Record<string, unknown>; page?: boolean } = {}) {
   const version = mkVersion(over.version);
+  // A published or archived version's block is published.
+  const block = { published_at: version.state === 'created' ? null : '2026-12-03T10:00:00Z' };
   const p = $state({
     modal: {
-      vid: 1, version, perms: versionPermissions(version), blockTitle: 'Vectors', seqTitle: 'Linear combinations',
+      vid: 1, version, perms: blockPermissions(version, block), block, blockTitle: 'Vectors', seqTitle: 'Linear combinations',
       item: mkItem(over.item), itemIndex: 3, itemCount: 4,
       stillOnVid: () => true, onRequestClose: vi.fn(), onDeleteItem: vi.fn(), deleting: false,
       ...over.modal,
@@ -185,10 +188,11 @@ describe('ItemEditorModal — header and Title (T3a)', () => {
     await render();
     trash().click();
     flushSync();
-    // The right to delete goes while it asks (the version was published elsewhere).
+    // The right to delete goes while it asks (the block was published elsewhere).
     const published = mkVersion({ state: 'published' });
     props.modal.version = published;
-    props.modal.perms = versionPermissions(published);
+    props.modal.block = { published_at: PUB };
+    props.modal.perms = blockPermissions(published, props.modal.block);
     flushSync();
     bodyAskBtn('cancel')!.click();
     await settle();
@@ -218,7 +222,8 @@ describe('ItemEditorModal — header and Title (T3a)', () => {
     flushSync();
     const published = mkVersion({ state: 'published' });
     props.modal.version = published;
-    props.modal.perms = versionPermissions(published);
+    props.modal.block = { published_at: PUB };
+    props.modal.perms = blockPermissions(published, props.modal.block);
     flushSync();
     bodyAskBtn('confirm')!.click();
     await settle();
@@ -254,7 +259,7 @@ describe('ItemEditorModal — header and Title (T3a)', () => {
   it('trash reasons: the structure reason when published; "save or discard first" when dirty', async () => {
     await render({ version: { state: 'published' } });
     expect(trash().disabled).toBe(true);
-    expect(trash().title).toBe('Only a created version can change its structure');
+    expect(trash().title).toBe('This block is published: it can only be corrected, not restructured.');
     unmount(cmp!); cmp = null;
     await render();
     type(titleInput(), 'Eigen');
@@ -1529,7 +1534,7 @@ describe('ItemEditorModal — header actions and trash (VR-B)', () => {
     const pub = mkVersion({ state: 'published' });
     await render({ version: { state: 'published' }, modal: { deleteBusy: true } });
     expect(trash().disabled).toBe(true);
-    expect(trash().title).toBe(structureReason(pub));
+    expect(trash().title).toBe(structureReason(pub, { published_at: '2026-12-03T10:00:00Z' }));
   });
 
   it("another item's DELETE in flight disables the trash, with a reason title", async () => {
@@ -1580,7 +1585,8 @@ describe('ItemEditorModal — header actions and trash (VR-B)', () => {
         await settle();
         const pub = mkVersion({ state: 'published' });
         props.modal.version = pub;
-        props.modal.perms = versionPermissions(pub);
+        props.modal.block = { published_at: PUB };
+        props.modal.perms = blockPermissions(pub, props.modal.block);
         props.modal.deleting = false;
         await tick();
       },

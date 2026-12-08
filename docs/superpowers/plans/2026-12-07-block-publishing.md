@@ -813,6 +813,12 @@ added to the owning task.
   - `Unpublish greyed for a co-admin with the main-admin tip`.
   - `Unpublish refusal shows the server's sentence`.
   - `Unpublish sends no base`.
+  - Rebuilt from the version-Publish tests Task 10 deleted (ledger, Task 10 rulings):
+    - `a dirty field does not block Publish; the question replaces the strip and warns`;
+    - `Publish works for a co-admin`;
+    - `Cancel on "Publish anyway?" reloads the tree; focus back on Publish`;
+    - `a version switch under "Publish anyway?" moves no focus onto the new version`;
+    - `a 403 "main admin only" or a 409 on Publish anyway shows today's message`.
 
 - [ ] **Step 2: Run `npm test`.** Expected: FAIL.
 

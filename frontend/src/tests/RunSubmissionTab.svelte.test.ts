@@ -50,8 +50,8 @@ function mountTab(runId = 1, extraProps: Record<string, unknown> = {}) {
   return host;
 }
 const BLOCKS = [
-  { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '' },
-  { id: 6, version_id: 1, title: 'Matrices', slug: 'm', order: 4, info: '', info_html: '' },
+  { id: 5, version_id: 1, title: 'Vectors', slug: 'v', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+  { id: 6, version_id: 1, title: 'Matrices', slug: 'm', order: 4, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
 beforeEach(() => { vi.restoreAllMocks(); });

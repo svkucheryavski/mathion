@@ -55,6 +55,8 @@ export type BlockContent = {
   info: string;
   info_html: string;
   sequences: SequenceContent[];
+  // Live preview only: unpublished blocks carry null.
+  published_at?: string | null;
 };
 
 export type SequenceContent = {
@@ -245,12 +247,16 @@ export type Version = {
   archived_at: string | null;
   // The admin list only; missing reads as 0 (older is harmless).
   tree_change?: ChangeMark | null;
+  block_count: number;
+  published_block_count: number;
 };
 
-export type AdminTreeVersion = Version & {
+// The tree sends no block counts: count its blocks.
+export type AdminTreeVersion = Omit<Version, 'block_count' | 'published_block_count'> & {
   content_updated_at: string;
   change: ChangeMark;         // the settings
   tree_change: ChangeMark;    // the whole version
+  run_count: number | null;   // the main admin only
 };
 
 export type AdminTreeItem = {
@@ -288,6 +294,8 @@ export type AdminTreeBlock = {
   info_html: string;
   sequences: AdminTreeSequence[];
   change: ChangeMark;
+  published_at: string | null;
+  tree_change: ChangeMark;    // the block's subtree
 };
 
 export type AdminTree = {
@@ -312,6 +320,7 @@ export type RunResponse = {
 };
 
 export type RunCreateRequest = {
+  version_id: number;
   title: string;
   start_date: string;
   end_date: string;
@@ -428,6 +437,7 @@ export type BlockResponse = {
   order: number;
   info: string;
   info_html: string;
+  published_at: string | null;
 };
 
 export type MiniProjectResponse = {

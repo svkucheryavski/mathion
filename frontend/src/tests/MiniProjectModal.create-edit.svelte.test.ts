@@ -70,7 +70,7 @@ function makeDropEvent(files: File[]): DragEvent {
 
 const blocks: BlockResponse[] = [
   // Round-2 reviewer-5 catch: full 7-field shape (schemas.py:69, types.ts T2.B).
-  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '' },
+  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
 describe('MiniProjectModal — create mode', () => {

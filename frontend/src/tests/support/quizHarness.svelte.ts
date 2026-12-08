@@ -5,7 +5,7 @@
 import { mount, unmount, flushSync } from 'svelte';
 import { vi } from 'vitest';
 import Harness from './ItemEditorModalHarness.svelte';
-import { versionPermissions } from '../../lib/versionPermissions';
+import { blockPermissions } from '../../lib/versionPermissions';
 import { clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
@@ -44,7 +44,7 @@ export function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersio
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 function quizItem(over: Partial<AdminTreeItem> = {}): AdminTreeItem {
@@ -203,18 +203,20 @@ const originalFetch = globalThis.fetch;
 
 export async function renderQuiz(
   server: QuizServer,
-  over: { version?: Partial<AdminTreeVersion>; item?: Partial<AdminTreeItem>; page?: boolean } = {},
+  over: { version?: Partial<AdminTreeVersion>; item?: Partial<AdminTreeItem>; page?: boolean; block?: { published_at: string | null } } = {},
 ) {
   globalThis.fetch = vi.fn((url: string, init?: RequestInit) => server.handle(String(url), init)) as unknown as typeof fetch;
   const target = document.createElement('div');
   document.body.appendChild(target);
   const version = mkVersion(over.version);
+  // A published or archived version's block is published unless the test says otherwise.
+  const block = over.block ?? { published_at: version.state === 'created' ? null : '2026-12-03T10:00:00Z' };
   let registry: DirtyRegistry | null = null;
   const onRequestClose = vi.fn();
   const onDeleteItem = vi.fn();
   const props = $state({
     modal: {
-      vid: 1, version, perms: versionPermissions(version), blockTitle: 'Vectors', seqTitle: 'Linear combination',
+      vid: 1, version, perms: blockPermissions(version, block), block, blockTitle: 'Vectors', seqTitle: 'Linear combination',
       item: quizItem(over.item), itemIndex: 3, itemCount: 4,
       stillOnVid: () => true, onRequestClose, onDeleteItem, deleting: false,
     },

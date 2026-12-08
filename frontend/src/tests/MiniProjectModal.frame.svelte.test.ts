@@ -12,8 +12,8 @@ type ModalProps = ComponentProps<typeof MiniProjectModal>;
 const course: Course = { id: 1, slug: 'c', name: 'C', description: '', is_admin: true, is_main_admin: true };
 // Stored orders 5 and 9: titles and options must show positions 1 and 2 (R21).
 const blocks: BlockResponse[] = [
-  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 5, info: '', info_html: '' },
-  { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 9, info: '', info_html: '' },
+  { id: 1, version_id: 7, title: 'Intro', slug: 'intro', order: 5, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+  { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 9, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
 // A draft whose publish preconditions are all met (2027 deadlines, before runEndDate).

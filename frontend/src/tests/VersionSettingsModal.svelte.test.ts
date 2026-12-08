@@ -16,7 +16,7 @@ function jres(body: unknown, status = 200) {
 }
 function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return { id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: 'Hello', info_html: '<p>Hello</p>',
-    max_quiz_attempts: 3, label: 'Draft', created_at: '', published_at: null, archived_at: null, content_updated_at: '', change: mark(), tree_change: mark(), ...over };
+    max_quiz_attempts: 3, label: 'Draft', created_at: '', published_at: null, archived_at: null, content_updated_at: '', change: mark(), tree_change: mark(), run_count: null, ...over };
 }
 let target: HTMLDivElement; let cmp: ReturnType<typeof mount> | null = null; let registry: DirtyRegistry;
 beforeEach(() => {

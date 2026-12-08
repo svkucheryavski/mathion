@@ -77,7 +77,7 @@ function mockCascade(opts: {
     if (url.includes('/api/runs/10/students')) return jres([]);
     if (url.includes('/api/versions/7/blocks')) {
       if (opts.blocksReject) return jres({ detail: 'blocks 5xx' }, 503);
-      return jres([{ id: 1, version_id: 7, title: 'B', slug: 'b', order: 0, info: '', info_html: '' }]);
+      return jres([{ id: 1, version_id: 7, title: 'B', slug: 'b', order: 0, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' }]);
     }
     if (url.includes('/api/runs/10/mini-projects')) {
       if (opts.mpsReject) return jres({ detail: 'mps 5xx' }, 503);

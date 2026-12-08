@@ -12,8 +12,7 @@
   type Props = {
     item: AdminTreeItem;
     index: number;
-    // False when the version forbids structure changes (published, archived):
-    // the arrows and Delete are not rendered.
+    // False when its block is published or the version archived: no arrows, no Delete.
     canStructure: boolean;
     // "Not at the boundary in that direction"; at an end the arrow stays, disabled.
     canReorderUp: boolean;

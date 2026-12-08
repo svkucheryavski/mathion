@@ -4,7 +4,7 @@
   import SequenceAccordion from './SequenceAccordion.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import { createErrorText, mapCreateError, type FieldErrors } from '../../lib/formErrors';
-  import { versionPermissions } from '../../lib/versionPermissions';
+  import { blockPermissions } from '../../lib/versionPermissions';
   import { unsavedSuffix } from '../../lib/editorReasons';
   import TreeAskRow from './TreeAskRow.svelte';
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
@@ -72,9 +72,12 @@
   const courseLink = () => document.querySelector('[data-action="course-link"]');
 
   const version = $derived(currentEditorVersion.value?.version ?? null);
-  const perms = $derived(version ? versionPermissions(version) : null);
+  const perms = $derived(version ? blockPermissions(version, block) : null);
   const canStructure = $derived(perms?.canEditStructure ?? false);
   const canEditTitle = $derived(perms?.canEditTextFields ?? false);
+  // Published blocks lead the list; only the ones after them move.
+  const publishedCount = $derived(currentEditorVersion.value?.blocks.filter((b) => b.published_at !== null).length ?? 0);
+  const aboveIsPublished = $derived(index > 1 && index <= publishedCount + 1);
 
   function toggle() {
     if (expanded) {
@@ -256,8 +259,8 @@
   let addLineEl = $state<HTMLButtonElement>();
   const addErrId = $derived(`block-${String(block.id)}-add-err`);
 
-  // D6: why the header trash is blocked (null = it may delete). The version's
-  // permission is not a reason here: without it the trash is hidden.
+  // D6: why the header trash is blocked (null = it may delete). Without the
+  // block's structure right the trash is hidden.
   const deleteBlockedReason = $derived(
     block.sequences.length > 0
       ? 'Remove its sequences first'
@@ -296,7 +299,7 @@
   });
 
   // Close + reset the create form if structure permission is revoked while
-  // the form is open (e.g., parent publishes the version mid-edit). Without
+  // the form is open (e.g., the block is published mid-edit). Without
   // this, the form would stay submittable even though the underlying
   // permission has flipped.
   $effect(() => {
@@ -384,7 +387,8 @@
     busy={busy || createBusy || parentBusy}
     {canStructure}
     {canEditTitle}
-    canReorderUp={index > 1}
+    canReorderUp={index > 1 && !aboveIsPublished}
+    upBlockedReason={aboveIsPublished ? 'Move up — the block above is published' : null}
     canReorderDown={index < blockCount}
     {deleteBlockedReason}
     onToggle={toggle}

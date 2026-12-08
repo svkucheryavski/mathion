@@ -23,8 +23,6 @@ export const deleteSequence = (id: number, base: number) =>
 
 export const saveSettings = (vid: number, body: Record<string, unknown>, base: number) =>
   api.patch(`/api/versions/${vid}`, body, withBase(base));
-export const publishVersion = (vid: number, base: number) =>
-  api.post(`/api/versions/${vid}/publish`, undefined, withBase(base));
 export const deleteVersion = (vid: number, base: number) =>
   api.delete(`/api/versions/${vid}`, withBase(base));
 

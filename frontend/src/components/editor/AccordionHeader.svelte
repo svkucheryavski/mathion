@@ -43,6 +43,8 @@
     // with a reason instead of omitted.
     canReorderUp: boolean;
     canReorderDown: boolean;
+    // Why the up arrow is disabled, when not "already first".
+    upBlockedReason?: string | null;
     // Non-null: the trash is disabled with this title (children remain, …).
     deleteBlockedReason: string | null;
     onToggle: () => void;
@@ -57,7 +59,7 @@
 
   let {
     headerId, panelId, level, mode, title, changeNo, slug, index, expanded, busy,
-    canStructure, canEditTitle, canReorderUp, canReorderDown, deleteBlockedReason,
+    canStructure, canEditTitle, canReorderUp, canReorderDown, upBlockedReason = null, deleteBlockedReason,
     onToggle, onMoveUp, onMoveDown, onDelete, onRename,
   }: Props = $props();
 
@@ -75,7 +77,7 @@
 
   const showArrows = $derived(canStructure && (mode === 'open-focus' || mode === 'row-focus'));
   const isFocus = $derived(mode === 'open-focus');
-  const upTitle = $derived(canReorderUp ? 'Move up' : 'Move up — already first');
+  const upTitle = $derived(canReorderUp ? 'Move up' : (upBlockedReason ?? 'Move up — already first'));
   const downTitle = $derived(canReorderDown ? 'Move down' : 'Move down — already last');
 
   // ---- D8: the inline title ----

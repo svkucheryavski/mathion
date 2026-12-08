@@ -24,18 +24,18 @@
   import { loadAdminTree } from '../../../stores/currentEditorVersion.svelte';
   import { pushToast } from '../../../stores/toasts.svelte';
   import type { SaveOutcome } from '../../../lib/itemBody';
-  import type { AdminTreeVersion } from '../../../lib/types';
   import type { VersionPermissions } from '../../../lib/versionPermissions';
   import type { AssetContext } from '../../../lib/assetContext';
 
   let {
-    itemId, base, vid, version, perms, assetContext, stillOnVid,
+    itemId, base, vid, perms, assetContext, stillOnVid, blockPublished,
     versionDisabled = false, onWrite = () => {}, onGone = () => {},
     guardDirty = $bindable(false), busy = $bindable(false),
   }: {
     itemId: number; base: number; vid: number;
-    version: AdminTreeVersion; perms: VersionPermissions; assetContext: AssetContext;
+    perms: VersionPermissions; assetContext: AssetContext;
     stillOnVid: (savedVid: number) => boolean;
+    blockPublished: boolean;   // its key changes ask first
     versionDisabled?: boolean;
     onWrite?: (vid: number) => void;   // P4: a quiz write landed in this version
     onGone?: () => void;   // a write got 404: the item may be gone
@@ -416,7 +416,7 @@
     get assetContext() { return assetContext; },
     get canText() { return perms.canEditTextFields; },
     get canStruct() { return perms.canEditStructure; },
-    get published() { return version.state === 'published'; },
+    get published() { return blockPublished; },
     get disabled() { return versionDisabled; },
     busyQuestions,
     get quizLock() { return quizLock; },

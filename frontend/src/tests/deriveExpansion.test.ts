@@ -18,7 +18,7 @@ function makeTree(): AdminTree {
       created_at: '2026-05-01T00:00:00Z',
       published_at: null,
       archived_at: null,
-      content_updated_at: '2026-05-01T00:00:00Z', change: mark(), tree_change: mark(),
+      content_updated_at: '2026-05-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null,
     },
     blocks: [
       {
@@ -29,7 +29,7 @@ function makeTree(): AdminTree {
         order: 1,
         info: '',
         info_html: '',
-        change: mark(),
+        change: mark(), tree_change: mark(), published_at: null,
         sequences: [
           { id: 1000, block_id: 100, title: 'S1', slug: 's1', order: 1, items: [], change: mark() },
           { id: 1001, block_id: 100, title: 'S2', slug: 's2', order: 2, items: [], change: mark() },
@@ -43,7 +43,7 @@ function makeTree(): AdminTree {
         order: 2,
         info: '',
         info_html: '',
-        change: mark(),
+        change: mark(), tree_change: mark(), published_at: null,
         sequences: [
           { id: 1002, block_id: 101, title: 'S3', slug: 's3', order: 1, items: [], change: mark() },
         ],

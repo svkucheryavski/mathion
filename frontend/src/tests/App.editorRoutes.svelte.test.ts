@@ -57,11 +57,11 @@ beforeEach(async () => {
     version: {
       id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
       max_quiz_attempts: 3, label: '', created_at: '2026-01-01T00:00:00Z',
-      published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(),
+      published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null,
     },
     blocks: [{
       id: 10, version_id: 1, title: 'Block 10', slug: 'b10', order: 1, info: '', info_html: '',
-      change: mark(),
+      change: mark(), tree_change: mark(), published_at: null,
       sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)], change: mark() }],
     }],
   };

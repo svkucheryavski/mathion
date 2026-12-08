@@ -41,14 +41,15 @@ function mkVersion(over: Partial<AdminTreeVersion> = {}): AdminTreeVersion {
   return {
     id: 1, course_id: 1, state: 'created', is_disabled: false, info_md: '', info_html: '',
     max_quiz_attempts: 3, label: 'Autumn 2026 revision', created_at: '2026-01-01T00:00:00Z',
-    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), ...over,
+    published_at: null, archived_at: null, content_updated_at: '2026-01-01T00:00:00Z', change: mark(), tree_change: mark(), run_count: null, ...over,
   };
 }
 function mkBlock(id: number, over: Partial<AdminTreeBlock> = {}): AdminTreeBlock {
-  return { id, version_id: 1, title: `Block ${id}`, slug: `b${id}`, order: id, info: '', info_html: '', change: mark(), sequences: [], ...over };
+  return { id, version_id: 1, title: `Block ${id}`, slug: `b${id}`, order: id, info: '', info_html: '', change: mark(), tree_change: mark(), published_at: null, sequences: [], ...over };
 }
 
 let tree: AdminTree;
+const PUB = '2026-12-03T10:00:00Z';
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount> | null = null;
 
@@ -683,8 +684,15 @@ describe('VersionEditPage — "+ Add block" (Slice-5c T3)', () => {
     expect(document.activeElement).toBe(target.querySelector('button[aria-label="Create block"]'));
   });
 
-  it('published: no "+ Add block"', async () => {
+  it('a published version offers Add block', async () => {
     tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB })];
+    await render();
+    expect(addLine()).not.toBeUndefined();
+  });
+
+  it('an archived version offers no Add block', async () => {
+    tree.version = mkVersion({ state: 'archived' });
     await render();
     expect(addLine()).toBeUndefined();
   });
@@ -800,8 +808,14 @@ describe('VersionEditPage — "+ Add block" (Slice-5c T3)', () => {
     expect(target.querySelector('section.blocks .add-err')).toBeNull();
   });
 
-  it('empty: "No blocks yet" on a created version, "This version has no blocks." otherwise', async () => {
+  it('empty: "No blocks yet" where blocks can be added, "This version has no blocks." otherwise', async () => {
     tree.blocks = [];
+    await render();
+    expect(target.querySelector('section.blocks .empty-state .title')!.textContent).toBe('No blocks yet');
+    unmount(component!);
+    component = null;
+    tree.version = mkVersion({ state: 'published' });
+    clearEditorVersion();
     await render();
     expect(target.querySelector('section.blocks .empty-state .title')!.textContent).toBe('No blocks yet');
     unmount(component!);
@@ -820,15 +834,33 @@ describe('VersionEditPage — state bar (T4)', () => {
   const barWarning = () => target.querySelector('.state-actions .inline-confirm .warning')!.textContent!.trim();
   const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
 
-  it('created: Publish (primary), Disable (secondary, D45), Delete (danger)', async () => {
+  it('the bar has no Publish or Revert', async () => {
     await render();
-    expect(labels()).toEqual([['Publish', 'primary'], ['Disable', 'secondary'], ['Delete', 'danger']]);
-  });
-
-  it('published: Archive + Revert + Disable (secondary, D45)', async () => {
+    expect(labels()).toEqual([['Disable', 'secondary'], ['Delete', 'danger']]);
+    expect(trigger('publish')).toBeNull();
+    unmount(component!); component = null;
     tree.version = mkVersion({ state: 'published' });
     await render();
-    expect(labels()).toEqual([['Archive', 'secondary'], ['Revert', 'secondary'], ['Disable', 'secondary']]);
+    expect(labels()).toEqual([['Archive', 'secondary'], ['Disable', 'secondary']]);
+    expect(trigger('revert')).toBeNull();
+  });
+
+  it('the archive confirm names unpublished blocks and runs', async () => {
+    tree.version = mkVersion({ state: 'published', run_count: 2 });
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11), mkBlock(12)];
+    await render();
+    trigger('archive')!.click();
+    await settle();
+    expect(barWarning()).toBe('Archive version 1? Blocks 2 and 3 are not published and never will be in this version. 2 runs use it.');
+  });
+
+  it('the archive confirm of a fully published version says nothing more', async () => {
+    tree.version = mkVersion({ state: 'published', run_count: 1 });
+    tree.blocks = [mkBlock(10, { published_at: PUB })];
+    await render();
+    trigger('archive')!.click();
+    await settle();
+    expect(barWarning()).toBe('Archive version 1?');
   });
 
   it('disabled created: Enable (secondary, D45) only', async () => {
@@ -837,73 +869,47 @@ describe('VersionEditPage — state bar (T4)', () => {
     expect(labels()).toEqual([['Enable', 'secondary']]);
   });
 
-  it('#20: a dirty field does not block Publish; the question replaces the bar and warns', async () => {
+  it('#20: an archive refreshes the page to the new state; focus goes to the first button of the new bar', async () => {
+    tree.version = mkVersion({ state: 'published' });
     await render();
-    await makeDirty();
-    trigger('publish')!.click();
-    await settle();
-    expect(barWarning()).toBe('Publish version 1? Students will see it. Unsaved edits may be lost.');
-    expect(barBtn('confirm').textContent!.trim()).toBe('Publish');
-    expect(barBtn('confirm').classList.contains('primary')).toBe(true);
-    expect(trigger('publish')).toBeNull();
-    expect(trigger('delete')).toBeNull();
-    expect(document.activeElement).toBe(barBtn('cancel'));
-    barBtn('confirm').click();
-    await settle();
-    expect(posts()).toContain('/api/versions/1/publish');
-  });
-
-  it('Publish sends the whole-version number of the tree on screen when the confirm opened', async () => {
-    tree.version = mkVersion({ tree_change: mark(4) });
-    await render();
-    trigger('publish')!.click();
-    await settle();
-    tree.version = mkVersion({ tree_change: mark(9) });   // a reload under the open confirm
-    await loadAdminTree(1, { force: true });
-    await settle();
-    barBtn('confirm').click();
-    await settle();
-    const sent = fetchSpy.mock.calls.find(([u, init]) => String(u) === '/api/versions/1/publish' && (init as RequestInit).method === 'POST');
-    expect(new Headers((sent![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('4');
-  });
-
-  it('#20: a publish refreshes the page to the new state; focus goes to the first button of the new bar', async () => {
-    await render();
-    tree.version = mkVersion({ state: 'published' }); // the server's state after the POST
-    trigger('publish')!.click();
+    tree.version = mkVersion({ state: 'archived' }); // the server's state after the POST
+    trigger('archive')!.click();
     await settle();
     barBtn('confirm').click();
     await settle();
     await settle();
-    expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('published');
+    expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('archived');
     expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
-    expect(document.activeElement).toBe(trigger('archive'));
+    expect(document.activeElement).toBe(trigger('disable'));
   });
 
-  it('an offline publish toasts OFFLINE_MESSAGE (fix-pass review)', async () => {
-    serve((url, init) => (url === '/api/versions/1/publish' && init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
+  it('an offline archive toasts OFFLINE_MESSAGE (fix-pass review)', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    serve((url, init) => (url === '/api/versions/1/archive' && init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
     await render();
-    trigger('publish')!.click();
+    trigger('archive')!.click();
     await settle();
     barBtn('confirm').click();
     await settle();
     expect(toasts.list.map((t) => t.message)).toContain('Could not reach server. Check your connection.');
   });
 
-  it('#20: a failed publish returns focus to the trigger', async () => {
-    serve((url, init) => (url === '/api/versions/1/publish' && init?.method === 'POST' ? jres({ detail: 'Conflict' }, 409) : undefined));
+  it('#20: a failed archive returns focus to the trigger', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    serve((url, init) => (url === '/api/versions/1/archive' && init?.method === 'POST' ? jres({ detail: 'Conflict' }, 409) : undefined));
     await render();
-    trigger('publish')!.click();
+    trigger('archive')!.click();
     await settle();
     barBtn('confirm').click();
     await settle();
     await settle();
     expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
-    expect(document.activeElement).toBe(trigger('publish'));
+    expect(document.activeElement).toBe(trigger('archive'));
   });
 
-  it('archive and disable warn when dirty; revert never does — one question at a time, Cancel back to its trigger', async () => {
+  it('archive and disable warn when dirty — one question at a time, Cancel back to its trigger', async () => {
     tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB })];
     await render();
     hoisted.registry!.register({ isDirty: true });
     const ask = async (action: string, text: string, verb: string) => {
@@ -917,7 +923,6 @@ describe('VersionEditPage — state bar (T4)', () => {
     };
     await ask('archive', 'Archive version 1? Unsaved edits may be lost.', 'Archive');
     await ask('disable', 'Disable version 1? Unsaved edits may be lost.', 'Disable');
-    await ask('revert', 'Revert version 1 to created?', 'Revert');
     expect(posts()).toEqual([]);
   });
 
@@ -928,7 +933,7 @@ describe('VersionEditPage — state bar (T4)', () => {
       ? new Promise<Response>((r) => { release = () => r(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })); })
       : undefined));
     await render();
-    for (const action of ['publish', 'delete']) {
+    for (const action of ['disable', 'delete']) {
       trigger(action)!.click();
       await settle();
       target.querySelector<HTMLButtonElement>('[aria-label^="Move block down"]:not([disabled])')!.click();
@@ -954,9 +959,9 @@ describe('VersionEditPage — state bar (T4)', () => {
 
   it('a clean page asks without the suffix', async () => {
     await render();
-    trigger('publish')!.click();
+    trigger('disable')!.click();
     await settle();
-    expect(barWarning()).toBe('Publish version 1? Students will see it.');
+    expect(barWarning()).toBe('Disable version 1?');
   });
 
   it('#21: delete-version warns when dirty and navigates with force (one question only)', async () => {
@@ -1003,7 +1008,7 @@ describe('VersionEditPage — state bar (T4)', () => {
       ? jres({ ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Second' }) })
       : undefined));
     const props = await renderReactive();
-    trigger('publish')!.click();
+    trigger('disable')!.click();
     await settle();
     props.versionId = '2';
     await settle();
@@ -1020,14 +1025,14 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
   const question = () => target.querySelector('.state-actions .inline-confirm');
   const deletes = () => fetchSpy.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE').map(([u]) => String(u));
   const STATES: [string, Partial<AdminTreeVersion>, [string, boolean][]][] = [
-    ['created', {}, [['Publish', false], ['Disable', true], ['Delete', true]]],
-    ['published', { state: 'published' }, [['Archive', true], ['Revert', true], ['Disable', true]]],
+    ['created', {}, [['Disable', true], ['Delete', true]]],
+    ['published', { state: 'published' }, [['Archive', true], ['Disable', true]]],
     ['archived', { state: 'archived' }, [['Disable', true]]],
     ['disabled', { is_disabled: true }, [['Enable', true]]],
   ];
   beforeEach(() => { tree.course.is_main_admin = false; });
 
-  it.each(STATES)('greys Archive, Revert, Disable, Enable and Delete for a co-admin, each in the state that shows it (%s)', async (_name, over, want) => {
+  it.each(STATES)('greys Archive, Disable, Enable and Delete for a co-admin, each in the state that shows it (%s)', async (_name, over, want) => {
     tree.version = mkVersion(over);
     await render();
     expect(bar()).toEqual(want.map(([label, grey]) => [label, grey, grey ? TIP : '']));
@@ -1040,30 +1045,8 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
     expect(bar()).toEqual(want.map(([label]) => [label, false, '']));
   });
 
-  it('Publish works for a co-admin', async () => {
-    await render();
-    trigger('publish')!.click();
-    await settle();
-    expect(barBtn('confirm').textContent!.trim()).toBe('Publish');
-    barBtn('confirm').click();
-    await settle();
-    expect(posts()).toEqual(['/api/versions/1/publish']);
-  });
-
-  it('after a co-admin publishes, the new bar is all greyed and focus goes to the course link', async () => {
-    await render();
-    tree.version = mkVersion({ state: 'published' }); // the server's state after the POST
-    trigger('publish')!.click();
-    await settle();
-    barBtn('confirm').click();
-    await settle();
-    await settle();
-    expect(bar()).toEqual([['Archive', true, TIP], ['Revert', true, TIP], ['Disable', true, TIP]]);
-    expect(document.activeElement).toBe(target.querySelector('h1 a'));
-  });
-
   it.each([
-    ['published', { state: 'published' }, ['archive', 'revert', 'disable']],
+    ['published', { state: 'published' }, ['archive', 'disable']],
     ['disabled', { is_disabled: true }, ['enable']],
     ['created', {}, ['disable', 'delete']],
   ] as [string, Partial<AdminTreeVersion>, string[]][])('a forced click on a greyed button asks nothing and sends nothing (%s)', async (_name, over, actions) => {
@@ -1102,7 +1085,7 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
 
   it.each([
     ['archive', { state: 'published' }, '/api/versions/1/archive', 'POST', 'h1 a'],
-    ['delete', {}, '/api/versions/1', 'DELETE', '[data-action="version-publish"]'],
+    ['delete', {}, '/api/versions/1', 'DELETE', 'h1 a'],
   ] as [string, Partial<AdminTreeVersion>, string, string, string][])('a main admin made a co-admin meanwhile: the refused %s reloads the bar, greyed, focus on the first usable', async (action, over, url, method, focus) => {
     tree.course.is_main_admin = true;
     tree.version = mkVersion(over);
@@ -1153,10 +1136,10 @@ describe('VersionEditPage — a late transition / delete after a version switch 
     return () => release();
   }
 
-  it('a publish that lands after switching to v2 does not reload v1 over it', async () => {
-    const release = holdOn((u) => u === '/api/versions/1/publish');
+  it('a disable that lands after switching to v2 does not reload v1 over it', async () => {
+    const release = holdOn((u) => u === '/api/versions/1/disable');
     const props = await renderReactive();
-    btnByText('Publish')!.click();
+    btnByText('Disable')!.click();
     await settle();
     target.querySelector<HTMLButtonElement>('.state-actions .inline-confirm button.confirm')!.click();
     await settle();
@@ -2199,7 +2182,7 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
   });
 });
 
-describe('VersionEditPage — Publish, Delete version and the confirm sentence (overwrite protection P4)', () => {
+describe('VersionEditPage — Delete version and the confirm sentence (overwrite protection P4)', () => {
   const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
   const twoMin = new Date(Date.now() - 2 * 60_000).toISOString();
   const LARS = (no: number, at: string | null = hourAgo) => mark(no, { by_id: 2, by: 'Lars Holm', at });
@@ -2214,7 +2197,7 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
     .filter(([u, i]) => String(u) === path && (i as RequestInit | undefined)?.method === method)
     .map(([, i]) => new Headers((i as RequestInit).headers).get('X-Mathion-Base'));
   const treeGets = (vid = 1) => fetchSpy.mock.calls.filter(([u]) => String(u) === `/api/versions/${vid}/admin-tree`).length;
-  const noQuestion = () => document.querySelector('[data-action="keep-mine"], [data-action="delete-anyway"], [data-action="publish-anyway"]') === null;
+  const noQuestion = () => document.querySelector('[data-action="keep-mine"], [data-action="delete-anyway"]') === null;
   beforeEach(() => {
     session.user = {
       id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
@@ -2222,21 +2205,16 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
     };
   });
   afterEach(() => { session.user = null; });
-  // The server's publish / delete: the first `refused` answers are refusals naming 8, then `after`.
+  // The server's delete: the first `refused` answers are refusals naming 8, then `after`.
   function refuse(path: string, method: string, refused = 1, after: () => Promise<Response> = () => jres({})) {
     let n = 0;
     serve((url, init) => (url === path && init?.method === method ? (n++ < refused ? refusal('version', 8) : after()) : undefined));
   }
 
   describe('the confirm sentence', () => {
-    it('Publish and Delete version end with the last other writer of the version', async () => {
+    it('Delete version ends with the last other writer of the version', async () => {
       tree.version = mkVersion({ tree_change: LARS(4) });
       await render();
-      trigger('publish')!.click();
-      await settle();
-      expect(barWarning()).toBe('Publish version 1? Students will see it. Lars Holm changed it 1 hour ago.');
-      barBtn('cancel').click();
-      await settle();
       trigger('delete')!.click();
       await settle();
       expect(barWarning()).toBe('Delete version v1? This cannot be undone. Lars Holm changed it 1 hour ago.');
@@ -2245,7 +2223,7 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
     it('a version created or copied by someone else that nobody changed names them', async () => {
       tree.version = mkVersion({ tree_change: LARS(1) });
       await render();
-      trigger('publish')!.click();
+      trigger('delete')!.click();
       await settle();
       expect(barWarning()).toContain('Lars Holm changed it 1 hour ago.');
     });
@@ -2253,9 +2231,9 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
     it('no sentence when I changed it last, or when the time is unknown', async () => {
       tree.version = mkVersion({ tree_change: ME(4) });
       await render();
-      trigger('publish')!.click();
+      trigger('delete')!.click();
       await settle();
-      expect(barWarning()).toBe('Publish version 1? Students will see it.');
+      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
       barBtn('cancel').click();
       await settle();
       tree.version = mkVersion({ tree_change: LARS(4, null) });
@@ -2267,39 +2245,7 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
     });
   });
 
-  describe('Publish and Delete version refused', () => {
-    it('Publish: "… Publish anyway?"; Publish anyway sends the named number', async () => {
-      tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1/publish', 'POST');
-      await render();
-      trigger('publish')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      expect(barWarning()).toBe('Lars Holm changed this version 2 minutes ago. Publish anyway?');
-      expect(barBtn('confirm').textContent!.trim()).toBe('Publish anyway');
-      barBtn('confirm').click();
-      await settle(); await settle();
-      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['4', '8']);
-      expect(msgs()).toContain('Version published');
-    });
-
-    it('Publish: Cancel reloads the tree; focus back on Publish', async () => {
-      tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1/publish', 'POST');
-      await render();
-      trigger('publish')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      const before = treeGets();
-      barBtn('cancel').click();
-      await settle(); await settle();
-      expect(treeGets()).toBe(before + 1);
-      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['4']);
-      expect(document.activeElement).toBe(trigger('publish'));
-    });
-
+  describe('Delete version refused', () => {
     it('Delete version: Cancel reloads the tree; Delete anyway sends the named number and leaves the version', async () => {
       tree.version = mkVersion({ tree_change: mark(4) });
       refuse('/api/versions/1', 'DELETE', 2);
@@ -2324,13 +2270,13 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       expect(currentRoute.path).toBe('/courses/c/edit');
     });
 
-    for (const action of ['publish', 'delete'] as const) {
-      it(`a version switch under "… ${action === 'publish' ? 'Publish' : 'Delete'} anyway?" moves no focus onto the new version's bar`, async () => {
+    for (const action of ['delete'] as const) {
+      it('a version switch under "… Delete anyway?" moves no focus onto the new version\'s bar', async () => {
         tree.version = mkVersion({ tree_change: mark(4) });
         const other: AdminTree = { ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Spring' }) };
         let n = 0;
-        const path = action === 'publish' ? '/api/versions/1/publish' : '/api/versions/1';
-        const method = action === 'publish' ? 'POST' : 'DELETE';
+        const path = '/api/versions/1';
+        const method = 'DELETE';
         serve((url, init) => (url === '/api/versions/2/admin-tree' ? jres(structuredClone(other))
           : url === path && init?.method === method && n++ === 0 ? refusal('version', 8) : undefined));
         await navigate('/courses/c/edit/v/1', { force: true });
@@ -2349,11 +2295,11 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       });
     }
 
-    it('a 403 "main admin only" on Publish anyway: today\'s message, and the tree reloads', async () => {
+    it('a 403 "main admin only" on Delete anyway: today\'s message, and the tree reloads', async () => {
       tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1/publish', 'POST', 1, () => jres({ detail: MAIN_ADMIN_ONLY }, 403));
+      refuse('/api/versions/1', 'DELETE', 1, () => jres({ detail: MAIN_ADMIN_ONLY }, 403));
       await render();
-      trigger('publish')!.click();
+      trigger('delete')!.click();
       await settle();
       barBtn('confirm').click();
       await settle();
@@ -2365,18 +2311,18 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
     });
 
-    it('a 409 on Publish anyway: today\'s message', async () => {
+    it('a 409 on Delete anyway: today\'s message', async () => {
       tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1/publish', 'POST', 1, () => jres({ detail: 'This version has conflicts.' }, 409));
+      refuse('/api/versions/1', 'DELETE', 1, () => jres({ detail: 'Runs use this version, so it cannot be deleted.' }, 409));
       await render();
-      trigger('publish')!.click();
+      trigger('delete')!.click();
       await settle();
       barBtn('confirm').click();
       await settle();
       barBtn('confirm').click();
       await settle(); await settle();
-      expect(msgs()).toContain('This version has conflicts.');
-      expect(document.activeElement).toBe(trigger('publish'));
+      expect(msgs()).toContain('Runs use this version, so it cannot be deleted.');
+      expect(document.activeElement).toBe(trigger('delete'));
     });
   });
 
@@ -2528,7 +2474,7 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       expect(treeGets()).toBe(before + 1);
     });
 
-    it('a person alone never gets a question: write, close, write again, close; then a row delete and Publish send the numbers on screen', async () => {
+    it('a person alone never gets a question: write, close, write again, close; then a row delete and Delete version send the numbers on screen', async () => {
       await open(30);
       await markAnswer(1);
       await close();
@@ -2543,13 +2489,13 @@ describe('VersionEditPage — Publish, Delete version and the confirm sentence (
       target.querySelector<HTMLButtonElement>('.tree-ask .inline-confirm button.confirm')!.click();
       await settle(); await settle();
       expect(bases('/api/items/30', 'DELETE')).toEqual(['6']);
-      trigger('publish')!.click();
+      trigger('delete')!.click();
       await settle();
-      expect(barWarning()).toBe('Publish version 1? Students will see it.');
+      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
       barBtn('confirm').click();
       await settle(); await settle();
-      expect(bases('/api/versions/1/publish', 'POST')).toEqual([String(currentEditorVersion.value!.version.tree_change.no)]);
-      expect(bases('/api/versions/1/publish', 'POST')).toEqual(['6']);
+      expect(bases('/api/versions/1', 'DELETE')).toEqual([String(currentEditorVersion.value!.version.tree_change.no)]);
+      expect(bases('/api/versions/1', 'DELETE')).toEqual(['6']);
       expect(noQuestion()).toBe(true);
     });
   });
@@ -2792,5 +2738,83 @@ describe('VersionEditPage — coming back to the tab (overwrite protection P5)',
     const now = treeGets();
     await back();
     expect(treeGets()).toBe(now + 1);
+  });
+});
+
+describe('VersionEditPage — rights by block (block publishing)', () => {
+  const reorders = () => fetchSpy.mock.calls
+    .filter(([u, i]) => String(u) === '/api/versions/1/blocks/reorder' && (i as RequestInit)?.method === 'POST')
+    .map(([, i]) => JSON.parse((i as RequestInit).body as string));
+  const up = (id: number) => target.querySelector<HTMLButtonElement>(`[aria-label="Move block up: Block ${id}"]`);
+  const down = (id: number) => target.querySelector<HTMLButtonElement>(`[aria-label="Move block down: Block ${id}"]`);
+
+  it('arrows move unpublished blocks only and send only them', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11), mkBlock(12)];
+    await render();
+    expect(up(10)).toBeNull();
+    expect(down(10)).toBeNull();
+    expect(up(11)!.disabled).toBe(true);
+    down(11)!.click();
+    await settle();
+    expect(reorders()).toEqual([{ order: [{ id: 12, order: 1 }, { id: 11, order: 2 }] }]);
+    up(12)!.click();
+    await settle();
+    expect(reorders()[1]).toEqual({ order: [{ id: 12, order: 1 }, { id: 11, order: 2 }] });
+  });
+
+  it('a forced click on the up arrow under a published block sends nothing', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11)];
+    await render();
+    up(11)!.disabled = false;
+    up(11)!.click();
+    await settle();
+    expect(reorders()).toEqual([]);
+  });
+
+  it('a quiz in an unpublished block of a published version offers Add question', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30, { type: 'quiz' })], change: mark() }] })];
+    serve((url) => (url === '/api/items/30/questions' ? jres([]) : undefined));
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    pencil(30)!.click();
+    await settle();
+    expect([...modal()!.querySelectorAll('button')].some((b) => b.textContent!.includes('Add question'))).toBe(true);
+  });
+
+  it('a draft version sends every block', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11)];
+    await render();
+    down(10)!.click();
+    await settle();
+    expect(reorders()).toEqual([{ order: [{ id: 11, order: 1 }, { id: 10, order: 2 }] }]);
+  });
+
+  it('an item in an unpublished block of a published version can be deleted', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30), mkItem(31)], change: mark() }] })];
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    pencil(30)!.click();
+    await settle();
+    expect(trashBtn().disabled).toBe(false);
+    trashBtn().click();
+    await settle();
+    bodyAskBtn('confirm')!.click();
+    await settle(); await settle();
+    expect(fetchSpy.mock.calls.filter(([u, i]) => String(u) === '/api/items/30' && (i as RequestInit)?.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('an item in a published block cannot be deleted, and says why', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB, sequences: [{ id: 20, block_id: 10, title: 'Seq 20', slug: 's20', order: 1, items: [mkItem(30)], change: mark() }] })];
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    pencil(30)!.click();
+    await settle();
+    expect(trashBtn().disabled).toBe(true);
+    expect(trashBtn().title).toBe('This block is published: it can only be corrected, not restructured.');
   });
 });

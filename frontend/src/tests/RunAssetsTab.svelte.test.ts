@@ -2469,8 +2469,8 @@ describe('RunAssetsTab — 6a restyle', () => {
 
   // Stored orders 2 and 5: block 1 is second in the list (R13).
   const blocks: BlockResponse[] = [
-    { id: 4, version_id: 7, title: 'Vectors', slug: 'v', order: 2, info: '', info_html: '' },
-    { id: 1, version_id: 7, title: 'Intro', slug: 'i', order: 5, info: '', info_html: '' },
+    { id: 4, version_id: 7, title: 'Vectors', slug: 'v', order: 2, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
+    { id: 1, version_id: 7, title: 'Intro', slug: 'i', order: 5, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
   ];
   const refAsset = mkAsset(1, 'ref.pdf', [10]);
   const refMp = mkMp(10, 'MP A', '![](ref.pdf)');

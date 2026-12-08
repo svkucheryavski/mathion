@@ -14,7 +14,6 @@ const TABLE: Record<keyof typeof checked, Call> = {
   renameSequence: ['PATCH', '/api/sequences/5', () => checked.renameSequence(5, 'S', 6)],
   deleteSequence: ['DELETE', '/api/sequences/5', () => checked.deleteSequence(5, 6)],
   saveSettings: ['PATCH', '/api/versions/2', () => checked.saveSettings(2, { label: 'L' }, 6)],
-  publishVersion: ['POST', '/api/versions/2/publish', () => checked.publishVersion(2, 6)],
   deleteVersion: ['DELETE', '/api/versions/2', () => checked.deleteVersion(2, 6)],
   updateQuestion: ['PATCH', '/api/questions/9', () => checked.updateQuestion(9, { text_md: 'Q' }, 6)],
   deleteQuestion: ['DELETE', '/api/questions/9', () => checked.deleteQuestion(9, 6)],

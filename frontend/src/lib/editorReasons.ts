@@ -13,9 +13,12 @@ export function metaReason(v: V): string | null {
   return null;
 }
 
-/** Create / reorder / delete of blocks, sequences and items. */
-export function structureReason(v: V): string | null {
-  if (v.state !== 'created') return 'Only a created version can change its structure';
+export const FROZEN_BLOCK = 'This block is published: it can only be corrected, not restructured.';
+
+/** Create / reorder / delete of sequences and items inside one block. */
+export function structureReason(v: V, b: { published_at: string | null }): string | null {
+  if (v.state === 'archived') return 'Archived versions are read-only';
+  if (b.published_at !== null) return FROZEN_BLOCK;
   if (v.is_disabled) return 'Enable the version first';
   return null;
 }

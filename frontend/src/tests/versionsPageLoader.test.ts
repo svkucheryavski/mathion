@@ -23,7 +23,7 @@ const version = (id: number, courseId: number): Version => ({
   label: '',
   created_at: '',
   published_at: null,
-  archived_at: null,
+  archived_at: null, block_count: 0, published_block_count: 0,
 });
 
 describe('versionsPageLoader', () => {

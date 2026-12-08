@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { QuizServer, q, opt, renderQuiz, cleanup, settle, cards, byName, text, typeInto, CHANGED } from './support/quizHarness.svelte';
+import { QuizServer, q, opt, renderQuiz, cleanup, settle, cards, rows, byName, text, typeInto, CHANGED } from './support/quizHarness.svelte';
 import { mark } from './support/mark';
 import { toasts } from '../stores/toasts.svelte';
 
@@ -193,5 +193,31 @@ describe('QuizBody — a refused question delete (overwrite protection P4)', () 
     await settle(); await settle(); await settle();
     expect(r.remounts()).toBe(1);
     expect(treeGets(s)).toBe(before + 1);
+  });
+});
+
+describe('QuizBody — the answer key question follows the block (block publishing)', () => {
+  const single = () => new QuizServer([q({ id: 1 })], [opt(11, 1, 'Eleven', true), opt(12, 1, 'Twelve')]);
+  const marker = (r: HTMLElement) => r.querySelector<HTMLButtonElement>('button.ans-mark')!;
+  const keyAsk = () => cards()[0].querySelector<HTMLElement>('.ans-ask .inline-confirm');
+  const optWrites = (s: QuizServer) => s.writes().filter((c) => /\/options/.test(c.path));
+  afterEach(cleanup);
+
+  it('a quiz in a published block asks before its key changes', async () => {
+    const s = single();
+    await renderQuiz(s, { version: { state: 'published' }, block: { published_at: '2026-12-03T10:00:00Z' } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    expect(text(keyAsk()?.querySelector('.warning strong'))).toBe('Change the answer key?');
+    expect(optWrites(s)).toEqual([]);
+  });
+
+  it('a quiz in an unpublished block of a published version changes its key at once', async () => {
+    const s = single();
+    await renderQuiz(s, { version: { state: 'published' }, block: { published_at: null } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    expect(keyAsk()).toBeNull();
+    expect(optWrites(s).length).toBeGreaterThan(0);
   });
 });

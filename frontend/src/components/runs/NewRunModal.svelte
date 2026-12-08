@@ -79,6 +79,7 @@
     submitting = true;
     try {
       const run = await createRun(course.id, {
+        version_id: pinned.id,
         title: title.trim(),
         start_date,
         end_date,

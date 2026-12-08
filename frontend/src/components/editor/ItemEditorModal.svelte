@@ -33,6 +33,8 @@
     vid: number;
     version: AdminTreeVersion;
     perms: VersionPermissions;
+    // The item's block: a published one keeps its structure.
+    block: { published_at: string | null };
     // Slice-5c D11: the context line names the path, not "S1".
     blockTitle: string;
     seqTitle: string;
@@ -56,7 +58,7 @@
     onQuizWrite?: (vid: number) => void;
   };
   let {
-    vid, version, perms, blockTitle, seqTitle, item, itemIndex, itemCount,
+    vid, version, perms, block, blockTitle, seqTitle, item, itemIndex, itemCount,
     stillOnVid, onRequestClose, onDeleteItem, deleting = false, deleteBusy = false,
     onLoadTree = async (hold?: () => boolean) => (await loadAdminTree(vid, { force: true, hold })) === 'ok',
     onRemount = () => {}, onGone = () => {}, onQuizWrite = () => {},
@@ -347,7 +349,7 @@
   }
 
   // ---- D9: the header trash. The page owns the delete flow. ----
-  const structReason = $derived(structureReason(version));
+  const structReason = $derived(structureReason(version, block));
   // Slice-5d: a quiz names which wait applies; the unsaved edit wins, because
   // it is the one the author has to act on.
   const trashTitle = $derived(
@@ -628,8 +630,8 @@
         {base}
         itemId={item.id}
         {vid}
-        {version}
         {perms}
+        blockPublished={block.published_at !== null}
         {assetContext}
         {versionDisabled}
         {stillOnVid}
