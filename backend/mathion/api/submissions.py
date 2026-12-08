@@ -52,8 +52,8 @@ def create_submission(
     mp = get_or_404(db, MiniProject, mp_id)
     run = get_or_404(db, Run, mp.run_id)
 
-    if not mini_project_visible_to_student(run, mp):
-        raise HTTPException(status_code=403, detail="Mini-project not visible")
+    if not mini_project_visible_to_student(run, mp) or db.get(Block, mp.block_id).published_at is None:
+        raise HTTPException(status_code=403, detail="Mini-project not visible")   # no new work on a hidden block
 
     group = get_submitter_group(db, run.id, user.id)
     if group is None:

@@ -255,6 +255,7 @@ def list_student_mini_projects(
         .where(
             MiniProject.run_id == run.id,
             MiniProject.is_published == True,  # noqa: E712 — SQL boolean comparison
+            Block.published_at.is_not(None),
         )
         .order_by(Block.order.asc(), Block.id.asc())
     ).scalars().all()
@@ -324,6 +325,7 @@ def _resolve_block(db: Session, run: Run, block_slug: str) -> Block:
         select(Block).where(
             Block.version_id == run.version_id,
             Block.slug == block_slug,
+            Block.published_at.is_not(None),           # an unpublished block answers as a made-up slug
         )
     ).scalar_one_or_none()
     if block is None:

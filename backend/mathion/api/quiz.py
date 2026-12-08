@@ -6,11 +6,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
-from mathion.api.block_state import block_of_item, lock_block_for_students
+from mathion.api.block_state import ITEM_NOT_FOUND, block_of_item, lock_block_for_students, published_item_or_404
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
+from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.quiz import evaluate_question
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
@@ -23,10 +23,8 @@ MAX_ATTEMPTS_DETAIL = "Max attempts reached"
 
 
 def _check_quiz_access(db: Session, user: User, item_id: int) -> tuple[Item, CourseVersion]:
-    """Verify user is enrolled and item is in a published version."""
-    item = get_or_404(db, Item, item_id)
-    seq = get_or_404(db, Sequence, item.sequence_id, detail="Item not found")
-    block = get_or_404(db, Block, seq.block_id, detail="Item not found")
+    """Verify user is enrolled and the item is in a published block."""
+    item, block = published_item_or_404(db, item_id)
     version = get_or_404(db, CourseVersion, block.version_id)
 
     if version.is_disabled:
@@ -80,7 +78,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
     if not state:
         if not lock_block_for_students(db, block_of_item(db, item).id):
-            raise HTTPException(status_code=404, detail="Item not found")
+            raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
         advisory.interleave_hook("quiz_first_row")
         state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
         db.add(state)

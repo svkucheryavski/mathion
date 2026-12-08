@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.authz import main_admin_course_ids
-from mathion.api.block_state import lock_block_for_students
+from mathion.api.block_state import ITEM_NOT_FOUND, lock_block_for_students, published_item_or_404
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -65,7 +65,7 @@ def get_state_json(version_id: int, user: User = Depends(get_current_user), db: 
         select(Item.id)
         .join(Sequence, Sequence.id == Item.sequence_id)
         .join(Block, Block.id == Sequence.block_id)
-        .where(Block.version_id == version_id)
+        .where(Block.version_id == version_id, Block.published_at.is_not(None))
     ).scalars().all()
 
     # Get user states for these items
@@ -101,11 +101,7 @@ def get_state_json(version_id: int, user: User = Depends(get_current_user), db: 
 
 @router.post("/api/items/{item_id}/track", response_model=TrackItemResponse)
 def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    item = get_or_404(db, Item, item_id)
-
-    # Verify user has access to this item's version
-    seq = get_or_404(db, Sequence, item.sequence_id, detail="Item not found")
-    block = get_or_404(db, Block, seq.block_id, detail="Item not found")
+    item, block = published_item_or_404(db, item_id)
     _check_version_access(db, user, block.version_id)
 
     # Get or create state — handle race condition on concurrent insert
@@ -118,7 +114,7 @@ def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_cu
 
     if not state:
         if not lock_block_for_students(db, block.id):
-            raise HTTPException(status_code=404, detail="Item not found")
+            raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
         advisory.interleave_hook("track_first_row")
         state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
         db.add(state)
@@ -182,7 +178,7 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
             .select_from(Item)
             .join(Sequence, Sequence.id == Item.sequence_id)
             .join(Block, Block.id == Sequence.block_id)
-            .where(Block.version_id == version.id)
+            .where(Block.version_id == version.id, Block.published_at.is_not(None))
         ) or 0
         covered_items = db.scalar(
             select(func.count())
@@ -192,6 +188,7 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
             .join(Block, Block.id == Sequence.block_id)
             .where(
                 Block.version_id == version.id,
+                Block.published_at.is_not(None),
                 UserItemState.user_id == user.id,
                 UserItemState.is_covered == True,  # noqa: E712
             )

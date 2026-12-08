@@ -34,7 +34,7 @@ def preview_version(db: Session, user: User, version_id: int) -> CourseVersion:
 @router.get("/api/preview/versions/{version_id}/content")
 def get_preview_content(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     version = preview_version(db, user, version_id)
-    return {**build_version_content(db, version), "preview_label": version.label or f"v. {version.id}"}
+    return {**build_version_content(db, version, published_only=False), "preview_label": version.label or f"v. {version.id}"}
 
 
 def _preview_quiz(db: Session, user: User, item_id: int) -> tuple[Item, list[Question]]:

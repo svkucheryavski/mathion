@@ -54,12 +54,14 @@ def get_content_json(version_id: int, db: Session = Depends(get_db), user: User 
     return build_version_content(db, version)
 
 
-def build_version_content(db: Session, version: CourseVersion) -> dict:
-    """The student content tree of a version whose course is loaded."""
-    # Eager load the full tree using select() style
+def build_version_content(db: Session, version: CourseVersion, published_only: bool = True) -> dict:
+    """The student content tree of a version whose course is loaded; the preview passes published_only=False."""
+    shown = [Block.version_id == version.id]
+    if published_only:
+        shown.append(Block.published_at.is_not(None))
     blocks = db.execute(
         select(Block)
-        .where(Block.version_id == version.id)
+        .where(*shown)
         .options(
             joinedload(Block.sequences)
             .joinedload(Sequence.items)
@@ -88,6 +90,7 @@ def build_version_content(db: Session, version: CourseVersion) -> dict:
                 "order": block.order,
                 "info": block.info,
                 "info_html": block.info_html,
+                "published_at": block.published_at.isoformat() if block.published_at else None,
                 "sequences": sorted(
                     [
                         {

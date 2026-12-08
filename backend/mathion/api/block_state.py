@@ -13,6 +13,7 @@ BlockMode = Literal["created", "published", "archived"]
 
 FROZEN = "This block is published: it can only be corrected, not restructured."
 ARCHIVED = "Archived versions are read-only"
+ITEM_NOT_FOUND = "Item not found"
 
 
 def block_mode(version: CourseVersion, block: Block) -> BlockMode:
@@ -50,3 +51,13 @@ def lock_block_for_students(db: Session, block_id: int) -> bool:
     """Shared block lock before a first student row; True while the block is published."""
     advisory.advisory_xact_lock_shared(db, advisory.LOCK_NS_BLOCK, block_id)
     return db.scalar(select(Block.published_at).where(Block.id == block_id)) is not None
+
+
+def published_item_or_404(db: Session, item_id: int) -> tuple[Item, Block]:
+    """An item of a published block; an unpublished block's item answers as if it did not exist."""
+    item = get_or_404(db, Item, item_id, detail=ITEM_NOT_FOUND)
+    seq = get_or_404(db, Sequence, item.sequence_id, detail=ITEM_NOT_FOUND)
+    block = get_or_404(db, Block, seq.block_id, detail=ITEM_NOT_FOUND)
+    if block.published_at is None:
+        raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
+    return item, block
