@@ -1,3 +1,9 @@
+from datetime import date
+
+from mathion.models import Block, Run
+from tests.publishing import add_block
+
+
 def _make_course_with_one_item(admin_client, content_md="hello"):
     course = admin_client.post(
         "/api/courses", json={"slug": "tree", "name": "Tree", "description": ""}
@@ -163,3 +169,32 @@ def test_admin_tree_a_deleted_writer_is_nobody(co_admin_course, db):
     block = w.main_client.get(f"/api/versions/{v}/admin-tree").json()["blocks"][0]
     assert (block["change"]["no"], block["change"]["by_id"], block["change"]["by"]) == (1, None, None)
     assert block["change"]["at"]
+
+
+def _run_on(db, version_id):
+    db.add(Run(version_id=version_id, title="R", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)))
+    db.commit()
+
+
+def test_admin_tree_block_fields(co_admin_course, db, admin_client):
+    w = co_admin_course
+    v = w.version.id
+    later = add_block(w.main_client, v, "Later")
+    _run_on(db, v)
+    body = w.main_client.get(f"/api/versions/{v}/admin-tree").json()
+    first, second = body["blocks"]
+    db.expire_all()
+    assert first["published_at"] is not None and second["published_at"] is None
+    assert second["id"] == later
+    assert first["tree_change"]["no"] == db.get(Block, first["id"]).tree_change_no
+    assert second["tree_change"]["no"] == db.get(Block, later).tree_change_no
+    assert second["tree_change"]["no"] != second["change"]["no"]   # the subtree's number, not the row's
+    assert body["version"]["run_count"] == 1
+    assert admin_client.get(f"/api/versions/{v}/admin-tree").json()["version"]["run_count"] == 1
+
+
+def test_run_count_hidden_from_co_admin(co_admin_course, db):
+    w = co_admin_course
+    _run_on(db, w.version.id)
+    body = w.co_client.get(f"/api/versions/{w.version.id}/admin-tree").json()
+    assert body["version"]["run_count"] is None

@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from mathion.api.change_marks import TREE, mark_json, names_for
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Sequence
+from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Run, Sequence
 from mathion.models_auth import StudentEnrollment, User
 
 router = APIRouter(tags=["content"])
@@ -135,10 +135,12 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
     ).unique().scalars().all()
     seqs = [s for b in blocks for s in b.sequences]
     names = names_for(db, [version, *blocks, *seqs, *(it for s in seqs for it in s.items)], ["", TREE])
+    main = is_main_admin(db, user, version.course_id)
+    run_count = db.scalar(select(func.count()).select_from(Run).where(Run.version_id == version.id)) if main else None
 
     return {
         "course": {"id": version.course.id, "name": version.course.name, "slug": version.course.slug,
-                   "is_main_admin": is_main_admin(db, user, version.course_id)},
+                   "is_main_admin": main},
         "version": {
             "id": version.id,
             "course_id": version.course_id,
@@ -154,6 +156,7 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
             "content_updated_at": version.content_updated_at.isoformat(),
             "change": mark_json(version, names),
             "tree_change": mark_json(version, names, TREE),
+            "run_count": run_count,                    # the main admin only (call 9)
         },
         "blocks": [
             {
@@ -164,7 +167,9 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
                 "order": b.order,
                 "info": b.info,
                 "info_html": b.info_html,
+                "published_at": b.published_at.isoformat() if b.published_at else None,
                 "change": mark_json(b, names),
+                "tree_change": mark_json(b, names, TREE),
                 "sequences": sorted(
                     [
                         {

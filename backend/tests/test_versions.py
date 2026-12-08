@@ -1,8 +1,9 @@
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from mathion.models import Course, CourseVersion
-from tests.publishing import publish_all
+from mathion.models import Block, Course, CourseVersion, Run
+from tests.conftest import lock_waiters
+from tests.publishing import add_block, publish_all
 
 
 def _make_course(db, slug="test-course"):
@@ -440,3 +441,112 @@ def test_teacher_list_has_no_tree_mark(teacher_client, teacher_user, seed_publis
     db.commit()
     rows = teacher_client.get(f"/api/courses/{course['id']}/versions").json()
     assert rows and all(r["tree_change"] is None for r in rows)
+
+
+def _publishable(admin_client, blocks=1, published=None, slug="acts"):
+    course = admin_client.post("/api/courses", json={"slug": slug, "name": "A", "description": ""}).json()
+    v = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()["id"]
+    ids = [add_block(admin_client, v, f"B{n}") for n in range(1, blocks + 1)]
+    last = None
+    for b in ids[: blocks if published is None else published]:
+        last = admin_client.post(f"/api/blocks/{b}/publish")
+        assert last.status_code == 200, last.text
+    return v, ids, last
+
+
+@pytest.mark.parametrize("action", ["archive", "disable"])
+def test_version_action_waits_for_the_draft_lock(concurrency, admin_client, action):
+    import time
+    from sqlalchemy import select
+    from mathion.api import advisory
+    from mathion.api.draft_lock import lock_draft
+    from mathion.api.versions import archive_version, disable_version
+    from mathion.models_auth import User
+    v, _ids, _ = _publishable(admin_client)
+    holder, worker, probe = concurrency.make_sessions(3)
+    lock_draft(holder, v)                              # an author's save or a publish in progress
+    route = {"archive": archive_version, "disable": disable_version}[action]
+    result = {}
+
+    def run():
+        try:
+            route(v, db=worker, user=worker.scalar(select(User).where(User.email == "admin@example.com")))
+            result["r"] = "ok"
+        except Exception as exc:                       # noqa: BLE001 - reported, then asserted
+            worker.rollback()
+            result["r"] = repr(exc)
+
+    try:
+        concurrency.spawn(run)
+        deadline = time.monotonic() + 5
+        while lock_waiters(probe, advisory.LOCK_NS_VERSION_INFO, v) < 1 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert lock_waiters(probe, advisory.LOCK_NS_VERSION_INFO, v) == 1, f"{action} should wait on the draft lock"
+        assert result == {}
+    finally:
+        holder.rollback()
+    for t in concurrency.threads:
+        t.join(timeout=10)
+    assert result == {"r": "ok"}
+
+
+def test_archive_with_unpublished_blocks(admin_client, db):
+    v, (b1, b2), _ = _publishable(admin_client, blocks=2, published=1)
+    r = admin_client.post(f"/api/versions/{v}/archive")
+    assert r.status_code == 200 and r.json()["state"] == "archived"
+    db.expire_all()
+    assert db.get(Block, b1).published_at is not None and db.get(Block, b2).published_at is None
+
+
+def test_delete_version_with_runs(admin_client, db):
+    from datetime import date
+    course = admin_client.post("/api/courses", json={"slug": "dr", "name": "D", "description": ""}).json()
+    v = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()["id"]
+    db.add(Run(version_id=v, title="R", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)))
+    db.commit()
+    r = admin_client.delete(f"/api/versions/{v}")
+    assert (r.status_code, r.json()["detail"]) == (409, "Runs use this version, so it cannot be deleted.")
+    db.expire_all()
+    assert db.get(CourseVersion, v) is not None
+
+
+def test_list_versions_counts(admin_client):
+    v, ids, last = _publishable(admin_client, blocks=4, published=2)
+    assert (last.json()["block_count"], last.json()["published_block_count"]) == (4, 2)
+    course_id = last.json()["course_id"]
+    empty = admin_client.post(f"/api/courses/{course_id}/versions", json={"label": "E", "info_md": ""}).json()["id"]
+    rows = {r["id"]: r for r in admin_client.get(f"/api/courses/{course_id}/versions").json()}
+    assert (rows[v]["block_count"], rows[v]["published_block_count"]) == (4, 2)
+    assert (rows[empty]["block_count"], rows[empty]["published_block_count"]) == (0, 0)
+    r = admin_client.post(f"/api/blocks/{ids[1]}/unpublish")
+    assert (r.json()["block_count"], r.json()["published_block_count"]) == (4, 1)
+
+
+def test_every_version_route_reports_block_counts(admin_client):
+    v, _ids, _ = _publishable(admin_client, blocks=2, published=1, slug="every")
+    for method, url in (("post", f"/api/versions/{v}/disable"), ("post", f"/api/versions/{v}/enable"),
+                        ("post", f"/api/versions/{v}/archive")):
+        r = getattr(admin_client, method)(url)
+        assert r.status_code == 200, (url, r.text)
+        assert (r.json()["block_count"], r.json()["published_block_count"]) == (2, 1), url
+    copy = admin_client.post(f"/api/versions/{v}/duplicate", json={"label": "Copy"})
+    assert copy.status_code == 201, copy.text
+    assert (copy.json()["block_count"], copy.json()["published_block_count"]) == (2, 0)
+    r = admin_client.patch(f"/api/versions/{copy.json()['id']}", json={"label": "Renamed"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["block_count"], r.json()["published_block_count"]) == (2, 0)
+
+
+def test_teacher_list_reports_block_counts(run_world):
+    w = run_world
+    rows = w.a.teacher_client.get(f"/api/courses/{w.course.id}/versions").json()
+    assert [(r["block_count"], r["published_block_count"]) for r in rows] == [(1, 1)]
+
+
+def test_a_refused_delete_takes_no_lock(co_admin_course, monkeypatch, auth_client):
+    from tests.conftest import record_lock_calls
+    w = co_admin_course
+    events = record_lock_calls(monkeypatch)
+    assert w.co_client.delete(f"/api/versions/{w.draft.id}").status_code == 403
+    assert auth_client.delete(f"/api/versions/{w.draft.id}").status_code == 403
+    assert events == []

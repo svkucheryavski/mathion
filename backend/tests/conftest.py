@@ -962,6 +962,19 @@ def concurrency(_isolation):
     eng.dispose()
 
 
+def lock_waiters(probe, namespace: int, *ids: int) -> int:
+    """Requests waiting on one advisory key in this database."""
+    from sqlalchemy import text
+    from mathion.api import advisory
+    key = advisory._key(namespace, *ids) & 0xFFFFFFFFFFFFFFFF
+    probe.rollback()
+    return probe.execute(text(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+        " AND classid = :hi AND objid = :lo"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"),
+        {"hi": key >> 32, "lo": key & 0xFFFFFFFF}).scalar()
+
+
 def record_lock_calls(monkeypatch):
     """Spy on advisory.advisory_xact_lock: append ('lock', namespace, ids) to a
     shared ordered list, then delegate to the real implementation. Returned list

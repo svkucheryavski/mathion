@@ -85,7 +85,7 @@ def create_version(course_id: int, data: VersionCreate, db: Session = Depends(ge
         shutil.rmtree(os.path.join(settings.asset_path, "courses", str(new_id)), ignore_errors=True)
         raise
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
 @router.post("/api/versions/{version_id}/duplicate", status_code=201, response_model=VersionResponse)
@@ -159,7 +159,7 @@ def duplicate_version(
     # 5. refresh + return OUTSIDE the try — a post-commit refresh failure must
     #    NOT trigger the abort rmtree on an already-committed version's files.
     db.refresh(new)
-    return new
+    return _with_counts(db, new)
 
 
 @router.patch("/api/versions/{version_id}", response_model=VersionResponse)
@@ -181,7 +181,7 @@ def update_version(
 
     updates = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
     if not updates:
-        return version
+        return _with_counts(db, version)
     if "info_md" in updates:
         # references first, the version row last (lock order)
         info_html = render_with_assets(db, version.id, updates["info_md"])
@@ -198,7 +198,7 @@ def update_version(
     raise_numbers(version, version, user.id, datetime.now(timezone.utc))
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
 @router.post("/api/versions/{version_id}/render", response_model=VersionRenderResponse)
@@ -213,6 +213,35 @@ def render_version_md(
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     return VersionRenderResponse(html=render_with_assets(db, version.id, data.content_md))
+
+
+def _course_of(db: Session, version_id: int) -> int:
+    """The version's course for an admin check before a lock; loads no row."""
+    course_id = db.scalar(select(CourseVersion.course_id).where(CourseVersion.id == version_id))
+    if course_id is None:
+        raise HTTPException(status_code=404, detail="CourseVersion not found")
+    return course_id
+
+
+def _block_counts(db: Session, version_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """version id -> (blocks, published blocks), in one grouped query."""
+    if not version_ids:
+        return {}
+    rows = db.execute(
+        select(Block.version_id, func.count(), func.count(Block.published_at))
+        .where(Block.version_id.in_(version_ids)).group_by(Block.version_id)
+    )
+    return {vid: (total, published) for vid, total, published in rows}
+
+
+def _counted(version: CourseVersion, counts: dict[int, tuple[int, int]], **extra) -> VersionResponse:
+    total, published = counts.get(version.id, (0, 0))
+    return VersionResponse.model_validate(version).model_copy(
+        update={"block_count": total, "published_block_count": published, **extra})
+
+
+def _with_counts(db: Session, version: CourseVersion) -> VersionResponse:
+    return _counted(version, _block_counts(db, [version.id]))
 
 
 @router.get("/api/courses/{course_id}/versions", response_model=list[VersionResponse])
@@ -231,8 +260,8 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
             .limit(limit)
         ).scalars().all()
         names = names_for(db, versions, [TREE])
-        return [VersionResponse.model_validate(v).model_copy(
-                    update={"tree_change": ChangeMark(**mark_json(v, names, TREE))}) for v in versions]
+        counts = _block_counts(db, [v.id for v in versions])
+        return [_counted(v, counts, tree_change=ChangeMark(**mark_json(v, names, TREE))) for v in versions]
 
     # Teacher path: only versions pinned by a RunTeacher row of this user on
     # any run of this course. Returned id ASC (oldest first) — distinct
@@ -252,7 +281,8 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
         )
         .order_by(CourseVersion.id.asc())
     ).all()
-    return [VersionResponse.model_validate(v) for v in versions]
+    counts = _block_counts(db, [v.id for v in versions])
+    return [_counted(v, counts) for v in versions]
 
 
 def _check_block(db: Session, block: Block) -> None:
@@ -420,11 +450,13 @@ def publish_block(block_id: int, db: Session = Depends(get_db), user: User = Dep
     bump_content_updated_at(version)                   # what students see changed
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
 @router.post("/api/versions/{version_id}/archive", response_model=VersionResponse)
 def archive_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_main_admin(db, user, _course_of(db, version_id))   # before the lock
+    lock_draft(db, version_id)                         # no publish, unpublish or save lands meanwhile
     version = get_or_404(db, CourseVersion, version_id)
     require_main_admin(db, user, version.course_id)
     if version.is_disabled:
@@ -435,9 +467,10 @@ def archive_version(version_id: int, db: Session = Depends(get_db), user: User =
     version.archived_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
+RUNS_USE_IT = "Runs use this version, so it cannot be deleted."
 NOT_PUBLISHED = "This block is not published."
 NOT_LAST = "Only the last published block can be unpublished."
 MINI_PROJECT_STAYS = "A run has a mini-project for this block, so it stays published."
@@ -500,12 +533,13 @@ def unpublish_block(block_id: int, db: Session = Depends(get_db), user: User = D
     bump_content_updated_at(version)
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
 @router.delete("/api/versions/{version_id}", status_code=204)
 def delete_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                    base: int | None = Depends(read_base)):
+    require_main_admin(db, user, _course_of(db, version_id))   # before the lock
     lock_draft(db, version_id)                         # as authoring writes, before any row
     version = get_or_404(db, CourseVersion, version_id)
     require_main_admin(db, user, version.course_id)
@@ -514,6 +548,8 @@ def delete_version(version_id: int, db: Session = Depends(get_db), user: User = 
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state != "created":
         raise HTTPException(status_code=409, detail="Can only delete versions in 'created' state")
+    if db.scalar(select(exists().where(Run.version_id == version.id))):
+        raise HTTPException(status_code=409, detail=RUNS_USE_IT)
     db.delete(version)
     db.commit()
     shutil.rmtree(os.path.join(settings.asset_path, "courses", str(version_id)), ignore_errors=True)
@@ -521,6 +557,8 @@ def delete_version(version_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.post("/api/versions/{version_id}/disable", response_model=VersionResponse)
 def disable_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_main_admin(db, user, _course_of(db, version_id))   # before the lock
+    lock_draft(db, version_id)                         # no publish, unpublish or save lands meanwhile
     version = get_or_404(db, CourseVersion, version_id)
     require_main_admin(db, user, version.course_id)
     today = date.today()
@@ -539,7 +577,7 @@ def disable_version(version_id: int, db: Session = Depends(get_db), user: User =
     version.is_disabled = True
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)
 
 
 @router.post("/api/versions/{version_id}/enable", response_model=VersionResponse)
@@ -549,4 +587,4 @@ def enable_version(version_id: int, db: Session = Depends(get_db), user: User = 
     version.is_disabled = False
     db.commit()
     db.refresh(version)
-    return version
+    return _with_counts(db, version)

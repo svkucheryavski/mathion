@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from mathion.api import advisory
 from mathion.api.draft_lock import lock_draft
@@ -16,6 +16,7 @@ from mathion.api.versions import unpublish_block
 from mathion.models import Block, Item, MiniProject, Run, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.schemas import MiniProjectCreate, QuizSubmitRequest, TrackItemRequest
+from tests.conftest import lock_waiters as _waiters
 from tests.publishing import add_block
 
 STAYS = "1 student has opened this block, so it stays published."
@@ -41,17 +42,6 @@ def _world(w, db, make_user):
     db.add(run)
     db.commit()
     return dict(v=v, b1=b1, b2=b2, page=page, quiz=quiz, q=q, student=student.id, main=w.main.id, run=run.id)
-
-
-def _waiters(probe, namespace, ident) -> int:
-    """Requests waiting on one advisory key in this database."""
-    key = advisory._key(namespace, ident) & 0xFFFFFFFFFFFFFFFF
-    probe.rollback()
-    return probe.execute(text(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
-        " AND classid = :hi AND objid = :lo"
-        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"),
-        {"hi": key >> 32, "lo": key & 0xFFFFFFFF}).scalar()
 
 
 def _race(concurrency, monkeypatch, first, label, second, block_id):

@@ -121,6 +121,8 @@ class VersionResponse(BaseModel):
     published_at: datetime | None
     archived_at: datetime | None
     tree_change: ChangeMark | None = None              # the admin list only
+    block_count: int = 0                               # the admin list and the publish routes
+    published_block_count: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -139,6 +141,7 @@ class BlockResponse(BaseModel):
     order: int
     info: str
     info_html: str = ""
+    published_at: datetime | None = None
     model_config = {"from_attributes": True}
 
 

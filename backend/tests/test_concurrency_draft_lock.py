@@ -118,7 +118,9 @@ def test_whole_draft_writes_take_the_version_lock_first(admin_client, monkeypatc
                                   json={"label": "Copy", "info_md": "", "copy_assets_from": v})
     assert r.status_code in (201, 204), r.text
     assert events[0] == ("lock", advisory.LOCK_NS_VERSION_INFO, (v,))
-    assert "pg_advisory_xact_lock" in next(st for st in seen if "course_versions" in st or "pg_advisory" in st)
+    reads = (st for st in seen if ("course_versions" in st or "pg_advisory" in st)
+             and not st.startswith("SELECT course_versions.course_id \nFROM"))   # delete's admin check
+    assert "pg_advisory_xact_lock" in next(reads)
 
 
 def _lock_waiting(probe) -> bool:
