@@ -876,11 +876,13 @@ added to the owning task.
 - Modify:
   - `frontend/src/lib/coverage.svelte.ts` (`createCoverageTracker`: an `onGone` option)
   - `items/PageItem.svelte`, `items/VideoItem.svelte` and `items/InteractiveAppItem.svelte`: pass `onGone`
+  - `items/QuizItem.svelte` (`submit`'s catch): a quiz has no tracker, so a 404 `Item not found` on submit is
+    its own "gone" signal (Codex M4)
   - `frontend/src/stores/currentCourse.svelte.ts` (`reloadCourse`)
   - `frontend/src/components/course/BlockGroup.svelte`: the `Not published yet` mark when
     `block.published_at === null`
   - the gate
-- Test (in `frontend/src/tests/`): `coverage.test.ts`, `BlockGroup.svelte.test.ts`
+- Test (in `frontend/src/tests/`): `coverage.test.ts`, `BlockGroup.svelte.test.ts`, `QuizItem.svelte.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -893,10 +895,22 @@ added to the owning task.
   - `a 403 still only stops`.
   - `BlockGroup marks an unpublished block in preview`, and `no mark on a published block`. Student content
     never has unpublished blocks.
+  - `a quiz submit answered 404 Item not found clears the draft and reloads the course quietly`: no toast,
+    no restored draft, the draft cleared, `reloadCourse` called once, focus not repaired and nothing throws.
+  - `the 404 after the student opened another course`: no restored draft, the draft cleared, no toast, no reload.
+  - `the 404 for another student's send`: nothing changes (no restore, no clear, no toast, no reload).
+  - `another submit error still restores the draft and toasts`. Add `reloadCourse: vi.fn()` to the existing
+    `vi.mock` factory in `QuizItem.svelte.test.ts` (it spreads the real module) and clear it in `beforeEach`.
 
 - [ ] **Step 2: Run `npm test`.** Expected: FAIL.
 
-- [ ] **Step 3: Implement.** The three item components pass `onGone: () => reloadCourse()`.
+- [ ] **Step 3: Implement.** The three item components pass `onGone: () => reloadCourse()`. `QuizItem`'s
+  catch, on `ApiError` 404 with detail `Item not found` (`ITEM_NOT_FOUND`, backend/mathion/api/block_state.py):
+  never restore the draft and never toast; if `sendStillOwned(held)`, `clearDraft(id)`; if also `sameCourse()`
+  and `currentCourse.value !== null` (the 409 branch's guard), `reloadCourse()`. The `finally` skips the focus
+  repair on this path, since the reload removes the quiz; focus falls to the page as with the tracker's
+  `onGone`. Opening a quiz writes no row, so its block can be unpublished while a student writes a first
+  answer. Live preview never reaches this path: its source turns a 404 into `PREVIEW_GONE`.
 
 - [ ] **Step 4: Run `npm test`, `npm run check` and the gate.** Expected: green.
 
