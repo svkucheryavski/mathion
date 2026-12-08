@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from mathion.models_auth import LoginPIN, Session, User
+from tests.publishing import new_run
 
 
 def test_create_user(db):
@@ -256,11 +257,8 @@ class TestMeRoleFlags:
     def test_me_teacher_only(self, teacher_client, teacher_user, admin_client,
                              seed_publishable_version, db):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.get("/api/auth/me")
@@ -272,11 +270,8 @@ class TestMeRoleFlags:
     def test_me_both(self, teacher_client, teacher_user, admin_client,
                      seed_publishable_version, db):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.add(CourseAdmin(user_id=teacher_user.id, course_id=course["id"]))
         db.commit()
@@ -306,15 +301,12 @@ class TestVerifyPinFlags:
         self, client, admin_client, teacher_user, seed_publishable_version, db,
     ):
         course, _version = seed_publishable_version()
-        run_resp = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={
+        run_resp = new_run(admin_client, course['id'], **{
                 "title": "R",
                 "start_date": "2026-01-01",
                 "end_date": "2026-12-31",
                 "groups_enabled": False,
-            },
-        )
+            })
         assert run_resp.status_code == 201, run_resp.text
         run = run_resp.json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))

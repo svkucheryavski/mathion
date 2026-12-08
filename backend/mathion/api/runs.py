@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
-from mathion.api.lookups import get_newest_published_version, get_or_404
+from mathion.api.block_state import ARCHIVED_RUN, NOTHING_PUBLISHED, RUN_NOTHING_PUBLISHED, require_published_block
+from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_course_admin_for_run, require_main_admin, require_run_admin_or_teacher
 from mathion.api.roster_ops import find_student_active_conflicts, make_already_active_409_body
 from mathion.api.submission_files import has_submissions
@@ -16,6 +17,7 @@ from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import (
+    Block,
     Course,
     CourseVersion,
     Evaluation,
@@ -29,7 +31,8 @@ from mathion.models import (
     Submission,
 )
 from mathion.models_auth import User
-from mathion.schemas import RunCreate, RunResponse, RunUpdate
+from mathion.api.versions import block_counts, counted_version
+from mathion.schemas import RunCreate, RunResponse, RunUpdate, VersionResponse
 
 router = APIRouter(tags=["runs"])
 
@@ -46,9 +49,20 @@ def _short_date(d: date) -> str:
 def create_run(course_id: int, data: RunCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     get_or_404(db, Course, course_id)
     require_main_admin(db, user, course_id)
-    version = get_newest_published_version(db, course_id)
+    version = get_or_404(db, CourseVersion, data.version_id, detail="Version not found")
+    if version.course_id != course_id:
+        raise HTTPException(status_code=400, detail="Version belongs to a different course")
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, course_id)   # an unpublish waits
+    version = db.scalar(select(CourseVersion).where(CourseVersion.id == data.version_id)
+                        .execution_options(populate_existing=True))
+    if version is None:
+        raise HTTPException(status_code=404, detail="Version not found")
     if version.is_disabled:
         raise HTTPException(status_code=409, detail="Cannot create run on a disabled course version")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED_RUN)
+    require_published_block(db, version.id, NOTHING_PUBLISHED)
+    advisory.interleave_hook("run_create_checked")
     run = Run(
         version_id=version.id,
         title=data.title,
@@ -61,6 +75,23 @@ def create_run(course_id: int, data: RunCreate, db: Session = Depends(get_db), u
     db.commit()
     db.refresh(run)
     return run
+
+
+@router.get("/api/courses/{course_id}/run-versions", response_model=list[VersionResponse])
+def list_run_versions(course_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The versions a new run can use: enabled, not archived, with a published block; newest first."""
+    get_or_404(db, Course, course_id)
+    require_main_admin(db, user, course_id)
+    versions = db.execute(
+        select(CourseVersion).where(
+            CourseVersion.course_id == course_id,
+            CourseVersion.is_disabled == False,  # noqa: E712
+            CourseVersion.state != "archived",
+            select(Block.id).where(Block.version_id == CourseVersion.id, Block.published_at.is_not(None)).exists(),
+        ).order_by(CourseVersion.published_at.desc().nulls_last(), CourseVersion.id.desc())
+    ).scalars().all()
+    counts = block_counts(db, [v.id for v in versions])
+    return [counted_version(v, counts) for v in versions]
 
 
 @router.get("/api/courses/{course_id}/runs", response_model=list[RunResponse])
@@ -223,6 +254,7 @@ def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends
     # readiness/conflict reads and the is_published flip so the publish gate is
     # atomic against a concurrent add_student on the same course.
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, run.version.course_id)
+    require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
 
     violations: list[str] = []
 

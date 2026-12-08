@@ -13,6 +13,7 @@ from mathion.models import Run, Group
 from sqlalchemy.exc import NoResultFound
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO
+from tests.publishing import new_run
 
 
 # ---------------------------------------------------------------------------
@@ -200,10 +201,7 @@ def seeded_run_no_students_with_draft_mp(seed_publishable_version, admin_client,
     """Published run with no students enrolled, draft MP."""
     from tests.conftest import RUN_END_DATE_FAR
     course, _ = seed_publishable_version(slug="nostudents", name="No Students")
-    run_resp = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "Empty", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": True},
-    )
+    run_resp = new_run(admin_client, course['id'], **{"title": "Empty", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": True})
     assert run_resp.status_code == 201
     run_dict = run_resp.json()
     # Run publish requires at least one teacher

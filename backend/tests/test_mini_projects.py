@@ -6,6 +6,7 @@ from mathion.models import Block, Group, MiniProject, Run, RunTeacher, Submissio
 from mathion.models_auth import User
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO, RUN_END_DATE_FAR
+from tests.publishing import new_run
 
 
 def test_create_mini_project(admin_client, db, seed_run_with_groups):
@@ -59,10 +60,7 @@ def test_duplicate_block_409(admin_client, db, seed_run_with_groups):
 
 def test_create_requires_groups_enabled(admin_client, db, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": False},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": False}).json()
     block = db.execute(select(Block).where(Block.version_id == run["version_id"])).scalars().first()
     response = admin_client.post(
         f"/api/runs/{run['id']}/mini-projects",

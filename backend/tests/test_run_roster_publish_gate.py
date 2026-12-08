@@ -5,6 +5,7 @@ from sqlalchemy import select, delete
 
 from mathion.models import Run, RunStudent, Group
 from mathion.models_auth import User, NotificationLogEntry
+from tests.publishing import new_run
 
 
 # === Fixtures (local) ===
@@ -13,11 +14,8 @@ from mathion.models_auth import User, NotificationLogEntry
 def seeded_draft_run(admin_client, seed_publishable_version, db):
     """Run with is_published=False (no admin POST /publish call)."""
     course, _ = seed_publishable_version()
-    resp = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "Draft Run", "start_date": "2026-01-01",
-              "end_date": "2030-01-01", "groups_enabled": False},
-    )
+    resp = new_run(admin_client, course['id'], **{"title": "Draft Run", "start_date": "2026-01-01",
+              "end_date": "2030-01-01", "groups_enabled": False})
     assert resp.status_code == 201
     run_dict = resp.json()
     run = db.get(Run, run_dict["id"])
@@ -28,11 +26,8 @@ def seeded_draft_run(admin_client, seed_publishable_version, db):
 def seeded_published_run(admin_client, seed_publishable_version, db):
     """Run with is_published=True (calls /publish)."""
     course, _ = seed_publishable_version()
-    resp = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "Pub Run", "start_date": "2026-01-01",
-              "end_date": "2030-01-01", "groups_enabled": False},
-    )
+    resp = new_run(admin_client, course['id'], **{"title": "Pub Run", "start_date": "2026-01-01",
+              "end_date": "2030-01-01", "groups_enabled": False})
     run_dict = resp.json()
     # Run must have a teacher before publish
     admin_client.post(f"/api/runs/{run_dict['id']}/teachers",
@@ -48,11 +43,8 @@ def seeded_draft_run_with_student(admin_client, seed_publishable_version, db):
     """Draft run with a pre-enrolled student (created via direct ORM since
     the API gate would reject it). Needed for the PATCH (move) un-gated test."""
     course, _ = seed_publishable_version()
-    resp = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "Draft Run", "start_date": "2026-01-01",
-              "end_date": "2030-01-01", "groups_enabled": False},
-    )
+    resp = new_run(admin_client, course['id'], **{"title": "Draft Run", "start_date": "2026-01-01",
+              "end_date": "2030-01-01", "groups_enabled": False})
     run_dict = resp.json()
     run = db.get(Run, run_dict["id"])
 

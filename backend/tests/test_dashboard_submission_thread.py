@@ -9,13 +9,13 @@ from mathion.models import (
 )
 from mathion.models_auth import User
 from tests.conftest import RUN_END_DATE_FAR
-from tests.publishing import publish_all
+from tests.publishing import new_run, publish_all
 
 THREAD_URL = "/api/runs/{run}/dashboard/mini-projects/{mp}/groups/{group}/submissions"
 
 
 def _publish_run(admin_client, course_id, groups_enabled=True):
-    r = admin_client.post(f"/api/courses/{course_id}/runs", json={
+    r = new_run(admin_client, course_id, **{
         "title": "Run A", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR,
         "groups_enabled": groups_enabled,
     }).json()

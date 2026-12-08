@@ -51,7 +51,7 @@ def _load_sequences(db: Session, version_id: int) -> list[dict]:
         .select_from(Sequence)
         .join(Block, Block.id == Sequence.block_id)
         .outerjoin(Item, Item.sequence_id == Sequence.id)
-        .where(Block.version_id == version_id)
+        .where(Block.version_id == version_id, Block.published_at.is_not(None))
         .group_by(Block.id, Block.order, Block.title,
                   Sequence.id, Sequence.order, Sequence.title)
         .order_by(Block.order, Block.id, Sequence.order, Sequence.id)
@@ -106,7 +106,7 @@ def _load_quiz_max_per_sequence(db: Session, version_id: int) -> dict[int, int]:
         .join(Item, Item.sequence_id == Sequence.id)
         .join(Question, Question.item_id == Item.id)
         .outerjoin(correct_count_subq, correct_count_subq.c.qid == Question.id)
-        .where(Block.version_id == version_id, Item.type == "quiz")
+        .where(Block.version_id == version_id, Block.published_at.is_not(None), Item.type == "quiz")
         .group_by(Sequence.id)
     ).all()
 
@@ -129,7 +129,7 @@ def _load_student_aggregates(db: Session, run_id: int, version_id: int) -> list[
             ),
         )
         .select_from(RunStudent)
-        .join(Block, Block.version_id == version_id)
+        .join(Block, (Block.version_id == version_id) & Block.published_at.is_not(None))
         .join(Sequence, Sequence.block_id == Block.id)
         .outerjoin(Item, Item.sequence_id == Sequence.id)
         .outerjoin(
@@ -488,6 +488,7 @@ def _resolve_sequence_in_version(
         .where(
             Sequence.id == sequence_id,
             Block.version_id == version_id,
+            Block.published_at.is_not(None),
         )
     ).one_or_none()
     if row is None:

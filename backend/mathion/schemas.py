@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
@@ -270,24 +270,6 @@ class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-class EnrollRequest(BaseModel):
-    email: str = Field(min_length=1, max_length=254)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, v: str) -> str:
-        return _normalize_email(v)
-
-
-class EnrollBatchRequest(BaseModel):
-    emails: list[Annotated[str, Field(max_length=254)]] = Field(min_length=1)
-
-    @field_validator("emails")
-    @classmethod
-    def normalize_emails(cls, v: list[str]) -> list[str]:
-        return [_normalize_email(e) for e in v]
-
-
 class EnrollmentResponse(BaseModel):
     id: int
     user_id: int
@@ -480,6 +462,7 @@ class PreviewRevealResponse(BaseModel):
 
 
 class RunCreate(BaseModel):
+    version_id: int
     title: str = Field(min_length=1, max_length=200)
     start_date: date
     end_date: date

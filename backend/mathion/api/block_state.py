@@ -14,6 +14,9 @@ BlockMode = Literal["created", "published", "archived"]
 FROZEN = "This block is published: it can only be corrected, not restructured."
 ARCHIVED = "Archived versions are read-only"
 ITEM_NOT_FOUND = "Item not found"
+NOTHING_PUBLISHED = "No block of this version is published yet."
+RUN_NOTHING_PUBLISHED = "No block of this run's version is published yet."
+ARCHIVED_RUN = "Cannot create run on an archived course version"
 
 
 def block_mode(version: CourseVersion, block: Block) -> BlockMode:
@@ -61,3 +64,14 @@ def published_item_or_404(db: Session, item_id: int) -> tuple[Item, Block]:
     if block.published_at is None:
         raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
     return item, block
+
+
+def has_published_block(db: Session, version_id: int) -> bool:
+    return db.scalar(select(func.count()).select_from(Block).where(
+        Block.version_id == version_id, Block.published_at.is_not(None))) > 0
+
+
+def require_published_block(db: Session, version_id: int, detail: str) -> None:
+    """409 when no block of the version is published; callers hold the course's enrolment lock."""
+    if not has_published_block(db, version_id):
+        raise HTTPException(status_code=409, detail=detail)

@@ -1,9 +1,9 @@
+from tests.publishing import new_run
+
+
 def _make_run(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    return admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"},
-    ).json()
+    return new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
 
 
 def test_add_teacher_creates_user_if_absent(admin_client, seed_publishable_version):

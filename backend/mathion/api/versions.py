@@ -223,7 +223,7 @@ def _course_of(db: Session, version_id: int) -> int:
     return course_id
 
 
-def _block_counts(db: Session, version_ids: list[int]) -> dict[int, tuple[int, int]]:
+def block_counts(db: Session, version_ids: list[int]) -> dict[int, tuple[int, int]]:
     """version id -> (blocks, published blocks), in one grouped query."""
     if not version_ids:
         return {}
@@ -234,14 +234,14 @@ def _block_counts(db: Session, version_ids: list[int]) -> dict[int, tuple[int, i
     return {vid: (total, published) for vid, total, published in rows}
 
 
-def _counted(version: CourseVersion, counts: dict[int, tuple[int, int]], **extra) -> VersionResponse:
+def counted_version(version: CourseVersion, counts: dict[int, tuple[int, int]], **extra) -> VersionResponse:
     total, published = counts.get(version.id, (0, 0))
     return VersionResponse.model_validate(version).model_copy(
         update={"block_count": total, "published_block_count": published, **extra})
 
 
 def _with_counts(db: Session, version: CourseVersion) -> VersionResponse:
-    return _counted(version, _block_counts(db, [version.id]))
+    return counted_version(version, block_counts(db, [version.id]))
 
 
 @router.get("/api/courses/{course_id}/versions", response_model=list[VersionResponse])
@@ -260,8 +260,8 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
             .limit(limit)
         ).scalars().all()
         names = names_for(db, versions, [TREE])
-        counts = _block_counts(db, [v.id for v in versions])
-        return [_counted(v, counts, tree_change=ChangeMark(**mark_json(v, names, TREE))) for v in versions]
+        counts = block_counts(db, [v.id for v in versions])
+        return [counted_version(v, counts, tree_change=ChangeMark(**mark_json(v, names, TREE))) for v in versions]
 
     # Teacher path: only versions pinned by a RunTeacher row of this user on
     # any run of this course. Returned id ASC (oldest first) — distinct
@@ -281,8 +281,9 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
         )
         .order_by(CourseVersion.id.asc())
     ).all()
-    counts = _block_counts(db, [v.id for v in versions])
-    return [_counted(v, counts) for v in versions]
+    counts = block_counts(db, [v.id for v in versions])
+    # Teachers never learn of unpublished blocks.
+    return [counted_version(v, counts, block_count=counts.get(v.id, (0, 0))[1]) for v in versions]
 
 
 def _check_block(db: Session, block: Block) -> None:

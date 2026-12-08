@@ -26,7 +26,7 @@ from mathion.database import Base, SessionLocal, engine, get_db
 from mathion.main import app
 from mathion.models_auth import User
 from mathion.auth import request_pin, verify_pin
-from tests.publishing import publish_all
+from tests.publishing import new_run, publish_all
 
 # CI machines are slower than a laptop: timing limits are multiplied by MATHION_TEST_TIME_SCALE (default 1).
 TIME_SCALE = float(os.environ.get("MATHION_TEST_TIME_SCALE", "1"))
@@ -585,10 +585,7 @@ def seed_run_with_groups(admin_client, seed_publishable_version, asset_tmpdir):
     """
     def _factory():
         course, _ = seed_publishable_version()
-        run_resp = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": True},
-        )
+        run_resp = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR, "groups_enabled": True})
         assert run_resp.status_code == 201
         run = run_resp.json()
         admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
@@ -734,7 +731,7 @@ def run_world(co_admin_course, db, make_user, student_client_for, asset_tmpdir):
             teacher_id=teacher.id, teacher_client=student_client_for(teacher.email),
             mp_id=mp.id, submission_id=submission.id, evaluation_id=evaluation.id,
             asset_id=asset.id, asset_filename=asset.filename, sequence_id=sequence_id,
-            block_id=block_id, block_slug=block_slug,
+            block_id=block_id, block_slug=block_slug, version_id=version_id,
         )
 
     world.a = _run("a")
@@ -796,15 +793,12 @@ def seed_student_in_two_courses(admin_client, db):
                          type="static_page", content_md="x", content_html="<p>x</p>"))
             db.commit()
             publish_all(admin_client, version['id'])
-            run = admin_client.post(
-                f"/api/courses/{course['id']}/runs",
-                json={
+            run = new_run(admin_client, course['id'], **{
                     "title": "R",
                     "start_date": "2026-01-01",
                     "end_date": RUN_END_DATE_FAR,
                     "groups_enabled": True,
-                },
-            ).json()
+                }).json()
             ga = admin_client.post(
                 f"/api/runs/{run['id']}/groups", json={"name": "Group A"}
             ).json()

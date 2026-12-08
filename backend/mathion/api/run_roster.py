@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
+from mathion.api.block_state import RUN_NOTHING_PUBLISHED, require_published_block
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.api.roster_ops import STUDENT_ALREADY_ACTIVE_ERROR_CODE, enroll_user_in_run, find_student_active_conflicts, make_already_active_409_body, remove_run_student
@@ -75,6 +76,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
     # advisory-vs-unique-index deadlock the cross-endpoint test proves).
     course_id = run.version.course_id
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, course_id)
+    require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
     # get_or_create FIRST (SAVEPOINT-safe) so a brand-new email is also conflict-
     # checked under the lock — fixes the pre-reorder bypass where existing_user=None
     # skipped the check.
@@ -194,6 +196,7 @@ def add_students_batch(
     course_id = run.version.course_id
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, course_id)
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_CAPACITY, run.id)
+    require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
 
     # Deadlock-freedom (spec §3.2/§5.3): visit rows in normalized-email order so any
     # two (even different-course) batches acquire the shared `users` index/row locks

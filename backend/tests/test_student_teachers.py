@@ -14,6 +14,7 @@ from sqlalchemy import select
 from mathion.models_auth import User
 
 from tests.conftest import RUN_END_DATE_FAR
+from tests.publishing import new_run
 
 
 def _set_user(db, email: str, **fields) -> None:
@@ -24,11 +25,8 @@ def _set_user(db, email: str, **fields) -> None:
 
 
 def _run_with(admin_client, course: dict, teachers: list[str], students: list[str]) -> dict:
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01",
-              "end_date": RUN_END_DATE_FAR, "groups_enabled": False},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+              "end_date": RUN_END_DATE_FAR, "groups_enabled": False}).json()
     for email in teachers:
         r = admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": email})
         assert r.status_code == 201, r.text

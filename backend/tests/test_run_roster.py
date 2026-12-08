@@ -1,12 +1,12 @@
+from tests.publishing import new_run
+
+
 def _make_published_run(admin_client, seed_publishable_version, groups_enabled=False):
     course, _ = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={
+    run = new_run(admin_client, course['id'], **{
             "title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
             "groups_enabled": groups_enabled,
-        },
-    ).json()
+        }).json()
     # Publish so the add-student gate (§8) is satisfied.
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
     pub = admin_client.post(f"/api/runs/{run['id']}/publish")
@@ -101,12 +101,10 @@ def test_remove_student_keeps_enrollment_if_other_run_exists(admin_client, db, s
     from mathion.models import RunStudent
     from mathion.models_auth import StudentEnrollment
     course, _ = seed_publishable_version()
-    run1 = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run1 = new_run(admin_client, course['id'], **{"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run1['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run1['id']}/publish")
-    run2 = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"}).json()
+    run2 = new_run(admin_client, course['id'], **{"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"}).json()
     admin_client.post(f"/api/runs/{run2['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run2['id']}/publish")
     s = admin_client.post(
@@ -147,16 +145,13 @@ def test_remove_student_keeps_enrollment_with_two_other_runs(admin_client, db, s
     from mathion.models import RunStudent
     from mathion.models_auth import StudentEnrollment
     course, _ = seed_publishable_version()
-    run1 = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run1 = new_run(admin_client, course['id'], **{"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run1['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run1['id']}/publish")
-    run2 = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"}).json()
+    run2 = new_run(admin_client, course['id'], **{"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"}).json()
     admin_client.post(f"/api/runs/{run2['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run2['id']}/publish")
-    run3 = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R3", "start_date": "2027-01-01", "end_date": "2027-06-01"}).json()
+    run3 = new_run(admin_client, course['id'], **{"title": "R3", "start_date": "2027-01-01", "end_date": "2027-06-01"}).json()
     admin_client.post(f"/api/runs/{run3['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run3['id']}/publish")
     s = admin_client.post(f"/api/runs/{run1['id']}/students",
@@ -230,8 +225,7 @@ def test_batch_savepoint_rolls_back_auto_group_on_failure(admin_client, db, seed
     in the same row must roll back with the savepoint — no orphan groups."""
     from mathion.models import Group
     course, version = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
               "groups_enabled": True}).json()
 
     # Publish run first (§8 gate); then disable the version so enroll_user_in_run

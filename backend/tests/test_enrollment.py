@@ -1,9 +1,12 @@
 from datetime import datetime, timezone
 
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
 
-from mathion.models import Course, CourseAdmin, CourseVersion
+from mathion.models import Block, Course, CourseAdmin, CourseVersion
 from mathion.models_auth import StudentEnrollment, User
+from tests.publishing import enroll_direct
 
 CSRF = {"X-Requested-With": "mathion"}
 
@@ -19,9 +22,11 @@ def _make_published_course(db, slug="test-course"):
     db.commit()
     db.refresh(course)
 
-    version = CourseVersion(course_id=course.id, state="published", info_md="", info_html="",
-                            published_at=datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    version = CourseVersion(course_id=course.id, state="published", info_md="", info_html="", published_at=now)
     db.add(version)
+    db.flush()
+    db.add(Block(version_id=version.id, title="B", slug="b", order=1, published_at=now))
     db.commit()
     db.refresh(version)
     return course, version
@@ -90,231 +95,81 @@ def test_model_one_active_enrollment_per_course(db):
 
 
 # ---------------------------------------------------------------------------
-# API tests
+# Enrolling (students are added through runs; these call the shared step directly)
 # ---------------------------------------------------------------------------
 
-def test_api_enroll_creates_user_and_enrollment(admin_client, db, superuser):
-    course, version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-
-    response = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "newstudent@example.com"},
-        headers=CSRF,
-    )
-    assert response.status_code == 201
-    data = response.json()
-    assert data["user_email"] == "newstudent@example.com"
-    assert data["version_id"] == version.id
-    assert data["is_active"] is True
-
-    # Verify user was created in DB
-    user = db.execute(
-        __import__("sqlalchemy").select(User).where(User.email == "newstudent@example.com")
-    ).scalar_one_or_none()
-    assert user is not None
-    assert user.full_name is None
+def test_enroll_creates_user_and_enrollment(db):
+    _, version = _make_published_course(db)
+    enrollment = enroll_direct(db, "newstudent@example.com", version.id)
+    assert (enrollment.version_id, enrollment.is_active) == (version.id, True)
+    user = db.scalar(select(User).where(User.email == "newstudent@example.com"))
+    assert user is not None and user.full_name is None
 
 
-def test_api_enroll_existing_user(admin_client, db, superuser):
-    course, version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-
-    # Pre-create user
-    existing_user = User(email="existing@example.com", full_name="Existing Student")
-    db.add(existing_user)
+def test_enroll_existing_user(db):
+    _, version = _make_published_course(db)
+    existing = User(email="existing@example.com", full_name="Existing Student")
+    db.add(existing)
     db.commit()
-
-    response = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "existing@example.com"},
-        headers=CSRF,
-    )
-    assert response.status_code == 201
-    data = response.json()
-    assert data["user_email"] == "existing@example.com"
-    assert data["user_full_name"] == "Existing Student"
-    assert data["is_active"] is True
-
-    # Verify only one enrollment exists
-    from sqlalchemy import select
-    enrollments = db.execute(
-        select(StudentEnrollment).where(StudentEnrollment.user_id == existing_user.id)
-    ).scalars().all()
-    assert len(enrollments) == 1
+    enroll_direct(db, "existing@example.com", version.id)
+    rows = db.scalars(select(StudentEnrollment).where(StudentEnrollment.user_id == existing.id)).all()
+    assert len(rows) == 1
 
 
-def test_api_enroll_batch(admin_client, db, superuser):
-    course, version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-
-    response = admin_client.post(
-        f"/api/courses/{course.id}/enroll-batch",
-        json={"emails": ["a@example.com", "b@example.com", "c@example.com"]},
-        headers=CSRF,
-    )
-    assert response.status_code == 201
-    data = response.json()
-    assert len(data) == 3
-    emails = {item["user_email"] for item in data}
-    assert emails == {"a@example.com", "b@example.com", "c@example.com"}
-    for item in data:
-        assert item["is_active"] is True
-        assert item["version_id"] == version.id
+def test_enroll_refused_when_nothing_published(db):
+    course = Course(slug="unpublished-course", name="Unpublished", description="")
+    db.add(course)
+    db.flush()
+    version = CourseVersion(course_id=course.id, state="created", info_md="", info_html="")
+    db.add(version)
+    db.commit()
+    with pytest.raises(HTTPException) as exc:
+        enroll_direct(db, "student@example.com", version.id)
+    assert (exc.value.status_code, exc.value.detail) == (409, "No block of this run's version is published yet.")
 
 
 def test_api_list_students(admin_client, db, superuser):
     course, version = _make_published_course(db)
     _add_course_admin(db, course.id, superuser.id)
-
-    # Enroll two students
-    admin_client.post(
-        f"/api/courses/{course.id}/enroll-batch",
-        json={"emails": ["s1@example.com", "s2@example.com"]},
-        headers=CSRF,
-    )
-
+    for email in ("s1@example.com", "s2@example.com"):
+        enroll_direct(db, email, version.id)
     response = admin_client.get(f"/api/courses/{course.id}/students", headers=CSRF)
     assert response.status_code == 200
-    data = response.json()
-    assert len(data) == 2
-    emails = {item["user_email"] for item in data}
-    assert emails == {"s1@example.com", "s2@example.com"}
+    assert {item["user_email"] for item in response.json()} == {"s1@example.com", "s2@example.com"}
+
+
+def test_api_non_admin_cannot_list_students(auth_client, db):
+    course, _ = _make_published_course(db)
+    assert auth_client.get(f"/api/courses/{course.id}/students", headers=CSRF).status_code == 403
 
 
 def test_api_remove_student(admin_client, db, superuser):
     course, version = _make_published_course(db)
     _add_course_admin(db, course.id, superuser.id)
-
-    enroll_resp = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "student@example.com"},
-        headers=CSRF,
-    )
-    user_id = enroll_resp.json()["user_id"]
-
-    delete_resp = admin_client.delete(
-        f"/api/courses/{course.id}/students/{user_id}",
-        headers=CSRF,
-    )
-    assert delete_resp.status_code == 204
-
-    # Student should no longer appear in list
+    user_id = enroll_direct(db, "student@example.com", version.id).user_id
+    assert admin_client.delete(f"/api/courses/{course.id}/students/{user_id}", headers=CSRF).status_code == 204
     list_resp = admin_client.get(f"/api/courses/{course.id}/students", headers=CSRF)
     assert list_resp.status_code == 200
     assert list_resp.json() == []
 
 
-def test_api_enroll_no_published_version_returns_409(admin_client, db, superuser):
-    # Course with no published version
-    course = Course(slug="unpublished-course", name="Unpublished", description="")
-    db.add(course)
-    db.commit()
-    db.refresh(course)
-
-    version = CourseVersion(course_id=course.id, state="created", info_md="", info_html="")
-    db.add(version)
-    db.commit()
-
-    _add_course_admin(db, course.id, superuser.id)
-
-    response = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "student@example.com"},
-        headers=CSRF,
-    )
-    assert response.status_code == 409
-    assert "No published version" in response.json()["detail"]
-
-
-def test_api_non_admin_cannot_enroll(auth_client, db):
-    course, version = _make_published_course(db)
-    # Note: test_user is NOT a course admin
-
-    response = auth_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "student@example.com"},
-        headers=CSRF,
-    )
-    assert response.status_code == 403
-    assert "Course admin access required" in response.json()["detail"]
-
-
-def test_api_enroll_after_deactivation_reactivates(admin_client, db, superuser):
-    """Re-enrolling a student who was previously removed must reactivate the existing
-    inactive row, not insert a duplicate. The unique constraint on
-    (user_id, version_id) makes the duplicate path fail with IntegrityError."""
+def test_enroll_after_deactivation_reactivates(admin_client, db, superuser):
+    """Re-enrolling a removed student reactivates the inactive row; (user_id, version_id) is unique."""
     course, version = _make_published_course(db)
     _add_course_admin(db, course.id, superuser.id)
-
-    # First enrollment
-    r1 = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "rejoin@example.com"},
-        headers=CSRF,
-    )
-    assert r1.status_code == 201
-    user_id = r1.json()["user_id"]
-
-    # Remove the student (deactivates the enrollment)
-    r2 = admin_client.delete(
-        f"/api/courses/{course.id}/students/{user_id}",
-        headers=CSRF,
-    )
-    assert r2.status_code == 204
-
-    # Re-enroll — must reactivate, not insert duplicate
-    r3 = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "rejoin@example.com"},
-        headers=CSRF,
-    )
-    assert r3.status_code == 201
-    assert r3.json()["is_active"] is True
-
-    # Exactly one enrollment row should exist for this user+version
-    from sqlalchemy import select
-    rows = db.execute(
-        select(StudentEnrollment).where(
-            StudentEnrollment.user_id == user_id,
-            StudentEnrollment.version_id == version.id,
-        )
-    ).scalars().all()
-    assert len(rows) == 1
-    assert rows[0].is_active is True
+    user_id = enroll_direct(db, "rejoin@example.com", version.id).user_id
+    assert admin_client.delete(f"/api/courses/{course.id}/students/{user_id}", headers=CSRF).status_code == 204
+    db.expire_all()
+    assert enroll_direct(db, "rejoin@example.com", version.id).is_active is True
+    rows = db.scalars(select(StudentEnrollment).where(
+        StudentEnrollment.user_id == user_id, StudentEnrollment.version_id == version.id)).all()
+    assert [r.is_active for r in rows] == [True]
 
 
-def test_api_enroll_same_version_returns_existing(admin_client, db, superuser):
-    """Enrolling same student on the same version returns the existing active enrollment."""
-    course, version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-
-    # First enrollment
-    r1 = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "student@example.com"},
-        headers=CSRF,
-    )
-    assert r1.status_code == 201
-    enrollment1_id = r1.json()["id"]
-
-    # Second enrollment on same version returns existing
-    r2 = admin_client.post(
-        f"/api/courses/{course.id}/enroll",
-        json={"email": "student@example.com"},
-        headers=CSRF,
-    )
-    assert r2.status_code == 201
-    enrollment2_id = r2.json()["id"]
-    assert enrollment2_id == enrollment1_id
-
-    # Only one enrollment exists
-    from sqlalchemy import select
-    enrollments = db.execute(
-        select(StudentEnrollment).where(StudentEnrollment.user_id == r1.json()["user_id"])
-    ).scalars().all()
-    assert len(enrollments) == 1
-    assert enrollments[0].is_active is True
+def test_enroll_same_version_returns_existing(db):
+    _, version = _make_published_course(db)
+    first = enroll_direct(db, "student@example.com", version.id).id
+    assert enroll_direct(db, "student@example.com", version.id).id == first
 
 
 def test_api_remove_nonexistent_student(admin_client, db, superuser):
@@ -323,46 +178,3 @@ def test_api_remove_nonexistent_student(admin_client, db, superuser):
     _add_course_admin(db, course.id, superuser.id)
     response = admin_client.delete(f"/api/courses/{course.id}/students/9999")
     assert response.status_code == 404
-
-
-def test_api_enroll_rejects_a_bad_email(admin_client, db, superuser):
-    course, _version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.post(f"/api/courses/{course.id}/enroll", json={"email": "anna"}, headers=CSRF)
-    assert (response.status_code, response.json()["detail"]) == (422, "Enter an email address")
-
-
-def test_api_enroll_batch_an_empty_address_gets_the_plain_sentence(admin_client, db, superuser):
-    course, _version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.post(f"/api/courses/{course.id}/enroll-batch",
-                                 json={"emails": ["bo@uni.dk", "  "]}, headers=CSRF)
-    assert (response.status_code, response.json()["detail"]) == (422, "Enter an email address")
-
-
-def test_api_enroll_batch_names_the_first_bad_address_in_input_order(admin_client, db, superuser):
-    course, _version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.post(f"/api/courses/{course.id}/enroll-batch",
-                                 json={"emails": ["x", "bo@uni.dk", "a"]}, headers=CSRF)
-    assert (response.status_code, response.json()["detail"]) == (422, "Enter an email address: x")
-
-
-def test_api_enroll_batch_a_blank_entry_does_not_hide_a_named_one(admin_client, db, superuser):
-    course, _version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.post(f"/api/courses/{course.id}/enroll-batch",
-                                 json={"emails": ["", "anna"]}, headers=CSRF)
-    assert (response.status_code, response.json()["detail"]) == (422, "Enter an email address: anna")
-
-
-def test_api_enroll_batch_rejects_a_bad_email_and_adds_no_one(admin_client, db, superuser):
-    from sqlalchemy import select
-    course, _version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.post(f"/api/courses/{course.id}/enroll-batch",
-                                 json={"emails": ["bo@uni.dk", "anna"]}, headers=CSRF)
-    # The reply names the address, so a long list can be fixed.
-    assert (response.status_code, response.json()["detail"]) == (422, "Enter an email address: anna")
-    db.expire_all()
-    assert db.scalar(select(User).where(User.email.in_(["bo@uni.dk", "anna"]))) is None

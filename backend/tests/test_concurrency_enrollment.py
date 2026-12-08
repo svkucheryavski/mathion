@@ -1,8 +1,8 @@
 """Phase 9-A2 — invariant #2 (one active enrollment per (student, course)).
 
 Enforced PER-TABLE on BOTH RunStudent (add_student / publish_run) and
-StudentEnrollment (enroll_student / enroll_batch -> _enroll_user), all keyed on
-ENROLLMENT(course_id). See spec §5.2 / §6 and the Task 3 brief.
+StudentEnrollment (adding to a run -> _enroll_user), all keyed on
+ENROLLMENT(course_id), which create_run and unpublishing a block also take. See spec §5.2 / §6 and the Task 3 brief.
 
 Off-HTTP semantics (spec §6 "Off-HTTP semantics & fabrication"): thread bodies
 call the router/service functions directly with per-thread sessions. add_student
@@ -10,6 +10,7 @@ RETURNS JSONResponse(409) on conflict (does not raise); _enroll_user neither
 raises nor returns a 409 — its invariant is asserted by active-row COUNT.
 """
 
+import datetime as _dt
 from datetime import date as _date
 import threading
 import time
@@ -18,14 +19,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 
 from mathion.api import advisory
-from mathion.api.enrollment import _enroll_user, enroll_batch, enroll_student
-from mathion.api.lookups import get_newest_published_version, get_or_404, get_or_create_user
+from mathion.api.enrollment import _enroll_user
+from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_course_admin
 from mathion.api.roster_ops import enroll_user_in_run, find_student_active_conflicts
 from mathion.api.run_roster import add_student
-from mathion.models import Course, CourseVersion, Run, RunStudent, RunTeacher
+from mathion.api.runs import create_run
+from mathion.api.versions import unpublish_block
+from mathion.models import Block, Course, CourseVersion, Run, RunStudent, RunTeacher
 from mathion.models_auth import StudentEnrollment, User
-from mathion.schemas import EnrollBatchRequest, EnrollRequest, RunStudentCreate
+from mathion.schemas import RunCreate, RunStudentCreate
 from tests.conftest import record_lock_calls
 
 
@@ -35,17 +38,19 @@ def _course_two_versions_two_runs(db, seed_publishable_version):
     can write distinct StudentEnrollment(user, version) rows without colliding on
     the (user_id, version_id) unique index — which isolates the RunStudent
     invariant under test (a shared version would make _enroll_user collide first,
-    masking the RunStudent race). add_student gates only on run.is_published and
-    version.is_disabled (neither requires the 2nd version to be *published*), and
-    find_student_active_conflicts scopes by course_id across versions.
+    masking the RunStudent race). v2 is published with one published block, as a
+    real version a run uses is; find_student_active_conflicts scopes by course_id
+    across versions.
 
     Returns (course_id, v1_id, v2_id, run_a_id, run_b_id).
     """
     course, version1 = seed_publishable_version()
     course_id = course["id"]
-    v2 = CourseVersion(course_id=course_id, info_md="", info_html="")
+    now = _dt.datetime.now(_dt.timezone.utc)
+    v2 = CourseVersion(course_id=course_id, info_md="", info_html="", state="published", published_at=now)
     db.add(v2)
     db.flush()
+    db.add(Block(version_id=v2.id, title="B", slug="b", order=1, published_at=now))
     run_a = Run(version_id=version1["id"], title="Run A",
                 start_date=_date(2026, 1, 1), end_date=_date(2030, 1, 1), is_published=True)
     run_b = Run(version_id=v2.id, title="Run B",
@@ -316,7 +321,7 @@ def test_enroll_user_two_versions_lock_prevents_double_active(
     concurrency, db, seed_publishable_version, make_user
 ):
     """GREEN: each thread wraps its _enroll_user in the ENROLLMENT(course_id) lock
-    (as the production callers enroll_student/enroll_batch do). The two calls
+    (as adding a student to a run does). The two calls
     serialize; the loser's other_active read (fresh snapshot after the winner
     commits) sees the winner's active row and deactivates it -> exactly ONE active.
     Free-running (no barrier — the lock provides the serialization)."""
@@ -353,7 +358,7 @@ def test_enroll_user_two_versions_lock_prevents_double_active(
 # --------------------------------------------------------------------------
 # Step 9b / §6 "Cross-endpoint advisory-vs-index deadlock (Finding 1)".
 # Advisory-vs-UNIQUE-INDEX cycle (distinct from the namespace-reversal test):
-# add_student (correct order ENROLLMENT->get_or_create) vs enroll_student forced
+# add_student (correct order ENROLLMENT->get_or_create) vs enroll_buggy forced
 # to the rev-6 BUGGY order (get_or_create->ENROLLMENT), same brand-new email +
 # course. Proves the reorder (advisory-before-index) is load-bearing.
 # --------------------------------------------------------------------------
@@ -379,10 +384,10 @@ def _deadlock_sqlstate(exc):
 def test_cross_endpoint_buggy_order_deadlocks(
     concurrency, db, seed_publishable_version
 ):
-    """RED: enroll_student in the rev-6 BUGGY order (get_or_create_user BEFORE
+    """RED: an inline enrol in the rev-6 BUGGY order (get_or_create_user BEFORE
     ENROLLMENT) is parked after its users-index INSERT but before its ENROLLMENT
     acquire. add_student (shipped order) then takes ENROLLMENT(course) and blocks
-    on the parked index row; releasing enroll_student makes it request
+    on the parked index row; releasing enroll_buggy makes it request
     ENROLLMENT (held by add_student) -> advisory-vs-index cycle -> DeadlockDetected
     (40P01). Exactly one of the two transactions is chosen as the victim."""
     course_id, v1, v2, run_a, run_b = _course_two_versions_two_runs(db, seed_publishable_version)
@@ -405,7 +410,7 @@ def test_cross_endpoint_buggy_order_deadlocks(
             get_or_404(sess, Course, course_id)
             admin = sess.scalar(select(User).where(User.email == "admin@example.com"))
             require_course_admin(sess, admin, course_id)
-            version = get_newest_published_version(sess, course_id)
+            version = sess.get(CourseVersion, v1)
             user = get_or_create_user(sess, DEADLOCK_EMAIL)  # INSERT -> holds email index
             parked_E.set()
             if not release_E.wait(timeout=10):
@@ -430,12 +435,12 @@ def test_cross_endpoint_buggy_order_deadlocks(
             sess.rollback()
 
     tE = concurrency.spawn(enroll_buggy, sE)
-    assert parked_E.wait(timeout=10), "enroll_student never parked after its users insert"
+    assert parked_E.wait(timeout=10), "enroll_buggy never parked after its users insert"
     e_pid = result_E["pid"]
 
     tA = concurrency.spawn(add_correct, sA)
 
-    # Wait until add_student is actually blocked on enroll_student's uncommitted
+    # Wait until add_student is actually blocked on enroll_buggy's uncommitted
     # index row (it holds ENROLLMENT by then) — a real block, not a hoped interleave.
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -445,9 +450,9 @@ def test_cross_endpoint_buggy_order_deadlocks(
             break
         time.sleep(0.05)
     else:
-        raise AssertionError("add_student never blocked on enroll_student's index row")
+        raise AssertionError("add_student never blocked on enroll_buggy's index row")
 
-    release_E.set()  # enroll_student now requests ENROLLMENT (held by A) -> cycle
+    release_E.set()  # enroll_buggy now requests ENROLLMENT (held by A) -> cycle
     tA.join(timeout=10)
     tE.join(timeout=10)
 
@@ -465,12 +470,9 @@ def test_cross_endpoint_buggy_order_deadlocks(
 def test_cross_endpoint_shipped_order_both_complete(
     concurrency, db, seed_publishable_version
 ):
-    """Control (both paths shipped order — ENROLLMENT before get_or_create_user):
-    add_student and enroll_student for the same brand-new email + course serialize
-    on ENROLLMENT and BOTH complete. Because find_student_active_conflicts checks
-    only RunStudent, add_student finds no conflict against the sibling's
-    StudentEnrollment -> NO roster 409. Exactly one User, one active RunStudent,
-    one active StudentEnrollment (invariant #2 is enforced per-table)."""
+    """Control: add_student and create_run on the same course serialize on
+    ENROLLMENT(course) and BOTH complete: one User, one active RunStudent, one
+    active StudentEnrollment, and the new run."""
     course_id, v1, v2, run_a, run_b = _course_two_versions_two_runs(db, seed_publishable_version)
 
     sA, sE = concurrency.make_sessions(2)
@@ -489,9 +491,9 @@ def test_cross_endpoint_shipped_order_both_complete(
     def run_enroll(sess):
         try:
             admin = sess.scalar(select(User).where(User.email == "admin@example.com"))
-            result_E["resp"] = enroll_student(
-                course_id, EnrollRequest(email=DEADLOCK_EMAIL), db=sess, current_user=admin
-            )
+            result_E["resp"] = create_run(course_id, RunCreate(
+                version_id=v1, title="New", start_date=_date(2026, 1, 1), end_date=_date(2026, 6, 1)),
+                db=sess, user=admin)
         except Exception as exc:
             result_E["error"] = exc
             sess.rollback()
@@ -502,7 +504,7 @@ def test_cross_endpoint_shipped_order_both_complete(
         t.join(timeout=10)
 
     assert result_A.get("error") is None, f"add_student failed: {result_A.get('error')!r}"
-    assert result_E.get("error") is None, f"enroll_student failed: {result_E.get('error')!r}"
+    assert result_E.get("error") is None, f"create_run failed: {result_E.get('error')!r}"
     assert not isinstance(result_A["resp"], JSONResponse), "unexpected roster 409"
 
     (verify,) = concurrency.make_sessions(1)
@@ -510,15 +512,17 @@ def test_cross_endpoint_shipped_order_both_complete(
     user_id = verify.scalar(select(User.id).where(User.email == DEADLOCK_EMAIL))
     n_runstudent = _active_runstudent_count(verify, user_id, [run_a])
     n_enroll = _active_enrollment_count(verify, user_id, course_id)
+    n_runs = verify.scalar(select(func.count(Run.id)).where(Run.version_id == v1))
     verify.rollback()
     assert n_users == 1
     assert n_runstudent == 1
     assert n_enroll == 1
+    assert n_runs == 2
 
 
 # --------------------------------------------------------------------------
 # Step 10 / §6 "Wiring + ordering assertions": every enrollment path records
-# ENROLLMENT(course_id), and add_student/enroll_student/enroll_batch record it
+# ENROLLMENT(course_id), and add_student records it
 # BEFORE get_or_create_user (advisory-before-index).
 # --------------------------------------------------------------------------
 
@@ -580,53 +584,6 @@ def test_add_student_wiring_and_ordering(monkeypatch, db, seed_publishable_versi
     assert events.index(lock_ev) < read_idx
 
 
-def test_enroll_student_wiring_and_ordering(monkeypatch, db, seed_publishable_version, superuser):
-    """Single-threaded: enroll_student records ENROLLMENT(course_id) before
-    get_or_create_user."""
-    from mathion.api import enrollment
-
-    course, version = seed_publishable_version()
-    course_id = course["id"]
-
-    events = record_lock_calls(monkeypatch)
-    _spy_get_or_create(monkeypatch, enrollment, events)
-
-    enroll_student(course_id, EnrollRequest(email="wire-enroll@example.com"),
-                   db=db, current_user=superuser)
-
-    lock_ev = ("lock", advisory.LOCK_NS_ENROLLMENT, (course_id,))
-    assert lock_ev in events
-    read_idx = next(i for i, e in enumerate(events) if e[0] == "read")
-    assert events.index(lock_ev) < read_idx
-
-
-def test_enroll_batch_wiring_ordering_and_email_order(
-    monkeypatch, db, seed_publishable_version, superuser
-):
-    """Single-threaded: enroll_batch records ENROLLMENT(course_id) ONCE before the
-    loop and before the first get_or_create_user; it visits the users-table writes
-    in normalized-email order (deadlock-freedom, §5.3) yet returns the response in
-    the client's INPUT order."""
-    from mathion.api import enrollment
-
-    course, version = seed_publishable_version()
-    course_id = course["id"]
-
-    events = record_lock_calls(monkeypatch)
-    _spy_get_or_create(monkeypatch, enrollment, events)
-
-    input_emails = ["charlie@example.com", "alice@example.com", "bob@example.com"]
-    resp = enroll_batch(course_id, EnrollBatchRequest(emails=input_emails),
-                        db=db, current_user=superuser)
-
-    lock_ev = ("lock", advisory.LOCK_NS_ENROLLMENT, (course_id,))
-    assert [e for e in events if e[0] == "lock"] == [lock_ev]  # exactly once
-    read_events = [e for e in events if e[0] == "read"]
-    assert events.index(lock_ev) < events.index(read_events[0])  # lock before first write
-    assert [e[1] for e in read_events] == sorted(input_emails)   # visited sorted-email order
-    assert [r.user_email for r in resp] == input_emails          # response in INPUT order
-
-
 def test_publish_run_wiring_and_ordering(
     monkeypatch, db, seed_publishable_version, superuser, make_user
 ):
@@ -651,3 +608,25 @@ def test_publish_run_wiring_and_ordering(
 
     assert ("lock", advisory.LOCK_NS_ENROLLMENT, (course_id,)) in events
     assert read_seen["after_lock"] is True
+
+
+def test_create_run_wiring(monkeypatch, db, seed_publishable_version, superuser):
+    """create_run records ENROLLMENT(course_id), the lock an unpublish of the only block also takes."""
+    course, version = seed_publishable_version()
+    events = record_lock_calls(monkeypatch)
+    create_run(course["id"], RunCreate(version_id=version["id"], title="R", start_date=_date(2026, 1, 1),
+                                       end_date=_date(2026, 6, 1)), db=db, user=superuser)
+    assert [e for e in events if e[0] == "lock"] == [("lock", advisory.LOCK_NS_ENROLLMENT, (course["id"],))]
+
+
+def test_unpublish_block_wiring(monkeypatch, db, seed_publishable_version, superuser):
+    """unpublish_block takes ENROLLMENT(course), then the draft lock, then the block lock."""
+    course, version = seed_publishable_version()
+    block_id = db.scalar(select(Block.id).where(Block.version_id == version["id"]))
+    events = record_lock_calls(monkeypatch)
+    unpublish_block(block_id, db=db, user=superuser)
+    assert [e for e in events if e[0] == "lock"] == [
+        ("lock", advisory.LOCK_NS_ENROLLMENT, (course["id"],)),
+        ("lock", advisory.LOCK_NS_VERSION_INFO, (version["id"],)),
+        ("lock", advisory.LOCK_NS_BLOCK, (block_id,)),
+    ]

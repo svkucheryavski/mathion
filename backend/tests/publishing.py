@@ -41,3 +41,26 @@ def add_block(client, version_id: int, title: str = "B") -> int:
     s = client.post(f"/api/blocks/{b}/sequences", json={"title": "S"}).json()["id"]
     client.post(f"/api/sequences/{s}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
     return b
+
+
+RUN_DEFAULTS = {"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}
+
+
+def new_run(client, course_id, **fields):
+    """Post a run on the newest version `run-versions` offers, unless fields name one."""
+    if "version_id" not in fields:
+        listed = client.get(f"/api/courses/{course_id}/run-versions")
+        assert listed.status_code == 200 and listed.json(), listed.text
+        fields["version_id"] = listed.json()[0]["id"]
+    return client.post(f"/api/courses/{course_id}/runs", json={**RUN_DEFAULTS, **fields})
+
+
+def enroll_direct(db, email: str, version_id: int):
+    """Create the user and enrol them in the version, as adding them to a run does."""
+    from mathion.api.enrollment import _enroll_user
+    from mathion.api.lookups import get_or_create_user
+
+    version = db.get(CourseVersion, version_id)
+    enrollment = _enroll_user(db, get_or_create_user(db, email), version.course_id, version)
+    db.commit()
+    return enrollment

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from mathion.api.authz import has_run_pinned_to_version, has_run_teacher_on_course
 from mathion.models import Course, CourseAdmin, CourseVersion, Run, RunTeacher
 from mathion.models_auth import User
+from tests.publishing import new_run
 
 
 def _make_user(db: Session, email: str) -> User:
@@ -153,11 +154,8 @@ class TestBySlugTeacherAccess:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.get(f"/api/courses/by-slug/{course['slug']}")
@@ -168,11 +166,8 @@ class TestBySlugTeacherAccess:
         self, admin_client, superuser, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=superuser.id))
         db.commit()
         r = admin_client.get(f"/api/courses/by-slug/{course['slug']}")
@@ -186,11 +181,8 @@ class TestBySlugTeacherAccess:
         # is_admin=True via the CourseAdmin precedence branch (spec §3.1.1
         # gate order: superuser → CourseAdmin → RunTeacher → 403).
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         dual = User(email="dual@example.com", full_name="Dual")
         db.add(dual); db.commit(); db.refresh(dual)
         db.add(CourseAdmin(course_id=course["id"], user_id=dual.id))
@@ -230,11 +222,8 @@ class TestVersionsListTeacherAccess:
             f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
         ).json()
         # Teacher's only run is pinned to v2
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         # repin run to v2 manually
         from mathion.models import Run
         db.query(Run).filter(Run.id == run["id"]).update({"version_id": v2["id"]})
@@ -255,16 +244,10 @@ class TestVersionsListTeacherAccess:
         v2 = admin_client.post(
             f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
         ).json()
-        r1 = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R1", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        r2 = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R2", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        r1 = new_run(admin_client, course['id'], **{"title": "R1", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        r2 = new_run(admin_client, course['id'], **{"title": "R2", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         # r1 → v1, r2 → v2
         db.query(Run).filter(Run.id == r1["id"]).update({"version_id": v1["id"]})
         db.query(Run).filter(Run.id == r2["id"]).update({"version_id": v2["id"]})
@@ -287,11 +270,8 @@ class TestVersionsListTeacherAccess:
         ).json()
         # Don't publish v_draft; it stays in 'created' state.
         from mathion.models import Run
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.query(Run).filter(Run.id == run["id"]).update({"version_id": v_draft["id"]})
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
@@ -305,11 +285,8 @@ class TestVersionsListTeacherAccess:
     ):
         from mathion.models import CourseVersion as CV
         course, v1 = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         # Disable v1 directly
         db.query(CV).filter(CV.id == v1["id"]).update({"is_disabled": True})
@@ -353,11 +330,8 @@ class TestBlocksListTeacherAccess:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, v = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.get(f"/api/versions/{v['id']}/blocks")
@@ -368,11 +342,8 @@ class TestBlocksListTeacherAccess:
     ):
         from mathion.models import CourseVersion as CV
         course, v = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.query(CV).filter(CV.id == v["id"]).update({"is_disabled": True})
         db.commit()
@@ -387,11 +358,8 @@ class TestBlocksListTeacherAccess:
         v_draft = admin_client.post(
             f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
         ).json()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.query(Run).filter(Run.id == run["id"]).update({"version_id": v_draft["id"]})
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
@@ -406,11 +374,8 @@ class TestBlocksListTeacherAccess:
         v2 = admin_client.post(
             f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
         ).json()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         # pin to v1
         db.query(Run).filter(Run.id == run["id"]).update({"version_id": v1["id"]})
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
@@ -452,11 +417,8 @@ def _seed_teacher_with_pinned_version_and_asset(
     fail the seed (upload step 403s); this corrected order preserves the intent."""
     from mathion.models import CourseVersion as CV
     course, v = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01",
-              "end_date": "2026-12-31", "groups_enabled": False},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+              "end_date": "2026-12-31", "groups_enabled": False}).json()
     db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
     db.commit()
     asset = _upload_asset(admin_client, v["id"], filename=filename)
@@ -511,11 +473,8 @@ class TestServeAssetTeacherAccess:
         v2 = admin_client.post(
             f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
         ).json()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.query(Run).filter(Run.id == run["id"]).update({"version_id": v1["id"]})
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
@@ -575,11 +534,8 @@ class TestCascadeGuards:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, v = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         # Locate the seeded block id via admin
@@ -593,11 +549,8 @@ class TestCascadeGuards:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, v = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         blocks = admin_client.get(f"/api/versions/{v['id']}/blocks").json()
@@ -610,11 +563,8 @@ class TestCascadeGuards:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.post(
@@ -634,16 +584,10 @@ class TestTeachingRunsEndpoint:
         seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        my_run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "Mine", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        other_run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "NotMine", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        my_run = new_run(admin_client, course['id'], **{"title": "Mine", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        other_run = new_run(admin_client, course['id'], **{"title": "NotMine", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=my_run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.get("/api/teaching/runs")
@@ -667,11 +611,8 @@ class TestTeachingRunsEndpoint:
         # half of that two-run setup), but the spec lists it by name and a
         # dedicated lock makes the invariant obvious in the test report.
         course, _ = seed_publishable_version()
-        admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "Unowned", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        )
+        new_run(admin_client, course['id'], **{"title": "Unowned", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False})
         r = teacher_client.get("/api/teaching/runs")
         assert r.status_code == 200
         assert r.json() == []
@@ -681,11 +622,8 @@ class TestTeachingRunsEndpoint:
         seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         r = teacher_client.get("/api/teaching/runs")
@@ -696,11 +634,8 @@ class TestTeachingRunsEndpoint:
         seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": True},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": True}).json()
         # Add teacher and publish before adding students (§8 gate).
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
@@ -723,16 +658,10 @@ class TestTeachingRunsEndpoint:
         # including runs they neither teach nor administer through a row.
         course_a, _ = seed_publishable_version(slug="sa", name="SA")
         course_b, _ = seed_publishable_version(slug="sb", name="SB")
-        ra = admin_client.post(
-            f"/api/courses/{course_a['id']}/runs",
-            json={"title": "A", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        rb = admin_client.post(
-            f"/api/courses/{course_b['id']}/runs",
-            json={"title": "B", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        ra = new_run(admin_client, course_a['id'], **{"title": "A", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        rb = new_run(admin_client, course_b['id'], **{"title": "B", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         r = admin_client.get("/api/teaching/runs")
         assert r.status_code == 200
         assert [row["run"]["id"] for row in r.json()] == [ra["id"], rb["id"]]
@@ -743,11 +672,8 @@ class TestTeachingRunsEndpoint:
         # D3: a course admin's Teaching list holds the runs of the courses
         # they administer, without a RunTeacher row.
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(CourseAdmin(user_id=teacher_user.id, course_id=course["id"]))
         db.commit()
         r = teacher_client.get("/api/teaching/runs")
@@ -760,16 +686,10 @@ class TestTeachingRunsEndpoint:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        r1 = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R1", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        r2 = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R2", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        r1 = new_run(admin_client, course['id'], **{"title": "R1", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        r2 = new_run(admin_client, course['id'], **{"title": "R2", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=r1["id"], user_id=teacher_user.id))
         db.add(RunTeacher(run_id=r2["id"], user_id=teacher_user.id))
         db.commit()
@@ -788,16 +708,10 @@ class TestTeachingRunsEndpoint:
         # regression that widened cross-course.
         course_a, _ = seed_publishable_version(slug="course-a", name="Course A")
         course_b, _ = seed_publishable_version(slug="course-b", name="Course B")
-        run_a = admin_client.post(
-            f"/api/courses/{course_a['id']}/runs",
-            json={"title": "RA", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        run_b = admin_client.post(
-            f"/api/courses/{course_b['id']}/runs",
-            json={"title": "RB", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run_a = new_run(admin_client, course_a['id'], **{"title": "RA", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        run_b = new_run(admin_client, course_b['id'], **{"title": "RB", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run_a["id"], user_id=teacher_user.id))
         db.commit()
         body = teacher_client.get("/api/teaching/runs").json()
@@ -813,11 +727,8 @@ class TestTeachingRunsEndpoint:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         body = teacher_client.get("/api/teaching/runs").json()
@@ -833,11 +744,8 @@ class TestTeachingRunsEndpoint:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         row = teacher_client.get("/api/teaching/runs").json()[0]
@@ -849,11 +757,8 @@ class TestTeachingRunsEndpoint:
     ):
         from mathion.models import CourseVersion as CV
         course, v = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.query(CV).filter(CV.id == v["id"]).update({"is_disabled": True})
         db.commit()
@@ -864,11 +769,8 @@ class TestTeachingRunsEndpoint:
         self, teacher_client, teacher_user, admin_client, seed_publishable_version, db,
     ):
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.commit()
         # Run is unpublished by default — included
@@ -883,11 +785,8 @@ class TestTeachingRunsEndpoint:
         other = User(email="other@x", full_name="Other")
         db.add(other); db.commit(); db.refresh(other)
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.add(RunTeacher(run_id=run["id"], user_id=other.id))
         db.commit()
@@ -906,11 +805,8 @@ class TestTeachingRunsEndpoint:
         other = User(email="other@x", full_name="Other")
         db.add(other); db.commit(); db.refresh(other)
         course, _ = seed_publishable_version()
-        run = admin_client.post(
-            f"/api/courses/{course['id']}/runs",
-            json={"title": "R", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
         db.add(RunTeacher(run_id=run["id"], user_id=other.id))
         db.add(CourseAdmin(user_id=teacher_user.id, course_id=course["id"]))
@@ -928,11 +824,8 @@ class TestTeachingRunsEndpoint:
     ):
         course_a, _ = seed_publishable_version(slug="ca", name="CA")
         course_b, _ = seed_publishable_version(slug="cb", name="CB")
-        admin_client.post(
-            f"/api/courses/{course_a['id']}/runs",
-            json={"title": "A", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        )
+        new_run(admin_client, course_a['id'], **{"title": "A", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False})
         db.add(CourseAdmin(user_id=teacher_user.id, course_id=course_b["id"]))
         db.commit()
         r = teacher_client.get("/api/teaching/runs")
@@ -944,21 +837,12 @@ class TestTeachingRunsEndpoint:
     ):
         course_a, _ = seed_publishable_version(slug="ta", name="TA")
         course_b, _ = seed_publishable_version(slug="tb", name="TB")
-        ra = admin_client.post(
-            f"/api/courses/{course_a['id']}/runs",
-            json={"title": "A", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
-        admin_client.post(
-            f"/api/courses/{course_a['id']}/runs",
-            json={"title": "A-other", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        )
-        rb = admin_client.post(
-            f"/api/courses/{course_b['id']}/runs",
-            json={"title": "B", "start_date": "2026-01-01",
-                  "end_date": "2026-12-31", "groups_enabled": False},
-        ).json()
+        ra = new_run(admin_client, course_a['id'], **{"title": "A", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
+        new_run(admin_client, course_a['id'], **{"title": "A-other", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False})
+        rb = new_run(admin_client, course_b['id'], **{"title": "B", "start_date": "2026-01-01",
+                  "end_date": "2026-12-31", "groups_enabled": False}).json()
         db.add(RunTeacher(run_id=ra["id"], user_id=teacher_user.id))
         db.add(CourseAdmin(user_id=teacher_user.id, course_id=course_b["id"]))
         db.commit()

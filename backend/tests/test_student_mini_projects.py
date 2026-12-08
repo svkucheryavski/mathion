@@ -19,7 +19,7 @@ from sqlalchemy import select
 from mathion.api.student_mini_projects import _resolve_student_run
 from mathion.models import Course, CourseVersion, Run
 from mathion.models_auth import User
-from tests.publishing import mark_published
+from tests.publishing import new_run, mark_published
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO, RUN_END_DATE_FAR
 
@@ -201,11 +201,8 @@ def test_list_200_empty_when_no_mps(
 ):
     """Student on a published run with NO mini-projects → 200 + []."""
     course, _version = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01",
-              "end_date": RUN_END_DATE_FAR, "groups_enabled": False},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01",
+              "end_date": RUN_END_DATE_FAR, "groups_enabled": False}).json()
     admin_client.post(
         f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"}
     )

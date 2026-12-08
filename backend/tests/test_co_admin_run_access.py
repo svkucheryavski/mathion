@@ -19,7 +19,7 @@ REFUSED = (403, 404)
 NOT_REACHED = (401, 403, 404, 405, 422)
 
 RUN_PREFIXES = ("/api/runs", "/api/mini-projects", "/api/submissions", "/api/evaluations", "/api/groups",
-                "/api/teaching", "/api/courses/{course_id}/runs", "/api/courses/{course_id}/enroll",
+                "/api/teaching", "/api/courses/{course_id}/runs", "/api/courses/{course_id}/run-versions",
                 "/api/courses/{course_id}/students", "/api/courses/{slug}/")
 
 
@@ -75,12 +75,10 @@ COURSE_ROUTES_NOT_RUNS = {
 RUN_ROUTES = {
     # the course's runs and enrolments
     ("POST", "/api/courses/{course_id}/runs"): ("main_only", req("/api/courses/{course_id}/runs", _json(
-        lambda r: {"title": "New run", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR}))),
+        lambda r: {"title": "New run", "start_date": "2026-01-01", "end_date": RUN_END_DATE_FAR,
+                   "version_id": r.version_id}))),
     ("GET", "/api/courses/{course_id}/runs"): ("main_only", req("/api/courses/{course_id}/runs")),
-    ("POST", "/api/courses/{course_id}/enroll"): ("main_only", req(
-        "/api/courses/{course_id}/enroll", _json(lambda r: {"email": "enrolled@example.com"}))),
-    ("POST", "/api/courses/{course_id}/enroll-batch"): ("main_only", req(
-        "/api/courses/{course_id}/enroll-batch", _json(lambda r: {"emails": ["batch@example.com"]}))),
+    ("GET", "/api/courses/{course_id}/run-versions"): ("main_only", req("/api/courses/{course_id}/run-versions")),
     ("GET", "/api/courses/{course_id}/students"): ("main_only", req("/api/courses/{course_id}/students")),
     ("DELETE", "/api/courses/{course_id}/students/{user_id}"): ("main_only", req(
         "/api/courses/{course_id}/students/{student_id}")),

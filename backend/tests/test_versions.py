@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 
 from mathion.models import Block, Course, CourseVersion, Run
 from tests.conftest import lock_waiters
-from tests.publishing import add_block, publish_all
+from tests.publishing import new_run, add_block, publish_all
 
 
 def _make_course(db, slug="test-course"):
@@ -186,10 +186,7 @@ def test_publish_text_question_without_answer_fails(admin_client):
 def test_disable_version_with_active_run_409(admin_client, db, seed_publishable_version):
     """Cannot disable version while an active run exists (published + not ended)."""
     course, version = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     response = admin_client.post(f"/api/versions/{version['id']}/disable")
@@ -201,10 +198,7 @@ def test_disable_version_with_only_inactive_runs_ok(admin_client, db, seed_publi
     """Disable succeeds when all runs are inactive (unpublished or end_date past)."""
     course, version = seed_publishable_version()
     # Create unpublished run — inactive
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"}).json()
     response = admin_client.post(f"/api/versions/{version['id']}/disable")
     assert response.status_code == 200
 
@@ -434,8 +428,7 @@ def test_admin_list_carries_the_tree_mark(co_admin_course):
 def test_teacher_list_has_no_tree_mark(teacher_client, teacher_user, seed_publishable_version, admin_client, db):
     from mathion.models import RunTeacher
     course, version = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-                            json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31",
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31",
                                   "groups_enabled": False}).json()
     db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id))
     db.commit()

@@ -110,15 +110,17 @@ def list_blocks(version_id: int, limit: int = 100, offset: int = 0, db: Session 
     version = get_or_404(db, CourseVersion, version_id)
     # Read-side gate: admins/superusers OR teachers pinned to this exact
     # version. Write endpoints below continue to use `require_course_admin`.
-    if not user.is_superuser:
-        is_admin = bool(db.scalar(select(exists().where(
-            CourseAdmin.user_id == user.id,
-            CourseAdmin.course_id == version.course_id,
-        ))))
-        if not is_admin and not has_run_pinned_to_version(db, user, version_id):
-            raise HTTPException(status_code=403, detail="Access denied")
+    is_admin = user.is_superuser or bool(db.scalar(select(exists().where(
+        CourseAdmin.user_id == user.id,
+        CourseAdmin.course_id == version.course_id,
+    ))))
+    if not is_admin and not has_run_pinned_to_version(db, user, version_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    shown = [Block.version_id == version_id]
+    if not is_admin:
+        shown.append(Block.published_at.is_not(None))   # teachers see published blocks only
     blocks = db.execute(
-        select(Block).where(Block.version_id == version_id).order_by(Block.order, Block.id).offset(offset).limit(limit)
+        select(Block).where(*shown).order_by(Block.order, Block.id).offset(offset).limit(limit)
     ).scalars().all()
     return blocks
 

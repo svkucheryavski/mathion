@@ -5,6 +5,7 @@ import os
 from mathion.auth import request_pin, verify_pin
 from mathion.main import app
 from tests.conftest import CSRFTestClient
+from tests.publishing import new_run
 
 
 def _client_for(db, email: str) -> CSRFTestClient:
@@ -378,15 +379,12 @@ def test_put_replace_404_on_cross_run_asset_id(
     version_obj = db.get(CourseVersion, run_a_obj.version_id)
     course_id = version_obj.course_id
 
-    run_b_resp = admin_client.post(
-        f"/api/courses/{course_id}/runs",
-        json={
+    run_b_resp = new_run(admin_client, course_id, **{
             "title": "R-B",
             "start_date": "2026-01-01",
             "end_date": "2026-12-31",
             "groups_enabled": False,
-        },
-    )
+        })
     assert run_b_resp.status_code == 201, run_b_resp.text
     run_b = run_b_resp.json()
 

@@ -5,17 +5,15 @@ from sqlalchemy import select
 from mathion.models import Block, Run
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO, RUN_END_DATE
+from tests.publishing import new_run
 
 
 def _make_run(admin_client, seed_publishable_version, groups_enabled=True):
     course, _ = seed_publishable_version()
-    return admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={
+    return new_run(admin_client, course['id'], **{
             "title": "R", "start_date": "2026-01-01", "end_date": RUN_END_DATE,
             "groups_enabled": groups_enabled,
-        },
-    ).json()
+        }).json()
 
 
 def test_create_group(admin_client, db, seed_publishable_version):

@@ -23,14 +23,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from mathion.api import advisory
-from mathion.api.enrollment import enroll_student
 from mathion.api.roster_ops import enroll_user_in_run
 from mathion.api.run_roster import add_student, add_students_batch
 from mathion.config import settings
 from mathion.models import Run, RunStudent
 from mathion.models_auth import User
-from mathion.schemas import EnrollRequest, RunStudentBatchRequest, RunStudentCreate
+from mathion.schemas import RunStudentBatchRequest, RunStudentCreate
 from tests.conftest import record_lock_calls
+from tests.publishing import new_run
 
 
 # --------------------------------------------------------------------------
@@ -43,10 +43,7 @@ def _published_run(admin_client, seed_publishable_version, slug, name):
     run_id). The batch endpoint's is_published gate needs a published run, and
     publish needs a teacher — add one before publishing."""
     course, version = seed_publishable_version(slug=slug, name=name)
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2030-01-01"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2030-01-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": f"t-{slug}@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     return course["id"], run["id"]
@@ -109,22 +106,11 @@ def _spy_get_or_create(monkeypatch, module, events):
 
 def test_batch_rows_over_cap_rejected_422(admin_client, seed_publishable_version, db):
     course, version = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2030-01-01"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2030-01-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     rows = [{"email": f"u{i}@example.com"} for i in range(advisory.MAX_BATCH_SIZE + 1)]
     resp = admin_client.post(f"/api/runs/{run['id']}/students/batch", json={"rows": rows})
-    assert resp.status_code == 422
-    assert resp.json()["detail"] == "Batch too large (max 300); split into smaller chunks"
-
-
-def test_enroll_batch_emails_over_cap_rejected_422(admin_client, seed_publishable_version):
-    course, version = seed_publishable_version()
-    emails = [f"u{i}@example.com" for i in range(advisory.MAX_BATCH_SIZE + 1)]
-    resp = admin_client.post(f"/api/courses/{course['id']}/enroll-batch", json={"emails": emails})
     assert resp.status_code == 422
     assert resp.json()["detail"] == "Batch too large (max 300); split into smaller chunks"
 
@@ -357,7 +343,7 @@ def test_batch_shared_statement_timeout_backstop_57014(
 ):
     """Deterministic contention: batch A parks mid-loop at the between-users seam
     holding its ENROLLMENT(course) lock + a just-flushed shared-user index lock. A
-    contending same-course enroll_student, run on a DEDICATED low-statement_timeout
+    contending same-course add_student, run on a DEDICATED low-statement_timeout
     session (500 ms), blocks on ENROLLMENT and is canceled -> SQLSTATE 57014
     (sqlalchemy OperationalError wrapping psycopg QueryCanceled). Then A is
     released, commits cleanly. Email-ordering removes the 40P01 deadlock but NOT
@@ -404,10 +390,7 @@ def test_batch_shared_statement_timeout_backstop_57014(
         t0 = time.monotonic()
         with pytest.raises(OperationalError) as ei:
             # Same course -> contends on ENROLLMENT(course), held by parked batch A.
-            enroll_student(
-                course_id, EnrollRequest(email=BACKSTOP_SHARED),
-                db=low_session, current_user=low_admin,
-            )
+            add_student(run_id, RunStudentCreate(email=BACKSTOP_SHARED), db=low_session, user=low_admin)
         elapsed = time.monotonic() - t0
         assert isinstance(ei.value.orig, psycopg.errors.QueryCanceled), repr(ei.value.orig)
         assert ei.value.orig.sqlstate == "57014"  # statement_timeout cancellation, NOT 40P01

@@ -4,11 +4,11 @@ from mathion.auth import request_pin, verify_pin
 from mathion.models import RunTeacher
 from mathion.models_auth import User
 from mathion.main import app
-from tests.publishing import publish_all
+from tests.publishing import new_run, publish_all
 
 
 def _publish_run(admin_client, db, course_id, groups_enabled=False):
-    r = admin_client.post(f"/api/courses/{course_id}/runs", json={
+    r = new_run(admin_client, course_id, **{
         "title": "Run A",
         "start_date": "2026-01-01",
         "end_date": "2026-12-31",
@@ -238,7 +238,7 @@ def test_progress_disabled_group(admin_client, db, seed_publishable_version):
     course, version = seed_publishable_version(slug="dg", name="DG")
     # Create a run with groups_enabled=True for this test (publish via the
     # standard helper flow: add a teacher, then call /publish).
-    r = admin_client.post(f"/api/courses/{course['id']}/runs", json={
+    r = new_run(admin_client, course['id'], **{
         "title": "R", "groups_enabled": True,
         "start_date": "2026-01-01", "end_date": "2027-01-01",
     }).json()
@@ -341,7 +341,7 @@ def test_progress_unpublished_run(admin_client, db, seed_publishable_version):
     """
     course, version = seed_publishable_version(slug="up", name="UP")
     # Create a run directly without publishing — bypasses the _publish_run helper.
-    r = admin_client.post(f"/api/courses/{course['id']}/runs", json={
+    r = new_run(admin_client, course['id'], **{
         "title": "R", "groups_enabled": False,
         "start_date": "2026-01-01", "end_date": "2027-01-01",
     }).json()

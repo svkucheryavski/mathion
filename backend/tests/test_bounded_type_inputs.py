@@ -8,6 +8,7 @@ at representative create AND update endpoints, plus the sanitize_filename
 truncation that keeps derived upload names within the String(255) column.
 """
 from mathion.assets import sanitize_filename
+from tests.publishing import new_run
 
 
 # --- sanitize_filename truncation (unit) --------------------------------------
@@ -51,24 +52,19 @@ def _quiz_item(admin_client, slug):
 
 def _published_run(admin_client, seed_publishable_version, groups_enabled=False):
     course, _ = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
-              "groups_enabled": groups_enabled},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
+              "groups_enabled": groups_enabled}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
     assert admin_client.post(f"/api/runs/{run['id']}/publish").status_code == 200
     return run
 
 
-# --- email: String(254) via list-item bound (course enroll-batch) -------------
+# --- email: String(254) via the run roster batch row ---------------------------
 
-def test_enroll_batch_rejects_oversized_email(admin_client, seed_publishable_version):
-    course, _ = seed_publishable_version()
+def test_run_batch_rejects_oversized_email(admin_client, seed_publishable_version):
+    run = _published_run(admin_client, seed_publishable_version)
     long_email = "a" * 250 + "@x.com"  # 256 chars > 254
-    r = admin_client.post(
-        f"/api/courses/{course['id']}/enroll-batch", json={"emails": [long_email]}
-    )
+    r = admin_client.post(f"/api/runs/{run['id']}/students/batch", json={"rows": [{"email": long_email}]})
     assert r.status_code == 422
 
 
@@ -207,24 +203,16 @@ def test_question_reorder_rejects_out_of_int4_order(admin_client):
 # schema must normalize THEN bound, so the overflow is rejected at validation
 # (422) instead of reaching users.email VARCHAR(254) as a driver DataError (500).
 
-def test_enroll_batch_rejects_email_overflowing_after_normalization(
-    admin_client, seed_publishable_version
-):
-    course, _ = seed_publishable_version()
+def test_run_batch_rejects_email_overflowing_after_normalization(admin_client, seed_publishable_version):
+    run = _published_run(admin_client, seed_publishable_version)
     overflowing = "İ" * 200  # 200 raw chars (<=254); 400 codepoints after .lower()
-    r = admin_client.post(
-        f"/api/courses/{course['id']}/enroll-batch", json={"emails": [overflowing]}
-    )
+    r = admin_client.post(f"/api/runs/{run['id']}/students/batch", json={"rows": [{"email": overflowing}]})
     assert r.status_code == 422
 
 
-def test_enroll_single_rejects_email_overflowing_after_normalization(
-    admin_client, seed_publishable_version
-):
-    course, _ = seed_publishable_version()
-    r = admin_client.post(
-        f"/api/courses/{course['id']}/enroll", json={"email": "İ" * 200}
-    )
+def test_run_single_rejects_email_overflowing_after_normalization(admin_client, seed_publishable_version):
+    run = _published_run(admin_client, seed_publishable_version)
+    r = admin_client.post(f"/api/runs/{run['id']}/students", json={"email": "İ" * 200})
     assert r.status_code == 422
 
 
@@ -334,7 +322,7 @@ def test_option_create_409_when_order_exhausted(admin_client, db):
 
 # --- Finding 1 (siblings): run-teacher / run-student write schemas ------------
 #
-# The enroll schemas above route through schemas._normalize_email (normalize THEN
+# The run roster routes above go through schemas._normalize_email (normalize THEN
 # bound). Three sibling write schemas feed the SAME users.email VARCHAR(254)
 # insert via get_or_create_user (run_teachers.py, run_roster.py) and must reject
 # the post-.lower() overflow at validation too, not 500 on the driver. These are

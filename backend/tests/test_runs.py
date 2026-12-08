@@ -7,14 +7,12 @@ from sqlalchemy import func, select
 from mathion.models import Block, Evaluation, Group, MiniProject, Run, RunStudent, Submission
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO
+from tests.publishing import new_run
 
 
-def test_create_run_pins_to_newest_published_version(admin_client, seed_publishable_version):
+def test_create_run_on_the_offered_version(admin_client, seed_publishable_version):
     course, version = seed_publishable_version()
-    response = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "Spring 2026", "start_date": "2026-09-01", "end_date": "2026-12-15"},
-    )
+    response = new_run(admin_client, course['id'], **{"title": "Spring 2026", "start_date": "2026-09-01", "end_date": "2026-12-15"})
     assert response.status_code == 201
     data = response.json()
     assert data["title"] == "Spring 2026"
@@ -25,28 +23,21 @@ def test_create_run_pins_to_newest_published_version(admin_client, seed_publisha
 
 def test_create_run_no_published_version_409(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "x", "name": "X", "description": ""}).json()
-    response = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "T", "start_date": "2026-01-01", "end_date": "2026-06-01"},
-    )
-    assert response.status_code == 409
+    draft = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "D", "info_md": ""}).json()
+    response = new_run(admin_client, course['id'], version_id=draft["id"])
+    assert (response.status_code, response.json()["detail"]) == (409, "No block of this version is published yet.")
 
 
 def test_create_run_end_before_start_422(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    response = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "T", "start_date": "2026-06-01", "end_date": "2026-01-01"},
-    )
+    response = new_run(admin_client, course['id'], **{"title": "T", "start_date": "2026-06-01", "end_date": "2026-01-01"})
     assert response.status_code == 422
 
 
 def test_list_runs(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"})
-    admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"})
+    new_run(admin_client, course['id'], **{"title": "R1", "start_date": "2026-01-01", "end_date": "2026-06-01"})
+    new_run(admin_client, course['id'], **{"title": "R2", "start_date": "2026-07-01", "end_date": "2026-12-01"})
     response = admin_client.get(f"/api/courses/{course['id']}/runs")
     assert response.status_code == 200
     assert len(response.json()) == 2
@@ -54,8 +45,7 @@ def test_list_runs(admin_client, seed_publishable_version):
 
 def test_get_run(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     response = admin_client.get(f"/api/runs/{run['id']}")
     assert response.status_code == 200
     assert response.json()["id"] == run["id"]
@@ -63,8 +53,7 @@ def test_get_run(admin_client, seed_publishable_version):
 
 def test_patch_run_title(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "Old", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "Old", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     response = admin_client.patch(f"/api/runs/{run['id']}", json={"title": "New"})
     assert response.status_code == 200
     assert response.json()["title"] == "New"
@@ -73,8 +62,7 @@ def test_patch_run_title(admin_client, seed_publishable_version):
 def test_patch_run_version_id_ignored(admin_client, seed_publishable_version):
     """version_id in PATCH body must be silently ignored or rejected — never accepted."""
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     response = admin_client.patch(f"/api/runs/{run['id']}", json={"version_id": 999})
     assert response.status_code == 200
     assert response.json()["version_id"] == run["version_id"]
@@ -82,24 +70,21 @@ def test_patch_run_version_id_ignored(admin_client, seed_publishable_version):
 
 def test_delete_unpublished_run(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     response = admin_client.delete(f"/api/runs/{run['id']}")
     assert response.status_code == 204
     assert admin_client.get(f"/api/runs/{run['id']}").status_code == 404
 
 
 def test_non_admin_cannot_create_run(auth_client, seed_publishable_version):
-    course, _ = seed_publishable_version()
-    response = auth_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"})
+    course, version = seed_publishable_version()
+    response = new_run(auth_client, course['id'], version_id=version["id"])
     assert response.status_code == 403
 
 
 def test_publish_run_no_teachers_409(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     response = admin_client.post(f"/api/runs/{run['id']}/publish")
     assert response.status_code == 409
     assert "teacher" in response.json()["detail"].lower()
@@ -107,8 +92,7 @@ def test_publish_run_no_teachers_409(admin_client, seed_publishable_version):
 
 def test_publish_run_with_teacher_succeeds(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     response = admin_client.post(f"/api/runs/{run['id']}/publish")
     assert response.status_code == 200
@@ -117,8 +101,7 @@ def test_publish_run_with_teacher_succeeds(admin_client, seed_publishable_versio
 
 def test_publish_with_groups_enabled_unassigned_student_409(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
               "groups_enabled": True}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     # Publish (no students yet → groups-enabled gate is vacuously satisfied)
@@ -143,8 +126,7 @@ def test_publish_with_oversized_group_409(admin_client, db, seed_publishable_ver
     from mathion.models import Group, RunStudent
     from mathion.models_auth import User
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
               "groups_enabled": True}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     g = Group(run_id=run["id"], name="X")
@@ -160,8 +142,7 @@ def test_publish_with_oversized_group_409(admin_client, db, seed_publishable_ver
 
 def test_unpublish_run(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     response = admin_client.post(f"/api/runs/{run['id']}/unpublish")
@@ -171,8 +152,7 @@ def test_unpublish_run(admin_client, seed_publishable_version):
 
 def test_delete_published_run_409(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     response = admin_client.delete(f"/api/runs/{run['id']}")
@@ -181,8 +161,7 @@ def test_delete_published_run_409(admin_client, seed_publishable_version):
 
 def test_patch_groups_enabled_after_publish_409(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "t@example.com"})
     admin_client.post(f"/api/runs/{run['id']}/publish")
     response = admin_client.patch(f"/api/runs/{run['id']}", json={"groups_enabled": True})
@@ -192,8 +171,7 @@ def test_patch_groups_enabled_after_publish_409(admin_client, seed_publishable_v
 def test_teacher_cannot_publish(teacher_client, admin_client, db, teacher_user, seed_publishable_version):
     from mathion.models import RunTeacher
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     db.add(RunTeacher(run_id=run["id"], user_id=teacher_user.id)); db.commit()
     response = teacher_client.post(f"/api/runs/{run['id']}/publish")
     assert response.status_code == 403
@@ -322,10 +300,7 @@ def test_create_run_on_disabled_version_409(admin_client, db, seed_publishable_v
     course, version = seed_publishable_version()
     response = admin_client.post(f"/api/versions/{version['id']}/disable")
     assert response.status_code == 200
-    response = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R2", "start_date": "2026-01-01", "end_date": "2026-12-31"},
-    )
+    response = new_run(admin_client, course['id'], version_id=version["id"])
     assert response.status_code == 409
     assert "disabled" in response.json()["detail"].lower()
 
@@ -333,10 +308,7 @@ def test_create_run_on_disabled_version_409(admin_client, db, seed_publishable_v
 def test_publish_run_on_disabled_version_409(admin_client, db, seed_publishable_version):
     """Cannot publish an unpublished run if its version was disabled."""
     course, version = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-12-31"}).json()
     # Add a teacher so publish-gate passes (teachers required by publish-gate)
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
     # Disable version BEFORE publish
@@ -349,10 +321,7 @@ def test_publish_run_on_disabled_version_409(admin_client, db, seed_publishable_
 def test_extend_end_date_on_disabled_version_run_409(admin_client, db, seed_publishable_version):
     """Cannot extend end_date on a run pinned to a disabled version."""
     course, version = seed_publishable_version()
-    run = admin_client.post(
-        f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-30"},
-    ).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-30"}).json()
     # Make run inactive (shortening) so disable succeeds, then disable
     admin_client.patch(f"/api/runs/{run['id']}", json={"end_date": "2026-04-01"})
     admin_client.post(f"/api/versions/{version['id']}/disable")
@@ -366,8 +335,7 @@ def test_extend_end_date_on_disabled_version_run_409(admin_client, db, seed_publ
 # in the app's short format; an explicit null on a NOT NULL field is a 422.
 def _run_jan_to_mar(admin_client, seed_publishable_version):
     course, _ = seed_publishable_version()
-    return admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-03-31"}).json()
+    return new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-03-31"}).json()
 
 
 def test_patch_start_after_existing_end_is_422(admin_client, seed_publishable_version):
@@ -463,8 +431,7 @@ def test_short_date_uses_english_months_whatever_the_locale():
 
 def test_delete_unpublished_run_removes_its_folder(admin_client, seed_publishable_version, asset_tmpdir):
     course, _ = seed_publishable_version()
-    run = admin_client.post(f"/api/courses/{course['id']}/runs",
-        json={"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
+    run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01"}).json()
     folder = asset_tmpdir / "runs" / str(run["id"])
     (folder / "assets").mkdir(parents=True)
     (folder / "assets" / "a.csv").write_bytes(b"x")

@@ -41,18 +41,3 @@ def get_or_create_user(db: Session, email: str):
             # The other request already created the user — re-query the winner.
             user = db.execute(select(User).where(User.email == email)).scalar_one()
     return user
-
-
-def get_newest_published_version(db: Session, course_id: int):
-    """Return the most recently published version for the course, or raise 409."""
-    from mathion.models import CourseVersion
-
-    version = db.execute(
-        select(CourseVersion)
-        .where(CourseVersion.course_id == course_id, CourseVersion.state == "published")
-        .order_by(CourseVersion.published_at.desc(), CourseVersion.id.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if version is None:
-        raise HTTPException(status_code=409, detail="No published version exists for this course")
-    return version

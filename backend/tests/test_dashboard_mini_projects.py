@@ -4,11 +4,11 @@ from mathion.auth import request_pin, verify_pin
 from mathion.models import RunTeacher
 from mathion.models_auth import User
 from mathion.main import app
-from tests.publishing import publish_all
+from tests.publishing import new_run, publish_all
 
 
 def _publish_run(admin_client, db, course_id, groups_enabled=True):
-    r = admin_client.post(f"/api/courses/{course_id}/runs", json={
+    r = new_run(admin_client, course_id, **{
         "title": "Run A",
         "start_date": "2026-01-01",
         "end_date": "2026-12-31",
