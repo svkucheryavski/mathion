@@ -2,6 +2,14 @@
 import { api } from './api';
 import type { AdminTreeBlock, Version } from './types';
 
+/** A version's state as the versions page and the New run dialog say it. */
+export function versionStateLabel(state: string, blockCount: number, publishedCount: number): string {
+  if (state === 'archived') return 'Archived';
+  if (state === 'created') return 'Draft';
+  if (publishedCount >= blockCount) return 'Published';
+  return `${publishedCount} of ${blockCount} ${blockCount === 1 ? 'block' : 'blocks'} published`;
+}
+
 /** The Publish confirm; a version's first block adds the runs sentence. */
 export function publishText(n: number, title: string, first: boolean): string {
   const runs = first ? ' This version can then be chosen for new runs.' : '';

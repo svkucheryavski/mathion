@@ -307,3 +307,21 @@ describe('RunDetailPage — the import modal (R39)', () => {
     expect(document.activeElement).toBe(importBtn);
   });
 });
+
+describe('RunDetailPage — published blocks only (block publishing)', () => {
+  it('the mini-projects tab and its block picker list published blocks only', async () => {
+    // The main admin's list also holds an unpublished block.
+    const draft = { ...block, id: 2, title: 'Matrices', slug: 'matrices', order: 1, published_at: null };
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) => (url.includes('/versions/99/blocks') ? jres([block, draft])
+      : url.match(/\/api\/runs\/\d+\/mini-projects$/) ? jres([]) : base(url, init)));
+    at('/teaching/algebra/runs/10?tab=mini-projects');
+    open();
+    await settle();
+    expect(target.querySelector('.sec-count')!.textContent).toBe('0 of 1 block');
+    target.querySelector<HTMLButtonElement>('button[data-action="new-mp"]')!.click();
+    await settle();
+    const options = [...document.querySelectorAll<HTMLOptionElement>('select[id$="-block"] option')].filter((o) => o.value !== '');
+    expect(options.map((o) => o.value)).toEqual(['1']);
+  });
+});

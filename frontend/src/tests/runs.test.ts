@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   listRuns, listVersions, createRun, getRun, updateRun, deleteRun,
-  publishRun, unpublishRun,
+  publishRun, unpublishRun, withVersions,
 } from '../lib/runs';
 import { ApiError } from '../lib/api';
 import * as events from '../lib/events';
@@ -36,6 +36,39 @@ describe('listRuns', () => {
   it('throws ApiError on 500', async () => {
     vi.stubGlobal('fetch', mockFetch(500, { detail: 'boom' }));
     await expect(listRuns(42)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('withVersions', () => {
+  const page = (from: number) => Array.from({ length: 100 }, (_, i) => ({ id: from - i }));
+  const json = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => body });
+
+  it('asks for nothing when the first page holds every id, or is not full', async () => {
+    const f = vi.fn();
+    vi.stubGlobal('fetch', f);
+    expect(await withVersions(1, [300, 250], page(300) as never)).toEqual(page(300));
+    expect(await withVersions(1, [7], [{ id: 9 }] as never)).toEqual([{ id: 9 }]);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('pages on past a full first page until every missing id is found', async () => {
+    const f = vi.fn(async (url: string) => json(url.endsWith('offset=100') ? page(200) : [{ id: 7 }, { id: 6 }]));
+    vi.stubGlobal('fetch', f);
+    const vs = await withVersions(1, [300, 150, 7, 7], page(300) as never);
+    expect(vs.slice(100)).toEqual([{ id: 150 }, { id: 7 }]);
+    expect(f.mock.calls.map((c) => c[0])).toEqual([
+      '/api/courses/1/versions?limit=100&offset=100', '/api/courses/1/versions?limit=100&offset=200',
+    ]);
+  });
+
+  it('stops when a page brings nothing new (a list that ignores paging)', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (++calls > 3) throw new Error('kept paging');
+      return json(page(300));
+    }));
+    expect(await withVersions(1, [7], page(300) as never)).toEqual(page(300));
+    expect(calls).toBe(1);
   });
 });
 

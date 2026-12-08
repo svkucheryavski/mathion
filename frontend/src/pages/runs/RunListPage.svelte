@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { ApiError, api, failureText } from '../../lib/api';
-  import { NO_RUNS_ACCESS, listRuns, listVersions, deleteRun, teachesNothingHere } from '../../lib/runs';
+  import { NEW_RUN_REASON, NO_RUNS_ACCESS, listRuns, listRunVersions, listVersions, deleteRun, teachesNothingHere, withVersions } from '../../lib/runs';
   import { listTeachingRuns, type TeachingRunRow } from '../../lib/teaching';
   import { runStatus } from '../../lib/runStatus';
   import { formatShortDate } from '../../lib/datetime';
@@ -22,12 +22,12 @@
 
   let { courseSlug }: { courseSlug: string } = $props();
 
-  const NEW_RUN_REASON = 'Publish a course version before creating a run.';
-
   let course = $state<Course | null>(null);
   // The main admin: the course's runs and versions. Anyone else (R5): the runs they teach here.
   let runs = $state<RunResponse[] | null>(null);
   let versions = $state<Version[] | null>(null);
+  // The versions New run offers (the server's list).
+  let runVersions = $state<Version[] | null>(null);
   let teacherRows = $state<TeachingRunRow[] | null>(null);
   let loadError = $state<{ title: string; page: boolean } | null>(null);
   let showNewRun = $state(false);
@@ -38,20 +38,19 @@
   const trashEls: Record<number, HTMLButtonElement | undefined> = $state({});
 
   const versionById = $derived(new Map((versions ?? []).map((v) => [v.id, v])));
-  const hasPublishedVersion = $derived(
-    (versions ?? []).some((v) => v.published_at !== null && !v.is_disabled),
-  );
+  const hasPublishedVersion = $derived((runVersions ?? []).length > 0);
   const count = $derived(course?.is_main_admin ? (runs?.length ?? 0) : (teacherRows?.length ?? 0));
   const runHref = (id: number) => `/teaching/${course!.slug}/runs/${id}`;
 
   async function load() {
     loadError = null;
-    course = null; runs = null; versions = null; teacherRows = null;
+    course = null; runs = null; versions = null; runVersions = null; teacherRows = null;
     try {
       const c = await api.get<Course>(`/api/courses/by-slug/${courseSlug}`);
       if (c.is_main_admin) {
-        const [rs, vs] = await Promise.all([listRuns(c.id), listVersions(c.id)]);
-        runs = rs; versions = vs;
+        const [rs, firstVs, rvs] = await Promise.all([listRuns(c.id), listVersions(c.id), listRunVersions(c.id)]);
+        const vs = await withVersions(c.id, rs.map((r) => r.version_id), firstVs);
+        runs = rs; versions = vs; runVersions = rvs;
       } else {
         const rows = await listTeachingRuns();
         // A co-admin sees a run only as its teacher.
@@ -122,7 +121,7 @@
     <ErrorState variant="page" title={loadError.title} action={backToTeaching} />
   {:else if loadError}
     <ErrorState title={loadError.title} onretry={load} retryLabel="Try again" />
-  {:else if course === null || (course.is_main_admin ? runs === null || versions === null : teacherRows === null)}
+  {:else if course === null || (course.is_main_admin ? runs === null || versions === null || runVersions === null : teacherRows === null)}
     <Skeleton rows={3} label="Loading runs…" />
   {:else}
     <TeachingCrumbs course={course} />
@@ -214,8 +213,8 @@
       {/if}
     {/if}
 
-    {#if showNewRun && versions}
-      <NewRunModal course={course} versions={versions} onClose={() => (showNewRun = false)} />
+    {#if showNewRun && runVersions}
+      <NewRunModal course={course} versions={runVersions} onClose={() => (showNewRun = false)} />
     {/if}
   {/if}
 </div>

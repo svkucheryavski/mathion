@@ -16,20 +16,20 @@ const CASES: [S, boolean, { meta: string | null; structure: string | null; text:
     del: 'Delete — enable the version first', dup: 'Duplicate — enable the version first',
   }],
   ['published', false, {
-    meta: 'Only a created version can change its info', structure: null,
-    text: null, del: 'Delete — only for a created version', dup: null,
+    meta: 'Only a draft can change its info', structure: null,
+    text: null, del: 'Delete — only for a draft', dup: null,
   }],
   ['published', true, {
-    meta: 'Only a created version can change its info', structure: 'Enable the version first',
-    text: 'Enable the version first', del: 'Delete — only for a created version', dup: 'Duplicate — enable the version first',
+    meta: 'Only a draft can change its info', structure: 'Enable the version first',
+    text: 'Enable the version first', del: 'Delete — only for a draft', dup: 'Duplicate — enable the version first',
   }],
   ['archived', false, {
-    meta: 'Only a created version can change its info', structure: 'Archived versions are read-only',
-    text: 'Archived versions are read-only', del: 'Delete — only for a created version', dup: null,
+    meta: 'Only a draft can change its info', structure: 'Archived versions are read-only',
+    text: 'Archived versions are read-only', del: 'Delete — only for a draft', dup: null,
   }],
   ['archived', true, {
-    meta: 'Only a created version can change its info', structure: 'Archived versions are read-only',
-    text: 'Archived versions are read-only', del: 'Delete — only for a created version', dup: 'Duplicate — enable the version first',
+    meta: 'Only a draft can change its info', structure: 'Archived versions are read-only',
+    text: 'Archived versions are read-only', del: 'Delete — only for a draft', dup: 'Duplicate — enable the version first',
   }],
 ];
 

@@ -100,7 +100,7 @@ describe('VersionEditPage — heading (3b, §5.2)', () => {
     // 5c T5 (user): the id and the attempt limit are quiet chips around the state badge, not mono text.
     expect(target.querySelector('.editor-heading .vid')).toBeNull();
     const chips = [...target.querySelectorAll('.editor-heading .hchip, .editor-heading .vbadge')].map((c) => c.textContent);
-    expect(chips).toEqual(['v. 1', 'max 3 quiz attempts', 'created']);   // state last (user, T5); "v. N" (user, 2026-10-08)
+    expect(chips).toEqual(['v. 1', 'max 3 quiz attempts', 'Draft']);   // state last (user, T5); "v. N" (user, 2026-10-08)
     // On the shaded page the state badge carries the chips' outline, or it would vanish.
     expect(target.querySelector('.editor-heading .vbadge')!.classList.contains('outlined')).toBe(true);
   });
@@ -878,7 +878,7 @@ describe('VersionEditPage — state bar (T4)', () => {
     barBtn('confirm').click();
     await settle();
     await settle();
-    expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('archived');
+    expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('Archived');
     expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
     expect(document.activeElement).toBe(trigger('disable'));
   });
@@ -2907,5 +2907,14 @@ describe('VersionEditPage — publishing a block (block publishing)', () => {
     expect(target.querySelector('.block-card .inline-confirm')).toBeNull();
     expect(treeGets(1)).toBe(before);
     expect(document.activeElement).toBe(document.body);   // nothing moves it
+  });
+});
+
+describe('VersionEditPage — the heading counts published blocks (block publishing)', () => {
+  it('a version with some blocks published reads "2 of 3 blocks published"', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11, { published_at: PUB }), mkBlock(12)];
+    await render();
+    expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('2 of 3 blocks published');
   });
 });

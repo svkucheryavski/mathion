@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3269
+EXPECTED_CHECKS=3267
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5270,7 +5270,6 @@ if [[ -n $REPLY ]]; then
   d '\.nr-dates' '' 'display:grid' 'grid-template-columns:1fr 1fr' 'gap:14px'
   d '\.nr-help' '' 'font-size:12px' 'color:var\(--muted\)'
   d '\.nr-strip' '' 'padding:9px 11px' 'background:var\(--surface-2\)' 'border-radius:var\(--radius\)'
-  d '\.nr-ver' '' 'font-size:11\.5px' 'color:var\(--muted\)'
   # C1: an error banner takes the danger panel's colours.
   d '\.nr-banner' '' 'background:var\(--danger-panel-bg\)' 'border-left:3px solid var\(--danger\)' 'color:var\(--danger-panel-fg\)'
   d '\.nr-foot-note' '' 'flex:1' 'color:var\(--muted\)'

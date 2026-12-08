@@ -728,7 +728,8 @@
         <!-- 5c T5 (user): the id and the attempt limit as quiet chips, then the state badge last. -->
         <span class="hchip">v. {v.id}</span>
         <span class="hchip">max {v.max_quiz_attempts} quiz {v.max_quiz_attempts === 1 ? 'attempt' : 'attempts'}</span>
-        <VersionBadges state={v.state} isDisabled={v.is_disabled} outlined />
+        <VersionBadges state={v.state} isDisabled={v.is_disabled} blockCount={tree.blocks.length}
+          publishedCount={tree.blocks.filter((b) => b.published_at !== null).length} outlined />
         <!-- 5c D12: version settings live in a modal, opened here. -->
         <span class="head-push">
           {#if !v.is_disabled}

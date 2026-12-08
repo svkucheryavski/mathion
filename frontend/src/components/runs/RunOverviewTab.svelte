@@ -1,6 +1,6 @@
 <script module lang="ts">
   export type ReadinessRow = {
-    id: 'teacher' | 'version' | 'assigned' | 'sizes';
+    id: 'teacher' | 'version' | 'published' | 'assigned' | 'sizes';
     label: string;
     state: 'ok' | 'violated' | 'na';
     // Shown in the row; a link to hintTab when that is set.

@@ -4,9 +4,12 @@
   // treatment (D5; visual-spec :199-201, ref 1497). `.vbadge` is unique to this
   // component so gate anchors cannot collide with AccordionHeader's code badge.
   import type { VersionLifecycleState } from '../../lib/versionPermissions';
+  import { versionStateLabel } from '../../lib/blockPublishing';
   // `outlined` (the editor heading, 5c T5): a 1px line, as the heading's chips,
   // so the pale created/disabled tones stay visible on the shaded page.
-  let { state, isDisabled, outlined = false }: { state: VersionLifecycleState; isDisabled: boolean; outlined?: boolean } = $props();
+  let { state, isDisabled, blockCount, publishedCount, outlined = false }: {
+    state: VersionLifecycleState; isDisabled: boolean; blockCount: number; publishedCount: number; outlined?: boolean;
+  } = $props();
 </script>
 
 <span class="vbadges">
@@ -17,7 +20,7 @@
     class:archived={!isDisabled && state === 'archived'}
     class:off={isDisabled}
     class:outlined
-  >{state}</span>
+  >{versionStateLabel(state, blockCount, publishedCount)}</span>
   {#if isDisabled}<span class="vbadge off" class:outlined>disabled</span>{/if}
 </span>
 

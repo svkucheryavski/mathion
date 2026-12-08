@@ -55,6 +55,8 @@ function pageTextContains(target: HTMLElement, text: string | RegExp): boolean {
   return typeof text === 'string' ? full.includes(text) : text.test(full);
 }
 
+const PUB_BLOCK = { id: 1, version_id: 99, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' };
+
 function setup(opts: {
   teachers?: unknown[];
   groups?: unknown[];
@@ -62,6 +64,7 @@ function setup(opts: {
   run?: Record<string, unknown>;
   course?: Record<string, unknown>;
   version?: Record<string, unknown>;
+  blocks?: unknown[];
 } = {}) {
   fetchSpy.mockImplementation((url: string) => {
     if (url.includes('/courses/by-slug/')) return jres({
@@ -72,7 +75,7 @@ function setup(opts: {
       id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30',
       is_published: false, groups_enabled: false, ...(opts.run ?? {}),
     });
-    if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+    if (url.includes('/versions') && url.includes('/blocks')) return jres(opts.blocks ?? [PUB_BLOCK]);
     if (url.includes('/mini-projects')) return jres([]);
     if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
     if (url.includes('/versions')) return jres([{
@@ -134,7 +137,7 @@ describe('Publish bar', () => {
         });
       }
       if (url.includes('/unpublish')) return jres({ detail: 'Run is not published' }, 409);
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{ id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false }]);
@@ -167,7 +170,7 @@ describe('Publish bar', () => {
     fetchSpy.mockImplementation((url: string) => {
       if (url.includes('/courses/by-slug/')) return jres({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.match(/\/api\/runs\/10$/)) return jres({ id: 10, course_id: 1, version_id: 99, title: 'Spring', start_date: '2026-06-01', end_date: '2026-06-30', is_published: false, groups_enabled: false });
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{ id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: true }]);
@@ -314,7 +317,7 @@ function setupWithPublishStub(publishBody: unknown, publishStatus: number, runId
     if (url.match(new RegExp(`/api/runs/${runId}/publish$`)) && init?.method === 'POST') {
       return jres(publishBody, publishStatus);
     }
-    if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+    if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
     if (url.includes('/mini-projects')) return jres([]);
     if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
     if (url.includes('/versions')) return jres([{
@@ -432,7 +435,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
           conflicts: [{ user_id: 1, email: 'a@example.com', run_id: 7, run_title: 'Old Run A' }],
         }, 409);
       }
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{
@@ -481,7 +484,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
           conflicts: [{ user_id: 99, email: 'z@example.com', run_id: 8, run_title: 'Old Run B' }],
         }, 409);
       }
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{
@@ -527,7 +530,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
           conflicts: [{ user_id: 1, email: 'a@example.com', run_id: 7, run_title: 'Old Run A' }],
         }, 409);
       }
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{
@@ -573,7 +576,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
           is_published: false, groups_enabled: false,
         });
       }
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{
@@ -623,7 +626,7 @@ describe('PublishConflictsModal wiring (E3)', () => {
         is_published: false, groups_enabled: false,
         title: init?.method === 'PATCH' ? 'Summer' : 'Spring',
       });
-      if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+      if (url.includes('/versions') && url.includes('/blocks')) return jres([PUB_BLOCK]);
       if (url.includes('/mini-projects')) return jres([]);
       if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
       if (url.includes('/versions')) return jres([{
@@ -701,6 +704,7 @@ function mountWith(extra: Route, opts: {
   teachers?: unknown[];
   groups?: unknown[];
   students?: unknown[];
+  blocks?: unknown[];
 } = {}) {
   fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
     const hit = extra(url, init);
@@ -710,7 +714,7 @@ function mountWith(extra: Route, opts: {
     });
     const m = url.match(/\/api\/runs\/(\d+)$/);
     if (m && init?.method === 'GET') return jres({ ...runBase, ...(opts.run ?? {}), id: Number(m[1]) });
-    if (url.includes('/versions') && url.includes('/blocks')) return jres([]);
+    if (url.includes('/versions') && url.includes('/blocks')) return jres(opts.blocks ?? [PUB_BLOCK]);
     if (url.includes('/mini-projects')) return jres([]);
     if (url.match(/\/api\/runs\/\d+\/assets$/)) return jres([]);
     if (url.includes('/versions')) return jres([{
@@ -889,11 +893,11 @@ describe('Publish readiness rows from the page (R34)', () => {
     li.querySelector('.ov-hint, .ov-hint-link')?.textContent?.trim() ?? '',
   ]);
 
-  it('groups off: four rows, the two group rows not applicable', async () => {
+  it('groups off: five rows, the two group rows not applicable', async () => {
     const { target, cmp } = mountWith(() => null);
     await settle();
     expect(rows(target)).toEqual([
-      ['teacher', 'ok', ''], ['version', 'ok', ''],
+      ['teacher', 'ok', ''], ['version', 'ok', ''], ['published', 'ok', ''],
       ['assigned', 'na', 'not applicable'], ['sizes', 'na', 'not applicable'],
     ]);
     unmount(cmp);
@@ -925,10 +929,60 @@ describe('Publish readiness rows from the page (R34)', () => {
     }
   });
 
+  it('no published block in the run\'s version: row 3 violated with the role hint; Publish run disabled with the server\'s reason', async () => {
+    const draft = { ...PUB_BLOCK, published_at: null };
+    const admin = mountWith(() => null, { blocks: [draft] });
+    await settle();
+    expect(rows(admin.target)[2]).toEqual(['published', 'violated', 'Publish its first block in the course editor']);
+    expect(q(admin.target, 'publish')!.disabled).toBe(true);
+    expect(q(admin.target, 'publish')!.title).toBe("No block of this run's version is published yet");
+    unmount(admin.cmp);
+    for (const [who, flags] of NOT_MAIN) {
+      const other = mountWith(() => null, { blocks: [], course: { ...flags } });
+      await settle();
+      expect(rows(other.target)[2], who).toEqual(['published', 'violated', 'Ask the main admin to publish a block']);
+      unmount(other.cmp);
+    }
+  });
+
+  it("the run's version past the first page of versions is still found: its rows are checked", async () => {
+    const others = Array.from({ length: 100 }, (_, i) => ({ id: 300 - i, course_id: 1, created_at: '2027-01-01', published_at: null, is_disabled: false, label: '' }));
+    const { target, cmp } = mountWith((url) => (url === '/api/courses/1/versions' ? jres(others)
+      : url === '/api/courses/1/versions?limit=100&offset=100'
+        ? jres([{ id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, label: 'Spring 2026' }])
+        : null));
+    await settle(); await settle();
+    expect(rows(target).slice(1, 3)).toEqual([['version', 'ok', ''], ['published', 'ok', '']]);
+    unmount(cmp);
+  });
+
+  it("the run's version not in the list: the published row is not applicable, as the version row", async () => {
+    const { target, cmp } = mountWith(() => null, { version: { id: 77 } });
+    await settle();
+    expect(rows(target).slice(1, 3)).toEqual([['version', 'na', 'not applicable'], ['published', 'na', 'not applicable']]);
+    unmount(cmp);
+  });
+
+  it('a 409 on Publish run reloads the blocks too: a block unpublished meanwhile shows in the row', async () => {
+    let refused = false;
+    const { target, cmp } = mountWith((url, init) => {
+      if (isPost(url, init, '/publish')) { refused = true; return jres({ detail: "No block of this run's version is published yet." }, 409); }
+      if (url.includes('/versions/99/blocks') && refused) return jres([{ ...PUB_BLOCK, published_at: null }]);
+      return null;
+    });
+    await settle();
+    expect(rows(target)[2]).toEqual(['published', 'ok', '']);
+    q(target, 'publish')!.click();
+    await settle(); await settle();
+    expect(rows(target)[2]).toEqual(['published', 'violated', 'Publish its first block in the course editor']);
+    expect(q(target, 'publish')!.disabled).toBe(true);
+    unmount(cmp);
+  });
+
   it('groups on, no students: row 3 ok and Publish run enabled', async () => {
     const { target, cmp } = mountWith(() => null, { run: { groups_enabled: true } });
     await settle();
-    expect(rows(target)[2]).toEqual(['assigned', 'ok', '']);
+    expect(rows(target)[3]).toEqual(['assigned', 'ok', '']);
     expect(q(target, 'publish')!.disabled).toBe(false);
     unmount(cmp);
   });
@@ -939,7 +993,7 @@ describe('Publish readiness rows from the page (R34)', () => {
       students: [{ user_id: 2, email: 'a@x.com', full_name: null, group_id: null }],
     });
     await settle();
-    expect(rows(target)[2]).toEqual(['assigned', 'violated', 'No groups yet — open Groups']);
+    expect(rows(target)[3]).toEqual(['assigned', 'violated', 'No groups yet — open Groups']);
     expect(q(target, 'publish')!.title).toBe('1 student is still unassigned to a group');
     unmount(cmp);
   });
@@ -951,7 +1005,7 @@ describe('Publish readiness rows from the page (R34)', () => {
       students: [1, 2, 3].map((n) => ({ user_id: n, email: `s${n}@x.com`, full_name: null, group_id: null })),
     });
     await settle();
-    expect(rows(target).slice(2)).toEqual([
+    expect(rows(target).slice(3)).toEqual([
       ['assigned', 'violated', '3 unassigned — open Roster'],
       ['sizes', 'violated', 'Group A (12)'],
     ]);

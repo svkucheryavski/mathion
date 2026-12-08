@@ -112,7 +112,7 @@ describe('VersionsPage — five fixed slots (§5.4, Download added)', () => {
     await render();
     const del = byLabel('Delete v5')!;
     expect(del.disabled).toBe(true);
-    expect(del.title).toBe('Delete — only for a created version');
+    expect(del.title).toBe('Delete — only for a draft');
     expect(byLabel('Duplicate v5')!.disabled).toBe(false);
   });
 
@@ -125,7 +125,7 @@ describe('VersionsPage — five fixed slots (§5.4, Download added)', () => {
     expect(s[1].title).toBe('Duplicate — enable the version first');
     expect(s[2].disabled).toBe(false);
     expect(s[3].disabled).toBe(false);
-    expect(s[4].title).toBe('Delete — only for a created version');
+    expect(s[4].title).toBe('Delete — only for a draft');
   });
 
   it('a created + disabled version: Delete says "enable the version first"', async () => {
@@ -148,6 +148,18 @@ describe('VersionsPage — five fixed slots (§5.4, Download added)', () => {
     const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(follows(title, chip) && follows(chip, badge)).toBe(true);
     expect(row.querySelector('.vnum')).toBeNull();
+  });
+
+  it('the state reads Draft, "2 of 4 blocks published", Published or Archived (block publishing)', async () => {
+    versionsPageState.versions = [
+      mkVersion({ id: 11, label: 'A' }),
+      mkVersion({ id: 12, label: 'B', state: 'published', block_count: 4, published_block_count: 2 }),
+      mkVersion({ id: 13, label: 'C', state: 'published', block_count: 4, published_block_count: 4 }),
+      mkVersion({ id: 14, label: 'D', state: 'archived', block_count: 4, published_block_count: 2 }),
+    ];
+    await render();
+    const state = (id: number) => byLabel(`Open v${id}`)!.closest('li')!.querySelector('.vbadge')!.textContent;
+    expect([11, 12, 13, 14].map(state)).toEqual(['Draft', '2 of 4 blocks published', 'Published', 'Archived']);
   });
 
   it('clicking the title opens the version, as the pencil does', async () => {

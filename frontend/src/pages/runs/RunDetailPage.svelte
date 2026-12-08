@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, ApiError, OFFLINE_MESSAGE, failureText } from '../../lib/api';
-  import { NO_RUNS_ACCESS, NO_THIS_RUN_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun } from '../../lib/runs';
+  import { NO_RUNS_ACCESS, NO_THIS_RUN_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun, withVersions } from '../../lib/runs';
   import { listRunTeachers } from '../../lib/runTeachers';
   import { listGroups } from '../../lib/runGroups';
   import { listRunStudents } from '../../lib/runRoster';
@@ -118,7 +118,7 @@
       const c = await api.get<Course>(`/api/courses/by-slug/${slug}`);
       if (myToken !== loadToken) return;
       courseOpen = true;
-      const [r, vs, ts, gs, ss, as] = await Promise.all([
+      const [r, firstVs, ts, gs, ss, as] = await Promise.all([
         getRun(rid),
         listVersions(c.id),
         listRunTeachers(rid),
@@ -126,6 +126,8 @@
         listRunStudents(rid),
         listRunAssets(rid),
       ]);
+      if (myToken !== loadToken) return;
+      const vs = await withVersions(c.id, [r.version_id], firstVs);
       if (myToken !== loadToken) return;
       // Compute pinned from LOCAL destructured values, NOT the `pinned` $derived
       // (which reads `versions`/`run` $state, still null at this point).
@@ -140,7 +142,8 @@
         if (myToken !== loadToken) return;
       }
       course = c; run = r; versions = vs; teachers = ts; groups = gs; students = ss;
-      blocks = blocksResult;
+      // A run shows published blocks only, for the main admin too.
+      blocks = blocksResult.filter((b) => b.published_at !== null);
       miniProjects = mpsResult;
       assets = as;
     } catch (e) {
@@ -248,10 +251,10 @@
   });
 
   // R34: the rows in the order of the server's publish checks (api/runs.py
-  // publish_run): a teacher, an enabled version, no unassigned student, no
-  // oversized group. No students and no groups are fine.
+  // publish_run): a teacher, an enabled version, a published block, no unassigned
+  // student, no oversized group. No students and no groups are fine.
   const readiness = $derived.by((): Readiness => {
-    if (!run || teachers === null || groups === null || students === null) return { checks: [] };
+    if (!run || teachers === null || groups === null || students === null || blocks === null) return { checks: [] };
     const checks: ReadinessRow[] = [];
     const teacherLabel = 'At least one teacher assigned';
     checks.push(teachers.length > 0
@@ -266,6 +269,16 @@
         reason: 'The course version is disabled',
       });
     } else checks.push({ id: 'version', label: versionLabel, state: 'ok' });
+    // `blocks` holds published blocks only.
+    const publishedLabel = 'At least one block published';
+    if (!pinned) checks.push({ id: 'published', label: publishedLabel, state: 'na' });
+    else checks.push(blocks.length > 0
+      ? { id: 'published', label: publishedLabel, state: 'ok' }
+      : {
+          id: 'published', label: publishedLabel, state: 'violated',
+          hint: isAdmin ? 'Publish its first block in the course editor' : 'Ask the main admin to publish a block',
+          reason: "No block of this run's version is published yet",
+        });
     const assignedLabel = 'Every student assigned to a group';
     const sizesLabel = 'No group over 10 students';
     if (!run.groups_enabled) {
@@ -302,11 +315,18 @@
   async function refetchReadiness(rid: number, myToken: number): Promise<void> {
     if (!course) return;
     try {
-      const [r, vs, ts, gs, ss] = await Promise.all([
+      const [r, firstVs, ts, gs, ss] = await Promise.all([
         getRun(rid), listVersions(course.id), listRunTeachers(rid), listGroups(rid), listRunStudents(rid),
       ]);
       if (myToken !== loadToken) return;
+      const vs = await withVersions(course.id, [r.version_id], firstVs);
+      if (myToken !== loadToken) return;
+      // A block may have been unpublished meanwhile.
+      const pv = vs.find((v) => v.id === r.version_id);
+      const bs = pv ? await listBlocks(pv.id) : [];
+      if (myToken !== loadToken) return;
       run = r; versions = vs; teachers = ts; groups = gs; students = ss;
+      blocks = bs.filter((b) => b.published_at !== null);
     } catch { /* the toast already said why; the page keeps what it had */ }
   }
 

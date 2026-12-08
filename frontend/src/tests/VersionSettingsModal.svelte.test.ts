@@ -374,7 +374,7 @@ describe('VersionSettingsModal — backlog round (VR-B)', () => {
   });
   it('a read-only modal shows the reason', () => {
     render({ editable: false, version: mkVersion({ state: 'published' }) });
-    expect(panel().querySelector('.reason')!.textContent).toBe('Only a created version can change its info');
+    expect(panel().querySelector('.reason')!.textContent).toBe('Only a draft can change its info');
   });
   it('an editable modal shows no reason', () => {
     render();

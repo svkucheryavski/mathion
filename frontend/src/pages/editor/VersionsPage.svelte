@@ -507,7 +507,7 @@
                 aria-label={`${vtitle} (v${v.id})`} aria-disabled={busy ? 'true' : undefined}
                 onclick={(e) => routeClick(e, editHref)}>{vtitle}</a>
               <span class="hchip">v. {v.id}</span>
-              <span class="badges"><VersionBadges state={v.state} isDisabled={v.is_disabled} /></span>
+              <span class="badges"><VersionBadges state={v.state} isDisabled={v.is_disabled} blockCount={v.block_count} publishedCount={v.published_block_count} /></span>
               <span class="slots">
                 <IconButton size="sm" glyph="pencil" title="Open" aria-label="Open v{v.id}" disabled={busy}
                   onclick={() => navigate(`/courses/${courseSlug}/edit/v/${v.id}`)} />

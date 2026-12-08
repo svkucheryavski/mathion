@@ -1,13 +1,15 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { failureText } from '../../lib/api';
-  import { createRun } from '../../lib/runs';
+  import { NEW_RUN_REASON, createRun } from '../../lib/runs';
+  import { versionStateLabel } from '../../lib/blockPublishing';
   import { navigate } from '../../lib/router.svelte';
   import Button from '../ui/Button.svelte';
   import Modal from '../ui/Modal.svelte';
   import Switch from '../ui/Switch.svelte';
   import type { Course, Version } from '../../lib/types';
 
+  // `versions`: the server's run versions, newest first.
   let { course, versions, onClose }: {
     course: Course;
     versions: Version[];
@@ -18,7 +20,6 @@
   const titleId = `${uid}-heading`;
   const formId = `${uid}-form`;
   const fid = (key: string) => `${uid}-${key}`;
-  const NO_VERSION = 'No published version — close this modal and publish one first.';
   const RANGE = 'End date must be on or after the start date.';
 
   let title = $state('');
@@ -33,14 +34,11 @@
   let submitError: string | null = $state(null);
   let submitting = $state(false);
 
-  // The newest published, enabled version: it is pinned at creation (D18
-  // shows it as the runs lists do, "v. {id}").
-  const pinned = $derived.by(() => {
-    const eligible = [...versions]
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .filter((v) => v.published_at !== null && !v.is_disabled);
-    return eligible.length > 0 ? eligible[eligible.length - 1] : null;
-  });
+  // The newest is preselected; the run keeps the one chosen.
+  let versionId = $derived<number | null>(versions[0]?.id ?? null);
+  // The id too: labels need not be unique.
+  const optionText = (v: Version) =>
+    `${v.label ? `${v.label} · ` : ''}v. ${v.id} · ${versionStateLabel(v.state, v.block_count, v.published_block_count)}`;
 
   function validate(): boolean {
     const next: typeof errors = {};
@@ -68,7 +66,7 @@
     event.preventDefault();
     // R20: Enter in a (readonly) field or the busy button submits again while
     // a create runs; that second submit does nothing.
-    if (submitting || pinned === null) return;
+    if (submitting || versionId === null) return;
     submitError = null;   // C18: no stale server banner over the new attempt
     if (!validate()) {
       await tick();
@@ -79,7 +77,7 @@
     submitting = true;
     try {
       const run = await createRun(course.id, {
-        version_id: pinned.id,
+        version_id: versionId,
         title: title.trim(),
         start_date,
         end_date,
@@ -106,7 +104,7 @@
 {/snippet}
 
 {#snippet foot()}
-  <span class="nr-foot-note">The newest published version is pinned at creation and cannot be changed later.</span>
+  <span class="nr-foot-note">The run keeps the chosen version; it cannot be changed later.</span>
   <Button variant="ghost" data-action="cancel" onclick={requestClose}>Cancel</Button>
   <Button
     variant="primary"
@@ -114,8 +112,8 @@
     form={formId}
     data-action="create"
     loading={submitting}
-    disabled={!submitting && pinned === null}
-    title={!submitting && pinned === null ? NO_VERSION : undefined}
+    disabled={!submitting && versionId === null}
+    title={!submitting && versionId === null ? NEW_RUN_REASON : undefined}
   >{submitting ? 'Creating…' : 'Create run'}</Button>
 {/snippet}
 
@@ -192,14 +190,19 @@
         <span class="nr-help" id={fid('groups-help')}>Organise students into groups. Locked once the run is published — and mini-projects need it.</span>
       </div>
     </div>
-    <p class="nr-strip version-row">
-      <span class="nr-strip-key">Version</span>
-      {#if pinned}
-        <span class="nr-strip-val" title={pinned.label ? `will use ${pinned.label} · v. ${pinned.id}` : undefined}>will use {#if pinned.label}{pinned.label}{' '}·{' '}{/if}<span class="nr-ver mono">v. {pinned.id}</span></span>
-      {:else}
-        <span class="nr-strip-val wrap">{NO_VERSION}</span>
-      {/if}
-    </p>
+    {#if versions.length > 0}
+      <div class="nr-field">
+        <label class="nr-label" for={fid('version')}>Version</label>
+        <select id={fid('version')} class="nr-input" name="version_id" disabled={submitting} bind:value={versionId}>
+          {#each versions as v (v.id)}<option value={v.id}>{optionText(v)}</option>{/each}
+        </select>
+      </div>
+    {:else}
+      <p class="nr-strip version-row">
+        <span class="nr-strip-key">Version</span>
+        <span class="nr-strip-val wrap">{NEW_RUN_REASON}</span>
+      </p>
+    {/if}
   </form>
 </Modal>
 
@@ -267,10 +270,6 @@
   .nr-strip-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   /* The no-version reason is an instruction: it wraps rather than ending in an ellipsis. */
   .nr-strip-val.wrap { white-space: normal; }
-  .nr-ver {
-    font-size: 11.5px;
-    color: var(--muted);
-  }
   .nr-foot-note {
     flex: 1;
     font-size: 12.5px;

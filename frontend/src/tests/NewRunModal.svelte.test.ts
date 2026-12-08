@@ -17,9 +17,9 @@ beforeEach(() => {
 });
 
 const course: Course = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true } as Course;
-const versions: Version[] = [
-  { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, label: '' } as Version,
-];
+const runVersion = (id: number, label: string, blocks: number, published: number): Version =>
+  ({ id, course_id: 1, state: 'published', created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, label, block_count: blocks, published_block_count: published }) as Version;
+const versions: Version[] = [runVersion(99, '', 2, 2)];
 
 function mountModal(extra: Record<string, unknown> = {}) {
   const target = document.createElement('div');
@@ -50,7 +50,8 @@ function created(): Promise<Response> {
     headers: new Headers({ 'content-type': 'application/json' }),
   } as unknown as Response);
 }
-const NO_VERSION = 'No published version — close this modal and publish one first.';
+const NO_VERSION = 'Publish the first block of a course version before creating a run.';
+const versionSelect = (t: HTMLElement) => t.querySelector<HTMLSelectElement>('select[name="version_id"]')!;
 
 describe('NewRunModal', () => {
   it('blocks submit on empty title and surfaces inline error', async () => {
@@ -81,7 +82,7 @@ describe('NewRunModal', () => {
     unmount(cmp);
   });
 
-  it('submits the pinned version_id and navigates on success', async () => {
+  it('submits the preselected version_id and navigates on success', async () => {
     fetchSpy.mockImplementation((url: string, init: RequestInit) => {
       expect(url).toContain('/api/courses/1/runs');
       expect(init.method).toBe('POST');
@@ -194,15 +195,33 @@ describe('NewRunModal', () => {
     unmount(cmp);
   });
 
-  it('the strip shows the NEWEST published, non-disabled version (not the oldest), as "v. {id}" (D18)', async () => {
-    const oldVersion: Version = { id: 88, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, label: '' } as Version;
-    const newVersion: Version = { id: 99, course_id: 1, created_at: '2026-02-01', published_at: '2026-02-02', is_disabled: false, label: '' } as Version;
-    // Backend returns versions DESC by created_at — simulate that ordering.
-    const { target, cmp } = mountModal({ versions: [newVersion, oldVersion] });
+  it("lists the server's run versions, newest preselected", async () => {
+    // The server sends them newest published first: the dialog keeps its order,
+    // even when the first is the older and lower-numbered version.
+    const first = { ...runVersion(50, 'Spring 2026', 4, 2), created_at: '2025-01-01', published_at: '2026-03-01' };
+    const second = { ...runVersion(99, '', 3, 3), created_at: '2026-02-01', published_at: '2026-02-02' };
+    const { target, cmp } = mountModal({ versions: [first, second] });
     await settle();
-    const versionRow = target.querySelector('.version-row');
-    expect(versionRow?.textContent).toMatch(/will use v\. 99/);
-    expect(versionRow?.textContent).not.toContain('v. 88');
+    const sel = versionSelect(target);
+    // The id too: labels need not be unique, and the choice is for good.
+    expect([...sel.options].map((o) => o.textContent!.trim())).toEqual(['Spring 2026 · v. 50 · 2 of 4 blocks published', 'v. 99 · Published']);
+    expect(sel.value).toBe('50');
+    expect(target.querySelector<HTMLLabelElement>(`label[for="${sel.id}"]`)!.textContent).toBe('Version');
+    unmount(cmp);
+  });
+
+  it('sends the chosen version_id', async () => {
+    fetchSpy.mockImplementation(() => created());
+    const { target, cmp } = mountModal({ versions: [runVersion(99, 'Spring', 4, 2), runVersion(88, 'Autumn', 3, 3)] });
+    await settle();
+    fillValid(target);
+    const sel = versionSelect(target);
+    sel.value = '88';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    (target.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body as string).version_id).toBe(88);
     unmount(cmp);
   });
 });
@@ -309,20 +328,9 @@ describe('NewRunModal — on ui/Modal (10k)', () => {
     unmount(cmp);
   });
 
-  it('the strip reads "will use {label} · v. {id}", with the dot outside the mono id (D18)', async () => {
-    const labelled = { ...versions[0], id: 12, label: 'Spring 2026' } as Version;
-    const { target, cmp } = mountModal({ versions: [labelled] });
-    await settle();
-    const row = target.querySelector('.version-row')!;
-    expect(row.textContent).toMatch(/will use Spring 2026 · v\. 12/);
-    expect(row.querySelector('.mono')?.textContent).toBe('v. 12');
-    expect(row.querySelector('.nr-strip-val')?.classList.contains('wrap')).toBe(false);   // the pinned label keeps its ellipsis
-    unmount(cmp);
-  });
 
-  it('with no published version the strip says so and Create run is disabled with that title', async () => {
-    const draft = { ...versions[0], published_at: null } as Version;
-    const { target, cmp } = mountModal({ versions: [draft] });
+  it('with no run version the strip says so and Create run is disabled with that title', async () => {
+    const { target, cmp } = mountModal({ versions: [] });
     await settle();
     expect(target.querySelector('.version-row')?.textContent).toContain(NO_VERSION);
     // The reason wraps (Polish 3): only this branch carries .wrap.
@@ -344,6 +352,7 @@ describe('NewRunModal — on ui/Modal (10k)', () => {
     expect(btn.textContent?.trim()).toBe('Creating…');
     expect(btn.disabled).toBe(false);
     expect(input(target, 'title').readOnly).toBe(true);
+    expect(versionSelect(target).disabled).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     target.querySelector<HTMLButtonElement>('button[data-action="cancel"]')!.click();
     target.querySelector<HTMLButtonElement>('header.modal-head button[aria-label="Close"]')!.click();

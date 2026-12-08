@@ -6,9 +6,9 @@ import { ApiError } from './api';
 
 type V = { state: VersionLifecycleState; is_disabled: boolean };
 
-/** Version info (label / info / attempts) — created versions only. */
+/** Version info (label / info / attempts) — drafts only. */
 export function metaReason(v: V): string | null {
-  if (v.state !== 'created') return 'Only a created version can change its info';
+  if (v.state !== 'created') return 'Only a draft can change its info';
   if (v.is_disabled) return 'Enable the version first';
   return null;
 }
@@ -32,7 +32,7 @@ export function textReason(v: V): string | null {
 
 /** The Delete slot on a Versions-page row (ref 1498). */
 export function deleteVersionReason(v: V): string | null {
-  if (v.state !== 'created') return 'Delete — only for a created version';
+  if (v.state !== 'created') return 'Delete — only for a draft';
   if (v.is_disabled) return 'Delete — enable the version first';
   return null;
 }

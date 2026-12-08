@@ -35,8 +35,11 @@ function ok(body: unknown) {
 const adminCourse = { id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true };
 const draftRun = { id: 10, course_id: 1, version_id: 99, title: 'Spring 2026', start_date: '2026-06-01', end_date: '2026-06-30', is_published: false, groups_enabled: false };
 const pubRun = { id: 11, course_id: 1, version_id: 98, title: 'Fall 2026', start_date: '2026-09-01', end_date: '2026-12-15', is_published: true, groups_enabled: true };
-const v99 = { id: 99, course_id: 1, label: 'Autumn', created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false };
-const v98 = { id: 98, course_id: 1, label: '', created_at: '2025-01-01', published_at: '2025-01-02', is_disabled: false };
+const v99 = { id: 99, course_id: 1, state: 'published', label: 'Autumn', created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: false, block_count: 2, published_block_count: 2 };
+const v98 = { id: 98, course_id: 1, state: 'published', label: '', created_at: '2025-01-01', published_at: '2025-01-02', is_disabled: false, block_count: 2, published_block_count: 2 };
+const NEW_RUN_REASON = 'Publish the first block of a course version before creating a run.';
+// The server's run-versions: enabled, not archived, with a published block.
+const runVersionsOf = (vs: unknown[]) => (vs as { published_at: string | null; is_disabled: boolean }[]).filter((v) => v.published_at !== null && !v.is_disabled);
 
 function adminFetch(runs: unknown[], versions: unknown[] = [v99, v98], extra?: (url: string, init?: RequestInit) => Promise<Response> | null) {
   fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
@@ -44,6 +47,7 @@ function adminFetch(runs: unknown[], versions: unknown[] = [v99, v98], extra?: (
     if (hit) return hit;
     if (url.includes('/courses/by-slug/')) return ok(adminCourse);
     if (url.endsWith('/runs')) return ok(runs);
+    if (url.endsWith('/run-versions')) return ok(runVersionsOf(versions));
     if (url.includes('/versions')) return ok(versions);
     return Promise.reject(new Error('unexpected ' + url));
   });
@@ -68,6 +72,7 @@ describe('RunListPage', () => {
     fetchSpy.mockImplementation((url: string) => {
       if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
       if (url.includes('/runs')) return ok([]);
+      if (url.endsWith('/run-versions')) return ok([]);
       if (url.includes('/versions')) return ok([]);
       return Promise.reject(new Error('unexpected ' + url));
     });
@@ -467,24 +472,36 @@ describe('RunListPage', () => {
     unmount(cmp);
   });
 
-  it('disables New-run button with tooltip when no published version exists', async () => {
-    fetchSpy.mockImplementation((url: string) => {
-      if (url.includes('/courses/by-slug/')) return ok({ id: 1, slug: 'algebra', name: 'Algebra', description: '', is_admin: true, is_main_admin: true });
-      if (url.endsWith('/runs')) return ok([]);
-      if (url.includes('/versions')) return ok([
-        { id: 99, course_id: 1, created_at: '2026-01-01', published_at: null, is_disabled: false },
-      ]);
-      return Promise.reject(new Error('unexpected ' + url));
-    });
+  it("a run on a version past the first page of versions still shows the version's label", async () => {
+    const newer = Array.from({ length: 100 }, (_, i) => ({ ...v99, id: 300 - i, label: '' }));
+    adminFetch([draftRun], newer, (url) => (url.endsWith('/versions?limit=100&offset=100') ? ok([v99]) : null));
+    const { target, cmp } = open();
+    await settle(); await settle();
+    expect(target.querySelector('tbody tr td:nth-child(3)')!.textContent).toBe('Autumn · v. 99');
+    unmount(cmp);
+  });
 
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-    const cmp = mount(RunListPage, { target, props: { courseSlug: 'algebra' } });
+  it('New run is offered when run-versions is not empty, using the reason above otherwise', async () => {
+    // A published version the server does not offer (e.g. its only published block was unpublished since).
+    adminFetch([], [v99], (url) => (url.endsWith('/run-versions') ? ok([]) : null));
+    let { target, cmp } = open();
     await settle();
-
-    const btn = target.querySelector('button[data-action="new-run"]') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    expect(btn.title).toContain('Publish a course version');
+    let btn = target.querySelector('button[data-action="create-first-run"]') as HTMLButtonElement;
+    expect([btn.disabled, btn.title]).toEqual([true, NEW_RUN_REASON]);
+    let plus = target.querySelector('button[data-action="new-run"]') as HTMLButtonElement;
+    expect([plus.disabled, plus.title]).toEqual([true, NEW_RUN_REASON]);
+    unmount(cmp);
+    document.body.innerHTML = '';
+    adminFetch([], [], (url) => (url.endsWith('/run-versions') ? ok([v99]) : null));
+    ({ target, cmp } = open());
+    await settle();
+    btn = target.querySelector('button[data-action="create-first-run"]') as HTMLButtonElement;
+    expect([btn.disabled, btn.title]).toEqual([false, '']);
+    plus = target.querySelector('button[data-action="new-run"]') as HTMLButtonElement;
+    expect([plus.disabled, plus.title]).toEqual([false, 'New run']);
+    btn.click();
+    await settle();
+    expect(document.querySelector<HTMLSelectElement>('select[name="version_id"]')!.value).toBe('99');
     unmount(cmp);
   });
 
@@ -519,6 +536,7 @@ describe('RunListPage', () => {
     fetchSpy.mockImplementation((url: string) => {
       if (url.includes('/courses/by-slug/')) return ++calls === 1 ? err(500, 'Boom') : ok(adminCourse);
       if (url.endsWith('/runs')) return ok([]);
+      if (url.endsWith('/run-versions')) return ok([v99]);
       if (url.includes('/versions')) return ok([v99]);
       return Promise.reject(new Error('unexpected ' + url));
     });
