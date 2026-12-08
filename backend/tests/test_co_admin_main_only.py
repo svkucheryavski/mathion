@@ -1,13 +1,14 @@
-"""Co-admins R3: archive, revert, disable, enable and delete of a version, and
+"""Co-admins R3: archive, unpublish, disable, enable and delete of a version, and
 the course's name, are for the main admin. Everything else an admin does to a
 course's content, a co-admin does too."""
 import io
 
 import pytest
+from sqlalchemy import select
 
 from mathion.api.authz import MAIN_ADMIN_ONLY
 from mathion.archive.format import ARCHIVE_UNFINISHED
-from mathion.models import Course, CourseVersion
+from mathion.models import Block, Course, CourseVersion
 from mathion.olx.convert import UNFINISHED
 from tests.test_archive_roundtrip import _read
 from tests.test_olx_routes import CHECK
@@ -16,7 +17,7 @@ from tests.publishing import publish_all
 # (name, method, path, body, the main admin's answer); a valid body, or 422 answers before the check
 MAIN_ONLY = [
     ("archive", "POST", "/api/versions/{vid}/archive", None, 200),
-    ("revert", "POST", "/api/versions/{vid}/revert", None, 200),
+    ("unpublish", "POST", "/api/blocks/{bid}/unpublish", None, 200),
     ("disable", "POST", "/api/versions/{vid}/disable", None, 200),
     ("enable", "POST", "/api/versions/{vid}/enable", None, 200),
     ("delete_version", "DELETE", "/api/versions/{draft_vid}", None, 204),
@@ -37,7 +38,8 @@ def world(c, db, name, path) -> tuple[str, tuple]:
         c.version.is_disabled = True
         db.commit()
     ids = (c.course.id, c.version.id, c.draft.id)
-    return path.format(cid=ids[0], vid=ids[1], draft_vid=ids[2]), ids
+    bid = db.scalar(select(Block.id).where(Block.version_id == c.version.id).order_by(Block.order.desc()).limit(1))
+    return path.format(cid=ids[0], vid=ids[1], draft_vid=ids[2], bid=bid), ids
 
 
 def facts(db, cid, vid, draft_vid) -> tuple:

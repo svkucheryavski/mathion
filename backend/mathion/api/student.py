@@ -5,7 +5,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api import advisory
 from mathion.api.authz import main_admin_course_ids
+from mathion.api.block_state import lock_block_for_students
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -115,6 +117,9 @@ def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_cu
     ).scalar_one_or_none()
 
     if not state:
+        if not lock_block_for_students(db, block.id):
+            raise HTTPException(status_code=404, detail="Item not found")
+        advisory.interleave_hook("track_first_row")
         state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
         db.add(state)
         try:

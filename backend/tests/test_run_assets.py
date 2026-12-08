@@ -1,3 +1,4 @@
+import datetime as _dt
 import io
 import os
 
@@ -469,7 +470,7 @@ def test_put_replace_preserves_RunAssetReference_rows(
         _select(Block).where(Block.version_id == run_obj.version_id)
     ).scalars().first()
     block_b = Block(
-        version_id=run_obj.version_id, title="B2", slug="b2", order=2
+        version_id=run_obj.version_id, title="B2", slug="b2", order=2, published_at=_dt.datetime.now(_dt.timezone.utc),
     )
     db.add(block_b)
     db.commit()
@@ -748,7 +749,8 @@ def _mp(admin_client, db, run, md, order=1):
         _select(Block).where(Block.version_id == version_id, Block.order == order)
     ).scalars().first()
     if block is None:
-        block = Block(version_id=version_id, title=f"B{order}", slug=f"b{order}", order=order)
+        block = Block(version_id=version_id, title=f"B{order}", slug=f"b{order}", order=order,
+                      published_at=_dt.datetime.now(_dt.timezone.utc))
         db.add(block)
         db.commit()
     resp = admin_client.post(

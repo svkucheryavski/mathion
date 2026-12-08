@@ -3,7 +3,7 @@ import shutil
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from mathion.api.block_state import ARCHIVED, last_published_order
@@ -22,8 +22,10 @@ from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.markdown import render_markdown
-from mathion.models import AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, Question, Run, RunTeacher, Sequence
-from mathion.models_auth import StudentEnrollment, User
+from mathion.models import (
+    AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, MiniProject, Question, Run, RunTeacher, Sequence,
+)
+from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.schemas import ChangeMark, VersionCreate, VersionDuplicateRequest, VersionRenderRequest, VersionRenderResponse, VersionResponse, VersionUpdate
 from mathion.site_settings import copy_over_limit, load as load_site
 
@@ -436,25 +438,66 @@ def archive_version(version_id: int, db: Session = Depends(get_db), user: User =
     return version
 
 
-@router.post("/api/versions/{version_id}/revert", response_model=VersionResponse)
-def revert_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    version = get_or_404(db, CourseVersion, version_id)
+NOT_PUBLISHED = "This block is not published."
+NOT_LAST = "Only the last published block can be unpublished."
+MINI_PROJECT_STAYS = "A run has a mini-project for this block, so it stays published."
+ONLY_BLOCK_STAYS = "Runs or students use this version, so its only published block stays published."
+
+
+def _students_opened(db: Session, version: CourseVersion, block_id: int) -> int:
+    """Users enrolled in the version with a state row in the block; admins and superusers never count."""
+    items = select(Item.id).join(Sequence, Item.sequence_id == Sequence.id).where(Sequence.block_id == block_id)
+    enrolled = select(StudentEnrollment.user_id).where(StudentEnrollment.version_id == version.id)
+    admins = select(CourseAdmin.user_id).where(CourseAdmin.course_id == version.course_id)
+    supers = select(User.id).where(User.is_superuser.is_(True))
+    return db.scalar(select(func.count(func.distinct(UserItemState.user_id))).where(
+        UserItemState.item_id.in_(items), UserItemState.user_id.in_(enrolled),
+        UserItemState.user_id.not_in(admins), UserItemState.user_id.not_in(supers),
+    ))
+
+
+def _version_in_use(db: Session, version_id: int) -> bool:
+    return bool(db.scalar(select(
+        exists().where(Run.version_id == version_id) | exists().where(StudentEnrollment.version_id == version_id)
+    )))
+
+
+@router.post("/api/blocks/{block_id}/unpublish", response_model=VersionResponse)
+def unpublish_block(block_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    block = get_or_404(db, Block, block_id)
+    version = get_or_404(db, CourseVersion, block.version_id)
+    require_main_admin(db, user, version.course_id)   # before any lock; checked again after them
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, version.course_id)   # runs and enrolments wait
+    lock_draft(db, version.id)
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_BLOCK, block_id)                 # first student rows wait
+    block = get_or_404(db, Block, block_id)
+    version = get_or_404(db, CourseVersion, block.version_id)
     require_main_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "published":
-        raise HTTPException(status_code=409, detail=f"Cannot revert version in '{version.state}' state")
-    student_count = db.scalar(
-        select(func.count()).where(
-            StudentEnrollment.version_id == version_id,
-            StudentEnrollment.is_active == True,  # noqa: E712
-        )
-    )
-    if student_count > 0:
-        raise HTTPException(status_code=409, detail="Cannot revert: version has enrolled students")
-    db.execute(update(Block).where(Block.version_id == version_id).values(published_at=None))
-    version.state = "created"
-    version.published_at = None
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED)
+    if block.published_at is None:
+        raise HTTPException(status_code=409, detail=NOT_PUBLISHED)
+    if block.order != last_published_order(db, version.id):
+        raise HTTPException(status_code=409, detail=NOT_LAST)
+    opened = _students_opened(db, version, block.id)
+    if opened:
+        who = "1 student has" if opened == 1 else f"{opened} students have"
+        raise HTTPException(status_code=409, detail=f"{who} opened this block, so it stays published.")
+    if db.scalar(select(exists().where(MiniProject.block_id == block.id))):
+        raise HTTPException(status_code=409, detail=MINI_PROJECT_STAYS)
+    others = db.scalar(select(exists().where(
+        Block.version_id == version.id, Block.published_at.is_not(None), Block.id != block.id)))
+    if not others and _version_in_use(db, version.id):
+        raise HTTPException(status_code=409, detail=ONLY_BLOCK_STAYS)
+    advisory.interleave_hook("unpublish_checked")
+    block.published_at = None
+    db.flush()                                         # the block before the version row
+    if not others:
+        version.state = "created"
+        version.published_at = None
+    bump_content_updated_at(version)
     db.commit()
     db.refresh(version)
     return version

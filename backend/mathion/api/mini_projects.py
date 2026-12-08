@@ -11,6 +11,7 @@ from mathion.api.text_utils import to_utc_aware
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher, require_main_admin, require_run_admin_or_teacher
 from mathion.api.asset_render import render_with_run_assets, sync_run_asset_references
+from mathion.api.block_state import lock_block_for_students
 from mathion.api.submission_files import submission_storage_dir
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -28,6 +29,8 @@ from mathion.models import (
 from mathion.models_auth import NotificationLogEntry, User
 from mathion.schemas import MiniProjectCreate, MiniProjectResponse, MiniProjectUpdate
 
+
+MP_NEEDS_PUBLISHED = "Mini-projects can only be made for published blocks."
 
 router = APIRouter(tags=["mini-projects"])
 
@@ -93,6 +96,9 @@ def create_mini_project(
     if order:
         raise HTTPException(status_code=422, detail="; ".join(order))
 
+    if not lock_block_for_students(db, block.id):
+        raise HTTPException(status_code=409, detail=MP_NEEDS_PUBLISHED)
+    advisory.interleave_hook("mp_create_checked")
     assignment_html = render_with_run_assets(db, run_id, data.assignment_md)
     mp = MiniProject(
         run_id=run_id,

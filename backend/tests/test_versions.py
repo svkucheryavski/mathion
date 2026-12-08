@@ -73,30 +73,10 @@ def test_api_archive_version(admin_client):
     assert response.json()["archived_at"] is not None
 
 
-def test_api_revert_published_to_created(admin_client):
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    _with_block(admin_client, version["id"])
-    publish_all(admin_client, version["id"])
-    response = admin_client.post(f"/api/versions/{version['id']}/revert")
-    assert response.status_code == 200
-    assert response.json()["state"] == "created"
-
-
 def test_api_cannot_archive_created(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
     response = admin_client.post(f"/api/versions/{version['id']}/archive")
-    assert response.status_code == 409
-
-
-def test_api_cannot_revert_archived(admin_client):
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    _with_block(admin_client, version["id"])
-    publish_all(admin_client, version["id"])
-    admin_client.post(f"/api/versions/{version['id']}/archive")
-    response = admin_client.post(f"/api/versions/{version['id']}/revert")
     assert response.status_code == 409
 
 
@@ -140,28 +120,6 @@ def test_api_disable_enable_version(admin_client):
     resp = admin_client.post(f"/api/versions/{version['id']}/enable")
     assert resp.status_code == 200
     assert resp.json()["is_disabled"] is False
-
-
-def test_api_cannot_revert_version_with_enrolled_students(admin_client, db):
-    from mathion.models_auth import StudentEnrollment, User
-
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "S", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    _with_block(admin_client, version["id"])
-    publish_all(admin_client, version["id"])
-
-    # Enroll a student
-    student = User(email="student@example.com")
-    db.add(student)
-    db.commit()
-    enrollment = StudentEnrollment(user_id=student.id, version_id=version["id"], is_active=True)
-    db.add(enrollment)
-    db.commit()
-
-    # Try to revert — should fail
-    response = admin_client.post(f"/api/versions/{version['id']}/revert")
-    assert response.status_code == 409
-    assert "enrolled students" in response.json()["detail"]
 
 
 def test_publish_quiz_without_questions_fails(admin_client):

@@ -8,6 +8,8 @@ spec divergences.
 
 from __future__ import annotations
 
+import datetime as _dt
+
 import logging
 
 import pytest
@@ -330,7 +332,7 @@ def test_list_sorted_by_block_order_asc(
     run_obj = db.get(_Run, _run["id"])
     # Create a second Block with a HIGHER order, then a second MP on it.
     block2 = _Block(
-        version_id=run_obj.version_id, title="B2", slug="b2", order=2,
+        version_id=run_obj.version_id, title="B2", slug="b2", order=2, published_at=_dt.datetime.now(_dt.timezone.utc),
     )
     db.add(block2)
     db.commit()

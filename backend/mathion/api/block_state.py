@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from mathion.api import advisory
 from mathion.api.lookups import get_or_404
 from mathion.models import Block, CourseVersion, Item, Sequence
 
@@ -43,3 +44,9 @@ def last_published_order(db: Session, version_id: int) -> int:
     return db.scalar(
         select(func.max(Block.order)).where(Block.version_id == version_id, Block.published_at.is_not(None))
     ) or 0
+
+
+def lock_block_for_students(db: Session, block_id: int) -> bool:
+    """Shared block lock before a first student row; True while the block is published."""
+    advisory.advisory_xact_lock_shared(db, advisory.LOCK_NS_BLOCK, block_id)
+    return db.scalar(select(Block.published_at).where(Block.id == block_id)) is not None

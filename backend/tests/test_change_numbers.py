@@ -170,7 +170,7 @@ def test_state_changes_and_files_raise_nothing(admin_client, db):
         ("post", f"/api/versions/{v}/render", {"content_md": "x"}),
         ("delete", f"/api/assets/{up.json()['id']}", None),
         ("post", f"/api/blocks/{t['b']}/publish", None),
-        ("post", f"/api/versions/{v}/revert", None),
+        ("post", f"/api/blocks/{t['b']}/unpublish", None),
         ("post", f"/api/blocks/{t['b']}/publish", None),
         ("post", f"/api/versions/{v}/disable", None),
         ("post", f"/api/versions/{v}/enable", None),
@@ -259,7 +259,7 @@ RAISES = {
 }
 RAISES_NOTHING = {
     ("POST", "/api/blocks/{block_id}/publish"), ("POST", "/api/versions/{version_id}/archive"),
-    ("POST", "/api/versions/{version_id}/revert"), ("POST", "/api/versions/{version_id}/disable"),
+    ("POST", "/api/blocks/{block_id}/unpublish"), ("POST", "/api/versions/{version_id}/disable"),
     ("POST", "/api/versions/{version_id}/enable"), ("POST", "/api/versions/{version_id}/render"),
     ("DELETE", "/api/versions/{version_id}"), ("POST", "/api/versions/{version_id}/assets"),
     ("DELETE", "/api/assets/{asset_id}"), ("POST", "/api/versions/{version_id}/archive-import/files"),

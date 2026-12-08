@@ -1,3 +1,4 @@
+import datetime as _dt
 from datetime import date, timedelta
 import os
 
@@ -836,7 +837,7 @@ def seed_student_in_two_courses(admin_client, db):
             version_id=db.execute(
                 _select(Run).where(Run.id == run_x_id)
             ).scalar_one().version_id,
-            title="B2", slug="b2", order=2,
+            title="B2", slug="b2", order=2, published_at=_dt.datetime.now(_dt.timezone.utc),
         )
         db.add(b2); db.commit(); db.refresh(b2)
         mp_x2 = admin_client.post(

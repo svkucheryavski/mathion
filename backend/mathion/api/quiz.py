@@ -5,6 +5,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api import advisory
+from mathion.api.block_state import block_of_item, lock_block_for_students
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -77,6 +79,9 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
     ).scalar_one_or_none()
 
     if not state:
+        if not lock_block_for_students(db, block_of_item(db, item).id):
+            raise HTTPException(status_code=404, detail="Item not found")
+        advisory.interleave_hook("quiz_first_row")
         state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
         db.add(state)
         try:
