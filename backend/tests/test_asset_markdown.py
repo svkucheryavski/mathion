@@ -1,4 +1,6 @@
-from mathion.markdown import extract_asset_filenames, render_markdown
+import pytest
+
+from mathion.markdown import asset_names, extract_asset_filenames, render_markdown
 
 
 def _url(name):
@@ -143,3 +145,27 @@ def test_reference_link_inside_image_alt_is_not_an_asset():
 def test_capitalised_url_schemes_are_not_assets():
     md = "see <Https://example.org/a> and <HTTPS://EXAMPLE.ORG> and [a](Https://x.org) <Mailto:a@b.c>"
     assert extract_asset_filenames(md) == set()
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("[a](https://h.example/assets/5/a.pdf)", {"a.pdf"}),          # any host
+    ("[a](HTTP://h/assets/5/a.pdf)", {"a.pdf"}),                    # scheme case ignored
+    ("[a](//h/assets/5/a.pdf)", {"a.pdf"}),                         # protocol-relative
+    ("[a](/assets/5/a.pdf)", {"a.pdf"}),                            # root-relative
+    ("[a](/assets/5/a%20b.pdf#page=2)", {"a b.pdf"}),               # decoded; fragment ignored
+    ("[a](https://h/assets/5/a.pdf?x=1)", {"a.pdf"}),               # query ignored
+    ("[a](https://h/assets/6/a.pdf)", set()),                       # another version
+    ("[a](https://h/assets/5/sub/a.pdf)", set()),                   # nested path
+    ("[a](https://h/assets/5/)", set()),                            # no name
+    ("![a](ftp://h/assets/5/a.pdf)", set()),                        # other scheme (images are not dropped)
+    ("`[a](/assets/5/a.pdf)`", set()),                              # code span
+    ("![x](http://[foo]/y.png)", set()),                            # odd host: skipped, no error
+])
+def test_own_addresses(text, expected):
+    assert asset_names(text, 5, own_only=True) == expected
+
+
+def test_bare_names_kept_unless_own_only():
+    text = "![p](p.png) [a](/assets/5/a.pdf)"
+    assert asset_names(text, 5) == {"p.png", "a.pdf"}
+    assert asset_names(text, 5, own_only=True) == {"a.pdf"}

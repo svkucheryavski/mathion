@@ -8,6 +8,7 @@ from sqlalchemy import delete as sa_delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api.asset_refs import rebuild_version_references, student_may_get
 from mathion.api.draft_lock import lock_draft
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_pinned_to_version, require_course_admin
@@ -40,6 +41,8 @@ def upload_asset(
 ):
     version = get_or_404(db, CourseVersion, version_id)
     require_course_admin(db, user, version.course_id)
+    lock_draft(db, version_id)                         # saves wait, so the rebuilt references hold
+    version = get_or_404(db, CourseVersion, version_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.label.startswith(ARCHIVE_UNFINISHED) and version.state == "created" \
@@ -85,6 +88,7 @@ def upload_asset(
         db.rollback()
         get_or_404(db, CourseVersion, version_id)
         raise HTTPException(status_code=409, detail=f"Asset '{filename}' already exists in this version")
+    rebuild_version_references(db, version_id)         # a replaced file is used again where its name is
 
     # Row flushed, not committed: the file goes on disk first (temp + rename), then the commit.
     dirpath = _asset_dir(version_id)
@@ -155,6 +159,7 @@ def serve_asset(
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
 
+    student = False
     if not user.is_superuser:
         is_admin = db.execute(
             select(CourseAdmin).where(
@@ -162,7 +167,8 @@ def serve_asset(
                 CourseAdmin.user_id == user.id,
             )
         ).scalar_one_or_none()
-        if not is_admin:
+        # Run-teachers pinned to this exact version read like admins; never a write-path gate.
+        if not is_admin and not has_run_pinned_to_version(db, user, version_id):
             is_enrolled = db.execute(
                 select(StudentEnrollment).where(
                     StudentEnrollment.version_id == version_id,
@@ -171,11 +177,8 @@ def serve_asset(
                 )
             ).scalar_one_or_none()
             if not is_enrolled:
-                # 4th branch (spec §3.1.3a): allow run-teachers pinned to this
-                # exact version. Reached only after admin/enrolment checks fail
-                # — never used as a write-path gate.
-                if not has_run_pinned_to_version(db, user, version_id):
-                    raise HTTPException(status_code=403, detail="No access to this version")
+                raise HTTPException(status_code=403, detail="No access to this version")
+            student = True
 
     asset = db.execute(
         select(Asset).where(
@@ -183,7 +186,8 @@ def serve_asset(
             Asset.filename == filename,
         )
     ).scalar_one_or_none()
-    if not asset:
+    # A file no published block or the version info uses answers as a missing one.
+    if not asset or (student and not student_may_get(db, version_id, asset.id)):
         raise HTTPException(status_code=404, detail="Asset not found")
 
     dirpath = _asset_dir(version_id)

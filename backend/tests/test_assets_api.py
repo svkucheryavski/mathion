@@ -154,6 +154,12 @@ def test_serve_asset_as_enrolled_student(admin_client, auth_client, db, test_use
         f"/api/versions/{version['id']}/assets",
         files={"file": ("doc.pdf", io.BytesIO(b"pdf-bytes"), "application/pdf")},
     )
+    # Students get a file a published block uses.
+    block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B2", "info": ""}).json()
+    seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
+    admin_client.post(f"/api/sequences/{seq['id']}/items",
+                      json={"title": "P", "type": "static_page", "content_md": "[doc](doc.pdf)"})
+    assert admin_client.post(f"/api/blocks/{block['id']}/publish").status_code == 200
     _enroll_user(db, test_user.id, version["id"])
     response = auth_client.get(f"/assets/{version['id']}/doc.pdf")
     assert response.status_code == 200

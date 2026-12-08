@@ -7,6 +7,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 import types
 import unicodedata
+from urllib.parse import unquote, urlsplit
 
 import markdown_it.rules_block.list as _list_rule
 import nh3
@@ -560,6 +561,34 @@ def _targets(tokens: list[Token]):
             yield tok, "href", True
         if tok.children:
             yield from _targets(tok.children)
+
+
+def _own_name(ref: str, prefix: str) -> str | None:
+    """The file name when `ref` is one of the version's own addresses (any host, or root-relative)."""
+    try:
+        parts = urlsplit(ref)
+    except ValueError:                                 # an odd host such as [foo]: not an own address
+        return None
+    if parts.scheme not in ("", "http", "https") or not parts.path.startswith(prefix):
+        return None
+    name = unquote(parts.path[len(prefix):])
+    return name if name and "/" not in name else None
+
+
+def asset_names(text: str, version_id: int, *, own_only: bool = False) -> set[str]:
+    """Files the text uses, in one parse: own addresses, and bare names unless own_only."""
+    if not text:
+        return set()
+    prefix = f"/assets/{version_id}/"
+    names = set()
+    for tok, attr, is_link in _targets(_md.parse(text)):
+        ref = str(tok.attrGet(attr) or "")
+        own = _own_name(ref, prefix)
+        if own:
+            names.add(own)
+        elif not own_only and _asset_ref(ref, is_link):
+            names.add(ref)
+    return names
 
 
 def extract_asset_filenames(text: str) -> set[str]:

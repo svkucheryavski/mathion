@@ -5,7 +5,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from mathion.api.asset_render import render_without_assets
+from mathion.api.asset_render import render_without_assets, sync_asset_references
 from mathion.api.block_state import ARCHIVED, block_mode, last_published_order, require_restructurable
 from mathion.api.change_marks import TREE, check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
@@ -93,6 +93,8 @@ def create_block(version_id: int, data: BlockCreate, db: Session = Depends(get_d
     record_creation(block, user.id, now, TREE)
     db.add(block)
     try:
+        db.flush()
+        sync_asset_references(db, version_id, [block.info], {"block_id": block.id})
         raise_numbers(version, None, user.id, now)
         db.commit()
     except IntegrityError:
@@ -192,6 +194,8 @@ def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db)
     for field, value in updates.items():
         setattr(block, field, value)
     try:
+        if "info" in updates:
+            sync_asset_references(db, version.id, [block.info], {"block_id": block.id})
         raise_numbers(version, block, user.id, datetime.now(timezone.utc), block=block)
         db.commit()
     except IntegrityError:

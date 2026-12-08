@@ -397,6 +397,7 @@ def _render_block(db: Session, version: CourseVersion, block: Block) -> None:
         sync_asset_references(db, version.id, [q.text_md, q.explanation_md], {"question_id": q.id})
 
     block.info_html = render_markdown(block.info or "")
+    sync_asset_references(db, version.id, [block.info], {"block_id": block.id})
     options = db.execute(
         select(AnswerOption)
         .join(Question, Question.id == AnswerOption.question_id)

@@ -94,15 +94,16 @@ def sync_asset_references(
 
     `content_mds` is a list of markdown strings (e.g., a question's text_md
     plus explanation_md). All referenced filenames across the list are
-    aggregated. `owner` is one of `{"item_id": x}`, `{"question_id": x}`,
-    `{"info_version_id": x}` and selects the rows to delete + the column to
-    set on new rows.
+    aggregated, with links to the version's own addresses. `owner` is one of
+    `{"item_id": x}`, `{"question_id": x}`, `{"info_version_id": x}` or
+    `{"block_id": x}` (block info: own addresses only) and selects the rows to
+    delete + the column to set on new rows.
 
     Call after `render_with_assets` has already validated that all referenced
     assets exist in the version.
     """
     from sqlalchemy import delete as sa_delete
-    from mathion.markdown import extract_asset_filenames
+    from mathion.api.asset_refs import referenced_names
     from mathion.models import Asset, AssetReference
 
     if list(owner.keys()) != [next(iter(owner))]:
@@ -110,10 +111,7 @@ def sync_asset_references(
     col_name = next(iter(owner))
     col_value = owner[col_name]
 
-    all_filenames: set[str] = set()
-    for md in content_mds:
-        if md:
-            all_filenames |= extract_asset_filenames(md)
+    all_filenames = referenced_names(content_mds, version_id, own_only=col_name == "block_id")
 
     db.execute(
         sa_delete(AssetReference).where(
