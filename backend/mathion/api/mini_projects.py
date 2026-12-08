@@ -131,7 +131,9 @@ def list_mini_projects(
         raise HTTPException(status_code=403, detail="Not a teacher of this run")
 
     mps = db.execute(
-        select(MiniProject).where(MiniProject.run_id == run_id).order_by(MiniProject.block_id)
+        select(MiniProject).join(Block, Block.id == MiniProject.block_id)
+        .where(MiniProject.run_id == run_id, Block.published_at.is_not(None))   # old data: hidden blocks
+        .order_by(MiniProject.block_id)
     ).scalars().all()
     return [_serialize_mini_project(db, mp) for mp in mps]
 
@@ -376,6 +378,8 @@ def publish_mini_project(
 
     if violations:
         raise HTTPException(status_code=409, detail="; ".join(violations))
+    if not lock_block_for_students(db, mp.block_id):   # old data: a block no longer published
+        raise HTTPException(status_code=409, detail=MP_NEEDS_PUBLISHED)
 
     mp_id = mp.id  # capture before reassignment for refactor-safety
     try:

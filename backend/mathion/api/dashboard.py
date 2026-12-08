@@ -289,7 +289,7 @@ def get_mini_projects(
     mps = db.execute(
         select(MiniProject, Block)
         .join(Block, Block.id == MiniProject.block_id)
-        .where(MiniProject.run_id == run_id)
+        .where(MiniProject.run_id == run_id, Block.published_at.is_not(None))   # old data: hidden blocks
         .order_by(Block.order, Block.id)
     ).all()
 
