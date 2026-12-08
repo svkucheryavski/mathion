@@ -7,6 +7,7 @@ import pytest
 from mathion.models import CourseAdmin, Run, RunTeacher, UserItemState
 from mathion.models_auth import StudentEnrollment, User
 from mathion.quiz import evaluate_question
+from tests.publishing import publish_all
 
 
 def _quiz(admin_client, slug="pq", publish=True, attempts=10):
@@ -37,7 +38,7 @@ def _quiz(admin_client, slug="pq", publish=True, attempts=10):
     num = q({"text_md": "sqrt 9", "type": "numeric_answer", "correct_numeric": 3.0, "precision": 0})
     text = q({"text_md": "name", "type": "text_answer", "correct_text": "ada"})
     if publish:
-        r = admin_client.post(f"/api/versions/{v['id']}/publish")
+        r = publish_all(admin_client, v['id'])
         assert r.status_code == 200, r.text
     return {"course": course, "version": v, "item": item, "page": page, "single": single["id"],
             "s_wrong": s_wrong, "s_right": s_right, "multi": multi["id"], "m": m,
@@ -150,7 +151,7 @@ def test_check_works_on_draft_and_archived(admin_client):
     d = _quiz(admin_client, publish=False)
     r = _check(admin_client, d["item"]["id"], CASES["all right"](d)).json()
     assert (r["score_correct"], r["score_total"]) == (5, 5)
-    assert admin_client.post(f"/api/versions/{d['version']['id']}/publish").status_code == 200
+    assert publish_all(admin_client, d['version']['id']).status_code == 200
     assert admin_client.post(f"/api/versions/{d['version']['id']}/archive").status_code == 200
     r = _check(admin_client, d["item"]["id"], CASES["all right"](d))
     assert r.status_code == 200

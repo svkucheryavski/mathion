@@ -1,5 +1,5 @@
 from mathion.models import Block, Course, CourseVersion, Item, Sequence
-from tests.publishing import mark_published
+from tests.publishing import mark_published, publish_all
 
 
 def _make_sequence(db):
@@ -117,7 +117,7 @@ def test_api_patch_item_content_md_in_published_state(admin_client):
         "title": "Intro", "type": "static_page", "content_md": "# Old",
     }).json()
     # Need to publish: add a sequence to its block first (block already has 1 seq from _setup_sequence)
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     resp = admin_client.patch(f"/api/items/{item['id']}", json={"content_md": "# Updated"})
     assert resp.status_code == 200
     assert resp.json()["content_md"] == "# Updated"
@@ -138,7 +138,7 @@ def test_api_delete_item_in_published_state(admin_client):
     item = admin_client.post(f"/api/sequences/{seq['id']}/items", json={
         "title": "Intro", "type": "static_page", "content_md": "# Hello",
     }).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     resp = admin_client.delete(f"/api/items/{item['id']}")
     assert resp.status_code == 409
 
@@ -799,7 +799,7 @@ def test_interactive_app_reference_survives_publish(admin_client):
     item = _make_interactive_app(admin_client, seq)
     fn = _upload_js(admin_client, version["id"])
     admin_client.patch(f"/api/items/{item['id']}", json={"script_url": fn})
-    pub = admin_client.post(f"/api/versions/{version['id']}/publish")
+    pub = publish_all(admin_client, version['id'])
     assert pub.status_code == 200, pub.text
     assets = admin_client.get(f"/api/versions/{version['id']}/assets").json()
     assert next(a for a in assets if a["filename"] == fn)["is_referenced"] is True
@@ -845,5 +845,5 @@ def test_item_with_root_relative_link_saves_and_publishes(admin_client):
     updated = admin_client.patch(f"/api/items/{created.json()['id']}", json={"content_md": body + " [Teaching](/teaching)"})
     assert updated.status_code == 200, updated.text
     assert 'href="/teaching"' in updated.json()["content_html"]
-    published = admin_client.post(f"/api/versions/{version['id']}/publish")
+    published = publish_all(admin_client, version['id'])
     assert published.status_code == 200, published.text

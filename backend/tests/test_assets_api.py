@@ -1,6 +1,7 @@
 import io
 
 import pytest
+from tests.publishing import publish_all
 
 
 def _create_published_version(admin_client):
@@ -11,7 +12,7 @@ def _create_published_version(admin_client):
     admin_client.post(f"/api/sequences/{seq['id']}/items", json={
         "title": "Page", "type": "static_page", "content_md": "# Hi",
     })
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     return course, version
 
 
@@ -580,7 +581,7 @@ def test_publish_rerenders_and_fails_on_missing_asset(admin_client, asset_tmpdir
     assert force_resp.status_code == 204
 
     # Publish must now fail because re-render of item content_md would 422
-    publish_resp = admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_resp = publish_all(admin_client, version['id'], expect_ok=False)
     assert publish_resp.status_code == 422
     assert "chart.png" in publish_resp.json()["detail"]
 
@@ -597,7 +598,7 @@ def test_publish_bumps_content_updated_at(admin_client, db, asset_tmpdir):
     from mathion.models import CourseVersion
     before = db.get(CourseVersion, version["id"]).content_updated_at
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     db.expire_all()
     after = db.get(CourseVersion, version["id"]).content_updated_at
     assert after > before

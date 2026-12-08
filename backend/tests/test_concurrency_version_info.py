@@ -7,7 +7,7 @@ from sqlalchemy import select, text
 
 from mathion.api import advisory
 from mathion.api import versions as versions_api
-from mathion.api.versions import publish_version, update_version
+from mathion.api.versions import publish_block, update_version
 from mathion.models import AssetReference, CourseVersion
 from mathion.models_auth import User
 from mathion.schemas import VersionUpdate
@@ -88,10 +88,14 @@ def test_info_edit_and_publish_take_the_version_lock_first(monkeypatch, admin_cl
         return real_get(session, model, ident)
 
     monkeypatch.setattr(versions_api, "get_or_404", get)
+    block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B", "info": ""}).json()["id"]
+    seq = admin_client.post(f"/api/blocks/{block}/sequences", json={"title": "S"}).json()["id"]
+    admin_client.post(f"/api/sequences/{seq}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    events.clear()
     admin = db.execute(select(User).where(User.email == "admin@example.com")).scalar_one()
     db.expire_all()
     update_version(version["id"], VersionUpdate(info_md="![a](a.png)"), db=db, user=admin)
-    publish_version(version["id"], db=db, user=admin)
+    publish_block(block, db=db, user=admin)
     assert events == [("lock", advisory.LOCK_NS_VERSION_INFO, (version["id"],)), ("read",)] * 2
     refs = db.scalars(select(AssetReference).where(AssetReference.info_version_id == version["id"])).all()
     assert len(refs) == 1

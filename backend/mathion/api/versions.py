@@ -6,7 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from mathion.api.change_marks import TREE, check_base, mark_json, names_for, raise_numbers, read_base, record_creation
+from mathion.api.block_state import ARCHIVED, last_published_order
+from mathion.api.change_marks import (
+    TREE, check_base, mark_json, names_for, raise_numbers, read_base, read_settings_base, record_creation,
+)
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -250,49 +253,30 @@ def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session
     return [VersionResponse.model_validate(v) for v in versions]
 
 
-@router.post("/api/versions/{version_id}/publish", response_model=VersionResponse)
-def publish_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
-                    base: int | None = Depends(read_base)):
-    lock_draft(db, version_id)                         # before the version is read
-    version = get_or_404(db, CourseVersion, version_id)
-    require_course_admin(db, user, version.course_id)
-    check_base(db, version, base, user.id, "version", TREE)
-    if version.is_disabled:
-        raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail=f"Cannot publish version in '{version.state}' state")
-
-    # D12: question rows first, ascending (as deletes and reorders), before any item or answer row
-    questions_to_render = db.execute(
-        select(Question)
+def _check_block(db: Session, block: Block) -> None:
+    """Today's publish checks, for one block; its question rows are locked first, ascending (D12)."""
+    db.execute(
+        select(Question.id)
         .join(Item, Item.id == Question.item_id)
         .join(Sequence, Sequence.id == Item.sequence_id)
-        .join(Block, Block.id == Sequence.block_id)
-        .where(Block.version_id == version_id)
+        .where(Sequence.block_id == block.id)
         .order_by(Question.id)
         .with_for_update(of=Question)
-        .execution_options(populate_existing=True)
-    ).scalars().all()
+    ).all()
 
-    # C4: every block must have at least one sequence
-    blocks = db.execute(select(Block).where(Block.version_id == version_id)).scalars().all()
-    for block in blocks:
-        seq_count = db.scalar(
-            select(Sequence.id).where(Sequence.block_id == block.id).limit(1)
+    # C4: the block must have at least one sequence
+    if db.scalar(select(Sequence.id).where(Sequence.block_id == block.id).limit(1)) is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Block '{block.title}' has no sequences. Every block must have at least one sequence to publish.",
         )
-        if seq_count is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Block '{block.title}' has no sequences. Every block must have at least one sequence to publish.",
-            )
 
     # Every sequence must have at least one item
     sequences = db.execute(
-        select(Sequence).join(Block, Block.id == Sequence.block_id).where(Block.version_id == version_id)
+        select(Sequence).where(Sequence.block_id == block.id).order_by(Sequence.order, Sequence.id)
     ).scalars().all()
     for seq in sequences:
-        item_exists = db.scalar(select(Item.id).where(Item.sequence_id == seq.id).limit(1))
-        if item_exists is None:
+        if db.scalar(select(Item.id).where(Item.sequence_id == seq.id).limit(1)) is None:
             raise HTTPException(
                 status_code=409,
                 detail=f"Sequence '{seq.title}' has no items. Every sequence must have at least one item to publish.",
@@ -302,14 +286,10 @@ def publish_version(version_id: int, db: Session = Depends(get_db), user: User =
     quiz_items = db.execute(
         select(Item)
         .join(Sequence, Sequence.id == Item.sequence_id)
-        .join(Block, Block.id == Sequence.block_id)
-        .where(Block.version_id == version_id, Item.type == "quiz")
+        .where(Sequence.block_id == block.id, Item.type == "quiz")
     ).scalars().all()
-
     for item in quiz_items:
-        questions = db.execute(
-            select(Question).where(Question.item_id == item.id)
-        ).scalars().all()
+        questions = db.execute(select(Question).where(Question.item_id == item.id)).scalars().all()
         if not questions:
             raise HTTPException(
                 status_code=409,
@@ -354,55 +334,88 @@ def publish_version(version_id: int, db: Session = Depends(get_db), user: User =
                         detail=f"Question '{q.text_md[:50]}' is missing correct_text to publish.",
                     )
 
-    # Re-render all markdown to capture current asset state. If any referenced
-    # asset is missing (e.g., force-deleted after the content was saved),
-    # render_with_assets raises 422 and the publish fails.
-    items_to_render = db.execute(
+
+def _render_block(db: Session, version: CourseVersion, block: Block) -> None:
+    """Re-render the block's markdown against the current files; a missing file answers 422."""
+    items = db.execute(
         select(Item)
         .join(Sequence, Sequence.id == Item.sequence_id)
-        .join(Block, Block.id == Sequence.block_id)
-        .where(Block.version_id == version_id)
+        .where(Sequence.block_id == block.id)
         .order_by(Item.id)
     ).scalars().all()
-    for item in items_to_render:
+    for item in items:
         if item.type == "interactive_app":
-            # No content_md; its script AssetReference is maintained by the
-            # item endpoint (sync_script_reference), not the markdown sync.
-            # Running sync_asset_references here would delete-then-rebuild-
-            # nothing and wipe that reference.
+            # Its script reference belongs to the item route; the markdown sync would wipe it.
             continue
-        item.content_html = render_with_assets(db, version_id, item.content_md)
-        sync_asset_references(db, version_id, [item.content_md], {"item_id": item.id})
+        item.content_html = render_with_assets(db, version.id, item.content_md)
+        sync_asset_references(db, version.id, [item.content_md], {"item_id": item.id})
 
-    for q in questions_to_render:
-        q.text_html = render_with_assets(db, version_id, q.text_md)
-        q.explanation_html = render_with_assets(db, version_id, q.explanation_md)
-        sync_asset_references(db, version_id, [q.text_md, q.explanation_md], {"question_id": q.id})
+    questions = db.execute(
+        select(Question)
+        .join(Item, Item.id == Question.item_id)
+        .join(Sequence, Sequence.id == Item.sequence_id)
+        .where(Sequence.block_id == block.id)
+        .order_by(Question.id)
+        .execution_options(populate_existing=True)
+    ).scalars().all()
+    for q in questions:
+        q.text_html = render_with_assets(db, version.id, q.text_md)
+        q.explanation_html = render_with_assets(db, version.id, q.explanation_md)
+        sync_asset_references(db, version.id, [q.text_md, q.explanation_md], {"question_id": q.id})
 
-    for block in db.execute(select(Block).where(Block.version_id == version_id)).scalars():
-        block.info_html = render_markdown(block.info or "")
+    block.info_html = render_markdown(block.info or "")
     options = db.execute(
         select(AnswerOption)
         .join(Question, Question.id == AnswerOption.question_id)
         .join(Item, Item.id == Question.item_id)
         .join(Sequence, Sequence.id == Item.sequence_id)
-        .join(Block, Block.id == Sequence.block_id)
-        .where(Block.version_id == version_id)
+        .where(Sequence.block_id == block.id)
     ).scalars()
     for option in options:
         option.text = option.text                      # the setter re-renders text_html
 
+
+@router.post("/api/blocks/{block_id}/publish", response_model=VersionResponse)
+def publish_block(block_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                  base: int | None = Depends(read_base), settings_base: int | None = Depends(read_settings_base)):
+    block = get_or_404(db, Block, block_id)
+    lock_draft(db, block.version_id)                   # the version's lock, then fresh reads
+    block = get_or_404(db, Block, block_id)
+    version = get_or_404(db, CourseVersion, block.version_id)
+    require_course_admin(db, user, version.course_id)
+    check_base(db, block, base, user.id, "block", TREE)
+    start = last_published_order(db, version.id)
+    first = db.scalar(select(Block.id).where(
+        Block.version_id == version.id, Block.published_at.is_not(None)).limit(1)) is None
+    if first:                                          # its publish freezes the settings
+        check_base(db, version, settings_base, user.id, "settings")
+    if version.is_disabled:
+        raise HTTPException(status_code=403, detail="Version is disabled")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED)
+    if block.published_at is not None:
+        raise HTTPException(status_code=409, detail="This block is already published.")
+    blocks = db.execute(
+        select(Block).where(Block.version_id == version.id).order_by(Block.order, Block.id)
+    ).scalars().all()
+    position, nxt = next((n, b) for n, b in enumerate(blocks, start=1) if b.published_at is None)
+    if nxt.id != block.id:
+        raise HTTPException(status_code=409, detail=f'Publish block {position} "{nxt.title}" first.')
+
+    _check_block(db, block)
+    _render_block(db, version, block)
     now = datetime.now(timezone.utc)
-    # Every block with it, until the per-block publish replaces this route.
-    db.execute(update(Block).where(Block.version_id == version_id).values(published_at=now))
+    block.order = start + 1
+    block.published_at = now
+    db.flush()                                         # the block before the version row
 
-    info_html = render_with_assets(db, version_id, version.info_md)
-    sync_asset_references(db, version_id, [version.info_md], {"info_version_id": version.id})
-    version.info_html = info_html                     # the version row last (lock order)
-
-    version.state = "published"
-    version.published_at = now
-    bump_content_updated_at(version)
+    if first:
+        info_html = render_with_assets(db, version.id, version.info_md)
+        sync_asset_references(db, version.id, [version.info_md], {"info_version_id": version.id})
+        version.info_html = info_html
+        version.state = "published"
+        version.published_at = version.published_at or now   # an old version published empty keeps its date
+    bump_content_updated_at(version)                   # what students see changed
     db.commit()
     db.refresh(version)
     return version

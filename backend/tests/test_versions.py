@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from mathion.models import Course, CourseVersion
+from tests.publishing import publish_all
 
 
 def _make_course(db, slug="test-course"):
@@ -10,6 +11,14 @@ def _make_course(db, slug="test-course"):
     db.commit()
     db.refresh(course)
     return course
+
+def _with_block(admin_client, version_id):
+    """A publishable block in the version."""
+    b = admin_client.post(f"/api/versions/{version_id}/blocks", json={"title": "B", "info": ""}).json()
+    s = admin_client.post(f"/api/blocks/{b['id']}/sequences", json={"title": "S"}).json()
+    admin_client.post(f"/api/sequences/{s['id']}/items", json={"title": "I", "type": "static_page", "content_md": "x"})
+    return b["id"]
+
 
 
 def test_create_version(db):
@@ -53,19 +62,11 @@ def test_api_create_version(admin_client):
     assert data["is_disabled"] is False
 
 
-def test_api_publish_version(admin_client):
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
-    assert response.status_code == 200
-    assert response.json()["state"] == "published"
-    assert response.json()["published_at"] is not None
-
-
 def test_api_archive_version(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    _with_block(admin_client, version["id"])
+    publish_all(admin_client, version["id"])
     response = admin_client.post(f"/api/versions/{version['id']}/archive")
     assert response.status_code == 200
     assert response.json()["state"] == "archived"
@@ -75,7 +76,8 @@ def test_api_archive_version(admin_client):
 def test_api_revert_published_to_created(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    _with_block(admin_client, version["id"])
+    publish_all(admin_client, version["id"])
     response = admin_client.post(f"/api/versions/{version['id']}/revert")
     assert response.status_code == 200
     assert response.json()["state"] == "created"
@@ -91,7 +93,8 @@ def test_api_cannot_archive_created(admin_client):
 def test_api_cannot_revert_archived(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    _with_block(admin_client, version["id"])
+    publish_all(admin_client, version["id"])
     admin_client.post(f"/api/versions/{version['id']}/archive")
     response = admin_client.post(f"/api/versions/{version['id']}/revert")
     assert response.status_code == 409
@@ -107,7 +110,8 @@ def test_api_delete_created_version(admin_client):
 def test_api_cannot_delete_published_version(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    _with_block(admin_client, version["id"])
+    publish_all(admin_client, version["id"])
     response = admin_client.delete(f"/api/versions/{version['id']}")
     assert response.status_code == 409
 
@@ -119,36 +123,6 @@ def test_api_list_versions(admin_client):
     response = admin_client.get(f"/api/courses/{course['id']}/versions")
     assert response.status_code == 200
     assert len(response.json()) == 2
-
-
-def test_api_publish_version_no_blocks(admin_client):
-    """Publish succeeds when the version has no blocks (empty course)."""
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
-    assert response.status_code == 200
-    assert response.json()["state"] == "published"
-
-
-def test_api_publish_version_block_with_no_sequences_fails(admin_client):
-    """Publish fails with 409 when a block has no sequences."""
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B1", "info": ""})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
-    assert response.status_code == 409
-
-
-def test_api_publish_version_block_with_sequences_succeeds(admin_client):
-    """Publish succeeds when every block has at least one sequence."""
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "Stats", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B1", "info": ""}).json()
-    seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S1"}).json()
-    admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "I", "type": "static_page", "content_md": "hello"})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
-    assert response.status_code == 200
-    assert response.json()["state"] == "published"
 
 
 def test_api_disable_enable_version(admin_client):
@@ -173,7 +147,8 @@ def test_api_cannot_revert_version_with_enrolled_students(admin_client, db):
 
     course = admin_client.post("/api/courses", json={"slug": "stats", "name": "S", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    _with_block(admin_client, version["id"])
+    publish_all(admin_client, version["id"])
 
     # Enroll a student
     student = User(email="student@example.com")
@@ -195,7 +170,7 @@ def test_publish_quiz_without_questions_fails(admin_client):
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B", "info": ""}).json()
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
     admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "Quiz", "type": "quiz"})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
+    response = admin_client.post(f"/api/blocks/{block['id']}/publish")
     assert response.status_code == 409
     assert "question" in response.json()["detail"].lower()
 
@@ -207,7 +182,7 @@ def test_publish_choice_question_without_options_fails(admin_client):
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
     item = admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "Quiz", "type": "quiz"}).json()
     admin_client.post(f"/api/items/{item['id']}/questions", json={"text_md": "Q?", "type": "single_choice"})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
+    response = admin_client.post(f"/api/blocks/{block['id']}/publish")
     assert response.status_code == 409
     assert "option" in response.json()["detail"].lower()
 
@@ -219,7 +194,7 @@ def test_publish_numeric_question_without_answer_fails(admin_client):
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
     item = admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "Quiz", "type": "quiz"}).json()
     admin_client.post(f"/api/items/{item['id']}/questions", json={"text_md": "Q?", "type": "numeric_answer"})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
+    response = admin_client.post(f"/api/blocks/{block['id']}/publish")
     assert response.status_code == 409
     assert "correct_numeric" in response.json()["detail"].lower()
 
@@ -233,7 +208,7 @@ def test_publish_complete_quiz_succeeds(admin_client):
     q = admin_client.post(f"/api/items/{item['id']}/questions", json={"text_md": "Q?", "type": "single_choice"}).json()
     admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "A", "is_correct": True})
     admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "B", "is_correct": False})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
+    response = admin_client.post(f"/api/blocks/{block['id']}/publish")
     assert response.status_code == 200
 
 
@@ -244,7 +219,7 @@ def test_publish_text_question_without_answer_fails(admin_client):
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
     item = admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "Quiz", "type": "quiz"}).json()
     admin_client.post(f"/api/items/{item['id']}/questions", json={"text_md": "Q?", "type": "text_answer"})
-    response = admin_client.post(f"/api/versions/{version['id']}/publish")
+    response = admin_client.post(f"/api/blocks/{block['id']}/publish")
     assert response.status_code == 409
     assert "correct_text" in response.json()["detail"].lower()
 
@@ -282,8 +257,9 @@ def test_publish_disabled_version_returns_403(admin_client):
     version = admin_client.post(
         f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
     ).json()
+    block = _with_block(admin_client, version["id"])
     admin_client.post(f"/api/versions/{version['id']}/disable")
-    r = admin_client.post(f"/api/versions/{version['id']}/publish")
+    r = admin_client.post(f"/api/blocks/{block}/publish")
     assert r.status_code == 403
     assert "disabled" in r.json()["detail"].lower()
 
@@ -468,7 +444,8 @@ def test_student_content_excludes_label(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "nolbl", "name": "N", "description": ""}).json()
     v = admin_client.post(f"/api/courses/{course['id']}/versions",
                           json={"info_md": "", "label": "Secret"}).json()
-    pub = admin_client.post(f"/api/versions/{v['id']}/publish")
+    _with_block(admin_client, v["id"])
+    pub = publish_all(admin_client, v["id"])
     assert pub.status_code == 200
     r = admin_client.get(f"/api/versions/{v['id']}/content")
     assert r.status_code == 200

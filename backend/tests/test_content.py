@@ -1,4 +1,5 @@
 from mathion.models import AnswerOption, Item, Question
+from tests.publishing import publish_all
 
 
 def _build_course_with_quiz(admin_client, db):
@@ -42,7 +43,7 @@ def test_content_json_structure(admin_client, db):
     course, version = _build_course_with_quiz(admin_client, db)
 
     # Publish so the content endpoint allows access
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
 
     response = admin_client.get(f"/api/versions/{version['id']}/content")
     assert response.status_code == 200
@@ -102,11 +103,13 @@ def test_content_json_draft_version_returns_403(admin_client):
     assert response.status_code == 403
 
 
-def test_content_json_empty_published_version(admin_client):
-    """Content endpoint returns 200 with an empty blocks array for a published version with no blocks."""
+def test_content_json_empty_published_version(admin_client, db):
+    """A version published with no blocks before block publishing: 200 with an empty blocks array."""
+    from mathion.models import CourseVersion
     course = admin_client.post("/api/courses", json={"slug": "empty", "name": "Empty Course", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    db.get(CourseVersion, version["id"]).state = "published"
+    db.commit()
     response = admin_client.get(f"/api/versions/{version['id']}/content")
     assert response.status_code == 200
     data = response.json()

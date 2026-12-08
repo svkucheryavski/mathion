@@ -12,12 +12,13 @@ from mathion.api import advisory
 from fastapi import HTTPException
 
 from mathion.api.items import delete_item, update_item
-from mathion.api.versions import publish_version
+from mathion.api.versions import publish_block
 from mathion.database import engine
 from mathion.markdown import render_markdown
 from mathion.models_auth import User
 from mathion.schemas import ItemUpdate
 from tests.conftest import record_lock_calls
+from tests.publishing import publish_all
 
 
 def _tree(admin_client):
@@ -133,7 +134,7 @@ def _page_tree(admin_client):
     s = admin_client.post(f"/api/blocks/{b}/sequences", json={"title": "S"}).json()["id"]
     page = admin_client.post(f"/api/sequences/{s}/items",
                              json={"title": "P", "type": "static_page", "content_md": "old"}).json()["id"]
-    return dict(v=v, page=page)
+    return dict(v=v, b=b, page=page)
 
 
 def test_publish_does_not_render_an_item_edited_meanwhile(concurrency, monkeypatch, admin_client, db):
@@ -167,7 +168,7 @@ def test_publish_does_not_render_an_item_edited_meanwhile(concurrency, monkeypat
 
     def publish():
         try:
-            publish_version(t["v"], db=sb, user=admin(sb))
+            publish_block(t["b"], db=sb, user=admin(sb))
             result["b"] = "ok"
         except Exception as exc:
             sb.rollback()
@@ -271,7 +272,7 @@ def _asset(admin_client, v):
 
 OTHER_SAVES = {
     "version_settings": lambda c, t: c.patch(f"/api/versions/{t['v']}", json={"label": "N"}),
-    "publish": lambda c, t: c.post(f"/api/versions/{t['v']}/publish"),
+    "publish": lambda c, t: publish_all(c, t['v'], expect_ok=False),
     "asset_delete": lambda c, t: c.delete(f"/api/assets/{t['asset']}"),
 }
 

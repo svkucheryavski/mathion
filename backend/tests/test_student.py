@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
-from tests.publishing import mark_published
+from tests.publishing import add_block, mark_published, publish_all
 
 
 def _make_item_and_user(db):
@@ -102,10 +102,13 @@ def _setup_enrolled_student(client, db):
     client.post(f"/api/sequences/{seq['id']}/items", json={
         "title": "Intro", "type": "static_page", "content_md": "# Hello",
     })
-    client.post(f"/api/sequences/{seq['id']}/items", json={
+    quiz = client.post(f"/api/sequences/{seq['id']}/items", json={
         "title": "Quiz", "type": "quiz",
+    }).json()
+    client.post(f"/api/items/{quiz['id']}/questions", json={
+        "text_md": "Q?", "type": "numeric_answer", "correct_numeric": "1", "precision": 2,
     })
-    client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(client, version['id'])
 
     # Create student and enroll
     student = User(email="student@example.com", full_name="Student")
@@ -201,10 +204,11 @@ def test_api_get_state_json_unenrolled_returns_403(admin_client, db):
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={
         "title": "B1", "info": "",
     }).json()
-    admin_client.post(f"/api/blocks/{block['id']}/sequences", json={
+    s1 = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={
         "title": "S1",
-    })
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    }).json()
+    admin_client.post(f"/api/sequences/{s1['id']}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    publish_all(admin_client, version['id'])
 
     # Create a non-enrolled user with their own session
     from mathion.auth import request_pin, verify_pin
@@ -448,7 +452,7 @@ def test_api_track_item_cross_version_denied(admin_client, db):
     i2 = admin_client.post(f"/api/sequences/{s2['id']}/items", json={
         "title": "Other", "type": "static_page", "content_md": "# Other",
     }).json()
-    admin_client.post(f"/api/versions/{v2['id']}/publish")
+    publish_all(admin_client, v2['id'])
 
     with _make_student_client(db, token) as sc:
         response = sc.post(f"/api/items/{i2['id']}/track", json={"time_spent": 10},
@@ -492,8 +496,9 @@ def test_api_my_courses_dedup_multiple_enrollments(admin_client, db):
     # Create second version, add structure, publish, and enroll
     v2 = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": "v2"}).json()
     b2 = admin_client.post(f"/api/versions/{v2['id']}/blocks", json={"title": "B", "info": ""}).json()
-    admin_client.post(f"/api/blocks/{b2['id']}/sequences", json={"title": "S"})
-    admin_client.post(f"/api/versions/{v2['id']}/publish")
+    s2 = admin_client.post(f"/api/blocks/{b2['id']}/sequences", json={"title": "S"}).json()
+    admin_client.post(f"/api/sequences/{s2['id']}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    publish_all(admin_client, v2['id'])
     enrollment2 = StudentEnrollment(user_id=student.id, version_id=v2["id"], is_active=True)
     db.add(enrollment2)
     db.commit()
@@ -523,8 +528,9 @@ def test_api_resolve_version_multiple_enrollments(admin_client, db):
     # Create second version and enroll again (old enrollment stays)
     v2 = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": "v2"}).json()
     b2 = admin_client.post(f"/api/versions/{v2['id']}/blocks", json={"title": "B", "info": ""}).json()
-    admin_client.post(f"/api/blocks/{b2['id']}/sequences", json={"title": "S"})
-    admin_client.post(f"/api/versions/{v2['id']}/publish")
+    s2 = admin_client.post(f"/api/blocks/{b2['id']}/sequences", json={"title": "S"}).json()
+    admin_client.post(f"/api/sequences/{s2['id']}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    publish_all(admin_client, v2['id'])
     enrollment2 = StudentEnrollment(user_id=student.id, version_id=v2["id"], is_active=True)
     db.add(enrollment2)
     db.commit()
@@ -566,7 +572,8 @@ def test_my_courses_enrolled_only_unchanged(auth_client, admin_client, db, test_
     version = admin_client.post(
         f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
     ).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    add_block(admin_client, version['id'])
+    publish_all(admin_client, version['id'])
     db.add(StudentEnrollment(user_id=test_user.id, version_id=version["id"], is_active=True))
     db.commit()
     rows = auth_client.get("/api/my-courses").json()
@@ -587,7 +594,8 @@ def test_my_courses_admin_and_enrolled_merged(auth_client, admin_client, db, tes
     version = admin_client.post(
         f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
     ).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    add_block(admin_client, version['id'])
+    publish_all(admin_client, version['id'])
     db.add(CourseAdmin(course_id=course["id"], user_id=test_user.id))
     db.add(StudentEnrollment(user_id=test_user.id, version_id=version["id"], is_active=True))
     db.commit()
@@ -622,8 +630,9 @@ def test_my_courses_active_enrollment_wins_over_newer_inactive(auth_client, admi
     ).json()
     v1 = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
     v2 = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{v1['id']}/publish")
-    admin_client.post(f"/api/versions/{v2['id']}/publish")
+    for v in (v1, v2):
+        add_block(admin_client, v['id'])
+        publish_all(admin_client, v['id'])
     db.add(StudentEnrollment(user_id=test_user.id, version_id=v1["id"], is_active=True))
     db.commit()
     db.add(StudentEnrollment(user_id=test_user.id, version_id=v2["id"], is_active=False))

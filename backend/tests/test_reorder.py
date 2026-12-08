@@ -1,3 +1,5 @@
+from tests.publishing import publish_all
+
 def _setup_course(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "c1", "name": "C", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
@@ -22,7 +24,7 @@ def test_reorder_blocks_published_blocked(admin_client):
     b1 = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B1", "info": ""}).json()
     seq = admin_client.post(f"/api/blocks/{b1['id']}/sequences", json={"title": "S"}).json()
     admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "I", "type": "static_page", "content_md": "hello"})
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     response = admin_client.post(f"/api/versions/{version['id']}/blocks/reorder", json={
         "order": [{"id": b1["id"], "order": 1}],
     })

@@ -1,4 +1,5 @@
 from mathion.models_auth import StudentEnrollment, User
+from tests.publishing import publish_all
 
 
 def _setup_quiz(admin_client, db):
@@ -25,7 +26,7 @@ def _setup_quiz(admin_client, db):
         "text_md": "sqrt(9)?", "type": "numeric_answer", "correct_numeric": 3.0, "precision": 0,
     }).json()
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
 
     # Create student and enroll
     student = User(email="quizstudent@example.com", full_name="Quiz Student")
@@ -69,7 +70,7 @@ def _setup_multi_choice_quiz(admin_client, db, *, slug, email):
     o3 = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "c", "is_correct": True}).json()
     o4 = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "d", "is_correct": False}).json()
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
 
     student = User(email=email, full_name=f"{slug.upper()} Student")
     db.add(student)
@@ -198,7 +199,7 @@ def test_submit_non_quiz_item_rejected(admin_client, db):
     item = admin_client.post(f"/api/sequences/{seq['id']}/items", json={
         "title": "Page", "type": "static_page", "content_md": "# Hi",
     }).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     student = User(email="qs2@example.com", full_name="S")
     db.add(student)
     db.commit()

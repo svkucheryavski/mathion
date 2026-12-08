@@ -4,6 +4,7 @@ from mathion.auth import request_pin, verify_pin
 from mathion.models import RunTeacher
 from mathion.models_auth import User
 from mathion.main import app
+from tests.publishing import publish_all
 
 
 def _publish_run(admin_client, db, course_id, groups_enabled=True):
@@ -76,7 +77,7 @@ def _make_run_with_mp(admin_client, db, slug="mp"):
     db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                 content_md="x", content_html="x"))
     db.commit()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"], groups_enabled=True)
 
     g = Group(run_id=run["id"], name="G1")
@@ -242,7 +243,7 @@ def test_mp_dashboard_counts_aggregation(admin_client, db):
     db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                 content_md="x", content_html="x"))
     db.commit()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"], groups_enabled=True)
 
     groups = []
@@ -314,7 +315,7 @@ def test_mp_dashboard_unpublished_mp_included(admin_client, db):
     db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                 content_md="x", content_html="x"))
     db.commit()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"], groups_enabled=True)
     g = Group(run_id=run["id"], name="G1")
     db.add(g); db.commit()
@@ -346,7 +347,7 @@ def test_mp_dashboard_disabled_group_visible(admin_client, db):
     db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                 content_md="x", content_html="x"))
     db.commit()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"], groups_enabled=True)
     g = Group(run_id=run["id"], name="G1", is_disabled=True)
     db.add(g); db.commit()

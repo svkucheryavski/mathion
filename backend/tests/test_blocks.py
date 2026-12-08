@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from mathion.api.block_state import FROZEN
 from mathion.models import Block, Course, CourseVersion, Sequence
-from tests.publishing import mark_published
+from tests.publishing import mark_published, publish_all
 
 
 def _make_version(db):
@@ -142,7 +142,8 @@ def test_api_patch_block_title_in_published_state(admin_client):
     version = _setup_version(admin_client)
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "Old Title", "info": ""}).json()
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S1"}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "P", "type": "static_page", "content_md": "x"})
+    publish_all(admin_client, version['id'])
     resp = admin_client.patch(f"/api/blocks/{block['id']}", json={"title": "Updated Title"})
     assert resp.status_code == 200
     assert resp.json()["title"] == "Updated Title"
@@ -154,7 +155,7 @@ def test_api_patch_block_in_archived_state(admin_client):
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B1", "info": ""}).json()
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S1"}).json()
     admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "I", "type": "static_page", "content_md": "hello"})
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     admin_client.post(f"/api/versions/{version['id']}/archive")
     resp = admin_client.patch(f"/api/blocks/{block['id']}", json={"title": "Archived Title"})
     assert resp.status_code == 409
@@ -173,7 +174,7 @@ def test_api_delete_block_in_published_state(admin_client):
     block = admin_client.post(f"/api/versions/{version['id']}/blocks", json={"title": "B1", "info": ""}).json()
     seq = admin_client.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S1"}).json()
     admin_client.post(f"/api/sequences/{seq['id']}/items", json={"title": "I", "type": "static_page", "content_md": "hello"})
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     resp = admin_client.delete(f"/api/blocks/{block['id']}")
     assert resp.status_code == 409
 

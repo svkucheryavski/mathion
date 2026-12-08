@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import update
 
 from mathion.models import AnswerOption, Item
+from tests.publishing import publish_all
 
 
 def _make_quiz_via_api(admin_client):
@@ -54,7 +55,7 @@ def test_create_question_published_state_blocked(admin_client):
     admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={
         "text_md": "Existing Q?", "type": "numeric_answer", "correct_numeric": 42, "precision": 0,
     })
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
     response = admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={
         "text_md": "Q?", "type": "single_choice",
     })
@@ -84,7 +85,7 @@ def test_update_question_published_state(admin_client):
     q = admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={
         "text_md": "Q?", "type": "numeric_answer", "correct_numeric": 42, "precision": 0,
     }).json()
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
 
     # Text edit should work
     response = admin_client.patch(f"/api/questions/{q['id']}", json={"text_md": "Updated?"})
@@ -107,7 +108,7 @@ def test_delete_question_published_blocked(admin_client):
     q = admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={
         "text_md": "Q?", "type": "numeric_answer", "correct_numeric": 42, "precision": 0,
     }).json()
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
     response = admin_client.delete(f"/api/questions/{q['id']}")
     assert response.status_code == 409
 
@@ -191,7 +192,7 @@ def test_update_option_is_correct_published(admin_client):
     }).json()
     opt1 = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "A", "is_correct": True}).json()
     opt2 = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "B", "is_correct": False}).json()
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
 
     response = admin_client.patch(f"/api/options/{opt2['id']}", json={"is_correct": True})
     assert response.status_code == 200
@@ -230,7 +231,7 @@ def test_delete_option_published_blocked(admin_client):
     }).json()
     opt = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "A", "is_correct": True}).json()
     admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "B", "is_correct": False})
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
     response = admin_client.delete(f"/api/options/{opt['id']}")
     assert response.status_code == 409
 
@@ -281,7 +282,7 @@ def test_update_question_archived_blocked(admin_client):
         "text_md": "Q?", "type": "numeric_answer", "correct_numeric": 42, "precision": 0,
     }).json()
     # Need to add item to sequence for publish validation
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
     admin_client.post(f"/api/versions/{ids['version']['id']}/archive")
     response = admin_client.patch(f"/api/questions/{q['id']}", json={"text_md": "Updated?"})
     assert response.status_code == 409
@@ -308,7 +309,7 @@ def test_update_option_archived_blocked(admin_client):
     }).json()
     opt = admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "A", "is_correct": True}).json()
     admin_client.post(f"/api/questions/{q['id']}/options", json={"text": "B", "is_correct": False})
-    admin_client.post(f"/api/versions/{ids['version']['id']}/publish")
+    publish_all(admin_client, ids['version']['id'])
     admin_client.post(f"/api/versions/{ids['version']['id']}/archive")
     response = admin_client.patch(f"/api/options/{opt['id']}", json={"text": "Updated"})
     assert response.status_code == 409

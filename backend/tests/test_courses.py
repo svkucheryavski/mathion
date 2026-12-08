@@ -1,4 +1,5 @@
 from mathion.models import Course
+from tests.publishing import add_block, publish_all
 
 
 def test_create_course(db):
@@ -172,7 +173,8 @@ def test_course_response_is_admin_false_for_enrolled_student(auth_client, admin_
     version = admin_client.post(
         f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}
     ).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    add_block(admin_client, version['id'])
+    publish_all(admin_client, version['id'])
     db.add(StudentEnrollment(user_id=test_user.id, version_id=version["id"], is_active=True))
     db.commit()
     r = auth_client.get(f"/api/courses/{course['id']}")

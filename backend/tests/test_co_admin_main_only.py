@@ -11,6 +11,7 @@ from mathion.models import Course, CourseVersion
 from mathion.olx.convert import UNFINISHED
 from tests.test_archive_roundtrip import _read
 from tests.test_olx_routes import CHECK
+from tests.publishing import publish_all
 
 # (name, method, path, body, the main admin's answer); a valid body, or 422 answers before the check
 MAIN_ONLY = [
@@ -100,7 +101,7 @@ def test_co_admin_can_author(co_admin_course, db):
     ok(co.get(f"/api/preview/versions/{draft}/content"), 200)
     ok(co.post(f"/api/versions/{draft}/duplicate", json={"label": "Copy"}), 201)
     # publishing
-    assert ok(co.post(f"/api/versions/{draft}/publish"), 200).json()["state"] == "published"
+    assert ok(publish_all(co, draft), 200).json()["state"] == "published"
     # download, and upload again into a new draft
     ok(co.get(f"/api/versions/{draft}/archive/check"), 200)
     doc, files = _read(ok(co.get(f"/api/versions/{draft}/archive"), 200).content)

@@ -25,6 +25,7 @@ from mathion.database import Base, SessionLocal, engine, get_db
 from mathion.main import app
 from mathion.models_auth import User
 from mathion.auth import request_pin, verify_pin
+from tests.publishing import publish_all
 
 # CI machines are slower than a laptop: timing limits are multiplied by MATHION_TEST_TIME_SCALE (default 1).
 TIME_SCALE = float(os.environ.get("MATHION_TEST_TIME_SCALE", "1"))
@@ -401,7 +402,7 @@ def seed_publishable_version(admin_client, db):
         db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                     content_md="x", content_html="<p>x</p>"))
         db.commit()
-        admin_client.post(f"/api/versions/{version['id']}/publish")
+        publish_all(admin_client, version['id'])
         return course, version
 
     return _seed
@@ -793,7 +794,7 @@ def seed_student_in_two_courses(admin_client, db):
             db.add(_Item(sequence_id=seq.id, title="I", slug="i", order=1,
                          type="static_page", content_md="x", content_html="<p>x</p>"))
             db.commit()
-            admin_client.post(f"/api/versions/{version['id']}/publish")
+            publish_all(admin_client, version['id'])
             run = admin_client.post(
                 f"/api/courses/{course['id']}/runs",
                 json={

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, object_session
 from mathion.models_auth import User
 
 BASE_HEADER = "X-Mathion-Base"
+SETTINGS_BASE_HEADER = "X-Mathion-Settings-Base"
 CHANGED_ELSEWHERE = "Someone else changed this meanwhile."
 TREE = "tree_"
 Unit = Literal["item", "block", "sequence", "settings", "version"]
@@ -33,14 +34,23 @@ class ChangedElsewhere(Exception):
         self.no = no
 
 
-def read_base(request: Request) -> int | None:
-    """The number the browser showed; None when the request carries none."""
-    raw = request.headers.get(BASE_HEADER)
+def _read_number(request: Request, header: str) -> int | None:
+    raw = request.headers.get(header)
     if raw is None:
         return None
     if len(raw) > 10 or not _DIGITS.fullmatch(raw) or int(raw) > _MAX_BASE:
-        raise HTTPException(status_code=400, detail="Bad X-Mathion-Base header")
+        raise HTTPException(status_code=400, detail=f"Bad {header} header")
     return int(raw)
+
+
+def read_base(request: Request) -> int | None:
+    """The number the browser showed; None when the request carries none."""
+    return _read_number(request, BASE_HEADER)
+
+
+def read_settings_base(request: Request) -> int | None:
+    """The settings number the browser showed when publishing a version's first block."""
+    return _read_number(request, SETTINGS_BASE_HEADER)
 
 
 def record_creation(row, user_id: int, now: datetime, prefix: str = "") -> None:

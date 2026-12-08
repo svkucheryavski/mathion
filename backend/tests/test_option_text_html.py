@@ -4,6 +4,7 @@ from sqlalchemy import text
 
 from mathion.markdown import render_markdown, render_option_text
 from mathion.models import AnswerOption, Block
+from tests.publishing import publish_all
 
 
 def test_render_option_text():
@@ -98,7 +99,7 @@ def test_clone_rerenders_option_text_html(admin_client, db):
 def test_publish_rerenders_option_text_html(admin_client, db):
     version, _, opt = _quiz(admin_client)
     _stale(db, "UPDATE answer_options SET text_html = 'STALE' WHERE id = :i", i=opt["id"])
-    r = admin_client.post(f"/api/versions/{version['id']}/publish")
+    r = publish_all(admin_client, version['id'])
     assert r.status_code == 200, r.text
     assert db.get(AnswerOption, opt["id"]).text_html == render_option_text("$x$")
 
@@ -114,14 +115,14 @@ def test_clone_rerenders_block_info(admin_client, db):
 def test_publish_rerenders_block_info(admin_client, db):
     version, block, _ = _quiz(admin_client, info="$x$")
     _stale(db, "UPDATE blocks SET info_html = 'STALE' WHERE id = :i", i=block["id"])
-    r = admin_client.post(f"/api/versions/{version['id']}/publish")
+    r = publish_all(admin_client, version['id'])
     assert r.status_code == 200, r.text
     assert db.get(Block, block["id"]).info_html == render_markdown("$x$")
 
 
 def test_student_content_options_carry_text_html(admin_client, db):
     version, _, opt = _quiz(admin_client)
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     data = admin_client.get(f"/api/versions/{version['id']}/content").json()
     options = data["blocks"][0]["sequences"][0]["items"][0]["questions"][0]["options"]
     assert options[0]["text_html"] == db.get(AnswerOption, opt["id"]).text_html
@@ -161,7 +162,7 @@ def test_publish_locks_the_questions_before_any_item_or_answer_row(admin_client,
         seen.append(" ".join(statement.split()))
     event.listen(engine, "before_cursor_execute", spy)
     try:
-        assert admin_client.post(f"/api/versions/{version['id']}/publish").status_code == 200
+        assert publish_all(admin_client, version['id']).status_code == 200
     finally:
         event.remove(engine, "before_cursor_execute", spy)
     lock = next(i for i, q in enumerate(seen) if "FROM questions" in q and "FOR UPDATE OF questions" in q)

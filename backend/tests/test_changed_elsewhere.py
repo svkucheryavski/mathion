@@ -60,7 +60,7 @@ CHECKED = {
     "update_sequence": ("patch", "/api/sequences/{s}", {"title": "Mine"}, (Sequence, "s", "", "sequence")),
     "delete_sequence": ("delete", "/api/sequences/{s2}", None, (Sequence, "s2", "", "sequence")),
     "version_settings": ("patch", "/api/versions/{v}", {"label": "Mine"}, (CourseVersion, "v", "", "settings")),
-    "publish": ("post", "/api/versions/{v}/publish", None, (CourseVersion, "v", TREE, "version")),
+    "publish": ("post", "/api/blocks/{b}/publish", None, (Block, "b", TREE, "block")),
     "delete_version": ("delete", "/api/versions/{v}", None, (CourseVersion, "v", TREE, "version")),
 }
 DELETES = {"delete_item", "delete_block", "delete_sequence", "delete_version"}
@@ -130,7 +130,7 @@ def test_nothing_changed_after_the_base_goes_through(co_admin_course, db, name):
         if name != "delete_version":
             assert db.get(CourseVersion, t["v"]).tree_change_no == tree_before + 1
     elif name == "publish":
-        assert after[0] == base and db.get(CourseVersion, t["v"]).state == "published"
+        assert after[0] == base and db.get(Block, t["b"]).published_at is not None
     else:
         assert after == (base + 1, sender_id)
 
@@ -357,7 +357,7 @@ def test_one_person_alone_is_never_refused(co_admin_course, db):
     t = _tree(c, w.course.id)
     _publishable(c, t)
     db.expire_all()
-    tree_base = db.get(CourseVersion, t["v"]).tree_change_no
+    block_base = db.get(Block, t["b"]).tree_change_no
     page_base = db.get(Item, t["page"]).change_no
 
     def ok(r):
@@ -376,7 +376,7 @@ def test_one_person_alone_is_never_refused(co_admin_course, db):
     ok(c.delete(f"/api/questions/{q2}", headers=h))
     ok(c.patch(f"/api/items/{quiz}", json={"title": "Renamed quiz"}, headers=h))
     ok(c.delete(f"/api/items/{t['page']}", headers={BASE_HEADER: str(page_base)}))
-    ok(c.post(f"/api/versions/{t['v']}/publish", headers={BASE_HEADER: str(tree_base)}))
+    ok(c.post(f"/api/blocks/{t['b']}/publish", headers={BASE_HEADER: str(block_base)}))
 
 
 BLOCKED_OLX = {"files": {"course.xml": '<course url_name="r" org="o" course="c"/>',

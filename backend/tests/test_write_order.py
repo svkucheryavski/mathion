@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event, text
 
 from mathion.database import engine
+from tests.publishing import add_block, publish_all
 
 
 @contextmanager
@@ -59,12 +60,22 @@ def test_publish_renders_items_in_id_order(admin_client, db):
         db.execute(text("UPDATE items SET content_html = 'stale' WHERE id = :id"), {"id": i})
     db.commit()
     with _statements() as seen:
-        assert admin_client.post(f"/api/versions/{version['id']}/publish").status_code == 200
+        assert publish_all(admin_client, version['id']).status_code == 200
     select_items = [s for s, _ in seen
                     if s.startswith("SELECT items.") and "JOIN sequences" in s and "items.type =" not in s]
     assert select_items and re.search(r"ORDER BY items\.id\s*$", select_items[0])
     written = _update_ids(seen, "items")
     assert sorted(set(written)) == sorted(ids) and written == sorted(written)
+
+
+def test_a_block_publish_writes_the_block_before_the_version(admin_client):
+    version = _draft(admin_client, "wo-first")
+    blocks = [add_block(admin_client, version["id"], title) for title in ("B1", "B2")]
+    for block in blocks:                               # the first publish, then a later one
+        with _statements() as seen:
+            assert admin_client.post(f"/api/blocks/{block}/publish").status_code == 200
+        writes = [st for st, _ in seen if st.startswith(("UPDATE blocks", "UPDATE course_versions"))]
+        assert writes[0].startswith("UPDATE blocks") and any(w.startswith("UPDATE course_versions") for w in writes)
 
 
 def _children(admin_client, kind):
@@ -133,5 +144,5 @@ def test_publish_writes_info_references_before_version(admin_client, db):
     db.execute(text("UPDATE course_versions SET info_html = 'stale' WHERE id = :id"), {"id": version["id"]})
     db.commit()
     with _statements() as seen:
-        assert admin_client.post(f"/api/versions/{version['id']}/publish").status_code == 200
+        assert publish_all(admin_client, version['id']).status_code == 200
     assert _first(seen, _info_delete) < _first(seen, lambda s: s.startswith("UPDATE course_versions "))

@@ -9,6 +9,7 @@ from mathion.models import (
 )
 from mathion.models_auth import User
 from tests.conftest import RUN_END_DATE_FAR
+from tests.publishing import publish_all
 
 THREAD_URL = "/api/runs/{run}/dashboard/mini-projects/{mp}/groups/{group}/submissions"
 
@@ -38,7 +39,7 @@ def _make_run_with_mp(admin_client, db, slug="thr"):
     db.add(Item(sequence_id=seq.id, title="I", slug="i", order=1, type="static_page",
                 content_md="x", content_html="x"))
     db.commit()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, course["id"], groups_enabled=True)
 
     g1 = Group(run_id=run["id"], name="G1"); db.add(g1); db.flush()

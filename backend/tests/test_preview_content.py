@@ -3,6 +3,7 @@ from datetime import date
 
 from mathion.models import CourseAdmin, CourseVersion, Run, RunTeacher, UserItemState
 from mathion.models_auth import StudentEnrollment, User
+from tests.publishing import publish_all
 
 SECRET_KEYS = {"is_correct", "correct_numeric", "correct_text", "correct_option_ids", "precision",
                "explanation_html", "explanation_md", "text_md", "content_md", "label", "is_disabled"}
@@ -69,7 +70,7 @@ def test_superuser_gets_draft_content(admin_client):
 
 def test_published_preview_equals_student_content(admin_client):
     _, v = _draft(admin_client)
-    assert admin_client.post(f"/api/versions/{v['id']}/publish").status_code == 200
+    assert publish_all(admin_client, v['id']).status_code == 200
     preview = admin_client.get(_url(v["id"])).json()
     assert preview.pop("preview_label") == "L"
     assert preview == admin_client.get(f"/api/versions/{v['id']}/content").json()
@@ -77,7 +78,7 @@ def test_published_preview_equals_student_content(admin_client):
 
 def test_archived_version_previews(admin_client):
     _, v = _draft(admin_client)
-    assert admin_client.post(f"/api/versions/{v['id']}/publish").status_code == 200
+    assert publish_all(admin_client, v['id']).status_code == 200
     assert admin_client.post(f"/api/versions/{v['id']}/archive").status_code == 200
     r = admin_client.get(_url(v["id"]))
     assert r.status_code == 200 and r.json()["version"]["state"] == "archived"
@@ -105,7 +106,7 @@ def test_refused_for_everyone_else(admin_client, db, client, student_client_for)
     refused = (student_client_for("st@example.com"), student_client_for("te@example.com"), elsewhere)
     for published in (False, True):
         if published:
-            assert admin_client.post(f"/api/versions/{v['id']}/publish").status_code == 200
+            assert publish_all(admin_client, v['id']).status_code == 200
             assert refused[0].get(f"/api/versions/{v['id']}/content").status_code == 200
         for c in refused:
             r = c.get(_url(v["id"]))

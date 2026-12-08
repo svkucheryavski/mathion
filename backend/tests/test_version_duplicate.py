@@ -4,6 +4,7 @@ import os
 from mathion.config import settings
 from mathion.models import Asset, AssetReference, Block, CourseVersion, Item, Question, Sequence
 from tests.test_version_clone import _build_full_source
+from tests.publishing import publish_all
 
 
 def _asset_dir(version_id):
@@ -12,7 +13,7 @@ def _asset_dir(version_id):
 
 def test_duplicate_full_fidelity_and_source_untouched(admin_client, db):
     course, src_v, filenames = _build_full_source(admin_client, db)
-    admin_client.post(f"/api/versions/{src_v['id']}/publish")
+    publish_all(admin_client, src_v['id'])
 
     r = admin_client.post(f"/api/versions/{src_v['id']}/duplicate", json={"label": "Copy A"})
     assert r.status_code == 201, r.text
@@ -69,7 +70,7 @@ def test_duplicate_missing_source_404(admin_client):
 
 def test_duplicate_dangling_referenced_asset_409_no_orphan_dir(admin_client, db):
     _, src_v, _ = _build_full_source(admin_client, db)
-    admin_client.post(f"/api/versions/{src_v['id']}/publish")
+    publish_all(admin_client, src_v['id'])
     # force-delete a REFERENCED asset (logo.png is referenced by info_md)
     logo = db.query(Asset).filter(Asset.version_id == src_v["id"], Asset.filename == "logo.png").one()
     dr = admin_client.delete(f"/api/assets/{logo.id}?force=true")

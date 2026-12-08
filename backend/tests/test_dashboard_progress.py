@@ -4,6 +4,7 @@ from mathion.auth import request_pin, verify_pin
 from mathion.models import RunTeacher
 from mathion.models_auth import User
 from mathion.main import app
+from tests.publishing import publish_all
 
 
 def _publish_run(admin_client, db, course_id, groups_enabled=False):
@@ -93,7 +94,7 @@ def test_progress_sequences_shape_and_order(admin_client, db):
     db.add(Item(sequence_id=s21.id, title="i4", slug="i4", order=1, type="static_page", content_md="x", content_html="x"))
     db.commit()
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
 
     # _publish_run takes course_id (per its signature in this file).
     run = _publish_run(admin_client, db, course["id"])
@@ -132,7 +133,7 @@ def test_progress_coverage_cell_math(admin_client, db):
     seq_id = seq.id
     db.commit()
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"])
 
     student = User(email="cov@example.com", full_name="Cov S")
@@ -177,7 +178,7 @@ def test_progress_quiz_cell_math(admin_client, db):
     seq_id = seq.id
     db.commit()
 
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+    publish_all(admin_client, version['id'])
     run = _publish_run(admin_client, db, course["id"])
 
     student = User(email="qz@example.com", full_name="Qz S")
