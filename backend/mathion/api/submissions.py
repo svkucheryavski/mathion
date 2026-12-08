@@ -12,7 +12,10 @@ from mathion.api import advisory
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher
-from mathion.api.submission_files import build_submission_filename, get_submitter_group, mini_project_visible_to_student, submission_storage_dir
+from mathion.api.submission_files import (
+    build_submission_filename, free_name, get_submitter_group, mini_project_visible_to_student, place_new,
+    stored_names, submission_storage_dir,
+)
 from mathion.assets import looks_like_pdf, validate_extension
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -143,7 +146,10 @@ def create_submission(
                 Submission.group_id == group.id,
             )
         ) or 0) + 1
-        filename = build_submission_filename(block.order, group.name, next_num)
+        # A name an older submission holds stays its own (old block numbers can repeat).
+        base_name = build_submission_filename(block.order, group.name, next_num)
+        taken = stored_names(db, run.id, group.id)
+        filename = free_name(abs_dir, base_name, taken)
         # D81 (user): a resubmission is never late -- it is bound only by the
         # resubmission deadline, past which the gate above refuses it.
         is_late = not is_resubmission and soft_aware is not None and now > soft_aware
@@ -189,10 +195,17 @@ def create_submission(
                     },
                 ))
 
-        abs_path = os.path.join(abs_dir, filename)
         try:
-            os.replace(tmp_path, abs_path)
-            tmp_path = None
+            for _ in range(3):                         # a name taken meanwhile: the next free one
+                try:
+                    place_new(tmp_path, os.path.join(abs_dir, filename))
+                    tmp_path = None
+                    break
+                except FileExistsError:
+                    taken.add(filename)
+                    filename = sub.file_path = free_name(abs_dir, base_name, taken)
+            else:
+                raise HTTPException(status_code=409, detail="Please submit again.")
         except OSError:
             raise HTTPException(status_code=500, detail="Failed to write submission to disk")
 

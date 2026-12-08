@@ -9,7 +9,10 @@ from sqlalchemy.orm import Session
 
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher
-from mathion.api.submission_files import build_feedback_filename, get_submitter_group, mini_project_visible_to_student, submission_storage_dir
+from mathion.api.submission_files import (
+    build_feedback_filename, free_name, get_submitter_group, mini_project_visible_to_student, place_new,
+    stored_names, submission_storage_dir,
+)
 from mathion.assets import looks_like_pdf, validate_extension
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -87,8 +90,11 @@ def create_evaluation(
         # TODO(phase 9): if PATCH ever supports replacing feedback_file, the previous
         # file at this path becomes orphaned. Either rename with a version suffix or
         # delete-and-rewrite atomically.
-        feedback_filename = build_feedback_filename(block.order, group.name, sub.submission_number)
         feedback_abs_dir = submission_storage_dir(run.id, sub.group_id)
+        # A name an older feedback file holds stays its own (old block numbers can repeat).
+        feedback_base = build_feedback_filename(block.order, group.name, sub.submission_number)
+        taken = stored_names(db, run.id, sub.group_id)
+        feedback_filename = free_name(feedback_abs_dir, feedback_base, taken)
         feedback_abs = os.path.join(feedback_abs_dir, feedback_filename)
 
     ev = Evaluation(
@@ -113,8 +119,16 @@ def create_evaluation(
             fd, tmp_path = tempfile.mkstemp(dir=feedback_abs_dir, prefix=".upload-", suffix=".tmp")
             with os.fdopen(fd, "wb") as f:
                 f.write(content)
-            os.replace(tmp_path, feedback_abs)
-            tmp_path = None
+            for _ in range(3):                         # a name taken meanwhile: the next free one
+                try:
+                    place_new(tmp_path, os.path.join(feedback_abs_dir, feedback_filename))
+                    tmp_path = None
+                    break
+                except FileExistsError:
+                    taken.add(feedback_filename)
+                    feedback_filename = ev.feedback_file = free_name(feedback_abs_dir, feedback_base, taken)
+            else:
+                raise FileExistsError(feedback_filename)
         except Exception:
             if tmp_path and os.path.exists(tmp_path):
                 try:

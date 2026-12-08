@@ -219,7 +219,7 @@ def test_orphan_temp_cleaned_on_pending_409(db, seed_run_with_published_mp):
 def test_file_write_error_returns_500_and_cleans_temp(
     db, monkeypatch, seed_run_with_published_mp
 ):
-    """File-error path: os.replace raising OSError surfaces the existing
+    """File-error path: the final move raising OSError surfaces the existing
     500 'Failed to write submission to disk' (narrowed except OSError) AND the
     try/finally unlinks the temp file (no orphan)."""
     run, ga, gb, mp = seed_run_with_published_mp()
@@ -228,7 +228,7 @@ def test_file_write_error_returns_500_and_cleans_temp(
     def _boom(src, dst):
         raise OSError("disk full")
 
-    monkeypatch.setattr(submissions.os, "replace", _boom)
+    monkeypatch.setattr(submissions, "place_new", _boom)
 
     with pytest.raises(HTTPException) as ei:
         create_submission(mp["id"], _pdf_upload(), db=db, user=alice)

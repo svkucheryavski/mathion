@@ -1,4 +1,5 @@
 import os
+from collections.abc import Collection
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -40,6 +41,51 @@ def build_feedback_filename(block_order: int, group_name: str, submission_number
     """Build sanitized filename for a feedback PDF (parallel to submission)."""
     raw = f"block {block_order} - group {group_name} - submission {submission_number} - feedback.pdf"
     return sanitize_filename(raw)
+
+
+def stored_names(db: Session, run_id: int, group_id: int) -> set[str]:
+    """File names the group's submission and feedback rows on this run hold."""
+    from mathion.models import Evaluation, MiniProject, Submission
+
+    subs = (select(Submission.id).join(MiniProject, MiniProject.id == Submission.mini_project_id)
+            .where(MiniProject.run_id == run_id, Submission.group_id == group_id))
+    names = set(db.scalars(select(Submission.file_path).where(Submission.id.in_(subs))))
+    names |= set(db.scalars(select(Evaluation.feedback_file).where(
+        Evaluation.submission_id.in_(subs), Evaluation.feedback_file.is_not(None))))
+    return {os.path.basename(n) for n in names}
+
+
+def free_name(folder: str, filename: str, taken: Collection[str] = ()) -> str:
+    """`filename`, or `name-2.pdf`, `name-3.pdf`, … when a file or a row (`taken`) already has that name."""
+    stem, ext = os.path.splitext(filename)
+    name, n = filename, 1
+    while name in taken or os.path.lexists(os.path.join(folder, name)):
+        n += 1
+        name = f"{stem}-{n}{ext}"
+    return name
+
+
+def place_new(tmp_path: str, path: str) -> None:
+    """Move a written temp file to `path`, never over an existing file (FileExistsError)."""
+    try:
+        os.link(tmp_path, path)                        # fails when the name is taken
+    except FileExistsError:
+        raise
+    except OSError:                                    # no hard links here: reserve the name, then move
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        try:
+            os.replace(tmp_path, path)
+        except OSError:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            raise
+        return
+    try:
+        os.remove(tmp_path)
+    except OSError:
+        pass                                           # the file is in place; a stray temp is harmless
 
 
 def submission_storage_dir(run_id: int, group_id: int) -> str:

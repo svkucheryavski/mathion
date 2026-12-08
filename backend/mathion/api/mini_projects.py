@@ -12,7 +12,7 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher, require_main_admin, require_run_admin_or_teacher
 from mathion.api.asset_render import render_with_run_assets, sync_run_asset_references
 from mathion.api.block_state import lock_block_for_students
-from mathion.api.submission_files import submission_storage_dir
+from mathion.api.submission_files import stored_names, submission_storage_dir
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import (
@@ -298,6 +298,8 @@ def delete_mini_project(
 
     sub_file_paths: list[str] = []
     fb_file_paths: list[str] = []
+    fb_group_ids: list[int] = []
+    sub_group_ids = [s.group_id for s in submissions]   # read before the rows go
     for sub in submissions:
         sub_file_paths.append(
             os.path.join(submission_storage_dir(run.id, sub.group_id), os.path.basename(sub.file_path))
@@ -306,6 +308,7 @@ def delete_mini_project(
             select(Evaluation).where(Evaluation.submission_id == sub.id)
         ).scalar_one_or_none()
         if ev and ev.feedback_file:
+            fb_group_ids.append(sub.group_id)
             fb_file_paths.append(
                 os.path.join(submission_storage_dir(run.id, sub.group_id), os.path.basename(ev.feedback_file))
             )
@@ -319,8 +322,12 @@ def delete_mini_project(
     db.delete(mp)
     db.commit()
 
-    # Pre-flight #1: best-effort file cleanup post-commit
-    for path in sub_file_paths + fb_file_paths:
+    # Pre-flight #1: best-effort file cleanup post-commit; a name another row still holds stays.
+    kept = {g: stored_names(db, run.id, g) for g in set(sub_group_ids)}
+    groups = sub_group_ids + fb_group_ids
+    for gid, path in zip(groups, sub_file_paths + fb_file_paths):
+        if os.path.basename(path) in kept[gid]:
+            continue
         if os.path.isfile(path):
             try:
                 os.remove(path)
