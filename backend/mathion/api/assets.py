@@ -8,7 +8,7 @@ from sqlalchemy import delete as sa_delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from mathion.api.asset_refs import rebuild_version_references, student_may_get
+from mathion.api.asset_refs import mini_project_links, rebuild_version_references, student_may_get
 from mathion.api.draft_lock import lock_draft
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_pinned_to_version, require_course_admin
@@ -186,8 +186,9 @@ def serve_asset(
             Asset.filename == filename,
         )
     ).scalar_one_or_none()
-    # A file no published block or the version info uses answers as a missing one.
-    if not asset or (student and not student_may_get(db, version_id, asset.id)):
+    # A file no published block, visible mini-project or the version info uses answers as a missing one.
+    if not asset or (student and not student_may_get(db, version_id, asset.id)
+                     and not mini_project_links(db, user.id, version_id, asset.filename)):
         raise HTTPException(status_code=404, detail="Asset not found")
 
     dirpath = _asset_dir(version_id)

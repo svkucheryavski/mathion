@@ -3,7 +3,9 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session
 
 from mathion.markdown import asset_names
-from mathion.models import Asset, AssetReference, Block, CourseVersion, Item, Question, Sequence
+from mathion.models import (
+    Asset, AssetReference, Block, CourseVersion, Item, MiniProject, Question, Run, RunStudent, Sequence,
+)
 
 
 def referenced_names(texts: list[str | None], version_id: int, *, own_only: bool = False) -> set[str]:
@@ -63,3 +65,21 @@ def student_may_get(db: Session, version_id: int, asset_id: int) -> bool:
             AssetReference.question_id.in_(questions),
         ),
     ))))
+
+
+def mini_project_links(db: Session, user_id: int, version_id: int, filename: str) -> bool:
+    """True when a mini-project the student sees links the file by the version's own address."""
+    texts = db.scalars(
+        select(MiniProject.assignment_md)
+        .join(Run, Run.id == MiniProject.run_id)
+        .join(RunStudent, RunStudent.run_id == Run.id)
+        .join(Block, Block.id == MiniProject.block_id)
+        .where(
+            Run.version_id == version_id,
+            Run.is_published.is_(True),
+            RunStudent.user_id == user_id,
+            MiniProject.is_published.is_(True),
+            Block.published_at.is_not(None),
+            MiniProject.assignment_md.contains(f"/assets/{version_id}/", autoescape=True),  # parse only likely texts
+        ))
+    return any(filename in asset_names(text, version_id, own_only=True) for text in texts)

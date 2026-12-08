@@ -214,3 +214,45 @@ def test_version_info_file_served(co_admin_course, db, make_user, student_client
     _upload(c, v, "late.png")                                      # the rebuild keeps the info row
     assert _get(sc, v, "intro.png")[0] == 200
     assert _get(sc, v, "unused.png") == NOT_FOUND
+
+
+def test_mini_project_course_links_served(co_admin_course, db, make_user, student_client_for):
+    from mathion.models import MiniProject, RunStudent
+    w = co_admin_course
+    c = w.main_client
+    t = _world(w, db, make_user, student_client_for)
+    v = t["v"]
+    for name in ("m1.pdf", "m2.pdf", "m3.pdf"):
+        _upload(c, v, name)
+    v2 = c.post(f"/api/courses/{w.course.id}/versions", json={"label": "G", "info_md": ""}).json()["id"]
+    v2_block = _page(c, v2, "Other", "Text.")
+    _publish(c, v2_block)
+    run = Run(version_id=v, title="R2", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31), is_published=True)
+    other = make_user()
+    db.add_all([run, StudentEnrollment(user_id=other.id, version_id=v, is_active=True)])
+    db.flush()
+    student_id = db.scalar(select(StudentEnrollment.user_id).where(
+        StudentEnrollment.version_id == v, StudentEnrollment.user_id != other.id))
+    run2 = Run(version_id=v2, title="R3", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31), is_published=True)
+    db.add(run2)
+    db.flush()
+    db.add_all([RunStudent(run_id=run.id, user_id=student_id), RunStudent(run_id=run2.id, user_id=student_id)])
+    db.add(MiniProject(run_id=run2.id, block_id=v2_block, is_published=True, assignment_html="",
+                       assignment_md=f"Use [the data](https://mathion.example/assets/{v}/m3.pdf)."))
+    mp1 = MiniProject(run_id=run.id, block_id=t["b1"], is_published=True, assignment_html="",
+                      assignment_md=f"Use [the data](https://mathion.example/assets/{v}/m1.pdf).")
+    mp2 = MiniProject(run_id=run.id, block_id=t["b2"], is_published=True, assignment_html="",
+                      assignment_md=f"Use [the data](https://mathion.example/assets/{v}/m2.pdf).")
+    db.add_all([mp1, mp2])
+    db.commit()
+    assert _get(t["sc"], v, "m1.pdf")[0] == 200                     # published block, visible mini-project
+    assert _get(t["sc"], v, "m2.pdf") == NOT_FOUND                  # its block is not published
+    assert _get(t["sc"], v, "m3.pdf") == NOT_FOUND                  # a run of another version
+    assert _get(student_client_for(other.email), v, "m1.pdf") == NOT_FOUND   # not in this run
+    mp1.is_published = False
+    db.commit()
+    assert _get(t["sc"], v, "m1.pdf") == NOT_FOUND                  # mini-project not published
+    mp1.is_published = True
+    run.is_published = False
+    db.commit()
+    assert _get(t["sc"], v, "m1.pdf") == NOT_FOUND                  # run not published
