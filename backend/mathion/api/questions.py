@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from mathion.api.block_state import block_mode, block_of_item, require_restructurable
 from mathion.api.change_marks import check_base, raise_numbers, read_base
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
@@ -56,8 +57,17 @@ def _check_item(db: Session, item_id: int, base: int | None, user: User) -> None
 
 
 def _raise_item(db: Session, version: CourseVersion, item_id: int, user: User) -> None:
-    """A quiz write changes its item."""
-    raise_numbers(version, db.get(Item, item_id), user.id, datetime.now(timezone.utc))
+    """A quiz write changes its item and its block."""
+    item = db.get(Item, item_id)
+    raise_numbers(version, item, user.id, datetime.now(timezone.utc), block=block_of_item(db, item))
+
+
+def _block_mode_of_item(db: Session, version: CourseVersion, item_id: int):
+    return block_mode(version, block_of_item(db, db.get(Item, item_id)))
+
+
+def _require_restructurable(db: Session, version: CourseVersion, item_id: int) -> None:
+    require_restructurable(version, block_of_item(db, db.get(Item, item_id)))
 
 
 def _lock_question(db: Session, question_id: int) -> Question:
@@ -103,8 +113,7 @@ def create_question(item_id: int, data: QuestionCreate, db: Session = Depends(ge
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only add questions in 'created' state")
+    _require_restructurable(db, version, item_id)
     if item.type != "quiz":
         raise HTTPException(status_code=409, detail="Can only add questions to quiz items")
 
@@ -159,11 +168,12 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state == "archived":
+    mode = _block_mode_of_item(db, version, question.item_id)
+    if mode == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit questions in archived versions")
 
     updates = data.model_dump(exclude_unset=True)
-    if version.state == "published":
+    if mode == "published":
         disallowed = set(updates.keys()) - _QUESTION_EDITABLE_PUBLISHED
         if disallowed:
             raise HTTPException(status_code=409, detail=f"Cannot edit {disallowed} in published state")
@@ -202,8 +212,7 @@ def delete_question(question_id: int, db: Session = Depends(get_db), user: User 
     _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only delete questions in 'created' state")
+    _require_restructurable(db, version, question.item_id)
     # Lock first, so the delete serialises with correctness changes (D12); the
     # database cascade then removes the answer rows after the question row.
     _lock_question(db, question_id)
@@ -220,8 +229,7 @@ def reorder_questions(item_id: int, data: ReorderRequest, db: Session = Depends(
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only reorder questions in 'created' state")
+    _require_restructurable(db, version, item_id)
 
     # Validate: all children must be present, no duplicate orders
     incoming_ids = {e.id for e in data.order}
@@ -251,8 +259,7 @@ def create_option(question_id: int, data: OptionCreate, db: Session = Depends(ge
         _check_item(db, question.item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only add options in 'created' state")
+    _require_restructurable(db, version, question.item_id)
     if question.type not in ("single_choice", "multiple_choice"):
         raise HTTPException(status_code=409, detail="Options are only for choice-type questions")
 
@@ -299,11 +306,12 @@ def update_option(option_id: int, data: OptionUpdate, db: Session = Depends(get_
     _check_item(db, db.get(Question, option.question_id).item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state == "archived":
+    mode = _block_mode_of_item(db, version, db.get(Question, option.question_id).item_id)
+    if mode == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit options in archived versions")
 
     updates = data.model_dump(exclude_unset=True)
-    if version.state == "published":
+    if mode == "published":
         disallowed = set(updates.keys()) - _OPTION_EDITABLE_PUBLISHED
         if disallowed:
             raise HTTPException(status_code=409, detail=f"Cannot edit {disallowed} in published state")
@@ -354,8 +362,7 @@ def delete_option(option_id: int, db: Session = Depends(get_db), user: User = De
     _check_item(db, db.get(Question, option.question_id).item_id, base, user)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only delete options in 'created' state")
+    _require_restructurable(db, version, db.get(Question, option.question_id).item_id)
     _lock_question(db, option.question_id)   # D12 lock order
     option = db.execute(
         select(AnswerOption).where(AnswerOption.id == option_id).execution_options(populate_existing=True)
@@ -375,8 +382,7 @@ def reorder_options(question_id: int, data: ReorderRequest, db: Session = Depend
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only reorder options in 'created' state")
+    _require_restructurable(db, version, question.item_id)
     _lock_question(db, question_id)   # D12 lock order; the id check below then sees a settled set
 
     incoming_ids = {e.id for e in data.order}

@@ -6,7 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.asset_render import render_without_assets
-from mathion.api.change_marks import check_base, raise_numbers, read_base, record_creation
+from mathion.api.block_state import ARCHIVED, block_mode, last_published_order, require_restructurable
+from mathion.api.change_marks import TREE, check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api.text_utils import slugify
 from mathion.api.lookups import INT4_MAX, get_or_404
@@ -35,11 +36,6 @@ _BLOCK_EDITABLE_PUBLISHED = {"title", "info"}
 _SEQUENCE_EDITABLE_PUBLISHED = {"title"}
 
 
-def _get_version_state(db: Session, version_id: int) -> str:
-    version = get_or_404(db, CourseVersion, version_id)
-    return version.state
-
-
 # ==================== BLOCKS ====================
 
 
@@ -50,8 +46,8 @@ def create_block(version_id: int, data: BlockCreate, db: Session = Depends(get_d
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only add blocks to versions in 'created' state")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED)
     count = db.scalar(select(func.count()).where(Block.version_id == version_id))
     if count >= MAX_BLOCKS:
         raise HTTPException(status_code=409, detail=f"Maximum {MAX_BLOCKS} blocks per version")
@@ -94,6 +90,7 @@ def create_block(version_id: int, data: BlockCreate, db: Session = Depends(get_d
     )
     now = datetime.now(timezone.utc)
     record_creation(block, user.id, now)
+    record_creation(block, user.id, now, TREE)
     db.add(block)
     try:
         raise_numbers(version, None, user.id, now)
@@ -138,7 +135,7 @@ def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db)
     check_base(db, block, base, user.id, "block")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    state = version.state
+    state = block_mode(version, block)
 
     if state == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit blocks in archived versions")
@@ -193,7 +190,7 @@ def update_block(block_id: int, data: BlockUpdate, db: Session = Depends(get_db)
     for field, value in updates.items():
         setattr(block, field, value)
     try:
-        raise_numbers(version, block, user.id, datetime.now(timezone.utc))
+        raise_numbers(version, block, user.id, datetime.now(timezone.utc), block=block)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -217,8 +214,7 @@ def delete_block(block_id: int, db: Session = Depends(get_db), user: User = Depe
     check_base(db, block, base, user.id, "block")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only delete blocks in 'created' state")
+    require_restructurable(version, block)
     has_seq = db.scalar(select(Sequence.id).where(Sequence.block_id == block_id).limit(1))
     if has_seq is not None:
         raise HTTPException(status_code=409, detail="Cannot delete block: remove its sequences first")
@@ -234,20 +230,26 @@ def reorder_blocks(version_id: int, data: ReorderRequest, db: Session = Depends(
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only reorder in 'created' state")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED)
 
     incoming_ids = {e.id for e in data.order}
     incoming_orders = [e.order for e in data.order]
     if len(set(incoming_orders)) != len(incoming_orders):
         raise HTTPException(status_code=400, detail="Duplicate order values in request")
-    real_ids = set(db.scalars(select(Block.id).where(Block.version_id == version_id)).all())
-    if incoming_ids != real_ids:
-        raise HTTPException(status_code=400, detail="Reorder list must include every block in this version")
+    unpublished = set(db.scalars(
+        select(Block.id).where(Block.version_id == version_id, Block.published_at.is_(None))).all())
+    if incoming_ids != unpublished or len(data.order) != len(incoming_ids):
+        raise HTTPException(status_code=400, detail="Reorder list must name every unpublished block, and only those")
+    start = last_published_order(db, version_id)
+    if start + len(data.order) > INT4_MAX:
+        raise HTTPException(status_code=409, detail="Cannot reorder: the order sequence is exhausted.")
 
+    # The values sent give the sequence; unpublished blocks follow the last published one.
+    stored = {e.id: start + n for n, e in enumerate(sorted(data.order, key=lambda e: e.order), start=1)}
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         block = db.get(Block, entry.id)
-        block.order = entry.order
+        block.order = stored[entry.id]
     raise_numbers(version, None, user.id, datetime.now(timezone.utc))
     db.commit()
     return {"status": "ok"}
@@ -266,8 +268,7 @@ def create_sequence(block_id: int, data: SequenceCreate, db: Session = Depends(g
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only add sequences to versions in 'created' state")
+    require_restructurable(version, block)
     count = db.scalar(select(func.count()).where(Sequence.block_id == block_id))
     if count >= MAX_SEQUENCES:
         raise HTTPException(status_code=409, detail=f"Maximum {MAX_SEQUENCES} sequences per block")
@@ -305,7 +306,7 @@ def create_sequence(block_id: int, data: SequenceCreate, db: Session = Depends(g
     record_creation(seq, user.id, now)
     db.add(seq)
     try:
-        raise_numbers(version, None, user.id, now)
+        raise_numbers(version, None, user.id, now, block=block)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -342,7 +343,7 @@ def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depend
     check_base(db, seq, base, user.id, "sequence")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    state = version.state
+    state = block_mode(version, block)
 
     if state == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit sequences in archived versions")
@@ -395,7 +396,7 @@ def update_sequence(sequence_id: int, data: SequenceUpdate, db: Session = Depend
     for field, value in updates.items():
         setattr(seq, field, value)
     try:
-        raise_numbers(version, seq, user.id, datetime.now(timezone.utc))
+        raise_numbers(version, seq, user.id, datetime.now(timezone.utc), block=block)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -421,14 +422,13 @@ def delete_sequence(sequence_id: int, db: Session = Depends(get_db), user: User 
     check_base(db, seq, base, user.id, "sequence")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only delete sequences in 'created' state")
+    require_restructurable(version, block)
     from mathion.models import Item
     has_item = db.scalar(select(Item.id).where(Item.sequence_id == sequence_id).limit(1))
     if has_item is not None:
         raise HTTPException(status_code=409, detail="Cannot delete sequence: remove its items first")
     db.delete(seq)
-    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc), block=block)
     db.commit()
 
 
@@ -442,8 +442,7 @@ def reorder_sequences(block_id: int, data: ReorderRequest, db: Session = Depends
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only reorder in 'created' state")
+    require_restructurable(version, block)
 
     incoming_ids = {e.id for e in data.order}
     incoming_orders = [e.order for e in data.order]
@@ -456,6 +455,6 @@ def reorder_sequences(block_id: int, data: ReorderRequest, db: Session = Depends
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         seq = db.get(Sequence, entry.id)
         seq.order = entry.order
-    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc), block=block)
     db.commit()
     return {"status": "ok"}

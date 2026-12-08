@@ -1,0 +1,45 @@
+"""What a write may do inside a block: the freeze belongs to each block (block publishing B4)."""
+from typing import Literal
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from mathion.api.lookups import get_or_404
+from mathion.models import Block, CourseVersion, Item, Sequence
+
+BlockMode = Literal["created", "published", "archived"]
+
+FROZEN = "This block is published: it can only be corrected, not restructured."
+ARCHIVED = "Archived versions are read-only"
+
+
+def block_mode(version: CourseVersion, block: Block) -> BlockMode:
+    if version.state == "archived":
+        return "archived"
+    return "published" if block.published_at is not None else "created"
+
+
+def require_restructurable(version: CourseVersion, block: Block) -> None:
+    """Add, delete and move only inside an unpublished block of a live version."""
+    mode = block_mode(version, block)
+    if mode == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED)
+    if mode == "published":
+        raise HTTPException(status_code=409, detail=FROZEN)
+
+
+def block_of_sequence(db: Session, sequence_id: int) -> Block:
+    seq = get_or_404(db, Sequence, sequence_id)
+    return get_or_404(db, Block, seq.block_id)
+
+
+def block_of_item(db: Session, item: Item) -> Block:
+    return block_of_sequence(db, item.sequence_id)
+
+
+def last_published_order(db: Session, version_id: int) -> int:
+    """The highest order among the version's published blocks; 0 when none."""
+    return db.scalar(
+        select(func.max(Block.order)).where(Block.version_id == version_id, Block.published_at.is_not(None))
+    ) or 0

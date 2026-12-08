@@ -70,10 +70,12 @@ def _record_stored(row, user_id: int, now: datetime, prefix: str = "") -> None:
         setattr(row, f"{prefix}other_changed_by_id", getattr(type(row), f"{prefix}changed_by_id"))
 
 
-def raise_numbers(version, unit_row, user_id: int, now: datetime) -> None:
-    """A change: the unit's number (if any), then the whole version's, the version row written last."""
+def raise_numbers(version, unit_row, user_id: int, now: datetime, block=None) -> None:
+    """A change: the unit, its block's subtree, then the version's tree, written last."""
     if unit_row is not None:
         _record_stored(unit_row, user_id, now)
+    if block is not None:
+        _record_stored(block, user_id, now, TREE)
     session = object_session(version)
     if session is not None:
         session.flush()

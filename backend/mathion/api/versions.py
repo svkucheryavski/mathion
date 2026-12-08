@@ -3,7 +3,7 @@ import shutil
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from mathion.api.change_marks import TREE, check_base, mark_json, names_for, raise_numbers, read_base, record_creation
@@ -392,12 +392,16 @@ def publish_version(version_id: int, db: Session = Depends(get_db), user: User =
     for option in options:
         option.text = option.text                      # the setter re-renders text_html
 
+    now = datetime.now(timezone.utc)
+    # Every block with it, until the per-block publish replaces this route.
+    db.execute(update(Block).where(Block.version_id == version_id).values(published_at=now))
+
     info_html = render_with_assets(db, version_id, version.info_md)
     sync_asset_references(db, version_id, [version.info_md], {"info_version_id": version.id})
     version.info_html = info_html                     # the version row last (lock order)
 
     version.state = "published"
-    version.published_at = datetime.now(timezone.utc)
+    version.published_at = now
     bump_content_updated_at(version)
     db.commit()
     db.refresh(version)
@@ -435,6 +439,7 @@ def revert_version(version_id: int, db: Session = Depends(get_db), user: User = 
     )
     if student_count > 0:
         raise HTTPException(status_code=409, detail="Cannot revert: version has enrolled students")
+    db.execute(update(Block).where(Block.version_id == version_id).values(published_at=None))
     version.state = "created"
     version.published_at = None
     db.commit()

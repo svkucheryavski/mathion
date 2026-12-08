@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from mathion.api import advisory
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
 from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
-from mathion.api.change_marks import raise_numbers, record_creation
+from mathion.api.change_marks import TREE, raise_numbers, record_creation
 from mathion.api.olx_import import MAX_ERRORS
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
@@ -466,6 +466,7 @@ def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: l
         block = Block(version_id=version_id, title=pb.title, slug=pb.slug, order=bn,
                       info=pb.info, info_html=render_markdown(pb.info or ""))
         record_creation(block, user_id, now)
+        record_creation(block, user_id, now, TREE)
         db.add(block)
         db.flush()
         for sn, ps in enumerate(pb.sequences, 1):

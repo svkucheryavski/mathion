@@ -1,6 +1,8 @@
 from sqlalchemy import select
 
+from mathion.api.block_state import FROZEN
 from mathion.models import Block, Course, CourseVersion, Sequence
+from tests.publishing import mark_published
 
 
 def _make_version(db):
@@ -79,14 +81,14 @@ def test_api_max_8_blocks(admin_client):
     assert resp.status_code == 409
 
 
-def test_api_cannot_add_block_to_published_version(admin_client):
-    course = admin_client.post("/api/courses", json={"slug": "stats", "name": "S", "description": ""}).json()
-    version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
-    admin_client.post(f"/api/versions/{version['id']}/publish")
+def test_api_add_block_to_published_version_goes_last(admin_client, seed_publishable_version):
+    # Block publishing B4: a published version takes new blocks after all others.
+    _, version = seed_publishable_version()
     response = admin_client.post(f"/api/versions/{version['id']}/blocks", json={
         "title": "New Block", "info": "",
     })
-    assert response.status_code == 409
+    assert response.status_code == 201, response.text
+    assert response.json()["order"] == 2
 
 
 def test_api_create_sequence(admin_client):
@@ -259,8 +261,7 @@ def test_delete_block_state_error_precedes_child_count(admin_client, db, seed_pu
     block = db.execute(select(Block).where(Block.version_id == version["id"])).scalar_one()
     r = admin_client.delete(f"/api/blocks/{block.id}")
     assert r.status_code == 409
-    assert "'created' state" in r.json()["detail"]
-    assert "remove its sequences" not in r.json()["detail"]
+    assert r.json()["detail"] == FROZEN
 
 
 def test_delete_sequence_empty_succeeds(admin_client):
@@ -292,8 +293,7 @@ def test_delete_sequence_state_error_precedes_child_count(admin_client, db, seed
     seq = db.execute(select(Sequence)).scalar()
     r = admin_client.delete(f"/api/sequences/{seq.id}")
     assert r.status_code == 409
-    assert "'created' state" in r.json()["detail"]
-    assert "remove its items" not in r.json()["detail"]
+    assert r.json()["detail"] == FROZEN
 
 
 def test_api_create_block_derives_slug_from_title(admin_client):
@@ -426,6 +426,7 @@ def test_api_update_block_title_edit_on_published_re_derives_slug(admin_client, 
     v = db.get(CourseVersion, version_resp["id"])
     v.state = "published"
     db.commit()
+    mark_published(db, v)
     resp = admin_client.patch(f"/api/blocks/{block_resp['id']}", json={"title": "Renamed On Published"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["slug"] == "renamed-on-published"
@@ -607,6 +608,7 @@ def test_api_update_sequence_title_edit_on_published_re_derives_slug(admin_clien
     v = db.get(CourseVersion, version["id"])
     v.state = "published"
     db.commit()
+    mark_published(db, v)
     resp = admin_client.patch(f"/api/sequences/{seq['id']}", json={"title": "Renamed On Published"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["slug"] == "renamed-on-published"

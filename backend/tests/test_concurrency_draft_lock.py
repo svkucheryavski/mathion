@@ -216,6 +216,7 @@ def test_a_write_that_waited_sees_the_version_published_meanwhile(concurrency, a
             time.sleep(0.02)
         assert waiting and tb.is_alive(), "delete_item never waited on the draft lock"
         holder.execute(text("UPDATE course_versions SET state = 'published' WHERE id = :id"), {"id": t["v"]})
+        holder.execute(text("UPDATE blocks SET published_at = now() WHERE version_id = :id"), {"id": t["v"]})
         holder.commit()
         tb.join(timeout=10)
     finally:

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
+from tests.publishing import mark_published
 
 
 def _make_item_and_user(db):
@@ -15,6 +16,7 @@ def _make_item_and_user(db):
     block = Block(version_id=version.id, title="B1", slug="b1", order=1, info="")
     db.add(block)
     db.commit()
+    mark_published(db, version)
     seq = Sequence(block_id=block.id, title="S1", slug="s1", order=1)
     db.add(seq)
     db.commit()

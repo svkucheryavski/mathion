@@ -276,3 +276,51 @@ def test_every_authoring_write_route_is_covered():
     found.add(("POST", "/api/courses/{course_id}/versions"))
     assert found == RAISES | RAISES_NOTHING | STUDENT
     assert not RAISES & RAISES_NOTHING
+
+
+# Block publishing, Task 2: a write inside a block raises that block's subtree number.
+INSIDE_BLOCK = {name: "b" for name in WRITES if name.split("_")[1] in (
+    "sequence", "sequences", "item", "items", "question", "questions", "option", "options")}
+INSIDE_BLOCK["update_block"] = "b2"
+
+
+def _subtree_no(db, block_id):
+    return _row(db, Block, block_id).tree_change_no
+
+
+@pytest.mark.parametrize("name", list(INSIDE_BLOCK))
+def test_every_write_inside_a_block_raises_its_subtree_number(admin_client, db, superuser, name):
+    t = _tree(admin_client)
+    mine = t[INSIDE_BLOCK[name]]
+    other = t["b2"] if mine == t["b"] else t["b"]
+    before = (_subtree_no(db, mine), _subtree_no(db, other))
+    _call(admin_client, *WRITES[name](t))
+    assert (_subtree_no(db, mine), _subtree_no(db, other)) == (before[0] + 1, before[1])
+    assert _row(db, Block, mine).tree_changed_by_id == superuser.id
+
+
+def test_an_app_upload_raises_its_block(admin_client, db):
+    t = _tree(admin_client)
+    up = admin_client.post(f"/api/versions/{t['v']}/assets",
+                           files={"file": ("a.js", io.BytesIO(b"x"), "text/javascript")})
+    assert up.status_code == 201, up.text
+    app_item = _call(admin_client, "post", f"/api/sequences/{t['s']}/items",
+                     {"title": "App", "type": "interactive_app"}).json()["id"]
+    before = (_subtree_no(db, t["b"]), _subtree_no(db, t["b2"]))
+    _call(admin_client, "patch", f"/api/items/{app_item}", {"script_url": "a.js"})
+    assert (_subtree_no(db, t["b"]), _subtree_no(db, t["b2"])) == (before[0] + 1, before[1])
+
+
+@pytest.mark.parametrize("name", ["version_settings", "create_block", "reorder_blocks"])
+def test_version_level_writes_leave_the_blocks_alone(admin_client, db, name):
+    t = _tree(admin_client)
+    before = (_subtree_no(db, t["b"]), _subtree_no(db, t["b2"]))
+    _call(admin_client, *ALL_WRITES[name](t))
+    assert (_subtree_no(db, t["b"]), _subtree_no(db, t["b2"])) == before
+
+
+def test_a_new_block_starts_its_subtree_at_zero(admin_client, db, superuser):
+    t = _tree(admin_client)
+    r = _call(admin_client, *WRITES["create_block"](t))
+    block = _row(db, Block, r.json()["id"])
+    assert (block.tree_change_no, block.tree_changed_by_id) == (0, superuser.id)

@@ -237,8 +237,8 @@ def test_enroll_single_rejects_email_overflowing_after_normalization(
 INT4_MAX = 2147483647
 
 
-def test_block_create_409_when_order_exhausted_via_reorder(admin_client):
-    """Site blocks.py:74 — driven end-to-end through the real reorder API."""
+def test_block_create_409_when_order_exhausted(admin_client, db):
+    """Site blocks.py:74 — a reorder stores positions now, so the order is set directly."""
     course = admin_client.post(
         "/api/courses", json={"slug": "blk-exhaust", "name": "B", "description": ""}
     ).json()
@@ -248,12 +248,9 @@ def test_block_create_409_when_order_exhausted_via_reorder(admin_client):
     block = admin_client.post(
         f"/api/versions/{version['id']}/blocks", json={"title": "First", "info": ""}
     ).json()
-    # Legal reorder pins the sole block to int4 max (allowed: ReorderItem le=int4 max).
-    r = admin_client.post(
-        f"/api/versions/{version['id']}/blocks/reorder",
-        json={"order": [{"id": block["id"], "order": INT4_MAX}]},
-    )
-    assert r.status_code == 200
+    from mathion.models import Block
+    db.get(Block, block["id"]).order = INT4_MAX
+    db.commit()
     r = admin_client.post(
         f"/api/versions/{version['id']}/blocks", json={"title": "Second", "info": ""}
     )

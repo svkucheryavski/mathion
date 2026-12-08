@@ -104,6 +104,7 @@ def apply(plan: Plan, version_id: int, db: Session, day: date, user_id: int) -> 
     for bn, pb in enumerate(plan.blocks, 1):
         block = Block(version_id=version_id, title=pb.title, slug=pb.slug, order=bn, info="", info_html="")
         record_creation(block, user_id, now)
+        record_creation(block, user_id, now, TREE)
         db.add(block)
         db.flush()
         for sn, ps in enumerate(pb.sequences, 1):

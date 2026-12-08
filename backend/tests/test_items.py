@@ -1,4 +1,5 @@
 from mathion.models import Block, Course, CourseVersion, Item, Sequence
+from tests.publishing import mark_published
 
 
 def _make_sequence(db):
@@ -472,6 +473,7 @@ def test_api_update_item_title_edit_on_published_re_derives_slug(admin_client, d
     v = db.get(CourseVersion, version["id"])
     v.state = "published"
     db.commit()
+    mark_published(db, v)
     resp = admin_client.patch(f"/api/items/{item['id']}", json={"title": "Renamed On Published"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["slug"] == "renamed-on-published"

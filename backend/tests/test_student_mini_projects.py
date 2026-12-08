@@ -17,6 +17,7 @@ from sqlalchemy import select
 from mathion.api.student_mini_projects import _resolve_student_run
 from mathion.models import Course, CourseVersion, Run
 from mathion.models_auth import User
+from tests.publishing import mark_published
 
 from tests.conftest import NEAR_DEADLINE_ISO, FAR_DEADLINE_ISO, RUN_END_DATE_FAR
 
@@ -834,6 +835,7 @@ def test_resolve_block_returns_version_scoped_block(
         version_id=version_b.id, title="B's block", slug="b", order=1,
     )
     db.add(block_b); db.flush()
+    mark_published(db, version_b)
 
     # A run on version_a — minimal, doesn't need to be published.
     run_a = Run(
@@ -880,6 +882,7 @@ def test_resolve_block_raises_404_when_slug_missing_on_version(
         version_id=version_b.id, title="Only on B", slug="only-on-b", order=1,
     ))
     db.flush()
+    mark_published(db, version_b)
 
     run_a = Run(
         version_id=version_a.id,

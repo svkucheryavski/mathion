@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api.block_state import block_mode, block_of_item, block_of_sequence, require_restructurable
 from mathion.api.change_marks import check_base, raise_numbers, read_base, record_creation
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
@@ -53,8 +54,8 @@ def create_item(sequence_id: int, data: ItemCreate, db: Session = Depends(get_db
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only add items to versions in 'created' state")
+    block = block_of_sequence(db, sequence_id)
+    require_restructurable(version, block)
 
     slug = slugify(data.title)
     if not slug:
@@ -101,7 +102,7 @@ def create_item(sequence_id: int, data: ItemCreate, db: Session = Depends(get_db
             detail="An item with the same auto-generated slug already exists in this sequence — choose a different title.",
         )
     item.content_html = _process_content_md(db, version, item.id, data.content_md)
-    raise_numbers(version, None, user.id, now)
+    raise_numbers(version, None, user.id, now, block=block)
     bump_content_updated_at(version)                   # after the item: the version row is written last
     db.commit()
     db.refresh(item)
@@ -131,11 +132,13 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), u
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
 
-    if version.state == "archived":
+    block = block_of_item(db, item)
+    mode = block_mode(version, block)
+    if mode == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit items in archived versions")
 
     updates = data.model_dump(exclude_unset=True)
-    if version.state == "published":
+    if mode == "published":
         disallowed = set(updates.keys()) - _ITEM_EDITABLE_PUBLISHED
         if disallowed:
             raise HTTPException(
@@ -264,7 +267,7 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db), u
         raise HTTPException(status_code=422, detail="video_url cannot be null for video items")
 
     advisory.interleave_hook("item_saved")
-    raise_numbers(version, item, user.id, datetime.now(timezone.utc))
+    raise_numbers(version, item, user.id, datetime.now(timezone.utc), block=block)
     if "content_md" in updates:
         bump_content_updated_at(version)               # after the item: the version row is written last
     commit_delete(db, removed_script_files)           # GC'd script files go only after the commit
@@ -284,8 +287,8 @@ def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depend
     check_base(db, item, base, user.id, "item")
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only delete items in 'created' state")
+    block = block_of_item(db, item)
+    require_restructurable(version, block)
     # interactive_app JS is item-owned: clear the script reference and GC the
     # now-unreferenced backing asset (row now, file after commit) before deleting
     # the item, so its filename is freed for re-upload. Reuses the same
@@ -295,7 +298,7 @@ def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depend
     if item.type == "interactive_app":
         removed_script_files = sync_script_reference(db, version.id, item.id, None)
     db.delete(item)
-    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc), block=block)
     commit_delete(db, removed_script_files)
 
 
@@ -307,8 +310,8 @@ def reorder_items(sequence_id: int, data: ReorderRequest, db: Session = Depends(
     require_course_admin(db, user, version.course_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
-    if version.state != "created":
-        raise HTTPException(status_code=409, detail="Can only reorder in 'created' state")
+    block = block_of_sequence(db, sequence_id)
+    require_restructurable(version, block)
 
     incoming_ids = {e.id for e in data.order}
     incoming_orders = [e.order for e in data.order]
@@ -321,6 +324,6 @@ def reorder_items(sequence_id: int, data: ReorderRequest, db: Session = Depends(
     for entry in sorted(data.order, key=lambda e: e.id):   # id order, one lock order
         item = db.get(Item, entry.id)
         item.order = entry.order
-    raise_numbers(version, None, user.id, datetime.now(timezone.utc))
+    raise_numbers(version, None, user.id, datetime.now(timezone.utc), block=block)
     db.commit()
     return {"status": "ok"}

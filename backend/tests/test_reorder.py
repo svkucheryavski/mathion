@@ -26,7 +26,8 @@ def test_reorder_blocks_published_blocked(admin_client):
     response = admin_client.post(f"/api/versions/{version['id']}/blocks/reorder", json={
         "order": [{"id": b1["id"], "order": 1}],
     })
-    assert response.status_code == 409
+    assert (response.status_code, response.json()["detail"]) == (
+        400, "Reorder list must name every unpublished block, and only those")
 
 
 def test_reorder_sequences(admin_client):

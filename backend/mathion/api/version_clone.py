@@ -105,7 +105,7 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
     reference points at the new version. Assumes copy_version_assets has already
     run for `new`. Slugs copy verbatim — uniqueness is scoped to the fresh empty
     parents, so no collision is possible. Every copied unit starts at 0 with `user_id` as its writer."""
-    from mathion.api.change_marks import record_creation
+    from mathion.api.change_marks import TREE, record_creation
     from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
     from mathion.markdown import render_markdown
     from mathion.models import AnswerOption, Block, Item, Question, Sequence
@@ -118,6 +118,7 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
         nb = Block(version_id=new.id, title=sb.title, slug=sb.slug, order=sb.order,
                    info=sb.info, info_html=render_markdown(sb.info or ""))
         record_creation(nb, user_id, now)
+        record_creation(nb, user_id, now, TREE)
         db.add(nb)
         db.flush()
 

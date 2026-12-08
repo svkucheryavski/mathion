@@ -19,6 +19,7 @@ from mathion.models import (
     Sequence,
 )
 from mathion.models_auth import User, UserItemState
+from tests.publishing import mark_published
 
 
 def _publish_minimal_run(db):
@@ -45,6 +46,7 @@ def _publish_minimal_run(db):
 
     block = Block(version_id=version.id, title="Block 1", slug="block-1", order=1)
     db.add(block); db.commit(); db.refresh(block)
+    mark_published(db, version)
 
     seq = Sequence(block_id=block.id, title="Seq 1", slug="seq-1", order=1)
     db.add(seq); db.commit(); db.refresh(seq)
@@ -214,6 +216,7 @@ def test_sequence_not_in_pinned_version_returns_404(db, admin_client):
     db.add(other_version); db.commit(); db.refresh(other_version)
     other_block = Block(version_id=other_version.id, title="B", slug="b", order=1)
     db.add(other_block); db.commit(); db.refresh(other_block)
+    mark_published(db, other_version)
     other_seq = Sequence(block_id=other_block.id, title="X", slug="x", order=1)
     db.add(other_seq); db.commit(); db.refresh(other_seq)
 
