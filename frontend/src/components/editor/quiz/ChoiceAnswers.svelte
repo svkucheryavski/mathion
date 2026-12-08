@@ -101,14 +101,14 @@
 
   // After a failed write: the server's truth, without the loading state (an
   // open field stays mounted). Skipped when the question itself is gone.
-  async function reload() {
+  async function reload(calm: () => boolean = () => true) {
     if (!alive() || !ctx.hasQuestion(q.id)) return;
     const my = ++token;
     let list: AuthoringOption[];
     try {
       list = await listOptions(q.id);
     } catch { return; /* keep what is shown; the failure was already reported */ }
-    if (my !== token || !alive()) return;
+    if (my !== token || !alive() || !calm()) return;
     const a = document.activeElement;
     options = sortByOrder(list);
     // An answer deleted elsewhere takes its open field with it.
@@ -121,14 +121,14 @@
     else ctx.focusFallback(q.id);
   }
 
-  // One answer write at a time per question. `key` names the starting control.
-  async function locked<T>(key: string, run: () => Promise<T>): Promise<T> {
+  // One answer write at a time per question. `key` names the starting control; a read is not counted as a request.
+  async function locked<T>(key: string, run: () => Promise<T>, read = false): Promise<T> {
     // A resend (P4) waits for a write of this question started meanwhile.
     await whenFree(() => ctx.busyQuestions.has(q.id), () => mounted);
     ctx.busyQuestions.add(q.id);
     op = key;
     try {
-      return await ctx.edits.track(run());
+      return await (read ? run() : ctx.edits.track(run()));
     } catch (e) {
       // A refusal asks instead (P4): nothing to report or re-fetch yet.
       if (changedElsewhere(e)) throw e;
@@ -160,7 +160,7 @@
     try {
       const r = await ctx.checked({
         ask: markAsk, own: o.own, kind: o.kind, back: o.back, still: alive,
-        refresh: () => locked(key, () => reload()),   // under the lock; the starting control stays enabled
+        refresh: (calm) => locked(key, () => reload(calm), true),   // under the lock; the starting control stays enabled
         send: (b) => locked(key, () => o.send(b)),
       });
       return r.kind === 'done' ? r.value : undefined;

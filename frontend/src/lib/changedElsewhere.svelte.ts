@@ -152,6 +152,9 @@ export class ChangeWindow {
 
   #ready(): boolean { return this.#open === 0 && this.#quiet(); }
 
+  /** Nothing unsaved, and no question open beyond the caller's own `own`. */
+  calm(own = 0): boolean { return this.#open <= own && this.#quiet(); }
+
   #start(): Promise<void> {
     const p = this.#loop();
     this.#running = p;

@@ -341,6 +341,32 @@ describe('Answer key — changed elsewhere (overwrite protection P4)', () => {
     expect(s.questions[0]!.correct_numeric).toBe(7);
   });
 
+  it('Keep mine waiting for a question move, then the window closes: the key is never sent, and a toast says so', async () => {
+    const s = new QuizServer([num(), num({ id: 2 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    const mv = s.hold('POST', /^\/api\/items\/7\/questions\/reorder$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    pencil().click();
+    await settle();
+    typeInto(input(0, 'Answer'), '7');
+    press(input(0, 'Answer'), 'Enter');
+    await settle();
+    expect(text(ask()!.querySelector('.warning'))).toBe(CHANGED);
+    byName(cards()[0], 'Move question 1 down')!.click();
+    await settle();
+    expect(s.calls.some((c) => c.method === 'POST' && c.path.endsWith('/questions/reorder'))).toBe(true);
+    const card1 = document.querySelector<HTMLElement>('li.qcard[data-q-id="1"]')!;
+    card1.querySelector<HTMLButtonElement>('.inline-confirm button.confirm')!.click();
+    await settle();
+    const before = toastTexts().length;
+    r.closeModal();
+    mv.release();
+    await new Promise((res) => setTimeout(res, 120));
+    await settle(); await settle();
+    expect(bases(s, 1)).toEqual(['4']);
+    expect(toastTexts().slice(before)).toEqual(['Not saved: the editor closed before this change was sent.']);
+  });
+
   it('Text: a refused key save; Keep mine resends with the named number', async () => {
     const s = new QuizServer([txt({ id: 1 })]);
     s.refuseNext('PATCH', /^\/api\/questions\/1$/);

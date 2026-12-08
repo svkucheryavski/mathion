@@ -21,7 +21,7 @@ export type QuizChecked<T> = {
   onAsk?: (q: Ask) => void;
   settle?: boolean;                // false: the site settles the question Keep mine answered
   still?: () => boolean;           // the site is still on screen (R49); else the refusal is reported
-  refresh?: () => Promise<void>;   // Cancel on a delete: show the latest (as well as the tree)
+  refresh?: (calm: () => boolean) => Promise<void>;   // Cancel on a delete: show the latest, if still calm
 };
 
 export type QuizCtx = {

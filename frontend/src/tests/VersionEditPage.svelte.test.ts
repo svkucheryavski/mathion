@@ -243,6 +243,100 @@ describe('VersionEditPage — version settings (Slice-5c T5)', () => {
       expect(new Headers((sent.at(-1)![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('8');
     });
 
+    it('a Reload answered after the dialog was closed and opened again leaves the new dialog alone', async () => {
+      tree.version = mkVersion({ change: mark(4) });
+      let release!: () => void; let held = false;
+      serve((url, init) => {
+        if (url === '/api/versions/1' && init?.method === 'PATCH') {
+          tree.version = mkVersion({ label: 'Theirs', change: mark(8) });
+          return jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412);
+        }
+        if (url.includes('/versions/2/')) return jres({ ...structuredClone(tree), version: mkVersion({ id: 2 }), blocks: [] });
+        if (!held && url.endsWith('/versions/1/admin-tree') && fetchSpy.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')) {
+          held = true;
+          const snap = structuredClone(tree);
+          return new Promise<void>((r) => { release = r; }).then(() => jres(snap));
+        }
+        return undefined;
+      });
+      const props = await renderReactive();
+      gear().click(); await settle();
+      typeLabel('Mine');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      alt().click(); await settle();
+      expect(held).toBe(true);
+      props.versionId = '2'; flushSync(); await settle(); await settle();
+      expect(settingsPanel()).toBeNull();
+      props.versionId = '1'; flushSync(); await settle(); await settle();
+      gear().click(); await settle();
+      const second = settingsPanel();
+      typeLabel('New text');
+      release(); await settle(); await settle();
+      expect(settingsPanel()).toBe(second);
+      expect(field().value).toBe('New text');
+    });
+
+    it('a Reload whose own load is overtaken by a newer one still rebuilds the dialog from the newer tree', async () => {
+      tree.version = mkVersion({ change: mark(4) });
+      let release!: () => void; let held = false;
+      serve((url, init) => {
+        if (url === '/api/versions/1' && init?.method === 'PATCH') {
+          tree.version = mkVersion({ label: 'Theirs', change: mark(8) });
+          return jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412);
+        }
+        if (!held && url.endsWith('/versions/1/admin-tree') && fetchSpy.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')) {
+          held = true;
+          const snap = structuredClone(tree);
+          return new Promise<void>((r) => { release = r; }).then(() => jres(snap));
+        }
+        return undefined;
+      });
+      await render();
+      gear().click(); await settle();
+      const first = settingsPanel();
+      typeLabel('Mine');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      alt().click(); await settle();
+      expect(held).toBe(true);
+      await loadAdminTree(1, { force: true });                 // another load lands first
+      release(); await settle(); await settle();
+      expect(settingsPanel()).not.toBe(first);
+      expect(field().value).toBe('Theirs');
+      expect(field().readOnly).toBe(false);
+    });
+
+    it('a Reload answered while a newer load still runs waits for it and rebuilds from its tree', async () => {
+      tree.version = mkVersion({ change: mark(4) });
+      const releases: (() => void)[] = [];
+      serve((url, init) => {
+        if (url === '/api/versions/1' && init?.method === 'PATCH') {
+          tree.version = mkVersion({ label: 'Theirs', change: mark(8) });
+          return jres({ detail: 'x', error_code: 'changed_elsewhere', unit: 'settings', by: 'Lars Holm', at, no: 8 }, 412);
+        }
+        if (releases.length < 2 && url.endsWith('/versions/1/admin-tree') && fetchSpy.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')) {
+          const snap = structuredClone(tree);
+          return new Promise<void>((r) => { releases.push(r); }).then(() => jres(snap));
+        }
+        return undefined;
+      });
+      await render();
+      gear().click(); await settle();
+      typeLabel('Mine');
+      [...settingsPanel()!.querySelectorAll<HTMLButtonElement>('footer.modal-foot button')].find((b) => b.textContent!.trim() === 'Save')!.click();
+      await settle();
+      alt().click(); await settle();                           // Reload's load: held
+      tree.version = mkVersion({ label: 'Newest', change: mark(9) });
+      const newer = loadAdminTree(1, { force: true });         // a newer load: held too
+      await settle();
+      expect(releases.length).toBe(2);
+      releases[0]!(); await settle(); await settle();          // Reload's own answer comes back first
+      releases[1]!(); await newer; await settle(); await settle();
+      expect(field().value).toBe('Newest');
+      expect(field().readOnly).toBe(false);
+    });
+
     it('a Reload whose tree load fails keeps the dialog and the typed fields', async () => {
       tree.version = mkVersion({ change: mark(4) });
       refuse(true);

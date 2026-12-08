@@ -24,7 +24,7 @@
     stillOnVid: (vid: number) => boolean;
     onClose: () => void;
     // P4: Reload — the page loads the tree and remounts this dialog with its fields and number.
-    onReload?: () => void;
+    onReload?: () => void | Promise<void>;
   };
   let { vid, version, editable, stillOnVid, onClose, onReload = () => {} }: Props = $props();
 
@@ -142,8 +142,9 @@
         errorTarget: () => firstUsable(saveEl, modalClose(labelId)),
       });
       if (r.kind !== 'done') {
+        // Reload: the fields stay locked until the fresh dialog replaces this one.
+        if (r.kind === 'reload' && alive) await onReload();
         if (alive) saving = false;
-        if (r.kind === 'reload' && alive) onReload();
         return;
       }
       if (r.asked) footAsk.settle();

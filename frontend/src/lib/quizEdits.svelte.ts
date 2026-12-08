@@ -3,7 +3,7 @@
 // slot while it is open, and any other action asks first — at the open edit,
 // in place (Polish 1 #14). The quiz body owns one instance and exposes it as
 // ItemBodyApi.edits.
-import { failureText } from './api';
+import { Abandoned, failureText } from './api';
 import { pushToast } from '../stores/toasts.svelte';
 import { DISCARD_CONTINUE } from './editorReasons';
 import {
@@ -28,6 +28,7 @@ export const NOT_SAVED: unique symbol = Symbol('notSaved');
 /** A resend waits while another write holds its lock (one write at a time). */
 export async function whenFree(held: () => boolean, alive: () => boolean): Promise<void> {
   while (held() && alive()) await new Promise((r) => setTimeout(r, 50));
+  if (!alive()) throw new Abandoned();
 }
 
 export type EditHandle = {

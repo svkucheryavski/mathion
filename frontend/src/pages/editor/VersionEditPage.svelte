@@ -467,11 +467,16 @@
   let settingsOpen = $state(false);
   // P4: the settings dialog's Reload remounts it from a fresh tree (fields and number together); a failed load keeps it.
   let settingsGen = $state(0);
+  // Counts openings: a reload rebuilds only the dialog that asked, even when a newer load won.
+  let settingsOpened = 0;
   async function reloadSettings() {
     const savedVid = vid;
-    const r = await loadAdminTree(savedVid, { force: true });
+    const opened = settingsOpened;
+    let r = await loadAdminTree(savedVid, { force: true });
+    // A newer load won: wait for it (not forced, so it joins one still running).
+    if (r === 'discarded' && stillOnVid(savedVid)) r = await loadAdminTree(savedVid);
     if (r === 'error' && stillOnVid(savedVid)) pushToast(RELOAD_FAILED, 'error');
-    if (r === 'ok' && stillOnVid(savedVid) && settingsOpen) settingsGen++;
+    if ((r === 'ok' || r === 'discarded') && stillOnVid(savedVid) && settingsOpen && opened === settingsOpened) settingsGen++;
   }
   let settingsBtn = $state<HTMLButtonElement>();
   // Declared LAST: a version switch (instance preserved) closes the modal, so
@@ -754,7 +759,7 @@
           {/if}
           <IconButton size="sm" glyph="pencil" title={rowAsking ? 'Answer the question first' : 'Version settings'}
             aria-label="Version settings" aria-disabled={rowAsking}
-            bind:element={settingsBtn} onclick={() => { if (!rowAsking) settingsOpen = true; }} />
+            bind:element={settingsBtn} onclick={() => { if (!rowAsking) { settingsOpened++; settingsOpen = true; } }} />
         </span>
       </div>
       {#if rowAsking}

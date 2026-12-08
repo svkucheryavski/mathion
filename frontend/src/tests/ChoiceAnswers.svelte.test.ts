@@ -1027,6 +1027,26 @@ describe('Choice answers — changed elsewhere (overwrite protection P4)', () =>
     expect(sent(s, '/api/options/12')).toEqual(['4', '8']);
   });
 
+  it('Keep mine waiting for another write, then the window closes: the resend is never sent, and a toast says so', async () => {
+    const s = single();
+    s.refuseNext('PATCH', /^\/api\/options\/12$/);
+    const mv = s.hold('POST', /^\/api\/questions\/1\/options\/reorder$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    marker(rows(cards()[0])[1]).click();
+    await settle();
+    rows(cards()[0])[2].querySelector<HTMLButtonElement>('button[data-glyph="up"]')!.click();
+    await settle();
+    btn(keyLine(cards()[0]), 'confirm').click();
+    await settle();
+    const before = toastTexts().length;
+    r.closeModal();
+    mv.release();
+    await new Promise((res) => setTimeout(res, 120));
+    await settle(); await settle();
+    expect(sent(s, '/api/options/12')).toEqual(['4']);
+    expect(toastTexts().slice(before)).toEqual(['Not saved: the editor closed before this change was sent.']);
+  });
+
   it('a refusal arriving after its card left the list asks nothing: it is reported, and the window is free again', async () => {
     const s = two();
     const ht = s.hold('PATCH', /^\/api\/options\/12$/);
@@ -1137,6 +1157,42 @@ describe('Choice answers — changed elsewhere (overwrite protection P4)', () =>
     const row13 = cards()[0].querySelector<HTMLElement>('li.ans-row[data-a-id="13"]')!;
     expect(rows(cards()[0])[0]).toBe(row13);
     expect(document.activeElement).toBe(trash(row13));
+  });
+
+  it('text typed into an answer while Cancel re-fetches the answers keeps that field; the rebuild waits for it', async () => {
+    const s = single();
+    s.refuseNext('DELETE', /^\/api\/options\/13$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[2]).click();
+    await settle();
+    await openText(cards()[0], 0);
+    const g = s.hold('GET', /^\/api\/questions\/1\/options$/);
+    btn(keyLine(cards()[0]), 'cancel').click();
+    await settle();
+    typeInto(field(cards()[0]), 'Typed meanwhile');
+    await settle();
+    s.options = s.options.filter((o) => o.id !== 11);          // Lars deleted that answer
+    g.release();
+    await settle(); await settle();
+    expect(field(cards()[0])).not.toBeNull();
+    expect(field(cards()[0]).value).toBe('Typed meanwhile');
+    expect(r.remounts()).toBe(0);
+  });
+
+  it('an answer\'s "Delete anyway?" whose question card leaves the list says nothing about saving', async () => {
+    const s = two();
+    s.refuseNext('DELETE', /^\/api\/options\/12$/);
+    s.failNext('POST', /^\/api\/items\/7\/questions\/reorder$/, 500, 'Boom');
+    await renderQuiz(s, { item: { change: mark(4) } });
+    trash(rows(cards()[0])[1]).click();
+    await settle();
+    expect(warn(keyLine(cards()[0]))).toBe(`${CHANGED} Delete anyway?`);
+    const before = toastTexts().length;
+    s.questions = s.questions.filter((x) => x.id !== 1);      // deleted elsewhere
+    byName(cards()[1], 'Move question 2 up')!.click();         // fails; the list re-syncs without question 1
+    await settle(); await settle(); await settle();
+    expect(cards().length).toBe(1);
+    expect(toastTexts().slice(before)).not.toContain('Not saved: the editor closed before this change was sent.');
   });
 
   it('Cancel on a refused answer delete also re-fetches the answers', async () => {
