@@ -564,7 +564,7 @@ def _targets(tokens: list[Token]):
 
 
 def _own_name(ref: str, prefix: str) -> str | None:
-    """The file name when `ref` is one of the version's own addresses (any host, or root-relative)."""
+    """The file name when `ref` is an address under `prefix` (any host, or root-relative)."""
     try:
         parts = urlsplit(ref)
     except ValueError:                                 # an odd host such as [foo]: not an own address
@@ -576,10 +576,14 @@ def _own_name(ref: str, prefix: str) -> str | None:
 
 
 def asset_names(text: str, version_id: int, *, own_only: bool = False) -> set[str]:
-    """Files the text uses, in one parse: own addresses, and bare names unless own_only."""
+    """Course files the text uses, in one parse: own addresses, and bare names unless own_only."""
+    return linked_names(text, f"/assets/{version_id}/", own_only=own_only)
+
+
+def linked_names(text: str, prefix: str, *, own_only: bool = False) -> set[str]:
+    """Files the text uses: addresses under `prefix`, and bare names unless own_only."""
     if not text:
         return set()
-    prefix = f"/assets/{version_id}/"
     names = set()
     for tok, attr, is_link in _targets(_md.parse(text)):
         ref = str(tok.attrGet(attr) or "")

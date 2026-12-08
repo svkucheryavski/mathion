@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import delete as sa_delete, func, select
+from sqlalchemy import delete as sa_delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -19,10 +19,11 @@ from mathion.api.asset_render import reference_new_run_asset, render_with_run_as
 from mathion.api.assets import INLINE_MIME
 from mathion.api.submission_files import run_asset_storage_dir
 from mathion.assets import commit_delete, get_mime_type, sanitize_filename, validate_extension
+from mathion.markdown import linked_names
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import (
-    CourseVersion, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
+    Block, CourseVersion, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
 )
 from mathion.models_auth import User
 from mathion.schemas import RunAssetResponse
@@ -248,6 +249,21 @@ def list_run_assets(
     return _responses(db, list(assets))
 
 
+def _visible_use(db: Session, run_id: int, asset: RunAsset) -> bool:
+    """True when a published mini-project on a published block uses the run file."""
+    visible = (select(MiniProject).join(Block, Block.id == MiniProject.block_id)
+               .where(MiniProject.run_id == run_id, MiniProject.is_published.is_(True),
+                      Block.published_at.is_not(None)))
+    if db.scalar(select(exists(visible.with_only_columns(MiniProject.id).join(
+            RunAssetReference, RunAssetReference.mini_project_id == MiniProject.id)
+            .where(RunAssetReference.run_asset_id == asset.id)))):
+        return True
+    # No reference row: a full address copied from the Run files tab, or old data.
+    prefix = f"/api/runs/{run_id}/assets/"
+    texts = db.scalars(visible.with_only_columns(MiniProject.assignment_md))
+    return any(asset.filename in linked_names(text, prefix) for text in texts)
+
+
 @router.get("/api/runs/{run_id}/assets/{filename}")
 def serve_run_asset(
     run_id: int,
@@ -257,9 +273,8 @@ def serve_run_asset(
 ):
     run = get_or_404(db, Run, run_id)
     version = db.get(CourseVersion, run.version_id)
-    # The main admin or a teacher is always allowed; student access requires run published.
-    # (Phase 7b: per-mini-project visibility check is at the higher endpoint level;
-    # for raw asset serve we use a coarse run.is_published check here.)
+    # A student also needs a visible mini-project that uses the file (below).
+    student = False
     if not user.is_superuser:
         is_admin = is_main_admin(db, user, version.course_id)
         is_teacher = db.execute(
@@ -280,11 +295,13 @@ def serve_run_asset(
             ).scalar_one_or_none() is not None
             if not is_enrolled:
                 raise HTTPException(status_code=403, detail="Not enrolled in this run")
+            student = True
 
     asset = db.execute(
         select(RunAsset).where(RunAsset.run_id == run_id, RunAsset.filename == filename)
     ).scalar_one_or_none()
-    if not asset:
+    # A file no published mini-project of a published block uses answers as a missing one.
+    if not asset or (student and not _visible_use(db, run_id, asset)):
         raise HTTPException(status_code=404, detail="Asset not found")
 
     dirpath = run_asset_storage_dir(run_id)

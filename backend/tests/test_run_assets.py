@@ -102,9 +102,18 @@ def test_non_member_cannot_serve(auth_client, admin_client, seed_run_with_groups
 
 
 def test_enrolled_student_can_serve(admin_client, db, seed_run_with_groups):
+    from sqlalchemy import select
+    from mathion.models import Block, Run
+    from tests.conftest import FAR_DEADLINE_ISO, NEAR_DEADLINE_ISO
     run, _, _ = seed_run_with_groups()
     admin_client.post(f"/api/runs/{run['id']}/assets",
                       files={"file": ("d.csv", io.BytesIO(b"hello"), "text/csv")})
+    # Students get a run file a published mini-project uses.
+    block = db.scalars(select(Block).where(Block.version_id == db.get(Run, run["id"]).version_id)).first()
+    mp = admin_client.post(f"/api/runs/{run['id']}/mini-projects", json={
+        "block_id": block.id, "assignment_md": "[data](d.csv)",
+        "hard_deadline": NEAR_DEADLINE_ISO, "resubmission_deadline": FAR_DEADLINE_ISO}).json()
+    assert admin_client.post(f"/api/mini-projects/{mp['id']}/publish").status_code == 200
     alice = _client_for(db, "alice@example.com")
     response = alice.get(f"/api/runs/{run['id']}/assets/d.csv")
     assert response.status_code == 200
