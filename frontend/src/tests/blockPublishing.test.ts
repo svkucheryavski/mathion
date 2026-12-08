@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { archiveNote } from '../lib/blockPublishing';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { archiveNote, publishText, unpublishBlock, unpublishText } from '../lib/blockPublishing';
 import type { AdminTreeBlock, AdminTreeVersion } from '../lib/types';
 
 const PUB = '2026-12-03T10:00:00Z';
@@ -44,5 +44,28 @@ describe('type contract: the admin tree sends no block counts', () => {
     const v = {} as AdminTreeVersion;
     // @ts-expect-error — the admin tree's version has no published_block_count
     expect(v.published_block_count).toBeUndefined();
+  });
+});
+
+describe('publish and unpublish texts', () => {
+  it('publishText: the exact sentence, plus the first-block sentence', () => {
+    expect(publishText(3, 'Eigenvalues', false)).toBe('Publish block 3 "Eigenvalues"? Students in every run of this version see it at once. After that it can only be corrected, not restructured.');
+    expect(publishText(1, 'Vectors', true)).toBe('Publish block 1 "Vectors"? Students in every run of this version see it at once. After that it can only be corrected, not restructured. This version can then be chosen for new runs.');
+  });
+
+  it('unpublishText: the exact sentence', () => {
+    expect(unpublishText(3, 'Eigenvalues')).toBe('Unpublish block 3 "Eigenvalues"? Students no longer see it, and it can be changed freely again.');
+  });
+});
+
+describe('unpublishBlock', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('POSTs the unpublish with no base', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await unpublishBlock(4);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect([url, init.method]).toEqual(['/api/blocks/4/unpublish', 'POST']);
+    expect(new Headers(init.headers).has('X-Mathion-Base')).toBe(false);
   });
 });

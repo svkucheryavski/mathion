@@ -39,7 +39,7 @@ const click = async (cls: 'alt' | 'confirm' | 'cancel') => { button(cls).click()
 
 // A send that answers from a script: an Error rejects, anything else resolves.
 function scripted(...answers: unknown[]) {
-  const send = vi.fn(async (_base: number) => {
+  const send = vi.fn(async (_base: number, _answered?: unknown) => {
     const a = answers.shift();
     if (a instanceof Error) throw a;
     return a;
@@ -71,7 +71,7 @@ describe('sendChecked', () => {
     const asked = ask.current;
     await click('confirm');
     const r = await p;
-    expect(send.mock.calls).toEqual([[3], [7]]);
+    expect(send.mock.calls.map(([b]) => b)).toEqual([3, 7]);
     expect(r).toEqual({ kind: 'done', value: 'mine', kept: true, asked });
     // The site settles it, as its own question today.
     expect(ask.busy).toBe(true);
@@ -92,7 +92,7 @@ describe('sendChecked', () => {
     expect(labels()).toEqual(['Reload', 'Keep mine', 'Cancel']);
     await click('confirm');
     const r = await p;
-    expect(send.mock.calls).toEqual([[3], [7], [8]]);
+    expect(send.mock.calls.map(([b]) => b)).toEqual([3, 7, 8]);
     expect(r).toMatchObject({ kind: 'done', kept: true });
     expect(onAsk).toHaveBeenCalledTimes(2);
   });
@@ -142,6 +142,19 @@ describe('sendChecked', () => {
     expect(ask.open).toBe(true);
     ask.answer('cancel');
     expect(await next).toBe('cancel');
+  });
+
+  it('send gets the answered question on the resend and nothing on the first send', async () => {
+    const send = scripted(refused(7, 'settings'), refused(9, 'block'), 'ok');
+    const p = sendChecked({ ask, base: 3, kind: 'publish', send });
+    await settle();
+    await click('confirm');
+    await settle();
+    await click('confirm');
+    await p;
+    expect(send.mock.calls[0]).toEqual([3]);
+    expect(send.mock.calls[1]).toEqual([7, { unit: 'settings', by: 'Lars Holm', at, no: 7 }]);
+    expect(send.mock.calls[2]).toEqual([9, { unit: 'block', by: 'Lars Holm', at, no: 9 }]);
   });
 
   it('a publish asks "… Publish anyway?" with a primary button', async () => {

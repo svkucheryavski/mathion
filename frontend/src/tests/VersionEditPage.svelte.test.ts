@@ -2818,3 +2818,94 @@ describe('VersionEditPage — rights by block (block publishing)', () => {
     expect(trashBtn().title).toBe('This block is published: it can only be corrected, not restructured.');
   });
 });
+
+describe('VersionEditPage — publishing a block (block publishing)', () => {
+  const twoMin = new Date(Date.now() - 2 * 60_000).toISOString();
+  const strip = (id: number) => target.querySelector(`#block-${id}-header`)!.closest('.block-card')!;
+  const pubBtn = (id: number) => strip(id).querySelector<HTMLButtonElement>('[data-action="block-publish"]');
+  const unpubBtn = (id: number) => strip(id).querySelector<HTMLButtonElement>('[data-action="block-unpublish"]');
+  const qBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.block-card .inline-confirm button.${k}`)!;
+  const treeGets = (vid = 1) => fetchSpy.mock.calls.filter(([u]) => String(u) === `/api/versions/${vid}/admin-tree`).length;
+
+  it('the next block offers Publish block N, the last published Unpublish; the strip sits under the header, above the tree question', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11, { published_at: PUB }), mkBlock(12), mkBlock(13)];
+    await render();
+    expect([10, 11, 12, 13].map((id) => [pubBtn(id)?.textContent?.trim() ?? null, unpubBtn(id) !== null])).toEqual([
+      [null, false], [null, true], ['Publish block 3', false], [null, false],
+    ]);
+    const card = strip(12);
+    expect(card.querySelector('.pub-strip')!.previousElementSibling!.querySelector('#block-12-header')).not.toBeNull();
+  });
+
+  it('Publish block N publishes it, sends the first block\'s settings number and reloads the tree', async () => {
+    tree.version = mkVersion({ change: mark(2) });
+    tree.blocks = [mkBlock(10, { tree_change: mark(4) }), mkBlock(11)];
+    await render();
+    const before = treeGets();
+    pubBtn(10)!.click();
+    await settle();
+    expect(target.querySelector('.block-card .inline-confirm .warning')!.textContent!.trim()).toContain('This version can then be chosen for new runs.');
+    qBtn('confirm').click();
+    await settle(); await settle();
+    const sent = fetchSpy.mock.calls.find(([u, i]) => String(u) === '/api/blocks/10/publish' && (i as RequestInit).method === 'POST')!;
+    const h = new Headers((sent[1] as RequestInit).headers);
+    expect([h.get('X-Mathion-Base'), h.get('X-Mathion-Settings-Base')]).toEqual(['4', '2']);
+    expect(treeGets()).toBe(before + 1);
+  });
+
+  it('a co-admin: Publish live, Unpublish greyed with the main-admin tip', async () => {
+    tree.course.is_main_admin = false;
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11)];
+    await render();
+    expect([pubBtn(11)!.disabled, unpubBtn(10)!.disabled, unpubBtn(10)!.title]).toEqual([false, true, 'Only the main admin can do this']);
+  });
+
+  it('with a block open, the other rows show their state without buttons', async () => {
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11)];
+    await navigate('/courses/c/edit/v/1/blocks/10', { force: true });
+    await renderRouted();
+    expect([unpubBtn(10) !== null, pubBtn(11), strip(11).querySelector('.pub-state')!.textContent!.trim()]).toEqual([true, null, 'Draft']);
+    await navigate('/courses/c/edit/v/1', { force: true });
+    await settle();
+    expect(pubBtn(11)).not.toBeNull();
+  });
+
+  it('Publish is greyed while the block creates a sequence', async () => {
+    tree.blocks = [mkBlock(10)];
+    serve((url, init) => (url === '/api/blocks/10/sequences' && init?.method === 'POST' ? new Promise<Response>(() => {}) : undefined));
+    await navigate('/courses/c/edit/v/1/blocks/10', { force: true });
+    await renderRouted();
+    expect(pubBtn(10)!.disabled).toBe(false);
+    [...target.querySelectorAll<HTMLButtonElement>('button.add-line')].find((b) => b.textContent!.includes('Add sequence'))!.click();
+    await settle();
+    const t = target.querySelector<HTMLInputElement>('input[aria-label="New sequence title"]')!;
+    t.value = 'Basics';
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+    t.form!.requestSubmit();
+    await settle();
+    expect(pubBtn(10)!.disabled).toBe(true);
+  });
+
+  it('a version switch under "Publish anyway?" moves no focus onto the new version', async () => {
+    const other: AdminTree = { ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Spring' }) };
+    serve((url, init) => (url === '/api/versions/2/admin-tree' ? jres(structuredClone(other))
+      : url === '/api/blocks/10/publish' && init?.method === 'POST'
+        ? jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit: 'block', by: 'Lars Holm', at: twoMin, no: 8 }, 412)
+        : undefined));
+    await navigate('/courses/c/edit/v/1', { force: true });
+    await renderRouted();
+    pubBtn(10)!.click();
+    await settle();
+    qBtn('confirm').click();
+    await settle();
+    expect(target.querySelector('.block-card .inline-confirm .warning')!.textContent).toContain('Publish anyway?');
+    const before = treeGets(1);
+    await navigate('/courses/c/edit/v/2', { force: true });
+    await settle(); await settle(); await settle();
+    expect(target.querySelector('h1')!.textContent).toBe('Applied Linear Algebra · Spring');
+    expect(target.querySelector('.block-card .inline-confirm')).toBeNull();
+    expect(treeGets(1)).toBe(before);
+    expect(document.activeElement).toBe(document.body);   // nothing moves it
+  });
+});

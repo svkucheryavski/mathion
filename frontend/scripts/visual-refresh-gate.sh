@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3251
+EXPECTED_CHECKS=3269
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5701,6 +5701,17 @@ if [[ -n $REPLY ]]; then
   # The cards clip (overflow: hidden): the padding keeps the focus ring inside, with no border of its own.
   d '\.tree-ask' '' 'padding:6px 12px'
   none "TreeAskRow draws no border" "\.tree-ask\.${H}[^{]*\{[^}]*border"
+  sweep $N $H
+fi
+# Block publishing — a block's state and its Publish / Unpublish, under the header.
+own pub-strip BlockPublishStrip.svelte
+uniq1 pub-strip
+if [[ -n $REPLY ]]; then
+  N=BlockPublishStrip; H=$REPLY
+  d '\.pub-strip' '' 'display:flex' 'align-items:center' 'gap:10px' 'padding:0 12px 8px'
+  d '\.pub-state' '' 'display:inline-flex' 'align-items:center' 'gap:6px' 'font-size:13px' 'color:var\(--muted\)'
+  d '\.pub-state\.on' '' 'color:var\(--state-published-fg\)'
+  d '\.pub-dot' '' 'width:7px' 'height:7px' 'border-radius:50%' 'background:currentColor'
   sweep $N $H
 fi
 if grep -qF "data-action={level === 'block' ? 'delete-block' : 'delete-sequence'}" src/components/editor/AccordionHeader.svelte \

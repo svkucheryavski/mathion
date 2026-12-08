@@ -4,6 +4,7 @@ import { lastActiveText } from './relativeTime';
 import type { ChangeMark } from './types';
 
 export const BASE_HEADER = 'X-Mathion-Base';
+export const SETTINGS_BASE_HEADER = 'X-Mathion-Settings-Base';
 
 /** The request options that carry the number the person was shown. */
 export function withBase(no: number): RequestOpts {

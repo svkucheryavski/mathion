@@ -25,7 +25,8 @@ export type CheckedSend<T> = {
   // R49: false once the subject left the screen; the refusal is then rethrown, nothing asked.
   still?: () => boolean;
   onAsk?: (q: Ask) => void;
-  send: (base: number) => Promise<T>;
+  // `answered`: the refusal a resend answers; undefined on the first send.
+  send: (base: number, answered?: Changed) => Promise<T>;
   layout?: Ask['layout'];
   align?: Ask['align'];
   label?: string;
@@ -52,9 +53,10 @@ export async function sendChecked<T>(o: CheckedSend<T>): Promise<CheckedResult<T
   const errorTarget = o.errorTarget ?? (() => null);
   let base = o.base;
   let asked: Ask | null = null;
+  let refusal: Changed | undefined;
   for (;;) {
     try {
-      const value = await o.send(base);
+      const value = await (refusal ? o.send(base, refusal) : o.send(base));
       return { kind: 'done', value, kept: asked !== null, asked };
     } catch (e) {
       const c = changedElsewhere(e);
@@ -76,6 +78,7 @@ export async function sendChecked<T>(o: CheckedSend<T>): Promise<CheckedResult<T
       if (a !== 'confirm') return { kind: 'cancel' };
       asked = q;
       base = c.no;
+      refusal = c;
     }
   }
 }

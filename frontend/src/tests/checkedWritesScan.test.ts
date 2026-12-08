@@ -14,6 +14,7 @@ const UNCHECKED = [
   // The version itself, the options of a question: whatever follows the variable but a deeper path.
   new RegExp(CALL + String.raw`/api/versions/` + VAR + '(?!/)'),
   new RegExp(POST + String.raw`/api/questions/` + VAR + '/options(?!/)'),
+  new RegExp(POST + String.raw`/api/blocks/` + VAR + String.raw`/publish(?![\w/])`),
   // A path built some other way, on the same line as the call.
   new RegExp(String.raw`api\.(?:patch|delete)\b[^;\n]*/api/(?:items|blocks|sequences|questions|options)/`),
 ];
@@ -41,6 +42,7 @@ describe('checked writes', () => {
     expect(unchecked('api.patch<Partial<Version>>(`/api/versions/${vid}`, body)')).toBe(true);
     expect(unchecked('await api.delete(`/api/versions/${id}${q}`)')).toBe(true);
     expect(unchecked('api.post(`/api/questions/${qid}/options?x=1`, body)')).toBe(true);
+    expect(unchecked('await api.post<Version>(`/api/blocks/${id}/publish`)')).toBe(true);
   });
 
   it('the patterns leave the unchecked writes alone', () => {
@@ -49,6 +51,7 @@ describe('checked writes', () => {
     expect(unchecked('return api.post<RunResponse>(`/api/runs/${runId}/publish`)')).toBe(false);
     expect(unchecked('api.post(`/api/questions/${qid}/options/reorder`, { order })')).toBe(false);
     expect(unchecked('api.delete(`/api/versions/${vid}/olx-import`)')).toBe(false);
+    expect(unchecked('api.post<Version>(`/api/blocks/${id}/unpublish`)')).toBe(false);
   });
 
   it('no file sends a checked write by itself', () => {

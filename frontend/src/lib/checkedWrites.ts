@@ -1,7 +1,8 @@
 // Overwrite protection P3: the writes the server checks. Each sends the number the person was shown.
 import { api } from './api';
-import { withBase } from './changeMarks';
+import { SETTINGS_BASE_HEADER, withBase } from './changeMarks';
 import type { ItemEcho } from './itemBody';
+import type { Version } from './types';
 import type {
   AuthoringOption, AuthoringQuestion, OptionCreateBody, OptionUpdateBody, QuestionUpdateBody,
 } from './quizAuthoring';
@@ -25,6 +26,12 @@ export const saveSettings = (vid: number, body: Record<string, unknown>, base: n
   api.patch(`/api/versions/${vid}`, body, withBase(base));
 export const deleteVersion = (vid: number, base: number) =>
   api.delete(`/api/versions/${vid}`, withBase(base));
+// A version's first block also sends the settings number.
+export const publishBlock = (blockId: number, base: number, settingsBase?: number) => {
+  const opts = withBase(base);
+  if (settingsBase !== undefined) opts.headers = { ...opts.headers, [SETTINGS_BASE_HEADER]: String(settingsBase) };
+  return api.post<Version>(`/api/blocks/${blockId}/publish`, undefined, opts);
+};
 
 export const updateQuestion = (qid: number, body: QuestionUpdateBody, base: number) =>
   api.patch<AuthoringQuestion>(`/api/questions/${qid}`, body, withBase(base));

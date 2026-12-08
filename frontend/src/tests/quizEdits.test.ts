@@ -569,7 +569,7 @@ describe('InlineEdit', () => {
       new ApiError(412, 'Someone else changed this meanwhile.', 'changed_elsewhere', { unit: 'item', by: 'Lars Holm', at, no });
     // A site's send: a refused save asks in the edit's own ask; cancel/reload resolve NOT_SAVED.
     function checkedSend(ed: () => InlineEdit<string>, ...answers: unknown[]) {
-      const write = vi.fn(async (_b: number) => { const a = answers.shift(); if (a instanceof Error) throw a; return a; });
+      const write = vi.fn(async (_b: number, _answered?: unknown) => { const a = answers.shift(); if (a instanceof Error) throw a; return a; });
       const send = vi.fn(async (_v: string, confirmed: Ask | null, opened: (q: Ask) => void) => {
         const r = await sendChecked({ ask: ed().asking, own: confirmed ?? undefined, onAsk: opened, base: 1, kind: 'save', send: write });
         return r.kind === 'done' ? undefined : NOT_SAVED;
@@ -634,7 +634,7 @@ describe('InlineEdit', () => {
       drawn(ed.asking);
       ed.asking.answer('confirm');
       await p;
-      expect(write.mock.calls).toEqual([[1], [4]]);
+      expect(write.mock.calls.map(([b]) => b)).toEqual([1, 4]);
       expect(ed.asking.open).toBe(false);
       expect(m.close).toHaveBeenCalledWith(true);
     });

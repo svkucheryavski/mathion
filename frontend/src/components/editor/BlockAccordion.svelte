@@ -7,6 +7,7 @@
   import { blockPermissions } from '../../lib/versionPermissions';
   import { unsavedSuffix } from '../../lib/editorReasons';
   import TreeAskRow from './TreeAskRow.svelte';
+  import BlockPublishStrip from './BlockPublishStrip.svelte';
   import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -78,6 +79,13 @@
   // Published blocks lead the list; only the ones after them move.
   const publishedCount = $derived(currentEditorVersion.value?.blocks.filter((b) => b.published_at !== null).length ?? 0);
   const aboveIsPublished = $derived(index > 1 && index <= publishedCount + 1);
+  const published = $derived(block.published_at !== null);
+  // Publish goes to the first draft block, Unpublish to the last published one.
+  const isNext = $derived(!published && index === publishedCount + 1);
+  const isLast = $derived(published && index === publishedCount);
+  async function reloadTree() {
+    if (stillOnVid(vid)) await loadAdminTree(vid, { force: true });
+  }
 
   function toggle() {
     if (expanded) {
@@ -397,6 +405,21 @@
     onDelete={() => void deleteBlock()}
     onRename={renameBlock}
   />
+  {#if version}
+    <BlockPublishStrip
+      {block}
+      n={index}
+      {isNext}
+      {isLast}
+      isFirstBlockOfVersion={publishedCount === 0}
+      {version}
+      isMainAdmin={currentEditorVersion.value?.course.is_main_admin ?? false}
+      busy={busy || createBusy || parentBusy}
+      ask={treeAsk}
+      onDone={reloadTree}
+      atFocus={mode === 'open-focus' || mode === 'row-focus'}
+    />
+  {/if}
   <!-- #5: the delete question, under the header. -->
   <TreeAskRow ask={treeAsk} {askKey} live={mode === 'open-focus'} fallback={courseLink} />
 

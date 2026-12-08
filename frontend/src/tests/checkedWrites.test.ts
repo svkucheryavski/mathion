@@ -15,6 +15,7 @@ const TABLE: Record<keyof typeof checked, Call> = {
   deleteSequence: ['DELETE', '/api/sequences/5', () => checked.deleteSequence(5, 6)],
   saveSettings: ['PATCH', '/api/versions/2', () => checked.saveSettings(2, { label: 'L' }, 6)],
   deleteVersion: ['DELETE', '/api/versions/2', () => checked.deleteVersion(2, 6)],
+  publishBlock: ['POST', '/api/blocks/4/publish', () => checked.publishBlock(4, 6)],
   updateQuestion: ['PATCH', '/api/questions/9', () => checked.updateQuestion(9, { text_md: 'Q' }, 6)],
   deleteQuestion: ['DELETE', '/api/questions/9', () => checked.deleteQuestion(9, 6)],
   createOption: ['POST', '/api/questions/9/options', () => checked.createOption(9, { text: 'A', is_correct: true }, 6)],
@@ -37,5 +38,15 @@ describe('checkedWrites', () => {
     expect(init.method).toBe(method);
     expect(new Headers(init.headers).get('X-Mathion-Base')).toBe('6');
     expect(new Headers(init.headers).get('X-Requested-With')).toBe('mathion');
+  });
+
+  it('publishBlock sends the settings number only when given', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await checked.publishBlock(4, 6, 2);
+    await checked.publishBlock(4, 6);
+    const heads = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([, i]) => new Headers(i.headers));
+    expect([heads[0].get('X-Mathion-Base'), heads[0].get('X-Mathion-Settings-Base')]).toEqual(['6', '2']);
+    expect([heads[1].get('X-Mathion-Base'), heads[1].has('X-Mathion-Settings-Base')]).toEqual(['6', false]);
   });
 });

@@ -1,5 +1,20 @@
-// Texts of publishing by block.
-import type { AdminTreeBlock } from './types';
+// Texts and calls of publishing by block.
+import { api } from './api';
+import type { AdminTreeBlock, Version } from './types';
+
+/** The Publish confirm; a version's first block adds the runs sentence. */
+export function publishText(n: number, title: string, first: boolean): string {
+  const runs = first ? ' This version can then be chosen for new runs.' : '';
+  return `Publish block ${n} "${title}"? Students in every run of this version see it at once. After that it can only be corrected, not restructured.${runs}`;
+}
+
+/** The Unpublish confirm. */
+export function unpublishText(n: number, title: string): string {
+  return `Unpublish block ${n} "${title}"? Students no longer see it, and it can be changed freely again.`;
+}
+
+/** Unpublish sends no number: the server checks student work instead. */
+export const unpublishBlock = (blockId: number) => api.post<Version>(`/api/blocks/${blockId}/unpublish`);
 
 /** The Archive confirm's note on unpublished blocks and runs, or ''. */
 export function archiveNote(blocks: Pick<AdminTreeBlock, 'published_at'>[], runCount: number | null): string {
