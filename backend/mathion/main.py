@@ -4,11 +4,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.engine import make_url
 from starlette.datastructures import MutableHeaders
 
@@ -134,7 +135,34 @@ async def lifespan(app):
             app.state.lock_fd = None
 
 
-app = FastAPI(title="Mathion", version="0.1.0", lifespan=lifespan)
+_ID_RANGE = range(-2**31, 2**31)                        # the database's integer
+_AS_ROUTE_INT = TypeAdapter(int)                        # the routes' own reading of a number
+
+
+def _path_ids(dependant):
+    """The int path parameters of a route, its dependencies' included."""
+    for p in dependant.path_params:
+        if p.field_info.annotation is int:
+            yield p.name
+    for sub in dependant.dependencies:
+        yield from _path_ids(sub)
+
+
+async def _ids_in_range(request: Request) -> None:
+    """A number in the address the database cannot hold names nothing: 404, before the route runs."""
+    route = request.scope.get("route")
+    if route is None or not hasattr(route, "dependant"):
+        return
+    for name in _path_ids(route.dependant):
+        try:
+            n = _AS_ROUTE_INT.validate_python(request.path_params.get(name, ""))
+        except ValidationError:
+            continue                                   # not a number: the route's own 422
+        if n not in _ID_RANGE:
+            raise HTTPException(status_code=404, detail="Not found")
+
+
+app = FastAPI(title="Mathion", version="0.1.0", lifespan=lifespan, dependencies=[Depends(_ids_in_range)])
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
