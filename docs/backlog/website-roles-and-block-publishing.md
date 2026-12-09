@@ -8,9 +8,9 @@ added: 2026-12-04
 `site/authoring.html` and `site/teaching.html` say that a course has one author (the course admin), who
 also creates and manages its runs. Co-admins change that: a course has one main admin, set by the
 superuser, and up to 20 co-admins, added by the main admin. A co-admin writes and publishes the
-course but does not archive, revert, disable, enable or delete a version, and gets no teacher's view of
+course but does not unpublish a block, archive, disable, enable or delete a version, and gets no teacher's view of
 any run unless made a teacher of it (a co-admin enrolled as a student keeps their own student pages).
-Publishing by block, the next project, changes how the Authoring page describes publishing as well.
+Publishing by block changes the Teaching page and some screenshots as well (see its item below).
 
 Both pages change in the release that ships co-admins together with publishing by block, not before:
 the live site describes the released version (owner, 2026-12-02; design
@@ -27,7 +27,16 @@ Places to change:
   the run can do none of it. "Who does what" (`:116-126`,
   its sentence and its table) is the page's main statement of the roles and needs the main admin, the
   co-admins and "roles add up".
-- Screenshots: the versions page (`auth-versions.png`, `shots.json:132`, used at `authoring.html:80`),
+- Screenshots: the versions page (`auth-versions.png`, `shots.json:132`, used at `authoring.html:82`),
   once the Course admins button is on it; optionally the panel's Courses page (`run-courses.png`,
   `shots.json:386`, `running.html:140`) with a co-admin, to show "+ 1 co-admin".
-- The publishing section of Authoring, when publishing by block is built.
+- Publishing by block (its Authoring section is done on `feat/block-publishing`):
+  - Teaching, "Creating a run" (`teaching.html:53`): a run no longer uses the newest published version;
+    the main admin picks its version from the published versions that are not disabled (the newest is
+    preselected).
+  - Screenshots: the editor (`gallery-editor.png`, alt text at `authoring.html:89` and `index.html:47`)
+    shows Revert, now gone: retake it with a block's state pill and Publish/Unpublish on its header row.
+    Version settings
+    (`auth-settings.png`, alt text at `authoring.html:83`): its note now reads "Only a draft can change its
+    info"; retake it and update the alt text. The versions page (`auth-versions.png`) shows the new state
+    labels, e.g. "1 of 3 blocks published".

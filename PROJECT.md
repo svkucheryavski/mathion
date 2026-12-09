@@ -20,24 +20,24 @@ Let's start with the courses.
 
 Any course consists of blocks. Every block consists of learning sequences. Every learning sequence consists of items.
 
-Any course has versions, so the same course can exists in several versions. All versions share the name and description of the course but may have different content. Versions are needed to make the active course content immutable. Once the course is published and has at least one student who is taking it, course administrators can not change the course elements. They can still correct the content of course items (e.g. to fix a typo or broken link), but removing, re-arrenging or adding new blocks, sequences or items is forbidden. If any changes like these should be made, a new version of the course must be created.
+Any course has versions, so the same course can exists in several versions. All versions share the name and description of the course but may have different content. Versions are needed to make the active course content immutable. A version is published block by block (see Blocks below). Once a block is published, course administrators can not change its elements. They can still correct the content of its items (e.g. to fix a typo or broken link), but removing, re-arrenging or adding sequences or items in it is forbidden. If any changes like these should be made, a new version of the course must be created.
 
 When a new version of a course is created the system creates a copy of all blocks, sequences, items and related assets from the latest version. A course version has three states:
 
-*created*: new version not available for users, any changes can be made, including removing, addition and rearranging of blocks, sequences, items and assets. Only course administrators can introduce these changes and can try this course in live form. When all changes are ready the administrators "publish" the course chaninging its status to "published". Administrators can also add role "teacher" to this course, but teachers will not be able to see it until it is published.
+*created*: new version not available for users, any changes can be made, including removing, addition and rearranging of blocks, sequences, items and assets. Only course administrators can introduce these changes and can try this course in live form. When the first block is ready the administrators "publish" it, which changes the status of the version to "published". Administrators can also add role "teacher" to this course, but teachers will not be able to see it until it is published.
 
-*published*: the version is ready to be used by students, course administrators can only change content of items (e.g. fix typos). Teachers can add students to the course.
+*published*: at least the first block of the version is published, and the version can be used by students. In published blocks course administrators can only change content of items (e.g. fix typos); blocks not published yet can still be changed freely and students do not see them. The version information and settings can not be changed any more. The main admin can start runs on the version, and teachers can add students to them. When the main admin has unpublished every block, one at a time (see Blocks below), the version is *created* again.
 
 *archived*: the version is retired, it is not possible assign new students (but all course activities are stored) or teachers. Students who already assigned to this version before it became archived continue having access to all course content but they see a mark that the course is archived and the new version is available.
 
 All student progress is connected to a particular course version. If they want to take a new version, they start from the scratch.
 
-A course version can be deleted only if it is in the *created* state. Once it is published or archived, it is there forever. This is needed to save all course activites related to course users (students).
+A course version can be deleted only if it is in the *created* state. Once it is archived it is there forever. A published version becomes *created* again, and can then be deleted, only after all its blocks are unpublished (see Blocks below). This is needed to save all course activites related to course users (students).
 
 In addition to the state, blocks, sequences, and items a course version also has:
 - information: rich text with general information about the course
 - creation date: date and time the version has been created
-- publishing date: date and time the version has been published (null by default)
+- publishing date: date and time the first block of the version has been published (null by default)
 - archived date: date and time the version has been archived (null by default)
 - administrators: list of users who can edit this version and assign teachers
 - teachers: list of users who allow see the student progress but can not edit the course content.
@@ -47,7 +47,11 @@ Student, administrator and teacher - are roles, a person can have all three role
 
 ### Blocks
 
-Block is a simple element which aims at providing a specific hierarchy to any course version. Block has a name, an order number (1, 2, 3), a short info (e.g. learning goals). Block has one or several learning sequences, empty blocks (without learning sequences) are not allowed in published state of a course version.
+Block is a simple element which aims at providing a specific hierarchy to any course version. Block has a name, an order number (1, 2, 3), a short info (e.g. learning goals). Block has one or several learning sequences, empty blocks (without learning sequences) can not be published.
+
+Blocks are published one at a time and in order: block 3 can be published only after blocks 1 and 2. A published block appears at once in every run of its version; there are no release dates. A published block is frozen: titles and texts can be corrected, but nothing in it can be added, removed or moved. Students see nothing of a block that is not published, and their progress counts published blocks only. New blocks can be added after the published ones at any time, and the blocks that are not published yet can be reordered or deleted.
+
+The main admin can unpublish the last published block while no student has opened or answered an item in it (the course's admins trying it as students do not count) and no run has a mini-project for it. The only published block stays published while any run uses the version or any student is enrolled in it. Unpublishing every block brings the version back to a full draft.
 
 Here is an example of blocks (B) for course on Applied statistics:
 
@@ -107,7 +111,7 @@ Each type of question has a text (with actually a question/assignment) as a simp
 * exact numeric answer (user should calculate a number and provide it with given precision, e.g. decimals). For example: 1.23
 * exact text answer (user should provide text answer which should match exactly the expected value, space characters trimmed). For example: C2H5OH.
 
-Questions can be added, removed or rearrenged inside each quiz only in "created" mode. When course version is published administrators can only change text of questions or answers without removing, adding new questions or new answers.
+Questions can be added, removed or rearrenged inside each quiz only while its block is not published. Once the block is published administrators can only change text of questions or answers without removing, adding new questions or new answers.
 
 
 #### Interactive app
@@ -177,7 +181,7 @@ A user may have one or several roles. The roles (except *superuser* role) are as
 
 *superuser* a user who can do everything, including adding courses and assigne other users as administrators of a course.
 
-*admin*: a superuser for a specific course, can create new versions, modify them, assign teachers and invite students. A course has one main admin, set by the superuser. The main admin can add co-admins, who write and publish the course but do not archive, revert, disable, enable or delete a version and manage no runs. When an admin saves something that another admin changed after it was opened, the editor names who changed it and when, and asks whether to reload, keep their own change or cancel.
+*admin*: a superuser for a specific course, can create new versions, modify them, assign teachers and invite students. A course has one main admin, set by the superuser. The main admin can add co-admins, who write the course and publish its blocks but do not unpublish a block, do not archive, disable, enable or delete a version, and manage no runs. When an admin saves something that another admin changed after it was opened, the editor names who changed it and when, and asks whether to reload, keep their own change or cancel.
 
 *teacher*: also for a specific course, can invite students, answer questions, evaluate assingments, check student progress.
 

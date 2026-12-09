@@ -68,12 +68,14 @@
       </div>
     </div>
 
-    <p>When all content for a new course version is ready and checked, the version can be published, which makes it available for <a href="teaching.html">teaching</a> in the form of a run.</p>
+    <p>A version is published block by block. Once its first block is ready and checked, it can be published, which makes the version available for <a href="teaching.html">teaching</a> in the form of a run. The other blocks follow when they are ready.</p>
     
     <h2 id="versions">Versions</h2>
     <div class="states" role="img" aria-label="The states of a version: created, published, archived"><span>created</span>→<span>published</span>→<span>archived</span></div>
     <p>A new version starts as <b>created</b>: a draft. In a draft you can change everything: add, remove and reorder blocks, sequences and items, and change the version's label, description and number of quiz attempts.</p>
-    <p>When the draft is ready, you <b>publish</b> it. A new run always uses the newest published version of the course. In a published version you can still correct content: the titles of blocks, sequences and items, the text of pages, a video's address, an app's file, and the text, options, correct answers and explanations of quiz questions. You can no longer add, remove or reorder anything. As long as no students have joined a run on it, a published version can be <b>reverted</b> to a draft.</p>
+    <p>When the first block is ready, you <b>publish</b> it, and the version becomes <b>published</b>. Blocks are published one at a time and in order: block 3 only after blocks 1 and 2. A published block appears at once in every run of the version; students see nothing of a block that is not published yet. A new run uses the version chosen when it is created, from the published versions that are not disabled.</p>
+    <p>In a published block you can still correct content: the titles of blocks, sequences and items, the text of pages, a video's address, an app's file, and the text, options, correct answers and explanations of quiz questions. You can no longer add, remove or reorder anything in it. Blocks that are not published yet can still be changed freely, and new blocks can be added after them. The version's label, description and number of quiz attempts no longer change once its first block is published.</p>
+    <p>The course's main admin can <b>unpublish</b> the last published block as long as no student has opened anything in it (the course's admins trying it as students do not count) and no run has a mini-project for it. The only published block stays published while a run uses the version or a student has joined it. When no block is left published, the version is a draft again.</p>
     <p>An <b>archived</b> version cannot be changed at all. Only a published version can be archived.</p>
     <p><b>Disable</b> takes a version out of use: nobody can open its content, change it, copy it or start a run on it until <b>Enable</b> brings it back. A version with a published run that is still going cannot be disabled.</p>
     <p>For bigger changes you make a new version. <b>Add version</b> starts an empty one; <b>Duplicate</b> on a version's row makes a new draft that is a full copy of it, files included. A draft can be deleted; a published or archived version cannot.</p>
