@@ -142,10 +142,61 @@ describe('ItemRow — 3b treatment (T6)', () => {
     ]);
   });
 
-  it('busy disables every slot', () => {
-    const { target } = mountRow({ busy: true });
+  it('busy disables Open and the trash; the arrows stay focusable, blocked, and ignore presses (Task 17)', () => {
+    const onMoveUp = vi.fn(), onMoveDown = vi.fn();
+    const { target } = mountRow({ busy: true, onMoveUp, onMoveDown });
     flushSync();
-    expect([...target.querySelectorAll<HTMLButtonElement>('.actions button')].every((b) => b.disabled)).toBe(true);
+    expect(slot(target, 'pencil').disabled).toBe(true);
+    expect(slot(target, 'trash').disabled).toBe(true);
+    for (const b of [slot(target, 'up'), slot(target, 'down')]) {
+      expect(b.disabled).toBe(false);
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      b.click();
+    }
+    expect(onMoveUp).not.toHaveBeenCalled();
+    expect(onMoveDown).not.toHaveBeenCalled();
+  });
+
+  it('busy at the end of the list: that arrow stays natively disabled (Task 17)', () => {
+    const { target } = mountRow({ busy: true, canReorderUp: false });
+    flushSync();
+    expect(slot(target, 'up').disabled).toBe(true);
+  });
+
+  it('a press begun while busy does not move the item when it ends after (Codex, Task 17)', () => {
+    const onMoveUp = vi.fn(), onMoveDown = vi.fn();
+    const { target, props } = mountRow({ busy: true, onMoveUp, onMoveDown });
+    flushSync();
+    slot(target, 'up').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    slot(target, 'down').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    props.busy = false; flushSync();
+    slot(target, 'up').click();
+    slot(target, 'down').click();
+    expect(onMoveUp).not.toHaveBeenCalled();
+    expect(onMoveDown).not.toHaveBeenCalled();
+    slot(target, 'down').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    slot(target, 'down').click();
+    expect(onMoveDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('a mouse press on up and a Space press on down, begun while busy, do not move the item (Codex, Task 17)', () => {
+    const onMoveUp = vi.fn(), onMoveDown = vi.fn();
+    const { target, props } = mountRow({ busy: true, onMoveUp, onMoveDown });
+    flushSync();
+    slot(target, 'up').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    slot(target, 'down').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    props.busy = false; flushSync();
+    slot(target, 'up').click();
+    slot(target, 'down').click();
+    expect(onMoveUp).not.toHaveBeenCalled();
+    expect(onMoveDown).not.toHaveBeenCalled();
+  });
+
+  it('the arrows carry ids from the item id (Task 17)', () => {
+    const { target, props } = mountRow();
+    flushSync();
+    expect(slot(target, 'up').id).toBe(`item-${props.item.id}-up`);
+    expect(slot(target, 'down').id).toBe(`item-${props.item.id}-down`);
   });
 
   it('each enabled slot calls its handler', () => {

@@ -7,6 +7,7 @@
   import { ITEM_TYPE_NAME } from '../../lib/dashboards';
   import ItemMark from '../course/ItemMark.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import { pressGuard } from '../../lib/pressGuard';
   import type { AdminTreeItem } from '../../lib/types';
 
   type Props = {
@@ -36,6 +37,8 @@
     onOpen,
     onDelete,
   }: Props = $props();
+  const upPress = pressGuard(() => busy);
+  const downPress = pressGuard(() => busy);
 
   // Placeholder text when both title and slug are missing. Visible form
   // wraps it in parens to mark "this is a placeholder, not a real name";
@@ -61,10 +64,13 @@
   <span class="actions">
     <!-- An item that can move neither way shows no arrows (owner, 2026-12-09). -->
     {#if canStructure && (canReorderUp || canReorderDown)}
-      <IconButton size="sm" glyph="up" title={upTitle} aria-label={`Move item up: ${ariaName}`}
-        disabled={busy || !canReorderUp} onclick={onMoveUp} />
-      <IconButton size="sm" glyph="down" title={downTitle} aria-label={`Move item down: ${ariaName}`}
-        disabled={busy || !canReorderDown} onclick={onMoveDown} />
+      <!-- While busy the arrows stay focusable, so a keyboard move keeps its place (Task 17). -->
+      <IconButton id={`item-${item.id}-up`} size="sm" glyph="up" title={upTitle} aria-label={`Move item up: ${ariaName}`}
+        disabled={!canReorderUp} aria-disabled={busy}
+        onkeydown={upPress.start} onmousedown={upPress.start} onclick={() => upPress.run(onMoveUp)} />
+      <IconButton id={`item-${item.id}-down`} size="sm" glyph="down" title={downTitle} aria-label={`Move item down: ${ariaName}`}
+        disabled={!canReorderDown} aria-disabled={busy}
+        onkeydown={downPress.start} onmousedown={downPress.start} onclick={() => downPress.run(onMoveDown)} />
     {/if}
     <!-- id: the item modal's close falls back here (Slice-5b D18). -->
     <IconButton id={`item-${item.id}-open`} size="sm" glyph="pencil" title="Open" aria-label={`Open ${ariaName}`} disabled={busy} onclick={onOpen} />

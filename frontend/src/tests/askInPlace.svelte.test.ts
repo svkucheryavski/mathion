@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { InPlaceAsk, PageAsk, focusIsFree, usable, refused, settleTo, moveOn, withdraw, firstUsable, canHoldFocus, repairFocus, DISCARD_ASK, type Answer, type Ask, type AskHost } from '../lib/askInPlace.svelte';
+import { InPlaceAsk, PageAsk, focusIsFree, usable, refused, settleTo, moveOn, withdraw, firstUsable, canHoldFocus, repairFocus, watchMoveFocus, DISCARD_ASK, type Answer, type Ask, type AskHost } from '../lib/askInPlace.svelte';
 import { DISCARD, DISCARD_CONTINUE } from '../lib/editorReasons';
 import { settle } from './support/settle';
 
@@ -413,3 +413,67 @@ describe('repairFocus and canHoldFocus (C7 point 3)', () => {
     expect(document.activeElement).toBe(inside);
   });
 });
+
+describe('watchMoveFocus (Task 17)', () => {
+  let box: HTMLElement;
+  const b = (id: string) => { const x = document.createElement('button'); x.id = id; box.appendChild(x); return x; };
+  beforeEach(() => { box = document.createElement('div'); document.body.appendChild(box); });
+  afterEach(() => { box.remove(); });
+
+  it('focus dropped from the pressed arrow goes back to it', async () => {
+    const up = b('up'); b('down');
+    up.focus();
+    const w = watchMoveFocus('up');
+    up.blur();
+    await w.restore('down', 'h');
+    expect(document.activeElement).toBe(up);
+  });
+  it('a pressed arrow that can no longer move: the other arrow, then last', async () => {
+    const up = b('up'); const down = b('down'); const h = b('h');
+    up.focus();
+    const w = watchMoveFocus('up');
+    up.disabled = true;
+    await w.restore('down', 'h');
+    expect(document.activeElement).toBe(down);
+    down.remove(); up.focus(); up.disabled = false;
+    const w2 = watchMoveFocus('up');
+    up.remove();
+    await w2.restore('down', 'h');
+    expect(document.activeElement).toBe(h);
+  });
+  it('the person\'s own choice stays, and comes back if the browser drops it', async () => {
+    const up = b('up'); b('down'); const other = b('other');
+    up.focus();
+    const w = watchMoveFocus('up');
+    other.focus();
+    await w.restore('down', 'h');
+    expect(document.activeElement).toBe(other);
+    up.focus();
+    const w2 = watchMoveFocus('up');
+    other.focus();
+    other.blur();
+    await w2.restore('down', 'h');
+    expect(document.activeElement).toBe(other);
+  });
+  it('a choice the move disables falls back to the pressed arrow (Fable)', async () => {
+    const up = b('up'); b('down'); const other = b('other');
+    up.focus();
+    const w = watchMoveFocus('up');
+    other.focus();
+    other.disabled = true;
+    other.blur();
+    await w.restore('down', 'h');
+    expect(document.activeElement).toBe(up);
+  });
+  it('a stopped watch no longer notes focus', async () => {
+    const up = b('up'); b('down'); const other = b('other');
+    up.focus();
+    const w = watchMoveFocus('up');
+    w.stop();
+    other.focus();
+    other.blur();
+    await w.restore('down', 'h');
+    expect(document.activeElement).toBe(up);
+  });
+});
+

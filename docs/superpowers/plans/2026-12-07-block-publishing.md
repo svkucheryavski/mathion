@@ -1078,3 +1078,38 @@ Design: the addendum in `docs/superpowers/specs/2026-12-09-block-header-publish-
 - **Type names are fixed here:** `block_mode`, `lock_block_for_students`, `publish_all`, `enroll_direct`,
   `blockPermissions`, `archiveNote`, `publishBlock`, `unpublishBlock`, `BlockPublishStrip`,
   `listRunVersions` and `reloadCourse`.
+
+### Task 17: Focus stays on a moved row (owner, 2026-12-09)
+
+**Spec:** `docs/superpowers/specs/2026-12-09-block-header-publish-design.md`, the addendum "focus stays on a moved row".
+
+**Files:**
+- Modify: `frontend/src/components/editor/AccordionHeader.svelte`, `frontend/src/components/editor/ItemRow.svelte`
+  (arrow ids, `aria-disabled` while busy, presses ignored while busy).
+- Modify: `frontend/src/lib/askInPlace.svelte.ts` (`watchMoveFocus`); create `frontend/src/lib/pressGuard.ts`;
+  modify `frontend/src/components/ui/IconButton.svelte` (`onkeydown`).
+- Modify: `frontend/src/pages/editor/VersionEditPage.svelte` (`reorderBlock`),
+  `frontend/src/components/editor/BlockAccordion.svelte` (`reorderSeq`),
+  `frontend/src/components/editor/SequenceAccordion.svelte` (`reorderItem`).
+- Test: `accordionHeader.svelte.test.ts`, `ItemRow.svelte.test.ts`, `VersionEditPage.svelte.test.ts`.
+
+**Interfaces:**
+- Arrow ids: `${headerId}-up` / `${headerId}-down` (block `block-<id>-header-up`, sequence `seq-<id>-header-up`);
+  item arrows `item-<id>-up` / `item-<id>-down`.
+- `watchMoveFocus(pressed: string): { restore(other, last): Promise<void>; stop(): void }` (element ids), in
+  `lib/askInPlace.svelte.ts`. Started when the pressed arrow holds focus; notes focus the person moves elsewhere.
+  `restore` after a tick: the person's choice if the browser dropped it, else the first usable of pressed,
+  other, last. Called in each handler's `finally` (`stop` when no longer on the version).
+- `lib/pressGuard.ts` `pressGuard(busy)`: `start` on keydown (Space/Enter, not repeats) and mousedown notes busy;
+  `run(fn)` acts only if not busy now and not busy when the press began. IconButton gains `onkeydown`.
+
+- [ ] **Step 1: Failing tests.**
+  - A busy header or item row: the arrows have `aria-disabled="true"`, are not natively disabled, and a
+    press does not call `onMoveUp`. An arrow at the end stays natively disabled.
+  - Page: a block, a sequence and an item moved with focus dropped to the body during the request end with
+    focus on the pressed arrow; moved to the end of the list, focus is on the other arrow; focus moved
+    elsewhere during the request stays there.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement.** Then the full checks; Opus and Fable, then Codex; the owner's OK; commit
+  `fix(editor): focus stays on a moved block, sequence or item`.
+

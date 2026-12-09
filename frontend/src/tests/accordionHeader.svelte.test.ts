@@ -213,12 +213,67 @@ describe('AccordionHeader — controls per mode (D4, D6)', () => {
     expect(p.onMoveUp).toHaveBeenCalledTimes(1);
     expect(p.onMoveDown).toHaveBeenCalledTimes(1);
   });
-  it('busy disables ✎, the arrows and the trash', () => {
-    render({ busy: true });
+  it('busy disables ✎ and the trash; the arrows stay focusable, blocked, and ignore presses (Task 17)', () => {
+    const p = render({ busy: true });
     expect(pencil()!.disabled).toBe(true);
-    expect(up()!.disabled).toBe(true);
-    expect(down()!.disabled).toBe(true);
     expect(trash()!.disabled).toBe(true);
+    for (const b of [up()!, down()!]) {
+      expect(b.disabled).toBe(false);
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      b.click();
+    }
+    expect(p.onMoveUp).not.toHaveBeenCalled();
+    expect(p.onMoveDown).not.toHaveBeenCalled();
+  });
+  it('busy at the end of the list: that arrow stays natively disabled (Task 17)', () => {
+    render({ busy: true, canReorderDown: false });
+    expect(down()!.disabled).toBe(true);
+    expect(up()!.disabled).toBe(false);
+  });
+  it('a press begun while busy does not move the row when it ends after (Codex, Task 17)', () => {
+    const p = render({ busy: true });
+    up()!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    p.busy = false; flushSync();
+    up()!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true }));
+    up()!.click();
+    down()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    p.busy = true; flushSync(); p.busy = false; flushSync();
+    expect(p.onMoveUp).not.toHaveBeenCalled();
+    p.busy = true; flushSync();
+    down()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    p.busy = false; flushSync();
+    down()!.click();
+    expect(p.onMoveDown).not.toHaveBeenCalled();
+    up()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    up()!.click();
+    expect(p.onMoveUp).toHaveBeenCalledTimes(1);
+  });
+  it('a mouse press on up and a Space press on down, begun while busy, do not move the row (Codex, Task 17)', () => {
+    const p = render({ busy: true });
+    up()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    down()!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    p.busy = false; flushSync();
+    up()!.click();
+    down()!.click();
+    expect(p.onMoveUp).not.toHaveBeenCalled();
+    expect(p.onMoveDown).not.toHaveBeenCalled();
+  });
+  it('a held Enter moves the row once, not again after each save (Fable, Task 17)', () => {
+    const p = render();
+    const enter = (repeat: boolean) => { up()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true })); up()!.click(); };
+    enter(false);
+    p.busy = true; flushSync();
+    enter(true);
+    p.busy = false; flushSync();
+    enter(true);
+    expect(p.onMoveUp).toHaveBeenCalledTimes(1);
+    enter(false);
+    expect(p.onMoveUp).toHaveBeenCalledTimes(2);
+  });
+  it('the arrows take their ids from the header id (Task 17)', () => {
+    render();
+    expect(up()!.id).toBe('h-up');
+    expect(down()!.id).toBe('h-down');
   });
 });
 

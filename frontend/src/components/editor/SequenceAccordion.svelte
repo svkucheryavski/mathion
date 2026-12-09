@@ -3,7 +3,7 @@
   import AccordionHeader, { type HeaderMode } from './AccordionHeader.svelte';
   import ItemRow from './ItemRow.svelte';
   import TreeAskRow from './TreeAskRow.svelte';
-  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
+  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, watchMoveFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { withLastChange } from '../../lib/changeMarks';
   import { session } from '../../stores/session.svelte';
@@ -198,6 +198,10 @@
     const items = [...seq.items];
     const target = idx + dir;
     if (target < 0 || target >= items.length) return;
+    const row = `item-${String(items[idx].id)}`;
+    const [pressed, other] = dir < 0 ? [`${row}-up`, `${row}-down`] : [`${row}-down`, `${row}-up`];
+    // Only a keyboard-held arrow gets its focus back; a click that never focused it moves nothing.
+    const watch = document.activeElement?.id === pressed ? watchMoveFocus(pressed) : null;
     [items[idx], items[target]] = [items[target], items[idx]];
     const order = items.map((it, i) => ({ id: it.id, order: i + 1 }));
     const savedVid = vid;
@@ -212,6 +216,7 @@
       if (check(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
+      if (watch) { if (check(savedVid)) void watch.restore(other, `${row}-open`); else watch.stop(); }
     }
   }
 

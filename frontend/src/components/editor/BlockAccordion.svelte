@@ -8,7 +8,7 @@
   import { unsavedSuffix } from '../../lib/editorReasons';
   import TreeAskRow from './TreeAskRow.svelte';
   import BlockPublishStrip from './BlockPublishStrip.svelte';
-  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
+  import { useTreeAsk, settleTo, moveOn, withdraw, firstUsable, focusAfter, repairFocus, watchMoveFocus, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { api, ApiError, failureText } from '../../lib/api';
@@ -233,6 +233,10 @@
     const seqs = [...block.sequences];
     const target = idx + dir;
     if (target < 0 || target >= seqs.length) return;
+    const h = `seq-${String(seqs[idx].id)}-header`;
+    const [pressed, other] = dir < 0 ? [`${h}-up`, `${h}-down`] : [`${h}-down`, `${h}-up`];
+    // Only a keyboard-held arrow gets its focus back; a click that never focused it moves nothing.
+    const watch = document.activeElement?.id === pressed ? watchMoveFocus(pressed) : null;
     [seqs[idx], seqs[target]] = [seqs[target], seqs[idx]];
     const order = seqs.map((s, i) => ({ id: s.id, order: i + 1 }));
     const savedVid = vid;
@@ -250,6 +254,7 @@
       }
     } finally {
       busy = false;
+      if (watch) { if (stillOnVid(savedVid)) void watch.restore(other, h); else watch.stop(); }
     }
   }
 

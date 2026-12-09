@@ -18,7 +18,7 @@
   import { externalLinks } from '../../lib/externalLinks';
   import DirtyGuard from '../../components/editor/DirtyGuard.svelte';
   import AskSlot from '../../components/ui/AskSlot.svelte';
-  import { PageAsk, PAGE_ASK_KEY, InPlaceAsk, focusIsFree, usable, useTreeAsk, focusAfter, firstUsable, settleTo, withdraw, repairFocus, type Ask, type GuardAsk } from '../../lib/askInPlace.svelte';
+  import { PageAsk, PAGE_ASK_KEY, InPlaceAsk, focusIsFree, usable, useTreeAsk, focusAfter, firstUsable, settleTo, withdraw, repairFocus, watchMoveFocus, type Ask, type GuardAsk } from '../../lib/askInPlace.svelte';
   import VersionSettingsModal from '../../components/editor/VersionSettingsModal.svelte';
   import BlockAccordion from '../../components/editor/BlockAccordion.svelte';
   import Button from '../../components/ui/Button.svelte';
@@ -565,6 +565,10 @@
     if (target < 0 || target >= blocks.length) return;
     // Published blocks stay where they are.
     if (blocks[idx].published_at !== null || blocks[target].published_at !== null) return;
+    const h = `block-${String(blocks[idx].id)}-header`;
+    const [pressed, other] = dir < 0 ? [`${h}-up`, `${h}-down`] : [`${h}-down`, `${h}-up`];
+    // Only a keyboard-held arrow gets its focus back; a click that never focused it moves nothing.
+    const watch = document.activeElement?.id === pressed ? watchMoveFocus(pressed) : null;
     [blocks[idx], blocks[target]] = [blocks[target], blocks[idx]];
     const order = blocks.filter((b) => b.published_at === null).map((b, i) => ({ id: b.id, order: i + 1 }));
     const savedVid = vid;
@@ -580,6 +584,7 @@
       }
     } finally {
       busy = false;
+      if (watch) { if (stillOnVid(savedVid)) void watch.restore(other, h); else watch.stop(); }
     }
   }
 

@@ -93,6 +93,33 @@ export async function focusAfter(target: () => Element | null | undefined): Prom
   if (usable(t)) t.focus();
 }
 
+/** Task 17: watches focus from a keyboard-held move arrow (id `pressed`) until the move's reload is done. */
+export function watchMoveFocus(pressed: string): { restore(other: string, last: string): Promise<void>; stop(): void } {
+  // The control the person focused during the move, if not the pressed arrow (Codex).
+  let chosen: Element | null = null;
+  const onIn = (e: FocusEvent) => { const t = e.target as Element | null; chosen = t?.id === pressed ? null : t; };
+  document.addEventListener('focusin', onIn);
+  const stop = () => document.removeEventListener('focusin', onIn);
+  return {
+    stop,
+    // After the re-render: the person's own choice if the browser dropped it, else pressed, other, then last.
+    async restore(other, last) {
+      await tick();
+      stop();
+      const a = document.activeElement;
+      const was = document.getElementById(pressed);
+      if (chosen && canHoldFocus(chosen)) {
+        if (!a || a === document.body) chosen.focus();
+        return;
+      }
+      // A choice the move disabled or removed falls back to the chain below (Fable).
+      if (a && a !== document.body && a !== was && a !== chosen) return;
+      const t = firstUsable(was, document.getElementById(other), document.getElementById(last));
+      if (t && t !== a) t.focus();
+    },
+  };
+}
+
 /** §Focus: the first target in a site's chain that counts. */
 export function firstUsable(...els: (Element | null | undefined)[]): HTMLElement | null {
   for (const el of els) if (usable(el)) return el;

@@ -28,6 +28,7 @@
     type?: 'button' | 'submit';
     onclick?: (e: MouseEvent) => void;
     onmousedown?: (e: MouseEvent) => void;
+    onkeydown?: (e: KeyboardEvent) => void;
     // Forward aria-label so an icon-only button can announce a purpose distinct
     // from its tooltip; falls back to `title` when omitted.
     'aria-label'?: string;
@@ -62,6 +63,7 @@
     type = 'button',
     onclick = undefined,
     onmousedown = undefined,
+    onkeydown = undefined,
     'aria-label': ariaLabel = undefined,
     'aria-hidden': ariaHidden = undefined,
     'aria-expanded': ariaExpanded = undefined,
@@ -170,6 +172,7 @@
     aria-describedby={describedby}
     {onclick}
     {onmousedown}
+    {onkeydown}
   >
     {@render mark()}
   </button>

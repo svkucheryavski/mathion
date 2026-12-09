@@ -23,6 +23,7 @@
   import { repairFocus, focusAfter, type Ask, type InPlaceAsk } from '../../lib/askInPlace.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import { pressGuard } from '../../lib/pressGuard';
 
   type Props = {
     headerId: string;
@@ -64,6 +65,8 @@
     canStructure, canEditTitle, canReorderUp, canReorderDown, upBlockedReason = null, deleteBlockedReason,
     onToggle, onMoveUp, onMoveDown, onDelete, onRename, status, action,
   }: Props = $props();
+  const upPress = pressGuard(() => busy);
+  const downPress = pressGuard(() => busy);
 
   const uid = $props.id();
   const errId = `${uid}-err`;
@@ -274,21 +277,30 @@
       {/if}
       {@render action?.()}
       {#if showArrows}
+        <!-- While busy the arrows stay focusable, so a keyboard move keeps its place (Task 17). -->
         <IconButton
+          id={`${headerId}-up`}
           size="sm"
           glyph="up"
           title={upTitle}
           aria-label={`Move ${level} up: ${ariaName}`}
-          disabled={busy || !canReorderUp}
-          onclick={onMoveUp}
+          disabled={!canReorderUp}
+          aria-disabled={busy}
+          onkeydown={upPress.start}
+          onmousedown={upPress.start}
+          onclick={() => upPress.run(onMoveUp)}
         />
         <IconButton
+          id={`${headerId}-down`}
           size="sm"
           glyph="down"
           title={downTitle}
           aria-label={`Move ${level} down: ${ariaName}`}
-          disabled={busy || !canReorderDown}
-          onclick={onMoveDown}
+          disabled={!canReorderDown}
+          aria-disabled={busy}
+          onkeydown={downPress.start}
+          onmousedown={downPress.start}
+          onclick={() => downPress.run(onMoveDown)}
         />
       {/if}
       {#if isFocus && canStructure}

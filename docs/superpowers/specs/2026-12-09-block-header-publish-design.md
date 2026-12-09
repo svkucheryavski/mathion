@@ -77,3 +77,20 @@ sequences and items alike *(owner: "Everywhere")*:
   body, focus goes to the open window's panel if a window is open, else to the block or sequence header last used,
   else the course link. It runs one task later, after each
   place's own focus handling, and never moves focus that is elsewhere.
+
+## Addendum: focus stays on a moved row (owner, 2026-12-09, "Fix now, Task 17")
+
+Found in Chrome: a keyboard move of a block, sequence or item works, but focus falls to the top of the page
+after every move. The arrow turns natively disabled while the move is saved, and Chrome drops focus from a
+disabled control. Older than this branch (main does the same).
+
+- While a move is saved, the arrows look disabled but stay focusable (`aria-disabled`); presses do nothing.
+- An arrow that cannot move (the end of the list) stays natively disabled, as before.
+- After the move and its reload, focus goes to the arrow that was pressed. If that arrow can no longer move,
+  focus goes to the other arrow, else to the row's header (for an item, its Open button).
+- This happens only while focus is on the page body or still on the pressed arrow; focus the person moved
+  elsewhere stays where it is.
+- If the person moves focus elsewhere during the move, that choice wins; if the browser then drops it (the
+  keyed move re-inserts that row), focus goes back to it, never to the moved row (Codex).
+- A press begun while the move is saved (Space or a mouse button held down) does nothing, even if it is
+  released after the save (Codex).

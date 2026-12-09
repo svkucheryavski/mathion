@@ -2784,8 +2784,7 @@ describe('VersionEditPage — coming back to the tab (overwrite protection P5)',
     expect(document.activeElement).toBe(panel);
   });
 
-  // jsdom keeps focus on a disabled button; Chrome drops it to <body>, so in a browser the move race stays the owner's accepted ruling.
-  it('a reload that removes a still-focused arrow puts focus back on the page (the focus net, jsdom)', async () => {
+  it('a move whose reload removes the arrows puts focus on the item\'s Open button (Task 17)', async () => {
     serve((url, init) => {
       // Another admin deleted item 31 meanwhile: after the move item 30 is alone.
       if (url === '/api/sequences/20/items/reorder' && init?.method === 'POST') { tree.blocks[0].sequences[0].items = [mkItem(30)]; return jres({}); }
@@ -2798,7 +2797,7 @@ describe('VersionEditPage — coming back to the tab (overwrite protection P5)',
     arrow.click();
     await settle();
     await until(() => document.activeElement !== document.body && target.querySelector('button[aria-label="Move item down: Item 30"]') === null);
-    expect(target.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(document.getElementById('item-30-open'));
   });
 
   it('a reload answered after the person opened an item and typed: nothing stored, the window and text stay; a later return reloads', async () => {
@@ -3006,5 +3005,133 @@ describe('VersionEditPage — the heading counts published blocks (block publish
     tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11, { published_at: PUB }), mkBlock(12)];
     await render();
     expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('2 of 3 blocks published');
+  });
+});
+
+describe('VersionEditPage — focus stays on a moved row (Task 17)', () => {
+  // Applies a reorder body to a list, as the server would.
+  const reorder = <T extends { id: number; order: number }>(list: T[], init?: RequestInit) => {
+    const at = new Map((JSON.parse(init!.body as string).order as { id: number; order: number }[]).map((o) => [o.id, o.order]));
+    for (const x of list) x.order = at.get(x.id) ?? x.order;
+    list.sort((a, b) => a.order - b.order);
+  };
+  const seq = (id: number, order: number, items = [mkItem(30)]) =>
+    ({ id, block_id: 10, title: `Seq ${id}`, slug: `s${id}`, order, items, change: mark() });
+  const byId = (id: string) => document.getElementById(id);
+  // Press an arrow by keyboard; the blur stands for Chrome dropping focus when the keyed move re-inserts the row.
+  const press = (el: HTMLElement | null) => { el!.focus(); el!.click(); el!.blur(); };
+
+  it('a block moved down keeps focus on its down arrow', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11), mkBlock(12)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    press(byId('block-10-header-down'));
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('block-10-header-down'));
+  });
+
+  it('a block moved to the end of the list: focus on its other arrow', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11), mkBlock(12)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    press(byId('block-11-header-down'));
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('block-11-header-up'));
+  });
+
+  it('focus still on a pressed arrow that can no longer move goes to the other arrow', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    const down = byId('block-10-header-down')!;
+    down.focus();
+    down.click();
+    await until(() => document.activeElement !== down);
+    expect(document.activeElement).toBe(byId('block-10-header-up'));
+  });
+
+  it('focus the person moved elsewhere during the move stays there', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11), mkBlock(12)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    const down = byId('block-10-header-down')!;
+    down.focus();
+    down.click();
+    const other = byId('block-12-header-up')!;
+    other.focus();
+    await settle(); await settle(); await settle();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('a block move whose reload removes its arrows puts focus on the block header', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11)];
+    // Another admin deleted block 11 meanwhile: after the move block 10 is alone.
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (tree.blocks = [mkBlock(10)], jres({})) : undefined));
+    await render();
+    const down = byId('block-10-header-down')!;
+    down.focus();
+    down.click();
+    await until(() => byId('block-10-header-down') === null && document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('block-10-header'));
+  });
+
+  it('a sequence move whose reload removes its arrows puts focus on the sequence header', async () => {
+    tree.blocks = [mkBlock(10, { sequences: [seq(20, 1), seq(21, 2, [mkItem(31)])] })];
+    serve((url, init) => (url === '/api/blocks/10/sequences/reorder' && init?.method === 'POST' ? (tree.blocks[0].sequences = [seq(20, 1)], jres({})) : undefined));
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    const down = byId('seq-20-header-down')!;
+    down.focus();
+    down.click();
+    await until(() => byId('seq-20-header-down') === null && document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('seq-20-header'));
+  });
+
+  it('focus moved to a row the move shifts, then dropped by the browser, returns to that row (Codex, Task 17)', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11), mkBlock(12)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    const up = byId('block-11-header-up')!;
+    up.focus();
+    up.click();
+    const chosen = byId('block-10-header-down')!;
+    chosen.focus();
+    chosen.blur();   // Chrome drops it when the keyed move re-inserts block 10
+    await settle(); await settle(); await settle();
+    expect(document.activeElement).toBe(byId('block-10-header-down'));
+  });
+
+  it('a click that never focused the arrow (Safari mouse) leaves focus on the page', async () => {
+    tree.blocks = [mkBlock(10), mkBlock(11), mkBlock(12)];
+    serve((url, init) => (url === '/api/versions/1/blocks/reorder' && init?.method === 'POST' ? (reorder(tree.blocks, init), jres({})) : undefined));
+    await render();
+    (document.activeElement as HTMLElement | null)?.blur();
+    byId('block-10-header-down')!.click();
+    await settle(); await settle(); await settle();
+    expect(tree.blocks.map((b) => b.id)).toEqual([11, 10, 12]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a sequence moved to the end of the list: focus on its other arrow', async () => {
+    tree.blocks = [mkBlock(10, { sequences: [seq(20, 1), seq(21, 2, [mkItem(31)])] })];
+    serve((url, init) => (url === '/api/blocks/10/sequences/reorder' && init?.method === 'POST' ? (reorder(tree.blocks[0].sequences, init), jres({})) : undefined));
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    press(byId('seq-20-header-down'));
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('seq-20-header-up'));
+  });
+
+  it('an item moved down keeps focus on its down arrow; at the end, on its up arrow', async () => {
+    tree.blocks = [mkBlock(10, { sequences: [seq(20, 1, [mkItem(30), mkItem(31), mkItem(32)])] })];
+    serve((url, init) => (url === '/api/sequences/20/items/reorder' && init?.method === 'POST' ? (reorder(tree.blocks[0].sequences[0].items, init), jres({})) : undefined));
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    press(byId('item-30-down'));
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('item-30-down'));
+    press(byId('item-30-down'));
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(byId('item-30-up'));
   });
 });
