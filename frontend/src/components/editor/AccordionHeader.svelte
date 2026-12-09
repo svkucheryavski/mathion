@@ -15,7 +15,7 @@
   // stays visible, disabled, with its reason as the title. The accessible
   // toggle is the title button inside the section heading; the chevron is a
   // pointer convenience only (5a D14).
-  import { getContext, onDestroy, tick, untrack } from 'svelte';
+  import { getContext, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import { labelFor } from '../../lib/labelFor';
   import { ApiError, failureText } from '../../lib/api';
   import { mapCreateError } from '../../lib/formErrors';
@@ -55,16 +55,20 @@
     // P4: 'cancel' keeps the field and its text; 'reload' closes it (the tree reloads).
     // `onAsk` names the question a refusal opened, so the title stays unsaved while it waits.
     onRename: (title: string, base: number, onAsk: (ask: InPlaceAsk, q: Ask) => void) => Promise<void | 'cancel' | 'reload'>;
+    // Task 15: a block's state after the title, its publish button before the arrows.
+    status?: Snippet;
+    action?: Snippet;
   };
 
   let {
     headerId, panelId, level, mode, title, changeNo, slug, index, expanded, busy,
     canStructure, canEditTitle, canReorderUp, canReorderDown, upBlockedReason = null, deleteBlockedReason,
-    onToggle, onMoveUp, onMoveDown, onDelete, onRename,
+    onToggle, onMoveUp, onMoveDown, onDelete, onRename, status, action,
   }: Props = $props();
 
   const uid = $props.id();
   const errId = `${uid}-err`;
+  const statusId = `${uid}-status`;
 
   // Placeholder text when both title and slug are missing. Visible form
   // wraps it in parens to mark "this is a placeholder, not a real name";
@@ -206,9 +210,12 @@
     aria-expanded={expanded}
     aria-controls={panelId}
     aria-label={ariaName}
+    aria-describedby={status ? statusId : undefined}
     onclick={onToggle}
   >
     {@render num()}<span class="title">{visibleTitle}</span>
+    <!-- Inside the toggle, so the whole row still opens the block; read as its description. -->
+    {#if status}<span class="status" id={statusId}>{@render status()}</span>{/if}
   </button>
 {/snippet}
 
@@ -265,6 +272,7 @@
           onclick={() => void startRename()}
         />
       {/if}
+      {@render action?.()}
       {#if showArrows}
         <IconButton
           size="sm"
@@ -331,8 +339,10 @@
   }
   .title { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
   .seq .title { font-size: 14.5px; }
+  .status { flex: none; display: inline-flex; margin-left: 10px; }
   .num { flex: none; margin-right: 6px; font-size: 15px; font-weight: 600; color: var(--ordinal); font-variant-numeric: tabular-nums; }
-  .actions { display: flex; align-items: center; gap: 6px; }
+  /* Task 15: the title line's height, so a row keeps its height with or without a text button. */
+  .actions { display: flex; align-items: center; gap: 6px; height: 28px; }
   /* D90 (Safari pass): while renaming, the row aligns to the top, and ✓/× and
      the number keep the field's height, so an error line under the field
      leaves them level with it instead of centring them on field + message. */

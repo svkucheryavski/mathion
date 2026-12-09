@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mount, unmount, flushSync } from 'svelte';
+import { mount, unmount, flushSync, createRawSnippet } from 'svelte';
 import AccordionHeader, { type HeaderMode } from '../components/editor/AccordionHeader.svelte';
 import { createDirtyRegistry, DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import { ApiError } from '../lib/api';
@@ -453,5 +453,40 @@ describe('AccordionHeader — backlog round (VR-B)', () => {
     pencil()!.click(); await settle();
     expect(btn('Cancel editing the sequence title')!.classList.contains('cancel')).toBe(true);
     expect(btn('Save the sequence title')!.classList.contains('cancel')).toBe(false);
+  });
+});
+
+// Task 15: a block's publishing state and its button sit on the header row.
+describe('AccordionHeader — publishing spots', () => {
+  const blk = { level: 'block' as const, title: 'Vectors', slug: 'vectors', index: 2 };
+  const status = createRawSnippet(() => ({ render: () => '<span class="st-x" id="st-x">Draft</span>' }));
+  const action = createRawSnippet(() => ({ render: () => '<button class="ac-x">Publish</button>' }));
+  it('draws the status spot after the title and the action spot before the arrows', () => {
+    render({ ...blk, status, action });
+    const row = target.querySelector('.acc-row')!;
+    const order = [...row.querySelectorAll('.title, .st-x, .ac-x, button[data-glyph]')]
+      .map((e) => e.getAttribute('data-glyph') ?? e.className.split(' ')[0]);
+    // The button sits directly before the arrows (owner, 2026-12-09).
+    expect(order).toEqual(['title', 'st-x', 'pencil', 'ac-x', 'up', 'down', 'trash', 'chevron']);
+    // The state is read with the title, which stays the toggle's name.
+    const toggle = target.querySelector('button.toggle')!;
+    expect(toggle.getAttribute('aria-label')).toBe('Vectors');
+    const desc = toggle.getAttribute('aria-describedby')!;
+    expect(document.getElementById(desc)!.textContent).toBe('Draft');
+  });
+  it('draws neither spot while renaming', async () => {
+    render({ ...blk, status, action });
+    btn('Edit the block title')!.click();
+    await settle();
+    expect(input()).not.toBeNull();
+    expect(target.querySelector('.st-x')).toBeNull();
+    expect(target.querySelector('.ac-x')).toBeNull();
+  });
+  it('a row without spots is unchanged', () => {
+    render();
+    expect(target.querySelector('.status')).toBeNull();
+    expect(target.querySelector('button.toggle')!.hasAttribute('aria-describedby')).toBe(false);
+    const glyphs = [...target.querySelectorAll('.actions button')].map((b) => b.getAttribute('data-glyph'));
+    expect(glyphs).toEqual(['pencil', 'up', 'down', 'trash', 'chevron']);
   });
 });

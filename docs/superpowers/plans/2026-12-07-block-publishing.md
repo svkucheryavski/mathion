@@ -953,6 +953,79 @@ added to the owning task.
   Safari-specific checks only go to the owner, one step at a time.
 - [ ] **Step 4: Commit** — `docs(block-publishing): PROJECT.md and the authoring page`
 
+### Task 15: Block publishing on the header row
+
+Design: `docs/superpowers/specs/2026-12-09-block-header-publish-design.md` (approved by the owner 2026-12-09,
+after the Task 14 Safari step). It changes B7's look only: no rule, server or text changes.
+
+**Files:**
+- Modify:
+  - `frontend/src/components/editor/AccordionHeader.svelte`: two optional spots;
+  - `frontend/src/components/editor/BlockPublishStrip.svelte`: the pill and the button go into the header, and
+    the strip line goes;
+  - `frontend/src/components/editor/BlockAccordion.svelte`: the header is drawn through the strip;
+  - `frontend/scripts/visual-refresh-gate.sh`: pins and `EXPECTED_CHECKS`.
+- Test: `frontend/src/tests/accordionHeader.svelte.test.ts`, `BlockPublishStrip.svelte.test.ts`,
+  `BlockAccordion.svelte.test.ts`.
+
+**Interfaces:**
+- `AccordionHeader` gains `status?: Snippet` and `action?: Snippet`.
+  - `status` is drawn inside the toggle, right after the title, and is the toggle's `aria-describedby`; `action`
+    is drawn directly before the arrows (after the pencil, which keeps its place). As built, by ruling.
+  - Neither is drawn while the title is being renamed.
+  - Without them the row is as today.
+- `BlockPublishStrip` gains `header: Snippet<[status: Snippet, action: Snippet | undefined]>`.
+  - It renders `{@render header(pill, button)}`, then its `TreeAskRow`, and no line of its own.
+  - `button` is undefined when the block shows neither Publish nor Unpublish, or while its own question is open
+    (as today the strip hid then).
+- `BlockAccordion` defines its `AccordionHeader` call once, as a snippet taking (status, action). With a version
+  it renders it through `BlockPublishStrip`; without one, directly with no spots.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `accordionHeader`:
+    - "draws the status spot after the title and the action spot before the arrows": DOM order is
+      title, status element, pencil, action element, up, down, trash, chevron.
+    - "draws neither spot while renaming".
+    - "a row without spots is unchanged": a sequence row has no extra element.
+  - `BlockPublishStrip`, through a header snippet:
+    - "the pill reads Draft, grey (`pub-pill`, no `on`)" and "the pill reads Published 09 Dec 2026 (`pub-pill on`)";
+    - "Publish shows the text Publish and the name Publish block 2";
+    - "the question opens on its own row under the header: the pill stays, the button goes";
+    - "Unpublish for a co-admin is disabled with the main-admin tip" (moved, same assertion);
+    - every existing strip test still passes through the new mount.
+  - `BlockAccordion`:
+    - "the block's header row carries the pill and Publish";
+    - "no `.pub-strip` line is drawn".
+- [ ] **Step 2: Run them.** `cd frontend && npx vitest run src/tests/accordionHeader.svelte.test.ts
+  src/tests/BlockPublishStrip.svelte.test.ts src/tests/BlockAccordion.svelte.test.ts`.
+  Expected: the new tests FAIL (no spots, no pill).
+- [ ] **Step 3: Build it.**
+  - **The pill:** `<span class={['pub-pill', { on: published }]}>`, with the text "Draft" or
+    "Published {formatLocalShortDate}".
+    - Its look matches the version badges (`.vbadge`): 11px, weight 500, padding 3px 8px, radius 3px, nowrap. Its spot in
+      the header (`.status`) takes `flex: none`.
+    - Draft uses `--state-created-bg/fg`; `.on` uses `--state-published-bg/fg`.
+  - **The button:** visible text "Publish" with `aria-label="Publish block {n}"`. Unpublish is unchanged. Each is
+    one word, so it cannot shrink below its text in `.actions`.
+  - **The row:** the pill sits right after the title, and the controls stay right-aligned. The title still
+    wraps; the pill and the buttons never wrap or shrink.
+  - **The old line goes:** the `.pub-strip` line, `.pub-state` and `.pub-dot` are removed.
+  - **Focus:** the targets are unchanged (the header; Publish or Unpublish after a Cancel).
+  - Run the svelte autofixer on the three components.
+- [ ] **Step 4: Gate.**
+  - Drop the `.pub-strip`, `.pub-state` and `.pub-dot` pins.
+  - Pin `.pub-pill` and `.pub-pill.on` (values as in Step 3), and the header's two spots with a grep check
+    (the status inside the toggle, the action right before the arrows).
+  - Set `EXPECTED_CHECKS` to the new count.
+- [ ] **Step 5: Full checks.** `npm test` exits 0 with no "×" or Unhandled lines; `npm run check` shows 0
+  errors; `zsh scripts/visual-refresh-gate.sh` passes ALL.
+- [ ] **Step 6: Look.** agent-browser screenshots of the BP pass editor at 1280 wide, with the question open
+  and closed. Compare them with the design's sketch.
+- [ ] **Step 7: Review and commit** as every task: Opus + Fable until both are clean, then Codex, then the
+  owner's OK. Commit message: `feat(block-publishing): a block's state and Publish on its header row`.
+  - Then resume Task 14's Safari pass on the new row: step 2 (keyboard publish) and step 3 (the New run
+    version list). Delete the BP pass data, then commit Task 14.
+
 ## Self-review notes
 
 - **Spec coverage:**

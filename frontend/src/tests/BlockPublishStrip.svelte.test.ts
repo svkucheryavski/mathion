@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
-import BlockPublishStrip from '../components/editor/BlockPublishStrip.svelte';
+import PublishStripHarness from './support/PublishStripHarness.svelte';
 import { InPlaceAsk } from '../lib/askInPlace.svelte';
 import { createDirtyRegistry, DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
@@ -54,13 +54,14 @@ function render(over: Record<string, unknown> = {}) {
   const h = document.createElement('button');
   h.id = `block-${(p.block as AdminTreeBlock).id}-header`;
   target.appendChild(h);
-  cmp = mount(BlockPublishStrip, { target, props, context: new Map([[DIRTY_REGISTRY_KEY, registry]]) });
+  cmp = mount(PublishStripHarness, { target, props, context: new Map([[DIRTY_REGISTRY_KEY, registry]]) });
   flushSync();
 }
 const btn = (action: string) => target.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
 const qBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.inline-confirm button.${k}`)!;
 const warning = () => target.querySelector('.inline-confirm .warning')?.textContent?.trim() ?? null;
-const state = () => target.querySelector('.pub-state')?.textContent?.trim() ?? null;
+const pill = () => target.querySelector('.hdr-status .pub-pill');
+const state = () => pill()?.textContent?.trim() ?? null;
 const posts = (re: RegExp) => fetchSpy.mock.calls
   .filter(([u, i]) => re.test(String(u)) && (i as RequestInit)?.method === 'POST')
   .map(([, i]) => new Headers((i as RequestInit).headers));
@@ -92,6 +93,30 @@ afterEach(() => {
 });
 
 describe('BlockPublishStrip', () => {
+  it('the pill is grey for Draft and green for Published, on the header row', () => {
+    render();
+    expect(pill()!.classList.contains('on')).toBe(false);
+    unmount(cmp!); cmp = null;
+    render({ block: mkBlock({ published_at: PUB }), isNext: false, isLast: true });
+    expect(pill()!.classList.contains('on')).toBe(true);
+    expect(target.querySelector('.hdr-action [data-action="block-unpublish"]')).not.toBeNull();
+  });
+  it('Publish sits in the header\'s action spot; no line of its own', () => {
+    render();
+    expect(target.querySelector('.hdr-action [data-action="block-publish"]')).not.toBeNull();
+    expect(target.querySelector('.pub-strip')).toBeNull();
+  });
+  it('the question opens on its own row under the header: the pill stays, the button goes', async () => {
+    render();
+    btn('block-publish')!.click();
+    await settle();
+    expect(state()).toBe('Draft');
+    expect(btn('block-publish')).toBeNull();
+    const hdr = target.querySelector('.hdr')!;
+    const q = target.querySelector('.inline-confirm')!;
+    expect(hdr.contains(q)).toBe(false);
+    expect(hdr.compareDocumentPosition(q) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
   it('shows Published date or Draft', () => {
     render({ block: mkBlock({ published_at: PUB }), isNext: false });
     expect(state()).toBe('Published 03 Dec 2026');
@@ -102,7 +127,8 @@ describe('BlockPublishStrip', () => {
 
   it('only the next block shows Publish block N', () => {
     render();
-    expect(btn('block-publish')!.textContent!.trim()).toBe('Publish block 3');
+    expect(btn('block-publish')!.textContent!.trim()).toBe('Publish');
+    expect(btn('block-publish')!.getAttribute('aria-label')).toBe('Publish block 3');
     unmount(cmp!); cmp = null;
     render({ isNext: false });
     expect(btn('block-publish')).toBeNull();
@@ -124,13 +150,13 @@ describe('BlockPublishStrip', () => {
     expect(document.activeElement).toBe(qBtn('cancel'));
   });
 
-  it('a dirty field does not block Publish; the question replaces the strip and warns', async () => {
+  it('a dirty field does not block Publish; the question warns and the button leaves the row', async () => {
     render();
     registry.register({ isDirty: true });
     btn('block-publish')!.click();
     await settle();
     expect(warning()).toBe(`${PUBLISH(3, 'Eigenvalues')} Unsaved edits may be lost.`);
-    expect(state()).toBeNull();
+    expect(btn('block-publish')).toBeNull();
     qBtn('confirm').click();
     await settle(); await settle();
     expect(posts(/\/api\/blocks\/3\/publish$/)).toHaveLength(1);

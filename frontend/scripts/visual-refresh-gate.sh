@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3267
+EXPECTED_CHECKS=3268
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -4127,7 +4127,9 @@ if [[ -n $REPLY ]]; then
   chk "\.seq\.${H} \.title:where\(\.${H}\)" 'font-size:14\.5px'
   # User, 2026-10-08: blocks are numbered "1. Title", muted, at the title's size.
   d '\.num' '' 'margin-right:6px' 'font-size:15px' 'font-weight:600' 'color:var\(--ordinal\)' 'font-variant-numeric:tabular-nums'
-  d '\.actions' '' 'display:flex' 'align-items:center' 'gap:6px'
+  d '\.actions' '' 'display:flex' 'align-items:center' 'gap:6px' 'height:28px'
+  # Task 15: a block's state pill sits after the title and never shrinks.
+  d '\.status' '' 'flex:none' 'display:inline-flex' 'margin-left:10px'
   # D90 (Safari pass): while renaming, the row aligns to the top and the buttons
   # and the number keep the field's height, so an error line under the field
   # leaves them level with it.
@@ -5706,17 +5708,25 @@ if [[ -n $REPLY ]]; then
   none "TreeAskRow draws no border" "\.tree-ask\.${H}[^{]*\{[^}]*border"
   sweep $N $H
 fi
-# Block publishing — a block's state and its Publish / Unpublish, under the header.
-own pub-strip BlockPublishStrip.svelte
-uniq1 pub-strip
+# Block publishing (Task 15) — a block's state pill and its Publish / Unpublish, on the header row.
+own pub-pill BlockPublishStrip.svelte
+uniq1 pub-pill
 if [[ -n $REPLY ]]; then
   N=BlockPublishStrip; H=$REPLY
-  d '\.pub-strip' '' 'display:flex' 'align-items:center' 'gap:10px' 'padding:0 12px 8px'
-  d '\.pub-state' '' 'display:inline-flex' 'align-items:center' 'gap:6px' 'font-size:13px' 'color:var\(--muted\)'
-  d '\.pub-state\.on' '' 'color:var\(--state-published-fg\)'
-  d '\.pub-dot' '' 'width:7px' 'height:7px' 'border-radius:50%' 'background:currentColor'
+  # As the version badges: grey Draft, green Published.
+  d '\.pub-pill' '' 'font-size:11px' 'font-weight:500' 'padding:3px 8px' 'border-radius:3px' 'white-space:nowrap' 'background:var\(--state-created-bg\)' 'color:var\(--state-created-fg\)'
+  d '\.pub-pill\.on' '' 'background:var\(--state-published-bg\)' 'color:var\(--state-published-fg\)'
+  none "BlockPublishStrip draws no line of its own (Task 15)" "\.(pub-strip|pub-state|pub-dot)\.${H}"
   sweep $N $H
 fi
+if grep -qF '{@render header(pill, ' src/components/editor/BlockPublishStrip.svelte \
+   && grep -qF 'aria-label={`Publish block ${n}`}' src/components/editor/BlockPublishStrip.svelte \
+   && grep -qF '{#if status}<span class="status" id={statusId}>{@render status()}</span>{/if}' src/components/editor/AccordionHeader.svelte \
+   && grep -qF 'aria-describedby={status ? statusId : undefined}' src/components/editor/AccordionHeader.svelte \
+   && grep -A1 -F '{@render action?.()}' src/components/editor/AccordionHeader.svelte | grep -qF '{#if showArrows}' \
+   && grep -qF 'header={head}' src/components/editor/BlockAccordion.svelte; then
+  echo "PASS  block publishing sits on the header row: pill in the toggle, button just before the arrows (Task 15)"
+else echo "FAIL  block publishing sits on the header row: pill in the toggle, button just before the arrows (Task 15)"; fail=1; fi
 if grep -qF "data-action={level === 'block' ? 'delete-block' : 'delete-sequence'}" src/components/editor/AccordionHeader.svelte \
    && grep -qF 'data-action="delete-item"' src/components/editor/ItemRow.svelte \
    && grep -qF 'data-action="course-link"' src/pages/editor/VersionEditPage.svelte \

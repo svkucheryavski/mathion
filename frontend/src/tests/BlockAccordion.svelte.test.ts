@@ -124,6 +124,15 @@ const addLine = () => [...target.querySelectorAll<HTMLButtonElement>('button.add
 const addInput = () => target.querySelector<HTMLInputElement>('input[aria-label="New sequence title"]');
 
 describe('BlockAccordion — header (T5a)', () => {
+  it('the block\'s header row carries the pill and Publish; no line under it (Task 15)', async () => {
+    await navigate('/courses/c/edit/v/1/blocks/3', { force: true });
+    mountBlock();
+    await settle();
+    const row = target.querySelector('.acc-row')!;
+    expect(row.querySelector('.pub-pill')!.textContent!.trim()).toBe('Draft');
+    expect(row.querySelector('[data-action="block-publish"]')!.getAttribute('aria-label')).toBe('Publish block 1');
+    expect(target.querySelector('.pub-strip')).toBeNull();
+  });
   it('arrows always render: boundary titles on an editable version', () => {
     mountBlock(mkBlock(), { index: 1, blockCount: 1 });
     const up = target.querySelector<HTMLButtonElement>('[aria-label="Move block up: Vectors"]')!;

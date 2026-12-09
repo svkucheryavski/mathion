@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, onDestroy, tick, untrack } from 'svelte';
+  import { getContext, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import AccordionHeader, { type HeaderMode } from './AccordionHeader.svelte';
   import SequenceAccordion from './SequenceAccordion.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry, type RegisteredTracker } from '../../lib/dirtyRegistry.svelte';
@@ -382,31 +382,36 @@
 </script>
 
 <div class="block-card" bind:this={cardEl} class:at-focus={mode === 'row-focus'} class:focus={mode === 'open-focus'} class:parent={mode === 'open-parent'}>
-  <AccordionHeader
-    {headerId}
-    {panelId}
-    level="block"
-    {mode}
-    title={block.title}
-    changeNo={block.change.no}
-    slug={block.slug}
-    {index}
-    {expanded}
-    busy={busy || createBusy || parentBusy}
-    {canStructure}
-    {canEditTitle}
-    canReorderUp={index > 1 && !aboveIsPublished}
-    upBlockedReason={aboveIsPublished ? 'Move up — the block above is published' : null}
-    canReorderDown={index < blockCount}
-    {deleteBlockedReason}
-    onToggle={toggle}
-    {onMoveUp}
-    {onMoveDown}
-    onDelete={() => void deleteBlock()}
-    onRename={renameBlock}
-  />
+  {#snippet head(status: Snippet | undefined, action: Snippet | undefined)}
+    <AccordionHeader
+      {headerId}
+      {panelId}
+      level="block"
+      {mode}
+      title={block.title}
+      changeNo={block.change.no}
+      slug={block.slug}
+      {index}
+      {expanded}
+      busy={busy || createBusy || parentBusy}
+      {canStructure}
+      {canEditTitle}
+      canReorderUp={index > 1 && !aboveIsPublished}
+      upBlockedReason={aboveIsPublished ? 'Move up — the block above is published' : null}
+      canReorderDown={index < blockCount}
+      {deleteBlockedReason}
+      onToggle={toggle}
+      {onMoveUp}
+      {onMoveDown}
+      onDelete={() => void deleteBlock()}
+      onRename={renameBlock}
+      {status}
+      {action}
+    />
+  {/snippet}
   {#if version}
     <BlockPublishStrip
+      header={head}
       {block}
       n={index}
       {isNext}
@@ -419,6 +424,8 @@
       onDone={reloadTree}
       atFocus={mode === 'open-focus' || mode === 'row-focus'}
     />
+  {:else}
+    {@render head(undefined, undefined)}
   {/if}
   <!-- #5: the delete question, under the header. -->
   <TreeAskRow ask={treeAsk} {askKey} live={mode === 'open-focus'} fallback={courseLink} />

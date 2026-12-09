@@ -2827,15 +2827,17 @@ describe('VersionEditPage — publishing a block (block publishing)', () => {
   const qBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.block-card .inline-confirm button.${k}`)!;
   const treeGets = (vid = 1) => fetchSpy.mock.calls.filter(([u]) => String(u) === `/api/versions/${vid}/admin-tree`).length;
 
-  it('the next block offers Publish block N, the last published Unpublish; the strip sits under the header, above the tree question', async () => {
+  it('the next block offers Publish block N, the last published Unpublish, on the header row (Task 15)', async () => {
     tree.version = mkVersion({ state: 'published' });
     tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11, { published_at: PUB }), mkBlock(12), mkBlock(13)];
     await render();
-    expect([10, 11, 12, 13].map((id) => [pubBtn(id)?.textContent?.trim() ?? null, unpubBtn(id) !== null])).toEqual([
+    expect([10, 11, 12, 13].map((id) => [pubBtn(id)?.getAttribute('aria-label') ?? null, unpubBtn(id) !== null])).toEqual([
       [null, false], [null, true], ['Publish block 3', false], [null, false],
     ]);
-    const card = strip(12);
-    expect(card.querySelector('.pub-strip')!.previousElementSibling!.querySelector('#block-12-header')).not.toBeNull();
+    const row = strip(12).querySelector('.acc-row')!;
+    expect(row.querySelector('#block-12-header .pub-pill')!.textContent!.trim()).toBe('Draft');
+    expect(pubBtn(12)!.nextElementSibling!.getAttribute('data-glyph')).toBe('up');
+    expect(strip(12).querySelector('.pub-strip')).toBeNull();
   });
 
   it('Publish block N publishes it, sends the first block\'s settings number and reloads the tree', async () => {
@@ -2865,7 +2867,7 @@ describe('VersionEditPage — publishing a block (block publishing)', () => {
     tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11)];
     await navigate('/courses/c/edit/v/1/blocks/10', { force: true });
     await renderRouted();
-    expect([unpubBtn(10) !== null, pubBtn(11), strip(11).querySelector('.pub-state')!.textContent!.trim()]).toEqual([true, null, 'Draft']);
+    expect([unpubBtn(10) !== null, pubBtn(11), strip(11).querySelector('.pub-pill')!.textContent!.trim()]).toEqual([true, null, 'Draft']);
     await navigate('/courses/c/edit/v/1', { force: true });
     await settle();
     expect(pubBtn(11)).not.toBeNull();

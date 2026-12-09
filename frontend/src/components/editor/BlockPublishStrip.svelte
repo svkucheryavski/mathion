@@ -1,7 +1,6 @@
 <script lang="ts">
-  // A block's publish state, with Publish block N on the next block and
-  // Unpublish on the last published one. Its question stands in its place.
-  import { getContext, onDestroy } from 'svelte';
+  // A block's state pill and its Publish or Unpublish, drawn into the header row; its question opens on a row under it.
+  import { getContext, onDestroy, type Snippet } from 'svelte';
   import Button from '../ui/Button.svelte';
   import TreeAskRow from './TreeAskRow.svelte';
   import { DIRTY_REGISTRY_KEY, type DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
@@ -31,9 +30,11 @@
     onDone: () => void | Promise<void>;
     // Buttons only while the block is at the focus; its question goes when it leaves.
     atFocus?: boolean;
+    // Draws the block's header row with the state pill and, when shown, the button.
+    header: Snippet<[status: Snippet, action: Snippet | undefined]>;
   };
   let {
-    block, n, isNext, isLast, isFirstBlockOfVersion, version, isMainAdmin, busy, ask, onDone, atFocus = true,
+    block, n, isNext, isLast, isFirstBlockOfVersion, version, isMainAdmin, busy, ask, onDone, atFocus = true, header,
   }: Props = $props();
 
   const dirty = getContext<DirtyRegistry | undefined>(DIRTY_REGISTRY_KEY);
@@ -47,10 +48,10 @@
   let pubEl = $state<HTMLButtonElement>();
   let unpubEl = $state<HTMLButtonElement>();
   const key = $derived(`publish-${block.id}`);
-  const header = () => document.getElementById(`block-${block.id}-header`);
-  const trigger = () => firstUsable(pubEl, unpubEl, header());
+  const headerEl = () => document.getElementById(`block-${block.id}-header`);
+  const trigger = () => firstUsable(pubEl, unpubEl, headerEl());
   // When the block itself goes, its header goes too.
-  const away = () => firstUsable(header(), document.querySelector('[data-action="course-link"]'));
+  const away = () => firstUsable(headerEl(), document.querySelector('[data-action="course-link"]'));
 
   const published = $derived(block.published_at !== null);
   const open = $derived(!version.is_disabled && version.state !== 'archived');
@@ -119,7 +120,7 @@
     } finally {
       sending = false;
       // Success: the block's header (its Unpublish is not a place to land on).
-      void settleTo(ask, shown, ok ? header : trigger);
+      void settleTo(ask, shown, ok ? headerEl : trigger);
       if (back && still(savedVid)) void focusAfter(trigger);
     }
   }
@@ -152,30 +153,41 @@
       if (still(savedVid)) await onDone();
     } finally {
       sending = false;
-      void settleTo(ask, q, ok ? header : trigger);
+      void settleTo(ask, q, ok ? headerEl : trigger);
     }
   }
 </script>
 
+{#snippet pill()}
+  <span class={['pub-pill', { on: published }]}>
+    {#if published && block.published_at}Published {formatLocalShortDate(block.published_at)}{:else}Draft{/if}
+  </span>
+{/snippet}
+
+{#snippet button()}
+  {#if canPublish}
+    <Button variant="primary" data-action="block-publish" aria-label={`Publish block ${n}`} bind:element={pubEl} disabled={busy || sending} onclick={() => void publish()}>Publish</Button>
+  {/if}
+  {#if canUnpublish}
+    <Button variant="secondary" data-action="block-unpublish" bind:element={unpubEl} disabled={busy || sending || mainTip !== null} title={mainTip ?? undefined} onclick={() => void unpublish()}>Unpublish</Button>
+  {/if}
+{/snippet}
+
+<!-- The button leaves the row while its own question is open. -->
+{@render header(pill, ask.current?.key !== key && (canPublish || canUnpublish) ? button : undefined)}
 <!-- Always mounted: its teardown dismisses an open question. -->
 <TreeAskRow {ask} askKey={key} live={atFocus} fallback={away} />
-{#if ask.current?.key !== key}
-  <div class="pub-strip">
-    <span class={['pub-state', { on: published }]}>
-      {#if published && block.published_at}<span class="pub-dot" aria-hidden="true"></span>Published {formatLocalShortDate(block.published_at)}{:else}Draft{/if}
-    </span>
-    {#if canPublish}
-      <Button variant="primary" data-action="block-publish" bind:element={pubEl} disabled={busy || sending} onclick={() => void publish()}>Publish block {n}</Button>
-    {/if}
-    {#if canUnpublish}
-      <Button variant="secondary" data-action="block-unpublish" bind:element={unpubEl} disabled={busy || sending || mainTip !== null} title={mainTip ?? undefined} onclick={() => void unpublish()}>Unpublish</Button>
-    {/if}
-  </div>
-{/if}
 
 <style>
-  .pub-strip { display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; }
-  .pub-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  .pub-state.on { color: var(--state-published-fg); }
-  .pub-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  /* As the version badges (VersionBadges .vbadge): grey Draft, green Published. */
+  .pub-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 3px;
+    white-space: nowrap;
+    background: var(--state-created-bg);
+    color: var(--state-created-fg);
+  }
+  .pub-pill.on { background: var(--state-published-bg); color: var(--state-published-fg); }
 </style>
