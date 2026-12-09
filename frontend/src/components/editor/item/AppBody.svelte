@@ -10,7 +10,7 @@
   import { InPlaceAsk, firstUsable, focusAfter, repairFocus, settleTo, withdraw, type Ask } from '../../../lib/askInPlace.svelte';
   import InteractiveFrame from '../../items/InteractiveFrame.svelte';
   import Button from '../../ui/Button.svelte';
-  import { fetchAssetSource, uploadAsset, deleteAsset, type AssetResponse } from '../../../lib/assets';
+  import { fetchAssetSource, uploadAsset, deleteAsset, nameTaken, type AssetResponse } from '../../../lib/assets';
   import { scanAppSource } from '../../../lib/appSourceScan';
   import { ApiError, DRAFT_BUSY, failureText } from '../../../lib/api';
   import { overUploadLimit, overLimitSentence, tooLargeSentence } from '../../../lib/uploadLimit.svelte';
@@ -179,13 +179,13 @@
         // Best-effort and silent; a failed clean-up is retried before the next upload.
         try { await deleteAsset(uploaded.id); } catch { stranded = uploaded.id; }
       }
-      // VR-B: a 403, or a 409 on the link PATCH, means rights changed elsewhere; the reload catches up.
-      if (err instanceof ApiError && (err.status === 403 || (uploaded && err.status === 409)) && stillOnVid(savedVid)) {
+      // VR-B: a 403, or a 409 other than a taken name, means rights changed elsewhere; the reload catches up.
+      if (err instanceof ApiError && (err.status === 403 || (err.status === 409 && !nameTaken(err))) && stillOnVid(savedVid)) {
         keepError = true;
         await loadAdminTree(savedVid, { force: true });
       }
       if (!alive) return;
-      if (!uploaded && err instanceof ApiError && err.status === 409) {
+      if (!uploaded && nameTaken(err)) {
         uploadError = 'A file with that name already exists. Rename it or remove the old one first.';
       } else if (err instanceof ApiError && err.status === 413) {
         uploadError = tooLargeSentence(err); // Settings D11a

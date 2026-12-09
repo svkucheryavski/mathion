@@ -358,10 +358,10 @@ describe('MarkdownEditor — multi-file batch with mid-error', () => {
 });
 
 describe('MarkdownEditor — 409 duplicate upload rename hint', () => {
-  it('409 from uploadAsset in textarea drop surfaces the rename hint appended to the server detail', async () => {
+  it.each(['version', 'run'])('409 from uploadAsset in textarea drop surfaces the rename hint appended to the server detail (%s files)', async (kind) => {
     (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     (stubCtx.upload as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new ApiError(409, "Asset 'foo.png' already exists in this version"),
+      new ApiError(409, `Asset 'foo.png' already exists in this ${kind}`),
     );
     const { target } = mountEditor({ value: 'abc' });
     await settle();
@@ -373,7 +373,7 @@ describe('MarkdownEditor — 409 duplicate upload rename hint', () => {
     ta.dispatchEvent(ev);
     await settle();
     const err = target.querySelector('[data-testid="upload-error"]');
-    expect(err?.textContent).toContain("Asset 'foo.png' already exists in this version");
+    expect(err?.textContent).toContain(`Asset 'foo.png' already exists in this ${kind}`);
     expect(err?.textContent).toContain('Rename the file on disk and re-upload.');
   });
 
@@ -419,6 +419,25 @@ describe('MarkdownEditor — 409 duplicate upload rename hint', () => {
     const err = target.querySelector('[data-testid="upload-error"]');
     expect(err?.textContent).toContain('boom: assetContext exploded');
     expect(err?.textContent).not.toContain('Upload failed');
+  });
+
+  it('a 409 that is not the duplicate name shows the sentence without the rename hint', async () => {
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (stubCtx.upload as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new ApiError(409, 'Cannot change files in archived versions'),
+    );
+    const { target } = mountEditor({ value: 'abc' });
+    await settle();
+    const ta = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [file] } });
+    ev.preventDefault = vi.fn(); ev.stopPropagation = vi.fn();
+    ta.dispatchEvent(ev);
+    await settle();
+    const err = target.querySelector('[data-testid="upload-error"]');
+    expect(err?.textContent).toContain('Cannot change files in archived versions');
+    expect(err?.textContent).not.toContain('Rename the file on disk and re-upload.');
   });
 
   it('non-409 errors do NOT append the rename hint', async () => {

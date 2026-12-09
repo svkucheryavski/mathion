@@ -56,6 +56,8 @@ def test_duplicate_filename_409(admin_client, seed_run_with_groups):
     response = admin_client.post(f"/api/runs/{run['id']}/assets",
                                  files={"file": ("d.csv", io.BytesIO(b"y"), "text/csv")})
     assert response.status_code == 409
+    from tests.test_assets_api import frontend_name_taken
+    assert frontend_name_taken().search(response.json()["detail"])   # the mini-project editor's rename hint
 
 
 def test_disallowed_extension(admin_client, seed_run_with_groups):

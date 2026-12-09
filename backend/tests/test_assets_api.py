@@ -4,6 +4,16 @@ import pytest
 from tests.publishing import publish_all
 
 
+def frontend_name_taken():
+    """The editors' pattern for a taken name (frontend/src/lib/assets.ts)."""
+    from pathlib import Path
+    import re
+    ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "assets.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const NAME_TAKEN = /(.*)/;", ts)
+    assert m
+    return re.compile(m.group(1))
+
+
 def _create_published_version(admin_client):
     course = admin_client.post("/api/courses", json={"slug": "asset-course", "name": "AC", "description": ""}).json()
     version = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
@@ -45,6 +55,7 @@ def test_upload_duplicate_filename_rejected(admin_client, asset_tmpdir):
         files={"file": ("test.png", io.BytesIO(b"b"), "image/png")},
     )
     assert response.status_code == 409
+    assert frontend_name_taken().search(response.json()["detail"])   # the editors add their rename hint
 
 
 def test_upload_svg_rejected(admin_client, asset_tmpdir):
@@ -296,6 +307,77 @@ def test_delete_asset_disabled_version_rejected(admin_client, asset_tmpdir):
     admin_client.post(f"/api/versions/{version['id']}/disable")
     response = admin_client.delete(f"/api/assets/{upload['id']}")
     assert response.status_code == 403
+
+
+def test_archived_version_files_are_read_only(admin_client, asset_tmpdir):
+    course, version = _create_published_version(admin_client)
+    upload = admin_client.post(
+        f"/api/versions/{version['id']}/assets",
+        files={"file": ("x.png", io.BytesIO(b"data"), "image/png")},
+    ).json()                                           # published: files may still change
+    assert admin_client.post(f"/api/versions/{version['id']}/archive").status_code == 200
+    up = admin_client.post(f"/api/versions/{version['id']}/assets",
+                           files={"file": ("y.png", io.BytesIO(b"data"), "image/png")})
+    assert (up.status_code, up.json()["detail"]) == (409, "Cannot change files in archived versions")
+    assert not frontend_name_taken().search(up.json()["detail"])
+    gone = admin_client.delete(f"/api/assets/{upload['id']}?force=true")
+    assert (gone.status_code, gone.json()["detail"]) == (409, "Cannot change files in archived versions")
+    names = [a["filename"] for a in admin_client.get(f"/api/versions/{version['id']}/assets").json()]
+    assert names == ["x.png"]
+    assert (asset_tmpdir / "courses" / str(version["id"]) / "x.png").exists()
+    assert not (asset_tmpdir / "courses" / str(version["id"]) / "y.png").exists()
+
+
+@pytest.mark.parametrize("change, expected", [
+    ("delete", (404, "CourseVersion not found")),
+    ("disable", (403, "Version is disabled")),
+    ("archive", (409, "Cannot change files in archived versions")),
+])
+def test_file_delete_reads_the_version_after_the_lock(admin_client, asset_tmpdir, monkeypatch, change, expected):
+    from mathion.api import assets as assets_api
+    from mathion.database import SessionLocal
+    from mathion.models import CourseVersion
+    course, version = _create_published_version(admin_client)
+    upload = admin_client.post(f"/api/versions/{version['id']}/assets",
+                               files={"file": ("x.png", io.BytesIO(b"data"), "image/png")}).json()
+    real_lock = assets_api.lock_draft
+
+    def lock_after_change(db, version_id):              # the change lands while the delete waits
+        with SessionLocal() as s:
+            v = s.get(CourseVersion, version_id)
+            if change == "delete":
+                s.delete(v)
+            elif change == "disable":
+                v.is_disabled = True
+            else:
+                v.state = "archived"
+            s.commit()
+        return real_lock(db, version_id)
+
+    monkeypatch.setattr(assets_api, "lock_draft", lock_after_change)
+    response = admin_client.delete(f"/api/assets/{upload['id']}?force=true")
+    assert (response.status_code, response.json()["detail"]) == expected
+
+
+def test_upload_reads_the_state_after_the_lock(admin_client, asset_tmpdir, monkeypatch):
+    from mathion.api import assets as assets_api
+    from mathion.database import SessionLocal
+    from mathion.models import CourseVersion
+    course, version = _create_published_version(admin_client)
+    real_lock = assets_api.lock_draft
+
+    def lock_after_archive(db, version_id):              # archived while the upload waits
+        with SessionLocal() as s:
+            s.get(CourseVersion, version_id).state = "archived"
+            s.commit()
+        return real_lock(db, version_id)
+
+    monkeypatch.setattr(assets_api, "lock_draft", lock_after_archive)
+    response = admin_client.post(f"/api/versions/{version['id']}/assets",
+                                 files={"file": ("y.png", io.BytesIO(b"data"), "image/png")})
+    assert (response.status_code, response.json()["detail"]) == (409, "Cannot change files in archived versions")
+    assert admin_client.get(f"/api/versions/{version['id']}/assets").json() == []
+    assert not (asset_tmpdir / "courses" / str(version["id"]) / "y.png").exists()
 
 
 # ----- Task 8: item save integration -----

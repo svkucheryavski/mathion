@@ -27,6 +27,8 @@ router = APIRouter(tags=["assets"])
 # Polish 3 D84: the course-file types the browser shows in the tab.
 INLINE_MIME = frozenset({"application/pdf", "image/png", "image/jpeg", "image/gif"})
 
+ARCHIVED_FILES = "Cannot change files in archived versions"
+
 
 def _asset_dir(version_id: int) -> str:
     return os.path.join(settings.asset_path, "courses", str(version_id))
@@ -45,6 +47,8 @@ def upload_asset(
     version = get_or_404(db, CourseVersion, version_id)
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED_FILES)
     if version.label.startswith(ARCHIVE_UNFINISHED) and version.state == "created" \
             and not db.scalar(select(exists().where(Block.version_id == version_id))):
         raise HTTPException(status_code=409, detail=ARCHIVE_DRAFT_UPLOAD)
@@ -225,10 +229,13 @@ def delete_asset(
     asset = get_or_404(db, Asset, asset_id)
     version = get_or_404(db, CourseVersion, asset.version_id)
     require_course_admin(db, user, version.course_id)
-    if version.is_disabled:
-        raise HTTPException(status_code=403, detail="Version is disabled")
     version_id, filename = asset.version_id, asset.filename
     lock_draft(db, version_id)                         # as publish, before links
+    version = get_or_404(db, CourseVersion, version_id)   # disabling and archiving take the same lock
+    if version.is_disabled:
+        raise HTTPException(status_code=403, detail="Version is disabled")
+    if version.state == "archived":
+        raise HTTPException(status_code=409, detail=ARCHIVED_FILES)
 
     if not force:
         ref_count = db.scalar(

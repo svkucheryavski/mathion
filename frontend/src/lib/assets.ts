@@ -109,6 +109,13 @@ export async function fetchAssetSource(
   return res.text();
 }
 
+// The server's refusal of a name already taken (assets.py, run_assets.py uploads); the server tests check it.
+export const NAME_TAKEN = /already exists in this (version|run)$/;
+
+export function nameTaken(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 409 && NAME_TAKEN.test(e.displayMessage);
+}
+
 export function listAssets(versionId: number): Promise<AssetResponse[]> {
   return api.get<AssetResponse[]>(`/api/versions/${versionId}/assets`);
 }

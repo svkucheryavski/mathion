@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { ApiError } from '../../lib/api';
-  import { formatRef } from '../../lib/assets';
+  import { formatRef, nameTaken } from '../../lib/assets';
   import { tooLargeSentence } from '../../lib/uploadLimit.svelte';
   import { assetDropRefusal } from '../../lib/assetDrop';
   import type { AssetContext, AssetItem } from '../../lib/assetContext';
@@ -165,7 +165,7 @@
         const eo = e as { detail?: unknown; message?: unknown } | null | undefined;
         baseDetail = String(eo?.detail ?? eo?.message ?? e);
       }
-      const renameHint = e instanceof ApiError && e.status === 409
+      const renameHint = nameTaken(e)
         ? ' Rename the file on disk and re-upload.'
         : '';
       uploadError = {

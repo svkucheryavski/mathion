@@ -967,7 +967,7 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
   });
 
   it('a duplicate filename (409) shows the rename message', async () => {
-    serveUpload((u, init) => (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST' ? jres({ detail: 'dupe' }, 409) : undefined));
+    serveUpload((u, init) => (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST' ? jres({ detail: "Asset 'dupe.js' already exists in this version" }, 409) : undefined));
     await render({ item: { type: 'interactive_app', script_url: null } });
     chooseFile(jsFile("getElementById('app-root')", 'dupe.js'));
     await until(() => !!panel().querySelector('.field-err'));
@@ -1441,13 +1441,23 @@ describe('ItemEditorModal — app body (T4; ported from InteractiveAppEditor)', 
 
   it('a 409 on the upload itself keeps the duplicate-name message and does not reload', async () => {
     serveUpload((u, init) => (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST'
-      ? jres({ detail: 'exists' }, 409) : undefined));
+      ? jres({ detail: "Asset 'app.js' already exists in this version" }, 409) : undefined));
     await render({ item: { type: 'interactive_app', script_url: null } });
     chooseFile(jsFile("getElementById('app-root')"));
     await until(() => !!panel().querySelector('.field-err'));
     await settle();
     expect(panel().querySelector('.field-err')!.textContent).toBe('A file with that name already exists. Rename it or remove the old one first.');
     expect(calls(/\/admin-tree$/).length).toBe(0);
+  });
+
+  it('another 409 on the upload (archived elsewhere) shows its own sentence and reloads', async () => {
+    serveUpload((u, init) => (/\/api\/versions\/1\/assets$/.test(u) && init?.method === 'POST'
+      ? jres({ detail: 'Cannot change files in archived versions' }, 409) : undefined));
+    await render({ item: { type: 'interactive_app', script_url: null } });
+    chooseFile(jsFile("getElementById('app-root')"));
+    await until(() => calls(/\/admin-tree$/).length > 0);
+    await settle();
+    expect(panel().querySelector('.field-err')?.textContent).toBe('Cannot change files in archived versions');
   });
 
   it('App uploaded with a failed refresh toasts the refresh-failed info', async () => {
