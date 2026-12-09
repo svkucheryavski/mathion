@@ -997,9 +997,124 @@ describe('VersionsPage — Course admins and the main-only buttons (co-admins R5
     refuse(new ApiError(403, TIP));
     await settle();
     await settle();
-    expect(document.activeElement).toBe(document.getElementById('v-1-title'));
+    expect(document.activeElement).toBe(document.getElementById('v-2-title'));   // back where the person moved
     clearToasts();
   });
+
+  it.each([
+    ['Disable', 'v-1-title', 'v-1-title'],   // back where the person moved
+    ['Delete', 'v-1-title', 'v-1-title'],
+    ['Delete', 'v-2-title', 'v-3-title'],   // the row moved to is gone: the next row
+  ] as const)(
+    'focus moved onto a row title during a successful %s (to %s) is repaired after the reload to %s', async (label, moved, landed) => {
+      let done!: () => void;
+      (label === 'Disable' ? postMock : deleteMock).mockReturnValueOnce(new Promise<void>((res) => { done = res; }));
+      versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2 }), mkVersion({ id: 3 })];
+      await render();
+      loads.mockImplementationOnce(async () => {
+        versionsPageState.loading = true;          // the Skeleton replaces the rows
+        flushSync();
+        versionsPageState.versions = label === 'Disable'
+          ? [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true }), mkVersion({ id: 3 })]
+          : [mkVersion({ id: 1 }), mkVersion({ id: 3 })];
+        versionsPageState.loading = false;
+      });
+      byLabel(`${label} v2`)!.click();
+      await settle();
+      rowBtn('confirm').click();
+      await settle();
+      document.getElementById(moved)!.focus(); // Shift+Tab away while the request waits
+      done();
+      await settle();
+      await settle();
+      expect(document.activeElement).toBe(document.getElementById(landed));
+    });
+
+  it('a successful Disable whose reload drops the row the person moved to puts focus on the acted row', async () => {
+    let done!: () => void;
+    postMock.mockReturnValueOnce(new Promise<void>((res) => { done = res; }));
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2 }), mkVersion({ id: 3 })];
+    await render();
+    loads.mockImplementationOnce(async () => {
+      versionsPageState.loading = true;
+      flushSync();
+      versionsPageState.versions = [mkVersion({ id: 2, is_disabled: true }), mkVersion({ id: 3 })];   // v1 deleted elsewhere
+      versionsPageState.loading = false;
+    });
+    byLabel('Disable v2')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    document.getElementById('v-1-title')!.focus();
+    done();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(document.getElementById('v-2-title'));
+  });
+
+  it.each(['Disable', 'Delete'] as const)(
+    'focus moved during a successful %s that the reload keeps stays where the user put it', async (label) => {
+      let done!: () => void;
+      (label === 'Disable' ? postMock : deleteMock).mockReturnValueOnce(new Promise<void>((res) => { done = res; }));
+      versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2 }), mkVersion({ id: 3 })];
+      await render();
+      loads.mockImplementationOnce(async () => {   // no Skeleton: the rows stay drawn
+        versionsPageState.versions = label === 'Disable'
+          ? [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true }), mkVersion({ id: 3 })]
+          : [mkVersion({ id: 1 }), mkVersion({ id: 3 })];
+      });
+      byLabel(`${label} v2`)!.click();
+      await settle();
+      rowBtn('confirm').click();
+      await settle();
+      const kept = document.getElementById('v-1-title')!;
+      kept.focus();
+      done();
+      await settle();
+      await settle();
+      expect(document.activeElement).toBe(kept);
+    });
+
+  it('a second move while the reload runs is kept: focus is not pulled back to the first', async () => {
+    let done!: () => void;
+    postMock.mockReturnValueOnce(new Promise<void>((res) => { done = res; }));
+    versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2 }), mkVersion({ id: 3 })];
+    await render();
+    loads.mockImplementationOnce(async () => {
+      versionsPageState.loading = true;              // the Skeleton replaces the rows
+      flushSync();
+      target.querySelector<HTMLElement>('h1')!.focus();   // the person moves again, onto what survives
+      versionsPageState.versions = [mkVersion({ id: 1 }), mkVersion({ id: 2, is_disabled: true }), mkVersion({ id: 3 })];
+      versionsPageState.loading = false;
+    });
+    byLabel('Disable v2')!.click();
+    await settle();
+    rowBtn('confirm').click();
+    await settle();
+    document.getElementById('v-1-title')!.focus();
+    done();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('h1'));
+  });
+
+  it.each([['Disable v1', 'post'], ['Delete v1', 'delete']] as const)(
+    'a %s that finishes after the page closed reloads nothing', async (label, verb) => {
+      let done!: () => void;
+      (verb === 'post' ? postMock : deleteMock).mockReturnValueOnce(new Promise<void>((res) => { done = res; }));
+      versionsPageState.versions = [mkVersion({ id: 1 })];
+      await render();
+      byLabel(label)!.click();
+      await settle();
+      rowBtn('confirm').click();
+      await settle();
+      const before = loads.mock.calls.length;
+      unmount(component!); component = null;          // the person left the page meanwhile
+      done();
+      await settle();
+      await settle();
+      expect(loads.mock.calls.length).toBe(before);
+    });
 
   it('another refusal of a row action loads nothing and returns focus to the trigger', async () => {
     deleteMock.mockRejectedValueOnce(new ApiError(409, 'Something else'));

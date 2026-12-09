@@ -94,7 +94,11 @@
   let newLabel = $state('');
   let newLabelEl = $state<HTMLInputElement>();
 
+  // Set once the page closes: a request that finishes later must not load into the next page.
+  let gone = false;
+
   async function load() {
+    if (gone) return;
     await loadVersionsPage(courseSlug);
   }
 
@@ -172,7 +176,7 @@
   // Reset module state on unmount so a fresh entry doesn't briefly render the
   // previous course's data before its own fetch resolves. Mirrors
   // VersionEditPage's clearEditorVersion onDestroy.
-  onDestroy(() => { createAsk.dismiss(); rowAsk.dismiss(); resetVersionsPageState(); });
+  onDestroy(() => { gone = true; createAsk.dismiss(); rowAsk.dismiss(); resetVersionsPageState(); });
 
   function resetCreateForm() {
     newLabel = '';
@@ -300,16 +304,19 @@
       withdraw(rowAsk, q, () => firstUsable(toggleBtn(id), h1El));
       return;
     }
-    // load() pins courseSlug internally, so a prop-change mid-await re-loads
-    // the original course's list, not the newly-routed-in slug.
+    // load() reads the current courseSlug; the loader drops a load a newer one replaced.
     let interim: HTMLElement | null = null;
+    let reloaded = false;
+    let moved: string | null = null;
     busy = true;
     try {
       await api.post(`/api/versions/${id}/${action}`);
       // R54: the reload shows a Skeleton for the whole list, so the question
       // settles now and focus waits on the page's <h1>.
       interim = await settleTo(rowAsk, q, () => h1El, { preventScroll: true });
+      if (!interim) moved = focusedId();
       await load();
+      reloaded = true;
       // Close a stale duplicate form on this row after any transition. The row
       // just changed state; a concurrent disable may have hidden the form via
       // the render guard, and a later enable must not spuriously re-open it.
@@ -323,6 +330,8 @@
       // The row's toggle, found by version id once `busy` clears: after success
       // the swapped button in the same slot, after a failure the trigger.
       if (interim) void moveOn(interim, () => firstUsable(toggleBtn(id), rowTitle(id)));
+      // Focus moved off the question meanwhile and the reload removed it: back where it was, else the row.
+      else if (reloaded) { if (!gone) void tick().then(() => repairFocus(byId(moved), rowTitle(id), h1El)); }
       else void settleTo(rowAsk, q, () => toggleBtn(id));
     }
   }
@@ -353,12 +362,16 @@
   }
 
   const rowTitle = (id: number) => document.getElementById(`v-${id}-title`);
+  // Where the person moved during a request, by id, so it can be found again after a reload.
+  const focusedId = () => (document.activeElement instanceof HTMLElement && document.activeElement.id) || null;
+  const byId = (id: string | null) => (id ? document.getElementById(id) : null);
   // The role changed meanwhile: reload so the rows show the person's rights; focus waits on the <h1>.
   async function reloadAfterRefusal(q: Ask, id: number): Promise<HTMLElement | null> {
     const interim = await settleTo(rowAsk, q, () => h1El, { preventScroll: true });
+    const moved = interim ? null : focusedId();
     await load();
-    // Focus moved off the question meanwhile and the reload removed it: back to the row.
-    if (!interim) await repairFocus(rowTitle(id), h1El);
+    // Focus moved off the question meanwhile and the reload removed it: back where it was, else the row.
+    if (!interim && !gone) await repairFocus(byId(moved), rowTitle(id), h1El);
     return interim;
   }
 
@@ -388,6 +401,8 @@
     const final = () => firstUsable(nextId !== undefined ? document.getElementById(`v-${nextId}-title`) : null, addLineEl);
     let interim: HTMLElement | null = null;
     let refused = false;
+    let reloaded = false;
+    let moved: string | null = null;
     let shown: Ask = q;
     let back = false;
     busy = true;
@@ -400,7 +415,9 @@
       });
       if (r.kind !== 'done') { back = true; await load(); return; }
       interim = await settleTo(rowAsk, shown, () => h1El, { preventScroll: true });
+      if (!interim) moved = focusedId();
       await load();
+      reloaded = true;
     } catch (e) {
       const msg = failureText(e, 'Could not delete');
       pushToast(msg, 'error');
@@ -410,6 +427,8 @@
       busy = false;
       // A refusal keeps the row: focus goes to its title.
       if (interim) void moveOn(interim, refused ? () => rowTitle(id) : final);
+      // Focus moved off the question meanwhile and the reload removed it: back where it was, else the next row.
+      else if (reloaded) { if (!gone) void tick().then(() => repairFocus(byId(moved), final(), h1El)); }
       else void settleTo(rowAsk, shown, () => trashBtn(id));
       if (back) void focusAfter(() => firstUsable(trashBtn(id), h1El));
     }
