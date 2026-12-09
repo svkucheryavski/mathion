@@ -293,3 +293,13 @@ def test_old_route_gone(admin_client):
     v = _version(admin_client)
     _block(admin_client, v, "B1")
     assert admin_client.post(f"/api/versions/{v}/publish").status_code in (404, 405)
+
+
+def test_a_refused_caller_takes_no_lock(admin_client, auth_client, db, monkeypatch):
+    from tests.conftest import record_lock_calls
+    v = _version(admin_client)
+    b1, _ = _block(admin_client, v, "B1")
+    events = record_lock_calls(monkeypatch)
+    assert _publish(auth_client, b1).status_code == 403
+    assert events == []
+    assert _fresh(db, Block, b1).published_at is None

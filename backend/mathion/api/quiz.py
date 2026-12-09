@@ -53,6 +53,16 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
     if item.type != "quiz":
         raise HTTPException(status_code=409, detail="Can only submit answers to quiz items")
 
+    # Get or create user state
+    state = db.execute(
+        select(UserItemState).where(
+            UserItemState.user_id == user.id,
+            UserItemState.item_id == item_id,
+        )
+    ).scalar_one_or_none()
+    if not state and not lock_block_for_students(db, block_of_item(db, item).id):
+        raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)   # questions are read after the lock
+
     # Load questions for this item
     questions = db.execute(
         select(Question).where(Question.item_id == item_id)
@@ -68,17 +78,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         missing = q_ids - submitted_ids
         raise HTTPException(status_code=422, detail=f"Missing answers for questions: {missing}")
 
-    # Get or create user state
-    state = db.execute(
-        select(UserItemState).where(
-            UserItemState.user_id == user.id,
-            UserItemState.item_id == item_id,
-        )
-    ).scalar_one_or_none()
-
     if not state:
-        if not lock_block_for_students(db, block_of_item(db, item).id):
-            raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
         advisory.interleave_hook("quiz_first_row")
         state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
         db.add(state)

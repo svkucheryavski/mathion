@@ -34,6 +34,11 @@ Places to change:
   - Teaching, "Creating a run" (`teaching.html:53`): a run no longer uses the newest published version;
     the main admin picks its version from the published versions that are not disabled (the newest is
     preselected).
+  - Teaching, Publish readiness (`teaching.html:55`): add the check "At least one block published"; the
+    overview screenshot's alt text (`:56`, "four checks met") changes with it.
+  - Learning, the course page (`learning.html:51`): it lists the course's published blocks, not all of them.
+  - Until the release the Authoring page (already updated) and the Teaching page disagree on which version
+    a run uses: publish the site (`site/tools/publish.sh`) only together with the release.
   - Screenshots: the editor (`gallery-editor.png`, alt text at `authoring.html:89` and `index.html:47`)
     shows Revert, now gone: retake it with a block's state pill and Publish/Unpublish on its header row.
     Version settings

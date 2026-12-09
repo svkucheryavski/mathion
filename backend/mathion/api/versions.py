@@ -413,6 +413,7 @@ def _render_block(db: Session, version: CourseVersion, block: Block) -> None:
 def publish_block(block_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                   base: int | None = Depends(read_base), settings_base: int | None = Depends(read_settings_base)):
     block = get_or_404(db, Block, block_id)
+    require_course_admin(db, user, _course_of(db, block.version_id))   # before the lock
     lock_draft(db, block.version_id)                   # the version's lock, then fresh reads
     block = get_or_404(db, Block, block_id)
     version = get_or_404(db, CourseVersion, block.version_id)

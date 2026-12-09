@@ -198,3 +198,28 @@ def test_a_queued_unpublish_does_not_hold_up_a_student(concurrency, co_admin_cou
     for th in concurrency.threads:
         th.join(timeout=10)
     assert result == {"track": "ok", "unpublish": (409, STAYS)}
+
+
+def test_first_quiz_submit_checks_the_questions_after_the_lock(concurrency, monkeypatch, co_admin_course, db,
+                                                               make_user):
+    """A quiz changed (unpublish, edit, publish) before the first submit's lock is graded as it is now. (Codex)"""
+    from decimal import Decimal
+
+    from mathion.api import quiz as quiz_api
+    from mathion.models import Question
+    t = _world(co_admin_course, db, make_user)
+    editor, s = concurrency.make_sessions(2)
+    real = quiz_api.lock_block_for_students
+
+    def lock(session, block_id):
+        editor.add(Question(item_id=t["quiz"], text_md="Q2?", text_html="<p>Q2?</p>", type="numeric_answer",
+                            order=2, correct_numeric=Decimal("2"), precision=2))
+        editor.commit()                                # the quiz changed meanwhile
+        return real(session, block_id)
+    monkeypatch.setattr(quiz_api, "lock_block_for_students", lock)
+    with pytest.raises(HTTPException) as e:
+        _submit(t)(s)
+    assert e.value.status_code == 422
+    s.rollback()
+    db.expire_all()
+    assert db.scalar(select(UserItemState.id).where(UserItemState.user_id == t["student"])) is None

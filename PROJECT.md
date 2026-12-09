@@ -133,6 +133,8 @@ Assets are files related to one course version (images, documents, JS files, etc
 
 Where `abc102020zyx` is unique ID of a course version this document belongs to (e.g. its primary key in database).
 
+A student gets a file only when the version info, a published block or a mini-project the student sees uses it; a link to any other file of the version gives the student "not found".
+
 When new version of course is created, automatically all assets are copied to a new directory. Course admins should have a tool to manipulate the assets (remove, add new, etc).
 
 We need to think how to operate the assets correctly, how to see them, remove them, etc. Perhaps every item should be registed in special table in a database, so when user adds it to content it checks if the corresponding file exists. And if the item is deleted or replaced, everything is done correctly without loosing the integrity.
