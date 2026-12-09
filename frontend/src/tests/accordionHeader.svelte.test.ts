@@ -188,10 +188,21 @@ describe('AccordionHeader — controls per mode (D4, D6)', () => {
     trash()!.click();
     expect(p.onDelete).toHaveBeenCalledTimes(1);
   });
-  it('boundary arrows stay rendered, disabled with "already first/last"', () => {
+  it('no arrows when the row can move neither way (owner, 2026-12-09)', () => {
     render({ canReorderUp: false, canReorderDown: false });
+    expect(up()).toBeNull();
+    expect(down()).toBeNull();
+    expect(pencil()).not.toBeNull();
+    expect(trash()).not.toBeNull();
+  });
+  it('one blocked direction keeps both arrows, the blocked one disabled with its reason', () => {
+    render({ canReorderUp: false });
     expect(up()!.disabled).toBe(true);
     expect(up()!.title).toBe('Move up — already first');
+    expect(down()!.disabled).toBe(false);
+    unmount(cmp!); cmp = null; target.remove();
+    render({ canReorderDown: false, upBlockedReason: 'Move up — the block above is published' });
+    expect(up()!.disabled).toBe(false);
     expect(down()!.disabled).toBe(true);
     expect(down()!.title).toBe('Move down — already last');
   });

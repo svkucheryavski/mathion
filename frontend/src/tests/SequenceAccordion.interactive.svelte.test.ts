@@ -140,15 +140,21 @@ describe('SequenceAccordion — header (Slice-5c T2)', () => {
     expect(target.querySelector('.code, .slug')).toBeNull();
   });
 
-  it('open: ✎ ↑ ↓ trash ⌄; boundary arrows disabled with "already first/last"', () => {
+  it('open, the only sequence: ✎ trash ⌄, no arrows (owner, 2026-12-09)', () => {
     const { target } = mountAccordion();
+    expect(headerGlyphs(target)).toEqual(['pencil', 'trash', 'chevron']);
+  });
+
+  it('open, first of two: ✎ ↑ ↓ trash ⌄; up disabled "already first"', () => {
+    const { target, props } = mountAccordion();
+    props.sequenceCount = 2;
+    flushSync();
     expect(headerGlyphs(target)).toEqual(['pencil', 'up', 'down', 'trash', 'chevron']);
     const up = target.querySelector<HTMLButtonElement>('[aria-label="Move sequence up: Seq"]')!;
     const down = target.querySelector<HTMLButtonElement>('[aria-label="Move sequence down: Seq"]')!;
     expect(up.disabled).toBe(true);
     expect(up.title).toBe('Move up — already first');
-    expect(down.disabled).toBe(true);
-    expect(down.title).toBe('Move down — already last');
+    expect(down.disabled).toBe(false);
   });
 
   it('published: ✎ only; archived and disabled: nothing but the chevron', () => {
@@ -164,6 +170,7 @@ describe('SequenceAccordion — header (Slice-5c T2)', () => {
 
   it('collapsed with no sequence open: ↑ ↓ and the chevron (a row at the focus)', () => {
     const { target, props } = mountAccordion();
+    props.sequenceCount = 2;
     props.routeSid = null; flushSync();
     expect(headerGlyphs(target)).toEqual(['up', 'down', 'chevron-right']);
   });
@@ -177,6 +184,7 @@ describe('SequenceAccordion — header (Slice-5c T2)', () => {
 
   it('a stale sequence id (no such sequence) keeps the row at the focus level', () => {
     const { target, props } = mountAccordion();
+    props.sequenceCount = 2;
     props.routeSid = '77'; flushSync();
     expect(headerGlyphs(target)).toEqual(['up', 'down', 'chevron-right']);
   });

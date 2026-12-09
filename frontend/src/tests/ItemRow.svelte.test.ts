@@ -98,13 +98,26 @@ describe('ItemRow — 3b treatment (T6)', () => {
     expect(slots.every((b) => !b.disabled)).toBe(true);
   });
 
-  it('boundary arrows stay rendered, disabled with "already first/last"', () => {
+  it('the only item shows no arrows (owner, 2026-12-09)', () => {
     const { target } = mountRow({ canReorderUp: false, canReorderDown: false });
+    flushSync();
+    expect(target.querySelector('[data-glyph="up"]')).toBeNull();
+    expect(target.querySelector('[data-glyph="down"]')).toBeNull();
+    expect(target.querySelector('[data-glyph="pencil"]')).not.toBeNull();
+  });
+
+  it('a first or last item keeps both arrows, the blocked one disabled with its reason', () => {
+    let { target } = mountRow({ canReorderUp: false });
     flushSync();
     expect(slot(target, 'up').disabled).toBe(true);
     expect(slot(target, 'up').title).toBe('Move up — already first');
+    expect(slot(target, 'down').disabled).toBe(false);
+    cleanup?.(); cleanup = null; target.remove();
+    ({ target } = mountRow({ canReorderDown: false }));
+    flushSync();
     expect(slot(target, 'down').disabled).toBe(true);
     expect(slot(target, 'down').title).toBe('Move down — already last');
+    expect(slot(target, 'up').disabled).toBe(false);
   });
 
   it('the mark is the item\'s own type (compared with a standalone ItemMark)', () => {

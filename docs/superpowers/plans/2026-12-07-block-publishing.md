@@ -1026,6 +1026,41 @@ after the Task 14 Safari step). It changes B7's look only: no rule, server or te
   - Then resume Task 14's Safari pass on the new row: step 2 (keyboard publish) and step 3 (the New run
     version list). Delete the BP pass data, then commit Task 14.
 
+### Task 16: No arrows when a row cannot move
+
+Design: the addendum in `docs/superpowers/specs/2026-12-09-block-header-publish-design.md` (owner, 2026-12-09:
+"Everywhere").
+
+**Files:**
+- Modify:
+  - `frontend/src/components/editor/AccordionHeader.svelte`: `showArrows` also needs `canReorderUp || canReorderDown`;
+  - `frontend/src/components/editor/ItemRow.svelte`: the arrows draw only when `canReorderUp || canReorderDown`.
+- Test: `accordionHeader.svelte.test.ts`, `BlockAccordion.svelte.test.ts`, the ItemRow test.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `accordionHeader`: "no arrows when the row can move neither way"; "one blocked direction keeps both arrows,
+    the blocked one disabled with its reason".
+  - `BlockAccordion`: "the only block shows no arrows" (replaces "arrows always render: boundary titles");
+    "the only unpublished block, last, shows no arrows".
+  - ItemRow: "the only item shows no arrows"; "a first item keeps both, up disabled 'Move up — already first'".
+- [ ] **Step 2: Run them.** Expected: the new tests FAIL (arrows still drawn).
+- [ ] **Step 2b: The focus net** (owner, after Codex round 3).
+  - `stores/currentEditorVersion.svelte.ts`: `setTreeFocusNet(fn)` and `dropTreeFocusNet(fn)`.
+  - Every stored tree goes through `storeTree`. It notes `document.activeElement`, then one macrotask later calls
+    the net if that control is no longer connected (not when focus was on the body).
+  - `VersionEditPage` registers the net and drops only its own net on destroy. With a window open the net aims
+    at the top window's panel; otherwise at the last block or sequence header, then the course link.
+  - In Chrome a focused button that turns disabled drops focus to the body, so a move's own arrow is not covered:
+    the owner's move-race ruling stands.
+  - Tests: the store tests (plain, held and quiet loads; a control that stays; the body; an unregistered net; a
+    held load; drop-own) and five page tests (tab return, quiz close, 404 close, a still-focused arrow in jsdom,
+    an open window).
+- [ ] **Step 3: Build it.** Only the two conditions change.
+- [ ] **Step 4: Full checks.** `npm test` exits 0 with no "×" or Unhandled lines; `npm run check` shows 0
+  errors; the gate passes ALL, with any arrow pin updated.
+- [ ] **Step 5: Review and commit:** Opus + Fable until both are clean, then Codex, then the owner's OK.
+  Commit message: `feat(block-publishing): no arrows on a row that cannot move`.
+
 ## Self-review notes
 
 - **Spec coverage:**

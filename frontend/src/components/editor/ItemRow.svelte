@@ -14,7 +14,7 @@
     index: number;
     // False when its block is published or the version archived: no arrows, no Delete.
     canStructure: boolean;
-    // "Not at the boundary in that direction"; at an end the arrow stays, disabled.
+    // "Not at the boundary in that direction"; at one end that arrow is disabled, at both ends none are drawn.
     canReorderUp: boolean;
     canReorderDown: boolean;
     busy: boolean;
@@ -59,7 +59,8 @@
     <span class="mono q-count" data-testid="item-question-count">{item.questions_count} {item.questions_count === 1 ? 'question' : 'questions'}</span>
   {/if}
   <span class="actions">
-    {#if canStructure}
+    <!-- An item that can move neither way shows no arrows (owner, 2026-12-09). -->
+    {#if canStructure && (canReorderUp || canReorderDown)}
       <IconButton size="sm" glyph="up" title={upTitle} aria-label={`Move item up: ${ariaName}`}
         disabled={busy || !canReorderUp} onclick={onMoveUp} />
       <IconButton size="sm" glyph="down" title={downTitle} aria-label={`Move item down: ${ariaName}`}

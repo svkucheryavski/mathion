@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import * as apiModule from '../lib/api';
 import { ApiError } from '../lib/api';
-import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../stores/currentEditorVersion.svelte';
+import { currentEditorVersion, loadAdminTree, clearEditorVersion, setTreeFocusNet, dropTreeFocusNet } from '../stores/currentEditorVersion.svelte';
 
 const tree = (id: number) => ({
   course: { id: 1, name: 'C', slug: 'c', is_main_admin: true },
@@ -308,5 +308,77 @@ describe('currentEditorVersion', () => {
       expect(await loadAdminTree(3, { force: true, quiet: true, hold: () => false })).toBe('error');
       expect(currentEditorVersion.error).toBe(null);
     });
+  });
+});
+
+// Task 16 (owner, 2026-12-09): one safety net for every tree reload that removes the focused control.
+describe('currentEditorVersion — the focus net', () => {
+  const macrotask = () => new Promise<void>((r) => setTimeout(r, 0));
+  let btn: HTMLButtonElement;
+  let net: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    clearEditorVersion();
+    btn = document.createElement('button');
+    document.body.appendChild(btn);
+    btn.focus();
+    net = vi.fn();
+    setTreeFocusNet(net);
+  });
+  afterEach(() => { setTreeFocusNet(null); btn.remove(); vi.restoreAllMocks(); });
+
+  for (const [name, opts] of [['a plain load', { force: true }], ['a held load', { hold: () => false }], ['a quiet load', { quiet: true }]] as const) {
+    it(`${name} that removes the focused control calls the net after the render`, async () => {
+      vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+      expect(await loadAdminTree(3, opts)).toBe('ok');
+      btn.remove();   // as the re-render would
+      expect(net).not.toHaveBeenCalled();
+      await macrotask();
+      expect(net).toHaveBeenCalledTimes(1);
+    });
+  }
+  it('a control that stays: no call', async () => {
+    vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+    await loadAdminTree(3);
+    await macrotask();
+    expect(net).not.toHaveBeenCalled();
+  });
+  it('focus on the body: no call', async () => {
+    btn.blur();
+    vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+    await loadAdminTree(3);
+    btn.remove();
+    await macrotask();
+    expect(net).not.toHaveBeenCalled();
+  });
+  it('a net unregistered before the check: no call', async () => {
+    vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+    await loadAdminTree(3);
+    btn.remove();
+    setTreeFocusNet(null);
+    await macrotask();
+    expect(net).not.toHaveBeenCalled();
+  });
+  it('a page drops only its own net', async () => {
+    dropTreeFocusNet(vi.fn());          // another page's teardown
+    vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+    await loadAdminTree(3, { force: true });
+    btn.remove();
+    await macrotask();
+    expect(net).toHaveBeenCalledTimes(1);
+    dropTreeFocusNet(net);              // its own
+    btn = document.createElement('button');
+    document.body.appendChild(btn);
+    btn.focus();
+    await loadAdminTree(3, { force: true });
+    btn.remove();
+    await macrotask();
+    expect(net).toHaveBeenCalledTimes(1);
+  });
+  it('a held load stores nothing, so no call', async () => {
+    vi.spyOn(apiModule.api, 'get').mockResolvedValue(tree(3));
+    expect(await loadAdminTree(3, { hold: () => true })).toBe('held');
+    btn.remove();
+    await macrotask();
+    expect(net).not.toHaveBeenCalled();
   });
 });

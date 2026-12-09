@@ -133,14 +133,18 @@ describe('BlockAccordion — header (T5a)', () => {
     expect(row.querySelector('[data-action="block-publish"]')!.getAttribute('aria-label')).toBe('Publish block 1');
     expect(target.querySelector('.pub-strip')).toBeNull();
   });
-  it('arrows always render: boundary titles on an editable version', () => {
+  it('the only block shows no arrows (owner, 2026-12-09)', () => {
     mountBlock(mkBlock(), { index: 1, blockCount: 1 });
+    expect(target.querySelector('[aria-label="Move block up: Vectors"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Move block down: Vectors"]')).toBeNull();
+  });
+  it('a first block keeps both arrows: up disabled "already first"', () => {
+    mountBlock(mkBlock(), { index: 1, blockCount: 2 });
     const up = target.querySelector<HTMLButtonElement>('[aria-label="Move block up: Vectors"]')!;
     const down = target.querySelector<HTMLButtonElement>('[aria-label="Move block down: Vectors"]')!;
     expect(up.disabled).toBe(true);
     expect(up.title).toBe('Move up — already first');
-    expect(down.disabled).toBe(true);
-    expect(down.title).toBe('Move down — already last');
+    expect(down.disabled).toBe(false);
   });
 
   it('the old in-body "+ New sequence" button is gone', async () => {
@@ -913,6 +917,17 @@ describe('BlockAccordion — header (Slice-5c T2)', () => {
     expect(up()!.disabled).toBe(true);
     expect(up()!.title).toBe('Move up — the block above is published');
     expect(down()!.disabled).toBe(false);
+  });
+
+  it('the only unpublished block, last, shows no arrows (owner, 2026-12-09)', async () => {
+    currentEditorVersion.value!.version = mkVersion({ state: 'published' });
+    currentEditorVersion.value!.blocks = [mkBlock({ id: 2, published_at: '2026-12-03T10:00:00Z' }), mkBlock()];
+    await expand();
+    mountBlock(mkBlock(), { index: 2, blockCount: 2 });
+    await settle();
+    expect(up()).toBeNull();
+    expect(down()).toBeNull();
+    expect(pencil()).not.toBeNull();
   });
 
   it('archived and disabled: no ✎, no arrows, no trash', async () => {

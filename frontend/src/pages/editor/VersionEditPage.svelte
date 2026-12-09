@@ -4,7 +4,7 @@
   import { deleteItem, deleteVersion as deleteVersionOn } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
-  import { currentEditorVersion, loadAdminTree, clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
+  import { currentEditorVersion, loadAdminTree, clearEditorVersion, setTreeFocusNet, dropTreeFocusNet } from '../../stores/currentEditorVersion.svelte';
   import { changedElsewhere, withLastChange } from '../../lib/changeMarks';
   import { sendChecked } from '../../lib/changedElsewhere.svelte';
   import { session } from '../../stores/session.svelte';
@@ -140,16 +140,8 @@
     // No tree and no error: the first load is still on its way. A failed one is tried again.
     if (document.visibilityState !== 'visible' || !vidValid || (!currentEditorVersion.value && !currentEditorVersion.error)) return;
     if (Date.now() - tabReloadedAt < 10_000 || tabHold()) return;
-    const savedVid = vid;
-    let was: Element | null = null;   // the focus just before the tree is stored
-    const hold = () => { if (tabHold()) return true; was = document.activeElement; return false; };
-    void loadAdminTree(savedVid, { force: true, quiet: true, hold }).then(async (r) => {
-      if (r !== 'ok') return;
-      tabReloadedAt = Date.now();
-      await tick();
-      // Only when the new tree removed the focused control.
-      if (!was || was === document.body || was.isConnected || !stillOnVid(savedVid)) return;
-      void repairFocus(lastFocusedTarget ? document.getElementById(lastFocusedTarget) : null, courseLinkEl);
+    void loadAdminTree(vid, { force: true, quiet: true, hold: tabHold }).then((r) => {
+      if (r === 'ok') tabReloadedAt = Date.now();
     });
   }
   // D9: the item this page just deleted — its stale route is an expected close.
@@ -307,7 +299,15 @@
   });
 
   let alive = true;
-  onDestroy(() => { alive = false; pageAsk.dismiss(); barAsk.dismiss(); clearEditorVersion(); });
+  // Any tree reload that removed the focused control: focus goes back on the page (owner, 2026-12-09).
+  // With a window open, the window's panel (as its own recovery, P123); else the last header, then the course link.
+  const focusNet = () => {
+    const panel = [...document.querySelectorAll('section.modal-panel')].at(-1);
+    if (panel) void repairFocus(panel);
+    else void repairFocus(lastFocusedTarget ? document.getElementById(lastFocusedTarget) : null, courseLinkEl);
+  };
+  setTreeFocusNet(focusNet);
+  onDestroy(() => { alive = false; dropTreeFocusNet(focusNet); pageAsk.dismiss(); barAsk.dismiss(); clearEditorVersion(); });
 
   function stillOnVid(savedVid: number): boolean {
     return alive && vid === savedVid;

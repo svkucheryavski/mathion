@@ -60,3 +60,20 @@ empty. The owner does not like the two rows and wants everything on the header r
 
 The snippet names and how the publishing component hands its pill and button to the header; the pill's exact
 padding and size (as the version badges); the gap between pill and title.
+
+## Addendum: no arrows when nothing can move (owner, 2026-12-09)
+
+After seeing the header row, the owner asked to drop the arrows on a row that can move neither up nor down,
+for example the only unpublished block when it is also the last *(owner)*. The rule applies to blocks,
+sequences and items alike *(owner: "Everywhere")*:
+
+- A row that can move neither up nor down shows no arrows. This covers the only unpublished block when it is
+  also the last, the only block of a version, the only sequence in a block and the only item in a sequence.
+- When only one direction is blocked, both arrows stay, with the blocked one greyed and its reason as its tip,
+  as today.
+- Nothing else changes: who may reorder, the reasons, and the other controls.
+- **Focus safety net** *(owner, 2026-12-09, after Codex found about 20 rare races)*: every editor tree reload notes
+  the focused control just before it stores the tree. If that control is gone afterwards and focus is on the page
+  body, focus goes to the open window's panel if a window is open, else to the block or sequence header last used,
+  else the course link. It runs one task later, after each
+  place's own focus handling, and never moves focus that is elsewhere.

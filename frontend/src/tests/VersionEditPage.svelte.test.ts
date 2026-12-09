@@ -8,7 +8,7 @@ import { routes } from '../routes';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { AdminTree, AdminTreeBlock, AdminTreeItem, AdminTreeSequence, AdminTreeVersion } from '../lib/types';
 import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
-import { settle } from './support/settle';
+import { settle, until } from './support/settle';
 import { mark } from './support/mark';
 import { session } from '../stores/session.svelte';
 import { MAIN_ADMIN_ONLY } from '../lib/editorReasons';
@@ -2180,6 +2180,41 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
     expect(modal()).toBeNull();
     expect(treeGets()).toBe(before + 1);
   });
+
+  it('the tree load after a 404 close that removes the focused arrow puts focus back on the page (Codex, Task 16)', async () => {
+    let release: ((t: AdminTree) => void) | null = null;
+    let holdTree = false;
+    serve((url, init) => {
+      if (url === '/api/items/30' && init?.method === 'PATCH') return jres({ detail: 'Item not found' }, 404);
+      if (url.endsWith('/admin-tree') && holdTree) {
+        holdTree = false;
+        return new Promise<Response>((done) => { release = (t) => void jres(t).then(done); });
+      }
+      return undefined;
+    });
+    await open();
+    typeArea('# Mine');
+    save().click();
+    await settle();
+    holdTree = true;
+    discard().click();
+    await settle();
+    xBtn().click();
+    await settle(); await settle();
+    expect(modal()).toBeNull();
+    const arrow = target.querySelector<HTMLButtonElement>('button[aria-label="Move item up: Item 31"]')!;
+    arrow.focus();
+    expect(document.activeElement).toBe(arrow);
+    // Item 30 is gone on the server: item 31 alone can move neither way.
+    const t = structuredClone(tree);
+    t.blocks[0].sequences[0].items = t.blocks[0].sequences[0].items.filter((i) => i.id !== 30);
+    release!(t);
+    await settle();
+    await until(() => document.activeElement !== document.body);
+    expect(target.querySelector('button[aria-label="Move item up: Item 31"]')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(target.contains(document.activeElement)).toBe(true);
+  });
 });
 
 describe('VersionEditPage — Delete version and the confirm sentence (overwrite protection P4)', () => {
@@ -2399,6 +2434,25 @@ describe('VersionEditPage — Delete version and the confirm sentence (overwrite
       target.querySelector<HTMLButtonElement>('button[aria-label="Delete Item 30"]')!.click();
       await settle();
       expect(treeWarning()).toBe('Delete "Item 30"? This cannot be undone.');
+    });
+
+    it('a close reload that removes the focused arrow puts focus back on the page (Codex, Task 16)', async () => {
+      await open(30);
+      await markAnswer(1);
+      holdNext = true;
+      await close();
+      const arrow = target.querySelector<HTMLButtonElement>('button[aria-label="Move item up: Item 31"]')!;
+      arrow.focus();
+      expect(document.activeElement).toBe(arrow);
+      // Another admin deleted item 30 meanwhile: item 31 alone can move neither way.
+      const t = structuredClone(tree);
+      t.blocks[0].sequences[0].items = t.blocks[0].sequences[0].items.filter((i) => i.id !== 30);
+      holdTree!(t);
+      await settle();
+      await until(() => document.activeElement !== document.body);
+      expect(target.querySelector('button[aria-label="Move item up: Item 31"]')).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(target.contains(document.activeElement)).toBe(true);
     });
 
     it('a quiz write that lands after its window closed still reloads the tree', async () => {
@@ -2708,8 +2762,42 @@ describe('VersionEditPage — coming back to the tab (overwrite protection P5)',
     expect(document.activeElement).toBe(pencil(30));
     tree.blocks[0].sequences[0].items = [mkItem(31)];
     await back();
+    // The focus net runs a macrotask after the tree is stored.
+    await until(() => document.activeElement !== document.body);
     expect(pencil(30)).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+    expect(target.contains(document.activeElement)).toBe(true);
+  });
+
+  it('with a window open, the focus net aims at the window, not the page behind it', async () => {
+    await navigate(ITEM(30), { force: true });
+    await renderRouted();
+    await settle(); await settle();
+    const panel = modal()!;
+    const inner = document.createElement('button');
+    panel.appendChild(inner);
+    inner.focus();
+    expect(document.activeElement).toBe(inner);
+    await loadAdminTree(1, { force: true });
+    inner.remove();   // as a re-render inside the window would
+    await until(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  // jsdom keeps focus on a disabled button; Chrome drops it to <body>, so in a browser the move race stays the owner's accepted ruling.
+  it('a reload that removes a still-focused arrow puts focus back on the page (the focus net, jsdom)', async () => {
+    serve((url, init) => {
+      // Another admin deleted item 31 meanwhile: after the move item 30 is alone.
+      if (url === '/api/sequences/20/items/reorder' && init?.method === 'POST') { tree.blocks[0].sequences[0].items = [mkItem(30)]; return jres({}); }
+      return undefined;
+    });
+    await navigate(SEQ, { force: true });
+    await renderRouted();
+    const arrow = target.querySelector<HTMLButtonElement>('button[aria-label="Move item down: Item 30"]')!;
+    arrow.focus();
+    arrow.click();
+    await settle();
+    await until(() => document.activeElement !== document.body && target.querySelector('button[aria-label="Move item down: Item 30"]') === null);
     expect(target.contains(document.activeElement)).toBe(true);
   });
 
@@ -2765,7 +2853,7 @@ describe('VersionEditPage — rights by block (block publishing)', () => {
 
   it('a forced click on the up arrow under a published block sends nothing', async () => {
     tree.version = mkVersion({ state: 'published' });
-    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11)];
+    tree.blocks = [mkBlock(10, { published_at: PUB }), mkBlock(11), mkBlock(12)];
     await render();
     up(11)!.disabled = false;
     up(11)!.click();

@@ -39,8 +39,7 @@
     busy: boolean;
     canStructure: boolean;
     canEditTitle: boolean;
-    // "Not at the boundary in that direction": a boundary arrow is disabled
-    // with a reason instead of omitted.
+    // "Not at the boundary in that direction"; at one end that arrow is disabled with a reason, at both ends none are drawn.
     canReorderUp: boolean;
     canReorderDown: boolean;
     // Why the up arrow is disabled, when not "already first".
@@ -79,7 +78,8 @@
   const visibleTitle = $derived(title?.trim() || slug?.trim() || `(${placeholder})`);
   const Level = $derived(level === 'block' ? 'Block' : 'Sequence');
 
-  const showArrows = $derived(canStructure && (mode === 'open-focus' || mode === 'row-focus'));
+  // A row that can move neither way shows no arrows (owner, 2026-12-09).
+  const showArrows = $derived(canStructure && (mode === 'open-focus' || mode === 'row-focus') && (canReorderUp || canReorderDown));
   const isFocus = $derived(mode === 'open-focus');
   const upTitle = $derived(canReorderUp ? 'Move up' : (upBlockedReason ?? 'Move up — already first'));
   const downTitle = $derived(canReorderDown ? 'Move down' : 'Move down — already last');

@@ -46,6 +46,20 @@ let storedStart = 0;   // the start number of the tree held
 let cleared = 0;
 let latestVid: number | null = null;   // the version the last load without hold asked for
 
+// The editor page's repair for a stored tree that removed the focused control (owner, 2026-12-09).
+let focusNet: (() => void) | null = null;
+export function setTreeFocusNet(fn: (() => void) | null): void { focusNet = fn; }
+// A page drops only its own net: the next page may have set its own already.
+export function dropTreeFocusNet(fn: () => void): void { if (focusNet === fn) focusNet = null; }
+// Stores a tree; one macrotask later, after every caller's own focus handling, the net runs if the focus was removed.
+function storeTree(tree: AdminTree): void {
+  const was = document.activeElement;
+  currentEditorVersion.value = tree;
+  const net = focusNet;
+  if (!net || !was || was === document.body) return;
+  setTimeout(() => { if (focusNet === net && !was.isConnected) net(); }, 0);
+}
+
 export async function loadAdminTree(
   versionId: number,
   opts: { force?: boolean; hold?: () => boolean; quiet?: boolean } = {},
@@ -64,7 +78,7 @@ export async function loadAdminTree(
     try {
       const tree = await api.get<AdminTree>(`/api/versions/${versionId}/admin-tree`);
       if (myToken !== token || storedStart > myStart) return 'discarded';
-      currentEditorVersion.value = tree;
+      storeTree(tree);
       storedStart = myStart;
       return 'ok';
     } catch (e) {
@@ -92,7 +106,7 @@ async function heldLoad(versionId: number, hold: () => boolean, quiet: boolean):
     const tree = await api.get<AdminTree>(`/api/versions/${versionId}/admin-tree`);
     if (gone()) return 'discarded';
     if (hold()) return 'held';
-    currentEditorVersion.value = tree;
+    storeTree(tree);
     currentEditorVersion.error = null;
     storedStart = myStart;
     return 'ok';
