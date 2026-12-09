@@ -1,9 +1,15 @@
+<script lang="ts" module>
+  // Scripts whose 404 already reloaded the course, once per page load.
+  const goneReloaded = new Set<string>();
+</script>
+
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { ApiError } from '../../lib/api';
   import type { InteractiveAppItem } from '../../lib/types';
   import { fetchAssetSource } from '../../lib/assets';
   import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { markItemCovered, currentCourse } from '../../stores/currentCourse.svelte';
+  import { markItemCovered, currentCourse, reloadCourse } from '../../stores/currentCourse.svelte';
   import InteractiveFrame from './InteractiveFrame.svelte';
   import { APP_WIDTH_SLACK, MIN_APP_WIDTH } from '../../lib/interactiveHost';
 
@@ -42,6 +48,8 @@
     const id = item.id;
     const filename = item.script_url;
     const versionId = currentCourse.value?.versionId;
+    // The course this app belongs to, for a late 404.
+    const slug = untrack(() => currentCourse.value?.slug);
 
     if (!filename) { status = 'empty'; source = null; return; }
     if (!wide) { status = measured ? 'narrow' : 'loading'; source = null; return; }
@@ -58,7 +66,7 @@
         if (stale) return;
         source = text;
         status = 'ready';
-        tracker = createCoverageTracker(id);
+        tracker = createCoverageTracker(id, { onGone: () => void reloadCourse(slug) });
         tracker.start();
         if (!untrack(() => isCovered) && coverStartedForId !== id) {
           coverStartedForId = id;
@@ -69,6 +77,12 @@
         if (stale || (e as { name?: string })?.name === 'AbortError') return;
         status = 'error';
         source = null;
+        // Its block may be unpublished: reload the course quietly, once per script.
+        const key = `${versionId}/${filename}`;
+        if (e instanceof ApiError && e.status === 404 && !goneReloaded.has(key)) {
+          goneReloaded.add(key);
+          void reloadCourse(slug);
+        }
       });
 
     return () => {

@@ -42,7 +42,11 @@
   // The number is in the name although `.num` is aria-hidden (Opus lane): the
   // blocks are sibling sections, not a list, so nothing else states it.
   // VR-B (call 3): a block with no items has no totals to state or show.
-  const label = $derived(p.total > 0 ? `${n}. ${block.title}, ${progressPhrase(p)}` : `${n}. ${block.title}`);
+  // Live preview only: student content never carries an unpublished block.
+  const unpublished = $derived(block.published_at === null);
+  const label = $derived(
+    `${n}. ${block.title}${unpublished ? ', not published yet' : ''}${p.total > 0 ? `, ${progressPhrase(p)}` : ''}`,
+  );
 </script>
 
 <section class="block" class:collapsed={!expanded}>
@@ -66,6 +70,7 @@
              button's aria-label states "1. Title" in words. -->
         <span class="num" aria-hidden="true">{n}.</span>
         <span class="acc-title">{block.title}</span>
+        {#if unpublished}<span class="unpub">Not published yet</span>{/if}
         <!-- The strip's white chip fill only on an OPEN header: on a closed
              card's near-white --surface-ground (D76) a white chip vanishes, so a
              closed header takes the row chip's --surface-2 instead. -->
@@ -218,6 +223,13 @@
     /* The totals sit to the right now: a long unbroken word must wrap, not
        paint over the bar and chip (the admin AccordionHeader .title does too). */
     overflow-wrap: anywhere;
+  }
+  /* Live preview's mark on an unpublished block. */
+  .unpub {
+    flex: none;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
   }
   /* The admin `.num` (AccordionHeader): 15px/600 in `--ordinal`, lighter than
      `--muted` on purpose (decorative, aria-hidden). The -4px pulls the title in

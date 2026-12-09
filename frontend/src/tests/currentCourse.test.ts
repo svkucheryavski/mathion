@@ -3,7 +3,9 @@ import {
   currentCourse,
   clearCourse,
   loadCourse,
+  reloadCourse,
   markItemCovered,
+  recordQuizAttempt,
   recordItemVisit,
   __test__setSlots,
 } from '../stores/currentCourse.svelte';
@@ -147,6 +149,170 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('reloadCourse: nothing without a course; with one, it loads it again in place, a failure keeps it', async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('/my-version')) return Promise.resolve(jres(MY_VERSION_FIXTURE));
+      if (url.includes('/content')) return Promise.resolve(jres(CONTENT_FIXTURE));
+      if (url.includes('/state')) return Promise.resolve(jres(STATE_FIXTURE));
+      if (url.includes('/mini-projects')) return Promise.resolve(jres([]));
+      return Promise.reject(new Error('unexpected URL: ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await reloadCourse('algebra')).toBe('skipped');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await loadCourse('algebra');
+    // A page of another course: this one stays.
+    expect(await reloadCourse('geometry')).toBe('skipped');
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/my-version'))).toHaveLength(1);
+    const before = currentCourse.value;
+    const p = reloadCourse('algebra');
+    // No loading screen: the page keeps the course while it reloads.
+    expect(currentCourse.value).toBe(before);
+    expect(await p).toBe('done');
+    expect(currentCourse.value).not.toBe(before);
+    fetchMock.mockImplementation(() => Promise.resolve(jres({ detail: 'boom' }, 500)));
+    const kept = currentCourse.value;
+    expect(await reloadCourse('algebra')).toBe('failed');
+    expect(currentCourse.value).toBe(kept);
+    // A 401 signs the student out; the sign-in page takes over, nothing to report.
+    fetchMock.mockImplementation(() => Promise.resolve(jres({ detail: 'Not authenticated' }, 401)));
+    expect(await reloadCourse('algebra')).toBe('skipped');
+  });
+
+  // Serves the course; a held mini-projects call keeps that load in flight.
+  function course(state: () => unknown = () => STATE_FIXTURE) {
+    const holds: Deferred<Response>[] = [];
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('/my-version')) return Promise.resolve(jres(MY_VERSION_FIXTURE));
+      if (url.includes('/content')) return Promise.resolve(jres(CONTENT_FIXTURE));
+      if (url.includes('/state')) return Promise.resolve(jres(state()));
+      if (url.includes('/mini-projects')) {
+        if (holds.length === 0) return Promise.resolve(jres([]));
+        return holds.shift()!.promise;
+      }
+      return Promise.reject(new Error('unexpected URL: ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const hold = () => { const d = defer<Response>(); holds.push(d); return d; };
+    const myVersionCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/my-version')).length;
+    return { hold, myVersionCalls };
+  }
+  const attempt = (item_id: number, attempt_count: number) => ({
+    item_id, attempt_count, max_attempts: 3, score_correct: 1, score_total: 1, can_retry: true,
+  }) as never;
+
+  it('reloadCourse leaves a Live preview alone: no request, skipped', async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new Error('no request expected')));
+    vi.stubGlobal('fetch', fetchMock);
+    __test__setSlots({
+      slug: 'preview:5',
+      versionId: 5,
+      course: { id: 1, slug: 's', name: 'T' },
+      version: { id: 5, state: 'created', info_html: '', max_quiz_attempts: 3 },
+      blocks: [],
+      state: { version_id: 5, items: {} },
+      miniProjectsByBlockId: {}, teachers: [],
+    });
+    expect(await reloadCourse('preview:5')).toBe('skipped');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(currentCourse.value?.slug).toBe('preview:5');
+  });
+
+  it('reloadCourse waits for a load already in flight, then loads again (its content may predate the change)', async () => {
+    const c = course();
+    await loadCourse('algebra');
+    const h = c.hold();
+    const pageLoad = loadCourse('algebra');
+    const r = reloadCourse('algebra');
+    await settle();
+    expect(c.myVersionCalls()).toBe(2);
+    h.resolve(jres([]));
+    await pageLoad;
+    expect(await r).toBe('done');
+    expect(c.myVersionCalls()).toBe(3);
+  });
+
+  it('a reload cut short by a sign-out reports skipped, not done', async () => {
+    const c = course();
+    await loadCourse('algebra');
+    const h = c.hold();
+    const r = reloadCourse('algebra');
+    await settle();
+    clearCourse();
+    h.resolve(jres([]));
+    expect(await r).toBe('skipped');
+    expect(currentCourse.value).toBeNull();
+  });
+
+  it('a reload cut short by opening another course reports skipped, not done', async () => {
+    const c = course();
+    await loadCourse('algebra');
+    const h = c.hold();
+    const r = reloadCourse('algebra');
+    await settle();
+    const other = c.hold();
+    const b = loadCourse('geometry');
+    // The old load lands late (the mock ignores the abort); its result is dropped.
+    h.resolve(jres([]));
+    expect(await r).toBe('skipped');
+    other.resolve(jres([]));
+    await b;
+    expect(currentCourse.value?.slug).toBe('geometry');
+  });
+
+  it('a load keeps quiz progress recorded while it ran', async () => {
+    // The server has more time on that quiz than the page knew.
+    const seen = { is_covered: false, time_spent: 30, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null };
+    let later = false;
+    const c = course(() => (later ? { version_id: 99, items: { '5': seen } } : STATE_FIXTURE));
+    await loadCourse('algebra');
+    later = true;
+    const h = c.hold();
+    const r = reloadCourse('algebra');
+    await settle();
+    recordQuizAttempt(attempt(5, 1), { '1': [2] });
+    h.resolve(jres([]));
+    expect(await r).toBe('done');
+    expect(currentCourse.value!.state.items['5']).toMatchObject({ attempt_count: 1, last_answers: { '1': [2] }, time_spent: 30, is_covered: true });
+  });
+
+  it('a load whose state is ahead of a write made meanwhile keeps the state', async () => {
+    const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 2, max_attempts: 3, last_score: null, last_answers: null };
+    let ahead = false;
+    const c = course(() => (ahead ? { version_id: 99, items: { '5': entry } } : STATE_FIXTURE));
+    await loadCourse('algebra');
+    ahead = true;
+    const h = c.hold();
+    const r = reloadCourse('algebra');
+    await settle();
+    recordQuizAttempt(attempt(5, 1), { '1': [2] });
+    h.resolve(jres([]));
+    await r;
+    expect(currentCourse.value!.state.items['5']).toMatchObject({ attempt_count: 2, time_spent: 9 });
+  });
+
+  it('reloadCourse while another course loads leaves that load alone', async () => {
+    const gate = defer<Response>();
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('/geometry/my-version')) return gate.promise;
+      if (url.includes('/my-version')) return Promise.resolve(jres(MY_VERSION_FIXTURE));
+      if (url.includes('/content')) return Promise.resolve(jres(CONTENT_FIXTURE));
+      if (url.includes('/state')) return Promise.resolve(jres(STATE_FIXTURE));
+      if (url.includes('/mini-projects')) return Promise.resolve(jres([]));
+      return Promise.reject(new Error('unexpected URL: ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await loadCourse('algebra');
+    const b = loadCourse('geometry');
+    // A late 404 from a page of the course the student left.
+    expect(await reloadCourse('algebra')).toBe('skipped');
+    gate.resolve(jres(MY_VERSION_FIXTURE));
+    await b;
+    await settle();
+    expect(currentCourse.value?.slug).toBe('geometry');
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/algebra/my-version'))).toHaveLength(1);
   });
 
   it('happy path: populates miniProjectsByBlockId from the fetched map', async () => {

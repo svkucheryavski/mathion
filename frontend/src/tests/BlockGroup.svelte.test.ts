@@ -366,6 +366,20 @@ describe('BlockGroup', () => {
     expect(agree()).toBe(true);
   });
 
+  it('BlockGroup marks an unpublished block in preview', () => {
+    const { btn } = mountBlock({ published_at: null });
+    expect(btn.querySelector('.unpub')!.textContent).toBe('Not published yet');
+    expect(btn.getAttribute('aria-label')).toMatch(/^1\. .+, not published yet/);
+  });
+
+  for (const [label, over] of [['a published block', { published_at: '2026-12-01T00:00:00Z' }], ['student content (no field)', {}]] as const) {
+    it(`no mark on ${label}`, () => {
+      const { btn } = mountBlock(over);
+      expect(btn.querySelector('.unpub')).toBeNull();
+      expect(btn.getAttribute('aria-label')).not.toContain('not published');
+    });
+  }
+
   it('never renders block info, even when info_html is set (Slice-5c D7)', () => {
     const { panel } = mountBlock({ info_html: '<p>Read this first.</p>' });
     expect(panel.querySelector('.info')).toBeNull();

@@ -3,6 +3,7 @@
 // - Posts incremental time_spent every 15s (clamped to 60s per post)
 // - markCovered() sends is_covered=true with the current accumulated delta
 // - 403 from /track => silently stop (admin disabled the version)
+// - 404 from /track => stop and call onGone once (its block was unpublished)
 // - start() is idempotent; stop() removes listeners + cancels interval + flushes
 
 import { studentSource } from './studentSource';
@@ -18,6 +19,8 @@ export type CoverageOpts = {
   now?: () => number;
   /** Test seam — defaults to the student source's track. */
   postTrack?: PostTrack;
+  /** Called once when the item is gone (404). */
+  onGone?: () => void;
 };
 
 export type CoverageTracker = {
@@ -35,7 +38,7 @@ export function createCoverageTracker(
 
   let started = false;
   let stopped = false;
-  let killed = false; // 403 latch: stop accruing + posting forever
+  let killed = false; // 403/404 latch: stop accruing + posting forever
   let lastSampleMs: number | null = null;
   let pendingMs = 0;
   let intervalId: ReturnType<typeof setInterval> | null = null;
@@ -70,6 +73,11 @@ export function createCoverageTracker(
     } catch (e: unknown) {
       const status = (e as { status?: number })?.status;
       if (status === 403) {
+        killed = true;
+        return;
+      }
+      if (status === 404) {
+        if (!killed) opts.onGone?.();
         killed = true;
         return;
       }

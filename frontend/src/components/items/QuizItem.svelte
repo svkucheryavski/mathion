@@ -2,8 +2,8 @@
   import type { QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
   import { studentSource } from '../../lib/studentSource';
-  import { recordQuizAttempt, recordQuizExhausted, currentCourse } from '../../stores/currentCourse.svelte';
-  import { getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers } from '../../stores/quizDrafts.svelte';
+  import { recordQuizAttempt, recordQuizExhausted, currentCourse, reloadCourse } from '../../stores/currentCourse.svelte';
+  import { getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import { tick, untrack } from 'svelte';
   import { repairFocus } from '../../lib/askInPlace.svelte';
@@ -145,6 +145,12 @@
     return max !== undefined && used >= max;
   }
 
+  // ITEM_NOT_FOUND in backend/mathion/api/block_state.py.
+  const ITEM_NOT_FOUND = 'Item not found';
+  const QUIZ_GONE = 'This quiz is no longer in the course. Reload the page.';
+  const inCourse = (itemId: number): boolean =>
+    currentCourse.value?.blocks.some((b) => b.sequences.some((sq) => sq.items.some((i) => i.id === itemId))) ?? false;
+
   async function submit(e?: MouseEvent): Promise<void> {
     if (inflight !== null) {
       void inflight;
@@ -154,6 +160,7 @@
     const button = e?.currentTarget instanceof HTMLElement ? e.currentTarget : null;
     const quizEl = button?.closest('article.quiz') ?? null;
     let failed = false;
+    let gone = false;
     // VR-B: the draft goes on send and may come back on failure.
     const sent = $state.snapshot(answers);
     const id = item.id;
@@ -164,6 +171,7 @@
     try {
       inflight = studentSource().submit(id, sent);
       const res = await inflight;
+      markAnswered(id);
       lastResult = res;
       lastAttempt = { id: res.item_id, count: res.attempt_count };
       // VR-B: only for the sender, only into its own course.
@@ -173,6 +181,27 @@
       }
     } catch (e: unknown) {
       failed = true;
+      // Its block was unpublished: the answers come back as on any failure, and go if the reload shows the quiz gone.
+      if (e instanceof ApiError && e.status === 404 && e.detail === ITEM_NOT_FOUND) {
+        gone = true;
+        if (sendStillOwned(held)) {
+          restoreDraft(id, held);
+          if (sameCourse() && currentCourse.value !== null) {
+            const mark = answerMark(id);
+            void reloadCourse(currentCourse.value.slug).then((r) => {
+              if (!sendStillOwned(held)) return;
+              // Gone for good, unless a send was answered since (the reload read old content).
+              if (r === 'done' && !inCourse(id) && answerMark(id) === mark) { clearDraft(id); return; }
+              // A newer send reports its own outcome.
+              if (!isLatestSend(id, held)) return;
+              if (r === 'failed') pushToast(QUIZ_GONE, 'error');
+              // Back already (its block published again): a failed send like any other.
+              else if (r === 'done') pushToast('Submit failed.', 'error');
+            });
+          }
+        }
+        return;
+      }
       // MAX_ATTEMPTS_DETAIL in backend/mathion/api/quiz.py.
       if (e instanceof ApiError && e.status === 409 && e.detail === 'Max attempts reached') {
         if (sendStillOwned(held)) {
@@ -191,7 +220,8 @@
       inflight = null;
       endSend(held);
       // A used-up quiz swaps Submit for Show correct answers.
-      if (failed) void tick().then(() => repairFocus(button, quizEl?.querySelector('.submit-row button')));
+      if (gone) { /* focus falls to the page, as on a page whose item is gone */ }
+      else if (failed) void tick().then(() => repairFocus(button, quizEl?.querySelector('.submit-row button')));
       // After the card renders.
       else void tick().then(() => repairFocus(quizEl?.querySelector('.result button')));
     }

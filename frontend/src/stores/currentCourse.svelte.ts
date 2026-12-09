@@ -37,6 +37,31 @@ type InflightSlot = {
 
 let inflight: InflightSlot | null = null;
 
+// Progress written here during a load is newer than the state that load read.
+let writeSeq = 0;
+const lastWrite = new Map<string, number>();
+function wrote(key: string): void {
+  lastWrite.set(key, ++writeSeq);
+}
+
+// Keeps the entries written since `since` into a fetched state, unless the server is ahead.
+function keepLocalWrites(state: VersionState, slug: string, versionId: number, since: number): VersionState {
+  const old = currentCourse.value;
+  if (old === null || old.slug !== slug || old.versionId !== versionId) return state;
+  for (const [key, seq] of lastWrite) {
+    const mine = seq > since ? old.state.items[key] : undefined;
+    if (mine === undefined) continue;
+    const got = state.items[key];
+    if (got !== undefined && got.attempt_count > mine.attempt_count) continue;
+    state.items[key] = {
+      ...$state.snapshot(mine),
+      time_spent: Math.max(mine.time_spent, got?.time_spent ?? 0),
+      is_covered: mine.is_covered || (got?.is_covered ?? false),
+    };
+  }
+  return state;
+}
+
 /**
  * Single-flight + abortable course load.
  *
@@ -54,6 +79,7 @@ export function loadCourse(slug: string): Promise<void> {
   if (inflight !== null) inflight.controller.abort();
 
   const startedSlug = slug;
+  const startSeq = writeSeq;
   const controller = new AbortController();
   const promise = (async () => {
     try {
@@ -76,7 +102,7 @@ export function loadCourse(slug: string): Promise<void> {
         course: { id: my.course_id, slug: content.course.slug, name: content.course.name },
         version: content.version,
         blocks: content.blocks,
-        state,
+        state: keepLocalWrites(state, startedSlug, my.version_id, startSeq),
         miniProjectsByBlockId,
         teachers,
       };
@@ -99,6 +125,28 @@ export function clearCourse(): void {
     inflight = null;
   }
   currentCourse.value = null;
+  lastWrite.clear();
+}
+
+export type ReloadOutcome = 'done' | 'skipped' | 'failed';
+
+/** Loads `slug` again with no loading screen, only while it is the open course; a failure keeps the page. */
+export async function reloadCourse(slug: string | undefined): Promise<ReloadOutcome> {
+  // Live preview builds its own snapshot; there is no course to load.
+  if (slug === undefined || slug.startsWith('preview:') || currentCourse.value?.slug !== slug) return 'skipped';
+  // A load in flight may have read the content before the change: let it land, then load again.
+  while (inflight !== null && inflight.slug === slug) await inflight.promise.catch(() => {});
+  // Another course is loading, or open: the student has left this one.
+  if (inflight !== null || currentCourse.value?.slug !== slug) return 'skipped';
+  try {
+    const before = currentCourse.value;
+    await loadCourse(slug);
+    // A load cut short (sign-out, another course) stores no new snapshot.
+    return currentCourse.value !== before && currentCourse.value?.slug === slug ? 'done' : 'skipped';
+  } catch (e: unknown) {
+    // A 401 signed the student out: the sign-in page takes over.
+    return e instanceof ApiError && e.status === 401 ? 'skipped' : 'failed';
+  }
 }
 
 export function markItemCovered(itemId: number): void {
@@ -106,6 +154,7 @@ export function markItemCovered(itemId: number): void {
   const entry = currentCourse.value.state.items[String(itemId)];
   if (entry === undefined) return;
   entry.is_covered = true; // deep mutation: $state proxies make this reactive
+  wrote(String(itemId));
 }
 
 // C13: a submit's attempt is written into the store, so a remounted quiz
@@ -140,6 +189,7 @@ export function recordQuizAttempt(
   entry.last_score = { correct: res.score_correct, total: res.score_total };
   entry.last_answers = answers;
   entry.is_covered = true;
+  wrote(key);
 }
 
 // VR-B: a submit refused with 409 (the attempts were used up elsewhere) marks
@@ -163,6 +213,7 @@ export function recordQuizExhausted(itemId: number): void {
   const entry = items[key]!;
   entry.attempt_count = Math.max(entry.attempt_count, max);
   entry.is_covered = true;
+  wrote(key);
 }
 
 export function recordItemVisit(itemId: number): void {
@@ -182,6 +233,7 @@ export function recordItemVisit(itemId: number): void {
       last_answers: null,
     };
   }
+  wrote(String(itemId));
 }
 
 // Test seam — bypass loadCourse so unit tests can set fixture state directly.

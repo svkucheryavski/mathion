@@ -82,6 +82,60 @@ describe('lib/coverage', () => {
     expect(true).toBe(true); // didn't throw — pass
   });
 
+  const failing = (status: number): typeof postTrack => async (itemId, payload) => {
+    postCalls.push({ itemId, payload });
+    const e: Error & { status?: number } = new Error('no');
+    e.status = status;
+    throw e;
+  };
+
+  it('a 404 on track stops the tracker and calls onGone once', async () => {
+    const onGone = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: failing(404), onGone });
+    t.start();
+    now = 1000;
+    await t.markCovered();
+    now = 5000;
+    await t.markCovered();
+    await t.stop();
+    expect(postCalls).toHaveLength(1);
+    expect(onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it('two posts refused 404 at once still call onGone once', async () => {
+    const onGone = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: failing(404), onGone });
+    t.start();
+    now = 1000;
+    await Promise.all([t.markCovered(), t.markCovered()]);
+    expect(postCalls).toHaveLength(2);
+    expect(onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 403 still only stops', async () => {
+    const onGone = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: failing(403), onGone });
+    t.start();
+    now = 1000;
+    await t.markCovered();
+    now = 5000;
+    await t.markCovered();
+    expect(postCalls).toHaveLength(1);
+    expect(onGone).not.toHaveBeenCalled();
+  });
+
+  it('another error keeps tracking and is not "gone"', async () => {
+    const onGone = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: failing(500), onGone });
+    t.start();
+    now = 1000;
+    await t.markCovered();
+    now = 5000;
+    await t.markCovered();
+    expect(postCalls).toHaveLength(2);
+    expect(onGone).not.toHaveBeenCalled();
+  });
+
   it('stop() removes visibilitychange listener', async () => {
     const removeSpy = vi.spyOn(document, 'removeEventListener');
     const t = createCoverageTracker(42, { now: () => now, postTrack });

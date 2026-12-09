@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { VideoItem } from '../../lib/types';
   import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { markItemCovered } from '../../stores/currentCourse.svelte';
+  import { currentCourse, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
   import Button from '../ui/Button.svelte';
   import VideoFrame from './VideoFrame.svelte';
 
@@ -11,7 +12,9 @@
   let tracker: ReturnType<typeof createCoverageTracker> | null = null;
 
   $effect(() => {
-    tracker = createCoverageTracker(item.id);
+    // The course this video belongs to, not whichever is open when a late 404 lands.
+    const slug = untrack(() => currentCourse.value?.slug);
+    tracker = createCoverageTracker(item.id, { onGone: () => void reloadCourse(slug) });
     tracker.start();
     return () => { void tracker?.stop(); };
   });

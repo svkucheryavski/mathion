@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { StaticPageItem } from '../../lib/types';
   import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { markItemCovered } from '../../stores/currentCourse.svelte';
+  import { currentCourse, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
   import { externalLinks } from '../../lib/externalLinks';
 
   let { item }: { item: StaticPageItem } = $props();
@@ -10,7 +11,9 @@
   // mathion/markdown.py (nh3). Any future content source MUST pass through
   // the same sanitiser before being rendered with @html.
   $effect(() => {
-    const tracker = createCoverageTracker(item.id);
+    // The course this page belongs to, not whichever is open when a late 404 lands.
+    const slug = untrack(() => currentCourse.value?.slug);
+    const tracker = createCoverageTracker(item.id, { onGone: () => void reloadCourse(slug) });
     let coveredAt = 0;
     let interval: ReturnType<typeof setInterval> | null = null;
     tracker.start();

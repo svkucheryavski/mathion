@@ -3,9 +3,13 @@ import { mount, unmount, flushSync } from 'svelte';
 
 // PageItem starts a coverage tracker on mount; neither it nor the store matters here.
 vi.mock('../lib/coverage.svelte', () => ({
-  createCoverageTracker: () => ({ start: vi.fn(), stop: vi.fn(async () => {}), markCovered: vi.fn(async () => {}) }),
+  createCoverageTracker: vi.fn(() => ({ start: vi.fn(), stop: vi.fn(async () => {}), markCovered: vi.fn(async () => {}) })),
 }));
-vi.mock('../stores/currentCourse.svelte', () => ({ markItemCovered: vi.fn() }));
+vi.mock('../stores/currentCourse.svelte', () => ({
+  markItemCovered: vi.fn(), reloadCourse: vi.fn(), currentCourse: { value: { slug: 'algebra' } },
+}));
+import { createCoverageTracker } from '../lib/coverage.svelte';
+import { currentCourse, reloadCourse } from '../stores/currentCourse.svelte';
 
 import PageItem from '../components/items/PageItem.svelte';
 import type { StaticPageItem } from '../lib/types';
@@ -18,6 +22,20 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | null = null;
 beforeEach(() => { target = document.createElement('div'); document.body.appendChild(target); });
 afterEach(() => { if (component) { unmount(component); component = null; } target.remove(); });
+
+describe('PageItem tracking', () => {
+  it('a page whose item is gone reloads the course quietly', () => {
+    component = mount(PageItem, { target, props: { item: makeItem('<p>x</p>') } });
+    flushSync();
+    const opts = vi.mocked(createCoverageTracker).mock.calls.at(-1)![1]!;
+    expect(reloadCourse).not.toHaveBeenCalled();
+    currentCourse.value = { slug: 'geometry' } as never;
+    opts.onGone!();
+    currentCourse.value = { slug: 'algebra' } as never;
+    // The course the page belongs to, not whichever is open by then.
+    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
+  });
+});
 
 describe('PageItem authored content (Polish 2)', () => {
   it('math plan T7: old stored div.math content still renders', () => {

@@ -71,6 +71,26 @@ export function takeDraft(itemId: number): HeldDraft {
   return held;
 }
 
+/** Whether no newer send of this quiz started since. */
+export function isLatestSend(itemId: number, held: HeldDraft): boolean {
+  return held.send === sends[itemId];
+}
+
+// Counts the server's answers per quiz, in the order they land.
+let answerCount = 0;
+const answered: Record<number, number> = {};
+
+/** The server answered a send of this quiz: it exists. */
+export function markAnswered(itemId: number): void {
+  answerCount += 1;
+  answered[itemId] = answerCount;
+}
+
+/** Changes whenever the server answers a send of this quiz. */
+export function answerMark(itemId: number): number {
+  return answered[itemId] ?? 0;
+}
+
 /** The send settled (answered or failed): its answers no longer need the warning. */
 export function endSend(held: HeldDraft): void {
   inFlight.delete(held);

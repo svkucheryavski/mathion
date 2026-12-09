@@ -6,12 +6,12 @@ import { mount, unmount, flushSync } from 'svelte';
 // so the attempts line reads a genuinely seeded snapshot.
 vi.mock('../stores/currentCourse.svelte', async (importOriginal) => {
   const real = await importOriginal<typeof import('../stores/currentCourse.svelte')>();
-  return { ...real, recordQuizAttempt: vi.fn(real.recordQuizAttempt) };
+  return { ...real, recordQuizAttempt: vi.fn(real.recordQuizAttempt), reloadCourse: vi.fn() };
 });
 
-import { __test__setSlots, clearCourse, currentCourse, recordQuizAttempt } from '../stores/currentCourse.svelte';
+import { __test__setSlots, clearCourse, currentCourse, recordQuizAttempt, reloadCourse } from '../stores/currentCourse.svelte';
 import { session } from '../stores/session.svelte';
-import { getDraft, clearAllDrafts, hasUnsavedDrafts } from '../stores/quizDrafts.svelte';
+import { getDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
 import { api, ApiError } from '../lib/api';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import QuizItem from '../components/items/QuizItem.svelte';
@@ -162,6 +162,8 @@ const postSpy = vi.fn(
 const getSpy = vi.fn((_path: string): Promise<QuizRevealResponse> => new Promise(() => {}));
 
 beforeEach(() => {
+  vi.mocked(reloadCourse).mockReset();
+  vi.mocked(reloadCourse).mockResolvedValue('done');
   postSpy.mockReset();
   postSpy.mockResolvedValue(submitResponse());
   getSpy.mockReset();
@@ -1617,6 +1619,378 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     expect(host.querySelector('.result')).not.toBeNull();
     expect(document.activeElement).toBe(host.querySelector('.result'));
+  });
+
+  // Its block was unpublished while the student wrote a first answer.
+  const GONE = () => new ApiError(404, 'Item not found');
+  const QUIZ_GONE = 'This quiz is no longer in the course. Reload the page.';
+  const geometry = () => __test__setSlots({
+    slug: 'geometry', versionId: 2,
+    course: { id: 2, slug: 'geometry', name: 'Geometry' },
+    version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: MAX },
+    blocks: [], state: { version_id: 2, items: {} },
+    miniProjectsByBlockId: {}, teachers: [],
+  });
+
+  it('a quiz submit answered 404 Item not found clears the draft and reloads the course quietly', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    dropFocus();
+    h.reject(GONE());
+    await settle();
+    await settle();
+    expect(toasts.list).toEqual([]);
+    expect(getDraft(1)).toBeUndefined();
+    expect(hasUnsavedDrafts()).toBe(false);
+    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // Answers typed after a return, while the 404 was on its way.
+  async function typedSinceThen404(reloaded: () => void): Promise<void> {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    remount(quiz(1, 'Quiz A', 1));
+    radios()[1]!.click();
+    flushSync();
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    vi.mocked(reloadCourse).mockImplementationOnce(async () => { reloaded(); return 'done'; });
+    h.reject(GONE());
+    await settle();
+    await settle();
+  }
+  const withQuiz = (on: boolean) => {
+    currentCourse.value!.blocks = (on ? [{ id: 3, sequences: [{ id: 4, items: [{ id: 1 }] }] }] : []) as never;
+  };
+
+  it('a 404 whose quiz is gone after the reload drops answers typed since', async () => {
+    await typedSinceThen404(() => withQuiz(false));
+    expect(getDraft(1)).toBeUndefined();
+    expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('a 404 whose quiz is back after the reload (its block published again) keeps answers typed since', async () => {
+    await typedSinceThen404(() => withQuiz(true));
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+  });
+
+  it('a 404 whose quiz is back after the reload puts the sent answers back and says the submit failed', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    vi.mocked(reloadCourse).mockImplementationOnce(async () => { withQuiz(true); return 'done'; });
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([['Submit failed.', 'error']]);
+  });
+
+  for (const outcome of ['done', 'failed'] as const) it(`a 404 whose reload ends (${outcome}) after another student signed in tells them nothing`, async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    vi.mocked(reloadCourse).mockImplementationOnce(async () => {
+      // A sign-in, as lib/auth does it.
+      session.user = { ...student, id: 8, email: 'other@x.test' };
+      dropDraftsNotOwnedBy(8);
+      withQuiz(true);
+      return outcome;
+    });
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(toasts.list).toEqual([]);
+    expect(getDraft(1)).toBeUndefined();
+  });
+
+  it('the page still warns before closing while the reload after a 404 runs', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    // The sent answers are back as a draft while the reload runs.
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(hasUnsavedDrafts()).toBe(true);
+    withQuiz(true);
+    finish('done');
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(hasUnsavedDrafts()).toBe(true);
+  });
+
+  it('a 404 whose reload is skipped (e.g. a 401 signed the student out) keeps the sent answers', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    vi.mocked(reloadCourse).mockResolvedValueOnce('skipped');
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(toasts.list).toEqual([]);
+  });
+
+  it('a retry while the reload after a 404 runs keeps the answers when both fail and the quiz is back', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    postSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    submitButton().click();
+    await settle();
+    withQuiz(true);
+    finish('done');
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(hasUnsavedDrafts()).toBe(true);
+  });
+
+  it('a retry that succeeds while the reload after a 404 runs hears nothing more from that reload', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    postSpy.mockResolvedValueOnce(submitResponse({ item_id: 1, attempt_count: 1 }));
+    submitButton().click();
+    await settle();
+    expect(host.querySelector('.result')).not.toBeNull();
+    withQuiz(true);
+    finish('done');
+    await settle();
+    expect(toasts.list).toEqual([]);
+  });
+
+  it('a stale reload without the quiz keeps answers typed after a retry the server answered', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    // The block is published again: the retry is answered.
+    postSpy.mockResolvedValueOnce(submitResponse({ item_id: 1, attempt_count: 1 }));
+    submitButton().click();
+    await settle();
+    buttonNamed('Try again').click();
+    flushSync();
+    answerAll();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    // The old reload read the content before the block came back.
+    withQuiz(false);
+    finish('done');
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+  });
+
+  it('a retry that fails another way during the reload still loses the draft when the quiz is gone', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    postSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    submitButton().click();
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    withQuiz(false);
+    finish('done');
+    await settle();
+    expect(getDraft(1)).toBeUndefined();
+    expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('a 404 whose quiz is gone leaves no unsaved work once the reload ends', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('a quiz 404 whose quiet reload fails says so once', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    vi.mocked(reloadCourse).mockResolvedValueOnce('failed');
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([[QUIZ_GONE, 'error']]);
+    // Unsure whether the quiz is gone: the answers stay.
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+  });
+
+  it('a quiz 404 whose reload was skipped (the student moved on) says nothing', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    vi.mocked(reloadCourse).mockResolvedValueOnce('skipped');
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    await settle();
+    expect(toasts.list).toEqual([]);
+  });
+
+  it('the 404 after the student opened another course keeps the answers, no toast, no reload', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    // Answers typed after a return: unsure whether the quiz is gone, so they stay.
+    remount(quiz(1, 'Quiz A', 1));
+    radios()[1]!.click();
+    flushSync();
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    unmount(component!);
+    component = null;
+    geometry();
+    h.reject(GONE());
+    await settle();
+    expect(toasts.list).toEqual([]);
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
+  });
+
+  it('the 404 after a 401 elsewhere emptied the course keeps the sent answers', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    // A 401 on another request signed the student out (C14 keeps their work).
+    session.user = null;
+    clearCourse();
+    h.reject(GONE());
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(hasUnsavedDrafts()).toBe(true);
+    expect(toasts.list).toEqual([]);
+  });
+
+  it('an older send answered after a newer one got a 404 keeps the newer answers from an old reload', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    // Back to the quiz while the first send is still out; new answers, sent again.
+    remount(quiz(1, 'Quiz A', 1));
+    radios()[1]!.click();
+    flushSync();
+    let finish!: (r: 'done') => void;
+    vi.mocked(reloadCourse).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    postSpy.mockRejectedValueOnce(GONE());
+    submitButton().click();
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    // The block is published again: the first send is answered.
+    h.resolve(submitResponse({ item_id: 1, attempt_count: 1 }));
+    await settle();
+    // The reload read the content before the block came back.
+    withQuiz(false);
+    finish('done');
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+  });
+
+  it("the 404 for another student's send changes nothing", async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    const h = held();
+    submitButton().click();
+    flushSync();
+    clearToasts();
+    clearAllDrafts();
+    session.user = { ...student, id: 8, email: 'other@x.test' };
+    // The new student's own answers.
+    remount(quiz(1, 'Quiz A', 1));
+    radios()[1]!.click();
+    flushSync();
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    h.reject(GONE());
+    await settle();
+    expect(toasts.list).toEqual([]);
+    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
+  });
+
+  it('another submit error still restores the draft and toasts', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    clearToasts();
+    postSpy.mockRejectedValueOnce(new ApiError(404, 'Not found'));
+    submitButton().click();
+    await settle();
+    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(toasts.list.map((t) => t.kind)).toEqual(['error']);
+    expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
   });
 
   it('an attempts 409 leaves focus the student put elsewhere', async () => {

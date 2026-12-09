@@ -13,6 +13,10 @@ const markCovered = vi.fn(() => Promise.resolve());
 vi.mock('../lib/coverage.svelte', () => ({
   createCoverageTracker: vi.fn(() => ({ start, stop, markCovered })),
 }));
+vi.mock('../stores/currentCourse.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../stores/currentCourse.svelte')>()), reloadCourse: vi.fn(),
+}));
+import { currentCourse, reloadCourse } from '../stores/currentCourse.svelte';
 
 import VideoItem from '../components/items/VideoItem.svelte';
 import { createCoverageTracker } from '../lib/coverage.svelte';
@@ -40,6 +44,17 @@ beforeEach(() => {
   vi.mocked(createCoverageTracker).mockClear();
 });
 afterEach(() => { cleanup?.(); cleanup = null; document.body.innerHTML = ''; });
+
+it('a video whose item is gone reloads its own course quietly', () => {
+  currentCourse.value = { slug: 'algebra' } as never;
+  render({ isCovered: false });
+  const opts = vi.mocked(createCoverageTracker).mock.calls.at(-1)![1]!;
+  currentCourse.value = { slug: 'geometry' } as never;
+  vi.mocked(reloadCourse).mockClear();
+  opts.onGone!();
+  expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
+  currentCourse.value = null;
+});
 
 it('renders the watched confirmation as an inline SVG + text, with no ✓ glyph', () => {
   const target = render({ isCovered: true });
@@ -80,7 +95,7 @@ it('does not render the watched row (or its SVG) while uncovered', () => {
 it('starts the coverage tracker once on mount and stops it on unmount', () => {
   render({ isCovered: true });
   expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledWith(9);
+  expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledWith(9, { onGone: expect.any(Function) });
   expect(start).toHaveBeenCalledTimes(1);
   expect(stop).not.toHaveBeenCalled();
 

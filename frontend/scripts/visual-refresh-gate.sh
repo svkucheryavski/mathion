@@ -1753,6 +1753,8 @@ const SIG = {
     ["section:block.class:collapsed[class=\"block\"]", "header:", "h2:",
      "button:acc[id class=\"acc\" aria-expanded aria-controls aria-label onclick]",
      "span:num[class=\"num\" aria-hidden]", "span:acc-title[class=\"acc-title\"]",
+     // Live preview: the mark on an unpublished block.
+     "#if:", "span:unpub[class=\"unpub\"]",
      // VR-B (call 3): no meter for a block with no items.
      "#if:", "ProgressMeter:[{p} onStrip={expanded}]",
      "svg:chev.class:collapsed[class=\"chev\" width=\"13\" height=\"13\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden]",
@@ -1783,7 +1785,7 @@ const TEXT = {
     ["p:sl:Your progress", "span:sp:{expr}", "span:sp:%", "p:sq:Quiz score", "b::{expr}",
      "p:sr-only:Your progress:", "p:sr-only:{expr}", "p:sr-only:."],
   "MiniProjectLink.svelte": ["span:row-title:Mini-project:", "span:row-title:{expr}"],
-  "BlockGroup.svelte": ["span:num:{expr}", "span:num:.", "span:acc-title:{expr}"],
+  "BlockGroup.svelte": ["span:num:{expr}", "span:num:.", "span:acc-title:{expr}", "span:unpub:Not published yet"],
   // No LITERAL entry on purpose -- the two below are `{expr}` markers. BOTH the
   // glyph and the label come through `{meta.token}` / `{meta.label}` from
   // LATEST_STATUS_META, so a LITERAL appearing here means someone hard-coded
@@ -2623,6 +2625,8 @@ WANT = [
     # unbroken long word would otherwise paint over the bar and chip (the admin
     # AccordionHeader .title carries the same).
     ('.acc-title.%s' % h, 'flex:1 1 auto;min-width:0;overflow-wrap:anywhere'),
+    # Live preview: the mark on an unpublished block.
+    ('.unpub.%s' % h, 'flex:none;font-size:13px;color:var(--muted);white-space:nowrap'),
     # The "B1" badge became the admin "1." ordinal (follow-up 2, user); the light
     # --ordinal is decorative, aria-hidden. Hash-coupled to .acc, NOT to .block.
     ('.num.%s' % h,

@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  answerMark,
+  markAnswered,
   holdsAnswers,
   getDraft,
   setDraft,
@@ -37,6 +39,19 @@ afterEach(() => {
   clearAllDrafts();
   session.user = null;
   vi.restoreAllMocks();
+});
+
+describe('answerMark', () => {
+  it('moves on each answer of that quiz, in the order the answers land', () => {
+    const before = answerMark(501);
+    const other = answerMark(502);
+    markAnswered(501);
+    const after = answerMark(501);
+    expect(after).not.toBe(before);
+    markAnswered(501);
+    expect(answerMark(501)).not.toBe(after);
+    expect(answerMark(502)).toBe(other);
+  });
 });
 
 describe('holdsAnswers (D83)', () => {

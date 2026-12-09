@@ -104,6 +104,72 @@ it('shows "No app uploaded yet." and does NOT cover when script_url is null', as
   expect(trackCalls().length).toBe(0);
 });
 
+it('a 404 on track (its block unpublished) reloads the course quietly', async () => {
+  fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes('/track')) return jres({ detail: 'Item not found' }, 404);
+    if (u.includes('/my-version')) return jres({ detail: 'Not enrolled' }, 403);
+    return routed()(input);
+  });
+  mountItem({ item: appItem(), isCovered: false });
+  await settle();
+  await settle();
+  expect(trackCalls().length).toBe(1);
+  expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === '/api/courses/c/my-version')).toHaveLength(1);
+  expect(currentCourse.value?.slug).toBe('c');
+});
+
+it('a 404 on the script (its block unpublished) reloads the course quietly, once', async () => {
+  fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes('/assets/')) return tres('', 404);
+    if (u.includes('/my-version')) return jres({ detail: 'Not enrolled' }, 403);
+    return routed()(input);
+  });
+  const target = mountItem({ item: appItem({ script_url: 'gone-once.js' }), isCovered: false });
+  await settle();
+  await settle();
+  expect(target.textContent).toContain("couldn't be loaded");
+  expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === '/api/courses/c/my-version')).toHaveLength(1);
+  // The same script missing again (a page that mounts it anew) does not reload again.
+  cleanup?.();
+  mountItem({ item: appItem({ script_url: 'gone-once.js' }), isCovered: false });
+  await settle();
+  await settle();
+  expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === '/api/courses/c/my-version')).toHaveLength(1);
+});
+
+it('a script that fails other than 404 does not reload the course', async () => {
+  fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes('/assets/')) return tres('', 500);
+    return routed()(input);
+  });
+  mountItem({ item: appItem({ script_url: 'broken.js' }), isCovered: false });
+  await settle();
+  await settle();
+  expect(fetchSpy.mock.calls.filter((c) => String(c[0]).includes('/my-version'))).toHaveLength(0);
+});
+
+it('a late 404 reloads the course the app belongs to, not the one open by then', async () => {
+  let refuse: (r: Response) => void = () => {};
+  fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes('/track')) return new Promise<Response>((r) => { refuse = r; });
+    if (u.includes('/my-version')) return jres({ detail: 'Not enrolled' }, 403);
+    return routed()(input);
+  });
+  mountItem({ item: appItem(), isCovered: false });
+  await settle();
+  expect(trackCalls().length).toBe(1);
+  // Another course is open by the time the 404 lands.
+  currentCourse.value!.slug = 'd';
+  refuse(await jres({ detail: 'Item not found' }, 404));
+  await settle();
+  await settle();
+  expect(fetchSpy.mock.calls.filter((c) => String(c[0]).includes('/my-version'))).toHaveLength(0);
+});
+
 it('a late fetch after unmount neither starts a tracker nor covers (stale guard)', async () => {
   let resolveSrc: (v: Response) => void = () => {};
   fetchSpy.mockImplementation((input: RequestInfo | URL) => {
