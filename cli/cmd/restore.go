@@ -63,7 +63,15 @@ func newRestoreCmd(app *App) *cobra.Command {
 			// Resolve the target archive (SelectLatest needs the ensured backups dir).
 			path := ""
 			if latest {
-				path, err = archive.SelectLatest(varlib.BackupsDir())
+				var aside []string
+				path, aside, err = archive.SelectLatest(varlib.BackupsDir())
+				if len(aside) > 0 {
+					fmt.Fprintf(app.Out, "skipped %d %s dated more than an hour later than this server's clock:\n", len(aside), backupNoun(len(aside)))
+					for _, name := range aside {
+						fmt.Fprintf(app.Out, "  %s\n", filepath.Join(varlib.BackupsDir(), name))
+					}
+					fmt.Fprintln(app.Out, "to restore one of these, give its path: sudo mathion restore <path>")
+				}
 				if err != nil {
 					return err
 				}

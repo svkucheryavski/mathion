@@ -91,8 +91,8 @@ func TestPruneSameSecondOrder(t *testing.T) {
 
 func TestPruneVersionEndingInANumber(t *testing.T) {
 	dir := t.TempDir()
-	older := "mathion-backup-20271201T000000Z-beta-10.tar.gz"
-	newer := "mathion-backup-20271201T000000Z-beta-10-2.tar.gz"
+	older := "mathion-backup-20261101T000000Z-beta-10.tar.gz"
+	newer := "mathion-backup-20261101T000000Z-beta-10-2.tar.gz"
 	mkBackup(t, dir, older, t0.Add(time.Second)) // mtimes swapped, as after a copy
 	mkBackup(t, dir, newer, t0)
 	if _, _, _, err := PruneBackups(context.Background(), dir, 1); err != nil {
@@ -214,5 +214,81 @@ func TestPruneStopsWhenCancelled(t *testing.T) {
 	}
 	if len(names(t, dir)) != 5 {
 		t.Fatalf("left=%v", names(t, dir))
+	}
+}
+
+// future is a backup name dated far past any real clock.
+const future = "mathion-backup-20991231T000000Z-v0.4.0.tar.gz"
+
+func TestPruneSetsAsideFutureDated(t *testing.T) {
+	dir := t.TempDir()
+	for d := 1; d <= 5; d++ {
+		mkBackup(t, dir, bname(d), t0)
+	}
+	mkBackup(t, dir, future, t0)
+	removed, failed, _, err := PruneBackups(context.Background(), dir, 3)
+	if err != nil || len(failed) != 0 {
+		t.Fatalf("err=%v failed=%v", err, failed)
+	}
+	if want := []string{bname(2), bname(1)}; !reflect.DeepEqual(removed, want) {
+		t.Fatalf("removed=%v want %v (the newest 3 real ones stay)", removed, want)
+	}
+	if want := []string{bname(3), bname(4), bname(5), future}; !reflect.DeepEqual(names(t, dir), want) {
+		t.Fatalf("left=%v want %v", names(t, dir), want)
+	}
+}
+
+func TestFutureDatedUsesAnHourOfMargin(t *testing.T) {
+	fixed := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	orig := now
+	now = func() time.Time { return fixed }
+	defer func() { now = orig }()
+	dir := t.TempDir()
+	soon := "mathion-backup-20261209T125900Z-v0.4.0.tar.gz"  // 59 minutes ahead: a small clock correction
+	edge := "mathion-backup-20261209T130000Z-v0.4.0.tar.gz"  // exactly an hour ahead: still real
+	later := "mathion-backup-20261209T130100Z-v0.4.0.tar.gz" // 61 minutes ahead
+	latest := "mathion-backup-20261210T000000Z-v0.4.0.tar.gz"
+	for _, n := range []string{bname(1), soon, edge, later, latest} {
+		mkBackup(t, dir, n, t0)
+	}
+	got, err := FutureDated(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{latest, later}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("FutureDated=%v want %v (newest first; the 59-minute one is real)", got, want)
+	}
+	sel, aside, err := SelectLatest(dir)
+	if err != nil || filepath.Base(sel) != edge {
+		t.Fatalf("SelectLatest=%v err=%v, want %s", sel, err, edge)
+	}
+	if !reflect.DeepEqual(aside, []string{latest, later}) {
+		t.Fatalf("SelectLatest aside=%v want %v", aside, []string{latest, later})
+	}
+	if _, err := FutureDated(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("an unreadable folder must error")
+	}
+}
+
+func TestSelectLatestListsAsideFromTheSameReading(t *testing.T) {
+	calls := 0
+	orig := now
+	now = func() time.Time { // the clock steps back after the first reading
+		calls++
+		if calls == 1 {
+			return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		}
+		return time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	}
+	defer func() { now = orig }()
+	dir := t.TempDir()
+	newer := "mathion-backup-20261209T113000Z-v0.4.0.tar.gz"
+	older := "mathion-backup-20261209T090000Z-v0.4.0.tar.gz"
+	for _, n := range []string{newer, older} {
+		mkBackup(t, dir, n, t0)
+	}
+	sel, aside, err := SelectLatest(dir)
+	if err != nil || filepath.Base(sel) != newer || len(aside) != 0 || calls != 1 {
+		t.Fatalf("sel=%s aside=%v err=%v calls=%d: want %s, nothing aside, one clock reading", filepath.Base(sel), aside, err, calls, newer)
 	}
 }

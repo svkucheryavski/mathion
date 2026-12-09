@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/svkucheryavski/mathion/cli/internal/compose"
 	"github.com/svkucheryavski/mathion/cli/internal/config"
@@ -1322,6 +1323,53 @@ func TestUpdateSuccessPrunesOldBackups(t *testing.T) {
 	}
 }
 
+func TestUpdateKeepsFutureDatedBackups(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	old := seedOldBackups(t, 4)
+	future := "mathion-backup-20991231T000000Z-v0.0.9.tar.gz"
+	if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), future), []byte("ahead"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	o := out.String()
+	if !strings.Contains(o, "removed 2 old backups, kept the newest 3:\n  removed "+old[1]+"\n  removed "+old[0]+"\n") {
+		t.Fatalf("the future-dated backup must not take a newest-3 slot; got %q", o)
+	}
+	if !strings.Contains(o, "kept 1 backup dated more than an hour later than this server's clock; it is not removed while that lasts, so check the clock and delete it if you do not need it:\n  kept "+future+"\n") {
+		t.Fatalf("want the future-dated note; got %q", o)
+	}
+	if !backupExists(future) || !backupExists(old[2]) || !backupExists(old[3]) {
+		t.Fatal("the future-dated backup and the two newer old ones stay")
+	}
+}
+
+func TestUpdateListsFutureDatedWhenNothingIsRemoved(t *testing.T) {
+	cfg := setupUpdateEnv(t)
+	future := "mathion-backup-20991231T000000Z-v0.0.9.tar.gz"
+	earlier := "mathion-backup-20990101T000000Z-v0.0.8.tar.gz"
+	for _, name := range []string{future, earlier} {
+		if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), name), []byte("ahead"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := update21Fake(t)
+	captureGate(t, nil)
+	app, out, _ := engineApp(cfg, f, "")
+	if err := runUpdate(context.Background(), app, updateOpts{Version: "v2.0.0", Yes: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	o := out.String()
+	want := "kept 2 backups dated more than an hour later than this server's clock; they are not removed while that lasts, so check the clock and delete any you do not need:\n  kept " + future + "\n  kept " + earlier + "\n"
+	if strings.Contains(o, "  removed ") || !strings.Contains(o, want) || !backupExists(future) || !backupExists(earlier) {
+		t.Fatalf("nothing removed, both future-dated backups listed newest first and kept; got %q", o)
+	}
+}
+
 func TestUpdateSuccessNothingToPrune(t *testing.T) {
 	cfg := setupUpdateEnv(t)
 	f := update21Fake(t)
@@ -1459,7 +1507,12 @@ func TestUpdateWithYesStillSaysOnlyTheNewestThreeAreKept(t *testing.T) {
 func TestUpdateSaysWhenItKeepsItsOwnBackupBeyondThree(t *testing.T) {
 	cfg := setupUpdateEnv(t)
 	old := "mathion-backup-20200101T000000Z-v0.0.1.tar.gz"
-	for _, name := range []string{old, "mathion-backup-20990101T000000Z-v9.9.1.tar.gz", "mathion-backup-20990102T000000Z-v9.9.2.tar.gz", "mathion-backup-20990103T000000Z-v9.9.3.tar.gz"} {
+	names := []string{old}
+	for i, m := range []int{20, 30, 40} { // ahead of this update's backup, within archive.FutureMargin
+		ts := time.Now().UTC().Add(time.Duration(m) * time.Minute).Format("20060102T150405Z")
+		names = append(names, fmt.Sprintf("mathion-backup-%s-v9.9.%d.tar.gz", ts, i+1))
+	}
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(varlib.BackupsDir(), name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}

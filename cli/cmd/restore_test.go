@@ -1060,6 +1060,70 @@ func TestRestoreCmdLatestResolves(t *testing.T) {
 	}
 }
 
+// TestRestoreCmdLatestSkipsFutureDated: --latest restores the newest real backup and
+// names a backup dated past the clock, with how to restore it by its path.
+func TestRestoreCmdLatestSkipsFutureDated(t *testing.T) {
+	cfg := setupRestoreCmdEnv(t)
+	asRoot(t)
+	stubGate(t, nil)
+	writeRestoreArchive(t, varlib.BackupsDir(), archive.Manifest{ImageID: "sha256:rec", MathionVersion: "v1.2.3"})
+	future := filepath.Join(varlib.BackupsDir(), "mathion-backup-20991231T000000Z-v9.9.9.tar.gz")
+	if err := os.WriteFile(future, []byte("ahead"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &compose.FakeRunner{OutputFunc: recordedIDLocalOutput}
+	app, out, _ := engineApp(cfg, f, "")
+	c := newRestoreCmd(app)
+	c.SetContext(context.Background())
+	for _, fl := range []string{"latest", "yes"} {
+		if err := c.Flags().Set(fl, "true"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.RunE(c, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	env, err := config.ReadEnvFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["MATHION_VERSION"] != "v1.2.3" {
+		t.Fatalf("--latest must restore the newest REAL backup (v1.2.3); got %q", env["MATHION_VERSION"])
+	}
+	want := "skipped 1 backup dated more than an hour later than this server's clock:\n  " + future + "\nto restore one of these, give its path: sudo mathion restore <path>\n"
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("want the skipped note %q; got %q", want, out.String())
+	}
+}
+
+// TestRestoreCmdLatestOnlyFutureDated: with only a future-dated backup, --latest
+// names it and stops with the no-backups error; nothing is restored.
+func TestRestoreCmdLatestOnlyFutureDated(t *testing.T) {
+	cfg := setupRestoreCmdEnv(t)
+	asRoot(t)
+	future := filepath.Join(varlib.BackupsDir(), "mathion-backup-20991231T000000Z-v9.9.9.tar.gz")
+	if err := os.WriteFile(future, []byte("ahead"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &compose.FakeRunner{OutputFunc: recordedIDLocalOutput}
+	app, out, _ := engineApp(cfg, f, "")
+	c := newRestoreCmd(app)
+	c.SetContext(context.Background())
+	if err := c.Flags().Set("latest", "true"); err != nil {
+		t.Fatal(err)
+	}
+	err := c.RunE(c, nil)
+	if err == nil || !strings.Contains(err.Error(), "no backups matching") {
+		t.Fatalf("want the no-backups error; got %v", err)
+	}
+	if !strings.Contains(out.String(), "skipped 1 backup dated more than an hour later than this server's clock:\n  "+future+"\n") {
+		t.Fatalf("want the skipped note; got %q", out.String())
+	}
+	if hasCall(f.Calls, joinHas("mathion_restore_db_")) {
+		t.Fatalf("nothing may be restored; calls=%v", f.Calls)
+	}
+}
+
 // TestRestoreCmdLatestNoBackups: `--latest` against a freshly-ensured (empty)
 // backups dir surfaces SelectLatest's no-backups error and never touches the engine.
 func TestRestoreCmdLatestNoBackups(t *testing.T) {

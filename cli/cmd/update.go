@@ -517,6 +517,14 @@ func runUpdate(ctx context.Context, a *App, opts updateOpts) error {
 // KeepBackups is how many managed backups a successful update leaves.
 const KeepBackups = 3
 
+// backupNoun is "backup" for one, else "backups".
+func backupNoun(n int) string {
+	if n == 1 {
+		return "backup"
+	}
+	return "backups"
+}
+
 // pruneAfterUpdate removes old backups after a committed update; it never fails the update.
 func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
 	if ctx.Err() != nil {
@@ -538,10 +546,7 @@ func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
 		return
 	}
 	if n := len(removed); n > 0 {
-		noun := "backups"
-		if n == 1 {
-			noun = "backup"
-		}
+		noun := backupNoun(n)
 		also := ""
 		if len(extra) > 0 {
 			also = " and this update's backup" // newer-dated backups pushed it below the newest 3
@@ -553,6 +558,16 @@ func (a *App) pruneAfterUpdate(ctx context.Context, backupPath string) {
 	}
 	for _, f := range failed {
 		fmt.Fprintf(a.Err, "could not remove %s: %v\n", f.Name, f.Err)
+	}
+	if ahead, aerr := archive.FutureDated(varlib.BackupsDir()); aerr == nil && len(ahead) > 0 {
+		advice := "they are not removed while that lasts, so check the clock and delete any you do not need"
+		if len(ahead) == 1 {
+			advice = "it is not removed while that lasts, so check the clock and delete it if you do not need it"
+		}
+		fmt.Fprintf(a.Out, "kept %d %s dated more than an hour later than this server's clock; %s:\n", len(ahead), backupNoun(len(ahead)), advice)
+		for _, name := range ahead {
+			fmt.Fprintf(a.Out, "  kept %s\n", name)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(a.Err, "stopped removing old backups: the command was asked to stop")

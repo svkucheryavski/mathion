@@ -20,6 +20,9 @@ var tailRe = regexp.MustCompile(`^(.+)-(\d+)\.tar\.gz$`)
 // tsLayout is the UTC layout of the captured timestamp token (trailing Z literal).
 const tsLayout = "20060102T150405Z"
 
+// FutureMargin is how far ahead of the clock a backup's name may be dated and still count as real.
+const FutureMargin = time.Hour
+
 type candidate struct {
 	ts    time.Time
 	n     int // collision counter; 1 when the name has none
@@ -32,23 +35,46 @@ type candidate struct {
 // mathion-backup-<YYYYMMDDTHHMMSSZ>-<version>.tar.gz, the newest timestamp token
 // wins; a same-second tie is broken by the collision counter (highest; a trailing
 // -<digits> counts only when another backup shares the name without it), then by
-// file mtime (newest), then by filename (deterministic). It errors when dir cannot be read or holds no backup.
-func SelectLatest(dir string) (string, error) {
-	cands, err := listBackups(dir)
+// file mtime (newest), then by filename (deterministic). Backups dated past the
+// clock are set aside and returned as aside (names, newest first), from the same
+// reading of the clock. It errors when dir cannot be read or holds no other backup.
+func SelectLatest(dir string) (path string, aside []string, err error) {
+	cands, ahead, err := listBackups(dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	for _, c := range ahead {
+		aside = append(aside, c.name)
+	}
+	if len(cands) == 0 && len(ahead) > 0 {
+		return "", aside, fmt.Errorf("no backups matching mathion-backup-*.tar.gz in %s other than %d dated more than an hour later than this server's clock", dir, len(ahead))
 	}
 	if len(cands) == 0 {
-		return "", fmt.Errorf("no backups matching mathion-backup-*.tar.gz in %s", dir)
+		return "", nil, fmt.Errorf("no backups matching mathion-backup-*.tar.gz in %s", dir)
 	}
-	return filepath.Join(dir, cands[0].name), nil
+	return filepath.Join(dir, cands[0].name), aside, nil
 }
 
-// listBackups returns dir's regular backup files, newest first (SelectLatest's order).
-func listBackups(dir string) ([]candidate, error) {
-	entries, err := os.ReadDir(dir)
+// FutureDated returns the names of dir's backups dated more than FutureMargin past
+// the clock, newest first. While that far ahead, they are not pruned or picked as the latest.
+func FutureDated(dir string) ([]string, error) {
+	_, ahead, err := listBackups(dir)
 	if err != nil {
 		return nil, err
+	}
+	var out []string
+	for _, c := range ahead {
+		out = append(out, c.name)
+	}
+	return out, nil
+}
+
+// listBackups returns dir's regular backup files newest first (SelectLatest's order),
+// split into current ones and those dated past the clock.
+func listBackups(dir string) (current, ahead []candidate, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var cands []candidate
@@ -82,7 +108,15 @@ func listBackups(dir string) ([]candidate, error) {
 		}
 		return a.name > b.name
 	})
-	return cands, nil
+	limit := now().Add(FutureMargin)
+	for _, c := range cands {
+		if c.ts.After(limit) {
+			ahead = append(ahead, c)
+		} else {
+			current = append(current, c)
+		}
+	}
+	return current, ahead, nil
 }
 
 // setCounters sets n from a trailing -<digits> only when it is a real collision
