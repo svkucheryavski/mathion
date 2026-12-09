@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fontLicences } from './src/lib/fontLicences';
+
+// The OFL texts next to the fonts; the build ships them with the app.
+const fontsDir = new URL('./src/styles/fonts/', import.meta.url);
+const licences = Object.fromEntries(readdirSync(fontsDir).filter((n) => n.endsWith('-OFL.txt'))
+  .map((n) => [n, readFileSync(new URL(n, fontsDir), 'utf8')]));
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), fontLicences(licences)],
   // Under vitest, resolve `svelte` to its browser entry so the client runtime
   // is loaded — `flushSync`, `mount`, etc. are otherwise noops in the server
   // entry, which makes $effect/$state-based reactivity untestable in unit
