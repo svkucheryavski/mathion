@@ -1113,3 +1113,18 @@ Design: the addendum in `docs/superpowers/specs/2026-12-09-block-header-publish-
 - [ ] **Step 3: Implement.** Then the full checks; Opus and Fable, then Codex; the owner's OK; commit
   `fix(editor): focus stays on a moved block, sequence or item`.
 
+### Task 18: A file used only in a draft block (owner, 2026-12-09)
+
+**Spec:** `docs/superpowers/specs/2026-12-09-block-header-publish-design.md`, the addendum "a file used only in a
+draft block".
+
+**Files:** Modify `frontend/src/components/runs/RunAssetsTab.svelte`; test `RunAssetsTab.svelte.test.ts`.
+
+- [ ] **Step 1: Failing tests.** A file referenced only by a mini-project the tab does not list reads "Used, not
+  listed here" with no uses button, counts under Referenced (not Orphan), and the Orphan and Referenced
+  filters place it so. A file used by a listed and a hidden mini-project shows "1 use".
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement** (`hiddenUse(asset)`: mini-projects loaded, `is_referenced`, no listed users). Then
+  the full checks; Opus and Fable, then Codex; the owner's OK; commit
+  `fix(runs): a file used only in a draft block is not an orphan`.
+

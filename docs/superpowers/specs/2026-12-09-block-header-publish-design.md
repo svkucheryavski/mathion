@@ -94,3 +94,17 @@ disabled control. Older than this branch (main does the same).
   keyed move re-inserts that row), focus goes back to it, never to the moved row (Codex).
 - A press begun while the move is saved (Space or a mouse button held down) does nothing, even if it is
   released after the save (Codex).
+
+## Addendum: a file used only in a draft block (owner, 2026-12-09, "Fix now, Task 18")
+
+Carried from Codex (I3 of the Tasks 1-8 review). The run's files list hides mini-projects of unpublished blocks,
+but the server still counts them as uses, so such a file showed "0 uses" and counted as Orphan while Delete
+warned that it is in use.
+
+- A file whose only uses are mini-projects the tab does not list reads "Used, not listed here" (a label, not a
+  button) in the uses column, and counts under Referenced, not Orphan. The owner chose this wording, which names
+  no cause: the list can also be out of date, or not loaded when the version is not available to the viewer.
+- A file with listed uses shows its listed uses as before; Delete and its warning do not change.
+- Replace of such a file says "Mini-projects that reference this file will continue to point at the new content."
+  (Codex), as Delete already says "referenced by other mini-projects".
+- While the mini-projects are still loading the column shows "—", as before.

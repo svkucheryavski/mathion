@@ -476,8 +476,9 @@ describe('RunAssetsTab — miniProjects prop-update recomputes', () => {
 
     // Reactive props box: mutating its fields propagates into the component's
     // $props() reads. This proves in-mount re-derivation, not a fresh render.
+    // Not loaded (null), not []: with [] a used file now counts as used, not listed here (Task 18).
     const box = $state({
-      ...baseProps({ assets: assetsFix, miniProjects: [] }),
+      ...baseProps({ assets: assetsFix, miniProjects: null as MiniProjectResponse[] | null }),
     });
 
     component = mount(RunAssetsTab, { target, props: box });
@@ -491,8 +492,8 @@ describe('RunAssetsTab — miniProjects prop-update recomputes', () => {
     expect(findButton(target, /Orphan \(0\)/)).toBeTruthy();
     expect(findButton(target, /Referenced \(1\)/)).toBeTruthy();
 
-    // And back to empty — refs should clear without unmount
-    box.miniProjects = [];
+    // And back to not loaded — refs should clear without unmount
+    box.miniProjects = null;
     flushSync();
     expect(findButton(target, /Orphan \(1\)/)).toBeTruthy();
     expect(findButton(target, /Referenced \(0\)/)).toBeTruthy();
@@ -3076,5 +3077,66 @@ describe('RunAssetsTab (Polish 3 — 0 uses)', () => {
     await settle();
     expect(target.querySelector('#uses-1')).toBeNull();
     expect(document.activeElement).toBe(replaceBtn());
+  });
+});
+
+describe('RunAssetsTab — a file used only by mini-projects the tab does not list (Task 18)', () => {
+  // Mini-project 99 belongs to an unpublished block: the server counts it, the tab does not list it.
+  const assets = () => [mkAsset(1, 'orphan.pdf'), mkAsset(2, 'hidden.pdf', [99]), mkAsset(3, 'both.pdf', [10, 99])];
+  const mps = () => [mkMp(10, 'MP1', 'See ![ref](both.pdf).')];
+  const row = (id: number) => target.querySelector<HTMLElement>(`tr[data-asset-id="${id}"]`)!;
+  const names = () => Array.from(target.querySelectorAll('a')).map((a) => a.textContent?.trim());
+
+  it('reads "Used, not listed here", with no uses button', () => {
+    component = mount(RunAssetsTab, { target, props: baseProps({ assets: assets(), miniProjects: mps() }) });
+    flushSync();
+    expect(row(2).textContent).toContain('Used, not listed here');
+    expect(row(2).querySelector('button.uses-chip')).toBeNull();
+    expect(row(2).textContent).not.toContain('0 uses');
+    expect(row(3).querySelector('button.uses-chip')!.textContent!.trim()).toBe('1 use');
+  });
+
+  it('counts under Referenced, not Orphan, and the filters place it so', () => {
+    component = mount(RunAssetsTab, { target, props: baseProps({ assets: assets(), miniProjects: mps() }) });
+    flushSync();
+    expect(findButton(target, /Orphan \(1\)/)).toBeTruthy();
+    expect(findButton(target, /Referenced \(2\)/)).toBeTruthy();
+    findButton(target, /Orphan/)!.click();
+    flushSync();
+    expect(names()).toContain('orphan.pdf');
+    expect(names()).not.toContain('hidden.pdf');
+    findButton(target, /Referenced/)!.click();
+    flushSync();
+    expect(names()).toContain('hidden.pdf');
+    expect(names()).not.toContain('orphan.pdf');
+  });
+
+  it('with no mini-projects listed at all (version not available), a used file is still not an orphan (Codex)', () => {
+    component = mount(RunAssetsTab, { target, props: baseProps({ assets: assets(), miniProjects: [] }) });
+    flushSync();
+    expect(row(2).textContent).toContain('Used, not listed here');
+    expect(row(3).textContent).toContain('Used, not listed here');
+    expect(findButton(target, /Orphan \(1\)/)).toBeTruthy();
+    expect(findButton(target, /Referenced \(2\)/)).toBeTruthy();
+    findButton(target, /Orphan/)!.click();
+    flushSync();
+    expect(names()).toEqual(['orphan.pdf']);
+  });
+
+  it('Replace of a file used only by unlisted mini-projects says they will point at the new content (Codex)', async () => {
+    component = mount(RunAssetsTab, { target, props: baseProps({ assets: [mkAsset(2, 'hidden.pdf', [99])], miniProjects: [] }) });
+    flushSync();
+    replaceBtn()!.click();
+    flushSync();
+    pickReplaceFile(new File(['N'], 'hidden.pdf', { type: 'application/pdf' }));
+    await settle();
+    expect(target.querySelector('tr.replace-row .warning')?.textContent).toContain('Mini-projects that reference this file will continue to point at the new content.');
+  });
+
+  it('while the mini-projects load, the column shows "—" as before', () => {
+    component = mount(RunAssetsTab, { target, props: baseProps({ assets: assets(), miniProjects: null }) });
+    flushSync();
+    expect(row(2).textContent).not.toContain('Used, not listed here');
+    expect(findButton(target, /Orphan \(3\)/)).toBeTruthy();
   });
 });

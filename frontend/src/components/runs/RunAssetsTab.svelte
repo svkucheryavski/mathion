@@ -523,6 +523,11 @@
     return miniProjects.filter((mp) => used.has(mp.id)).map((mp) => mp.id);
   }
 
+  // Used only by mini-projects this tab does not list (e.g. of an unpublished block): not an orphan (Task 18).
+  function hiddenUse(asset: RunAssetResponse): boolean {
+    return miniProjects != null && asset.is_referenced && referencingMpIds(asset).length === 0;
+  }
+
   // D87: a reload can drop a chip to 0 uses, and a 0-uses chip is a label. Its
   // "used by" panel closes (so it does not reopen when uses come back), and
   // focus on the chip or in its panel goes to the row's ↻, else the heading.
@@ -552,7 +557,7 @@
     let orphan = 0;
     let referenced = 0;
     for (const a of assets) {
-      if (referencingMpIds(a).length === 0) orphan++;
+      if (referencingMpIds(a).length === 0 && !hiddenUse(a)) orphan++;
       else referenced++;
     }
     return { all: assets.length, orphan, referenced };
@@ -561,7 +566,7 @@
   const filteredAssets = $derived.by(() => {
     if (activeFilter === 'all') return assets;
     return assets.filter((a) => {
-      const isOrphan = referencingMpIds(a).length === 0;
+      const isOrphan = referencingMpIds(a).length === 0 && !hiddenUse(a);
       return activeFilter === 'orphan' ? isOrphan : !isOrphan;
     });
   });
@@ -783,7 +788,7 @@
                   —
                 {:else if refIds.length === 0}
                   <!-- D87: nothing to list, so a label, not a button. -->
-                  <span class="uses-chip uses-off">0 uses</span>
+                  <span class="uses-chip uses-off">{hiddenUse(a) ? 'Used, not listed here' : '0 uses'}</span>
                 {:else}
                   <button
                     type="button"
@@ -831,6 +836,8 @@
                     The current content will be overwritten and cannot be recovered.
                     {#if refIds.length > 0}
                       {refIds.length} mini-project{refIds.length === 1 ? '' : 's'} that reference this file will continue to point at the new content.
+                    {:else if hiddenUse(a)}
+                      Mini-projects that reference this file will continue to point at the new content.
                     {/if}
                   {/snippet}
                   <InlineConfirm takeFocus layout="column" label="Replace {a.filename}?" message={replaceMessage}
