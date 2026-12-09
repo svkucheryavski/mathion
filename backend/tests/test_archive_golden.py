@@ -73,6 +73,8 @@ def test_golden_archive_is_what_download_makes(admin_client, db):
     fresh, old = json.loads(fresh_doc), json.loads(old_doc)
     for doc in (fresh, old):
         doc.pop("made_by")                               # the release changes; the format may not
+        assert type(doc["version"].pop("source_version_id")) is int   # the id changes per run
+        assert type(doc["version"].pop("source_site")) is str         # and the site per machine
     assert fresh == old and fresh_files == old_files, "Download changed: rewrite the golden archive"
     assert _numbers(committed) == json.loads((GOLDEN / "numbers.json").read_text("utf-8"))
     assert LONG in old_files and old_files["ws.csv"].startswith(b" ")

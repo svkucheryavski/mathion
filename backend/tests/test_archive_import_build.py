@@ -8,6 +8,7 @@ import pytest
 
 import mathion.archive.importing as importing
 from mathion.archive.export import build_document
+from mathion.archive.format import FORMAT
 from mathion.config import settings
 from mathion.models import (AnswerOption, Asset, AssetReference, Block, Course, CourseVersion, Item, Question,
                             Sequence)
@@ -125,7 +126,7 @@ def test_round_trip_equals_duplicate(admin_client, db):
 def test_build_refuses_blocked_document(admin_client, db):
     _, doc, blobs = _archive(admin_client, db)
     target = _course(admin_client)
-    doc["format"] = 2
+    doc["format"] = FORMAT + 1
     vid, r = _import(admin_client, target, doc, blobs)
     assert r.status_code == 409
     assert r.json()["detail"] == f"The import is blocked: {NEWER}"

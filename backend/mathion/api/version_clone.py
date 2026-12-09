@@ -107,16 +107,20 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
     parents, so no collision is possible. Every copied unit starts at 0 with `user_id` as its writer."""
     from mathion.api.change_marks import TREE, record_creation
     from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
-    from mathion.markdown import render_markdown
+    from mathion.markdown import move_own_addresses, render_markdown
     from mathion.models import AnswerOption, Block, Item, Question, Sequence
 
     now = new.changed_at or datetime.now(timezone.utc)   # the version's own creation time
+
+    def move(text):
+        return move_own_addresses(text, source.id, new.id, settings.base_url, settings.base_url)
     src_blocks = db.execute(
         select(Block).where(Block.version_id == source.id).order_by(Block.order, Block.id)
     ).scalars().all()
     for sb in src_blocks:
+        info = move(sb.info)
         nb = Block(version_id=new.id, title=sb.title, slug=sb.slug, order=sb.order,
-                   info=sb.info, info_html=render_markdown(sb.info or ""))
+                   info=info, info_html=render_markdown(info or ""))
         record_creation(nb, user_id, now)
         record_creation(nb, user_id, now, TREE)
         db.add(nb)
@@ -147,26 +151,28 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
                     ni.content_html = ""
                     sync_script_reference(db, new.id, ni.id, si.script_url)
                 else:
-                    ni.content_md = si.content_md
-                    ni.content_html = render_with_assets(db, new.id, si.content_md)
-                    sync_asset_references(db, new.id, [si.content_md], {"item_id": ni.id})
+                    ni.content_md = move(si.content_md)
+                    ni.content_html = render_with_assets(db, new.id, ni.content_md)
+                    sync_asset_references(db, new.id, [ni.content_md], {"item_id": ni.id})
 
                 src_questions = db.execute(
                     select(Question).where(Question.item_id == si.id).order_by(Question.order, Question.id)
                 ).scalars().all()
                 for sq in src_questions:
+                    text_md = move(sq.text_md)
+                    explanation_md = move(sq.explanation_md)
                     nq = Question(
-                        item_id=ni.id, text_md=sq.text_md,
-                        text_html=render_with_assets(db, new.id, sq.text_md),
+                        item_id=ni.id, text_md=text_md,
+                        text_html=render_with_assets(db, new.id, text_md),
                         type=sq.type, order=sq.order,
-                        explanation_md=sq.explanation_md,
-                        explanation_html=render_with_assets(db, new.id, sq.explanation_md),
+                        explanation_md=explanation_md,
+                        explanation_html=render_with_assets(db, new.id, explanation_md),
                         correct_numeric=sq.correct_numeric, precision=sq.precision,
                         correct_text=sq.correct_text,
                     )
                     db.add(nq)
                     db.flush()
-                    sync_asset_references(db, new.id, [sq.text_md, sq.explanation_md], {"question_id": nq.id})
+                    sync_asset_references(db, new.id, [text_md, explanation_md], {"question_id": nq.id})
 
                     src_options = db.execute(
                         select(AnswerOption).where(AnswerOption.question_id == sq.id).order_by(AnswerOption.order, AnswerOption.id)

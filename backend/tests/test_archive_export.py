@@ -37,10 +37,11 @@ def _keys(node):
 def test_document_full_fidelity(admin_client, db):
     _, v, _ = _build_full_source(admin_client, db)
     d = _doc(db, v["id"])
-    assert d["format"] == 1
+    assert d["format"] == 2
     assert d["made_by"] == settings.version
     assert d["course"] == {"name": "F", "slug": "full", "description": ""}
-    assert d["version"] == {"label": "L", "info_md": "Welcome ![logo](logo.png)", "max_quiz_attempts": 3}
+    assert d["version"] == {"label": "L", "info_md": "Welcome ![logo](logo.png)", "max_quiz_attempts": 3,
+                            "source_version_id": v["id"], "source_site": settings.base_url}
     [block] = d["blocks"]
     assert (block["title"], block["slug"], block["info"]) == ("Blk", "blk", "Block info")
     [seq] = block["sequences"]
@@ -84,7 +85,7 @@ def test_document_has_nothing_about_people_or_rendering(admin_client, db):
 KEYS = {
     "doc": {"format", "made_by", "course", "version", "blocks"},
     "course": {"name", "slug", "description"},
-    "version": {"label", "info_md", "max_quiz_attempts"},
+    "version": {"label", "info_md", "max_quiz_attempts", "source_version_id", "source_site"},
     "block": {"title", "slug", "info", "sequences"},
     "sequence": {"title", "slug", "items"},
     "item": {"title", "slug", "type", "content_md", "video_url", "script", "questions"},

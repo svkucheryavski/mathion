@@ -7,6 +7,7 @@ import pytest
 
 import mathion.api.olx_import as olx_import
 from mathion.archive.export import build_document
+from mathion.archive.format import FORMAT
 from mathion.archive.importing import ImportBody, check_archive
 from mathion.models import Asset, Course, CourseAdmin, CourseVersion
 from mathion.olx.files import Limits
@@ -100,7 +101,7 @@ def test_check_summarises_a_good_archive(admin_client, db):
 
 def test_check_refuses_newer_format(admin_client, db):
     cid, body = _source(admin_client, db)
-    body["document"]["format"] = 2
+    body["document"]["format"] = FORMAT + 1
     out = _check(admin_client, cid, body).json()
     assert out["blocking"] is True and out["reasons"] == [NEWER]
 

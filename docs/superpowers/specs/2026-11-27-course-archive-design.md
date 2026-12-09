@@ -56,7 +56,9 @@ assets/<filename>       every file of the version, by its stored name
 
 `mathion-course.json` holds:
 
-- `format`: an integer, `1` for this design.
+- `format`: an integer, `1` for this design. Format `2` (2026-12-09) adds `version.source_version_id` and
+  `version.source_site`, so an upload moves the version's own file addresses (root-relative or on that site) to
+  the new version on this site; format-1 archives still upload unchanged.
 - `made_by`: the Mathion release that wrote it (for the reader; not used to decide anything).
 - `course`: `name`, `slug`, `description`. Information only; upload never changes the target course.
 - `version`: `label`, `info_md`, `max_quiz_attempts`.

@@ -575,6 +575,31 @@ def _own_name(ref: str, prefix: str) -> str | None:
     return name if name and "/" not in name else None
 
 
+def move_own_addresses(text: str | None, old_id: int, new_id: int, source_site: str | None,
+                       site: str) -> str | None:
+    """`text` with version `old_id`'s own file addresses moved to `new_id` on `site`.
+
+    Own: root-relative, or on `source_site`'s host; other hosts stay as they are.
+    """
+    if not text:
+        return text
+    try:
+        source_host = urlsplit(source_site).netloc.lower() if source_site else None
+    except ValueError:                                 # a malformed site (hand-edited archive): none
+        source_host = None
+    # an address starts the text, or follows a space, "](", "]:", "<", a quote, or a "(" at the start or after a space
+    own = re.compile(rf"(?:^|(?<=^\()|(?<=\s)|(?<=\s\()|(?<=\]\()|(?<=\]:)|(?<=[<\"']))"
+                     rf"((?i:https?:)?//([^/\s\"'<>()]+))?/assets/{old_id}/")
+
+    def moved(m: re.Match) -> str:
+        if m.group(1) is None:
+            return f"/assets/{new_id}/"
+        if source_host is not None and m.group(2).lower() == source_host:
+            return f"{site.rstrip('/')}/assets/{new_id}/"
+        return m.group(0)
+    return own.sub(moved, text)
+
+
 def asset_names(text: str, version_id: int, *, own_only: bool = False) -> set[str]:
     """Course files the text uses, in one parse: own addresses, and bare names unless own_only."""
     return linked_names(text, f"/assets/{version_id}/", own_only=own_only)

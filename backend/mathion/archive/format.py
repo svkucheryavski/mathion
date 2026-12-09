@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, field_serializer
 
-FORMAT = 1
+FORMAT = 2                                             # 2: version.source_version_id and source_site
 DOC_NAME = "mathion-course.json"
 ASSET_DIR = "assets/"
 ARCHIVE_UNFINISHED = "Archive (unfinished): "
@@ -69,6 +69,8 @@ class ArchiveVersion(_Strict):
     label: str
     info_md: str
     max_quiz_attempts: int
+    source_version_id: int | None = None               # its own file addresses name this id (format 2)
+    source_site: str | None = None                     # and this site (format 2)
 
 
 class ArchiveDoc(_Strict):

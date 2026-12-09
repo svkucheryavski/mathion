@@ -63,7 +63,8 @@ def build_document(db: Session, version: CourseVersion) -> ArchiveDoc:
         format=FORMAT, made_by=settings.version,
         course=ArchiveCourse(name=course.name, slug=course.slug, description=course.description),
         version=ArchiveVersion(label=version.label, info_md=version.info_md,
-                               max_quiz_attempts=version.max_quiz_attempts),
+                               max_quiz_attempts=version.max_quiz_attempts, source_version_id=version.id,
+                               source_site=settings.base_url),
         blocks=[
             ArchiveBlock(title=b.title, slug=b.slug, info=b.info, sequences=[
                 ArchiveSequence(title=s.title, slug=s.slug, items=[_item(i) for i in s.items])

@@ -21,7 +21,7 @@ from mathion.archive.format import ARCHIVE_DRAFT_COPY, ARCHIVE_UNFINISHED
 from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.markdown import render_markdown
+from mathion.markdown import move_own_addresses, render_markdown
 from mathion.models import (
     AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, MiniProject, Question, Run, RunTeacher, Sequence,
 )
@@ -144,6 +144,7 @@ def duplicate_version(
     # 4. Copy assets, render info, clone tree, commit — all under cleanup.
     try:
         copy_version_assets(db, source.id, new.id, user.id)
+        new.info_md = move_own_addresses(new.info_md, source.id, new.id, settings.base_url, settings.base_url)
         new.info_html = render_with_assets(db, new.id, new.info_md)
         sync_asset_references(db, new.id, [new.info_md], {"info_version_id": new.id})
         clone_version_content(db, source, new, user.id)

@@ -24,7 +24,7 @@ from mathion.api.text_utils import bump_content_updated_at
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
 from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
 from mathion.config import settings
-from mathion.markdown import extract_asset_filenames, is_data_url, render_markdown
+from mathion.markdown import extract_asset_filenames, is_data_url, move_own_addresses, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.apply import ApplyRefused, check_importer, lock_draft_row, refuse_unless_empty
 from mathion.olx.convert import UNFINISHED as OLX_UNFINISHED
@@ -450,10 +450,32 @@ def store_archive_file(db: Session, version_id: int, name: str, src: BinaryIO, u
     return fresh
 
 
+def _moved(doc: ArchiveDoc, new_id: int) -> ArchiveDoc:
+    """The document with its source version's own file addresses pointing at the new version."""
+    old = doc.version.source_version_id
+    if old is None:
+        return doc
+    doc = doc.model_copy(deep=True)
+
+    def move(text):
+        return move_own_addresses(text, old, new_id, doc.version.source_site, settings.base_url)
+    doc.version.info_md = move(doc.version.info_md)
+    for b in doc.blocks:
+        b.info = move(b.info)
+        for s in b.sequences:
+            for i in s.items:
+                i.content_md = move(i.content_md)
+                for q in i.questions:
+                    q.text_md = move(q.text_md)
+                    q.explanation_md = move(q.explanation_md)
+    return doc
+
+
 def write_archive(db: Session, version: CourseVersion, doc: ArchiveDoc, files: list[ArchiveFileEntry],
                   user_id: int) -> list[str]:
     """Write a checked archive into the locked empty draft; returns script files to unlink after the commit."""
     version_id = version.id
+    doc = _moved(doc, version_id)
     stored = dict(db.execute(select(Asset.filename, Asset.file_size).where(Asset.version_id == version_id)).all())
     missing = [f.name for f in files if stored.get(f.name) != f.size]
     if missing:
