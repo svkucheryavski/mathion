@@ -52,6 +52,7 @@
   --primary-soft: #EAEFF4;
   --primary-line: #C9D5E1;
   --gold: #E8A317;
+  --gold-soft: #FDF4DF;
   --sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow: 0 0.375em 1.125em rgba(22, 24, 29, .06);
@@ -141,6 +142,19 @@ p {
   min-height: 76px;
   padding-top: 0.75em;
   padding-bottom: 0.75em;
+}
+
+/* Beta notice under the header on every page. */
+.beta-note {
+  background: var(--gold-soft);
+  border-bottom: 1px solid var(--gold);
+  color: var(--text);
+  font-size: 0.9375rem;
+}
+
+.beta-note .wrap {
+  padding-top: 0.5em;
+  padding-bottom: 0.5em;
 }
 
 .brand {

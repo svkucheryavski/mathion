@@ -24,12 +24,14 @@
     </ul>
   </nav>
 </div></header>
+<aside class="beta-note" aria-label="Beta notice"><div class="wrap"><span aria-hidden="true">⚠&#xFE0E;</span> Mathion is in beta: an update can still change or break how things work. Do not use it in production yet.</div></aside>
 
 <div class="wrap doc">
   <nav class="toc" aria-label="On this page">
     <b>On this page</b>
     <ol>
       <li><a href="#built">How a course is built</a></li>
+      <li><a href="#admins">Main admin and co-admins</a></li>
       <li><a href="#versions">Versions</a></li>
       <li><a href="#blocks">Blocks and sequences</a></li>
       <li><a href="#items">Items</a></li>
@@ -45,11 +47,11 @@
   <main>
     <h1>Authoring a course</h1>
     
-    <p class="intro">This page is for course authors (or admins): the people who write and change a course. In order to start a new course, the superuser must create it in the superuser panel and assign a course author (course admin), by entering the email of the person who will be responsible for the course. After the course is created by the superuser, the course admin has full access to it.</p>
+    <p class="intro">This page is for course authors (or admins): the people who write and change a course. To start a new course, the superuser creates it in the superuser panel and names its <b>main admin</b>, by entering the email of the person who will be responsible for the course. The main admin has full access to the course and can add <b>co-admins</b>, who write it together with them.</p>
     
     <h2 id="built">How a course is built</h2>
     
-    <p>A <strong>course</strong> has a name, reflecting its subject, for example <em>"Applied statistics"</em>. To create the course content, the admin should start a new edition (<strong>course version</strong>). A version must have a label (e.g. <em>"2026"</em>); it can also have a short description, and it sets how many attempts students get on each quiz in this version (3 unless changed). After the version is created, the course admin can start working with the content.</p>
+    <p>A <strong>course</strong> has a name, reflecting its subject, for example <em>"Applied statistics"</em>. To create the course content, the admin should start a new edition (<strong>course version</strong>). A version must have a label (e.g. <em>"2026"</em>); it can also have a short description, and it sets how many attempts students get on each quiz in this version (3 unless changed). After the version is created, the course's admins can start working with the content.</p>
 
     <p>Every version contains a set of learning sequences grouped together into <strong>blocks</strong>. A <strong>sequence</strong> is a particular lesson, which consists of various learning <strong>items</strong> &mdash; static pages with text, links and formulas, short videos, quizzes and interactive apps. The items are organized in a fixed order, so they guide the teaching process.</p>
 
@@ -68,23 +70,31 @@
       </div>
     </div>
 
-    <p>When all content for a new course version is ready and checked, the version can be published, which makes it available for <a href="teaching.html">teaching</a> in the form of a run.</p>
+    <p>A version is published block by block. Once its first block is ready and checked, it can be published, which makes the version available for <a href="teaching.html">teaching</a> in the form of a run. The other blocks follow when they are ready.</p>
     
+    <h2 id="admins">Main admin and co-admins</h2>
+    <p>A course has one main admin and can have up to 20 co-admins. The main admin adds and removes co-admins by email in the <b>Course admins</b> dialog, opened from the button at the top of the course's versions page. A new co-admin gets an email with a link to the course. Co-admins see the same list, without the buttons to change it.</p>
+    <figure class="narrow"><img src="img/auth-admins.png" alt="The Course admins dialog as the main admin sees it: the main admin Ingrid Halvorsen; the co-admin Jonas Dahl, not signed in yet, with a Remove button; and an email field with the button Add co-admin." width="640" height="195" loading="lazy"><figcaption>The Course admins dialog.</figcaption></figure>
+    <p>A co-admin does all the writing: content and files, new versions and copies, publishing blocks, imports, downloading and uploading the course, and Live preview. Only the main admin unpublishes a block, archives, disables, enables or deletes a version, and manages the course's <a href="teaching.html">runs</a>. A co-admin sees the Unpublish, Archive, Disable, Enable and Delete buttons greyed, with the tip "Only the main admin can do this", and no Runs link on the course's card. Being a co-admin gives no access to runs or student data: a co-admin whom the main admin makes a teacher of a run has a teacher's rights in that run, and a co-admin who is a student of a run keeps their student view of it.</p>
+    <p>When two admins work on the same course, a save or a rename of something someone else changed since you opened it does not go through silently: it says who changed it and when, and offers <b>Reload</b> or <b>Keep mine</b>. Things two people add at the same time are both kept, and when two people reorder the same list, the last order wins.</p>
+
     <h2 id="versions">Versions</h2>
     <div class="states" role="img" aria-label="The states of a version: created, published, archived"><span>created</span>→<span>published</span>→<span>archived</span></div>
     <p>A new version starts as <b>created</b>: a draft. In a draft you can change everything: add, remove and reorder blocks, sequences and items, and change the version's label, description and number of quiz attempts.</p>
-    <p>When the draft is ready, you <b>publish</b> it. A new run always uses the newest published version of the course. In a published version you can still correct content: the titles of blocks, sequences and items, the text of pages, a video's address, an app's file, and the text, options, correct answers and explanations of quiz questions. You can no longer add, remove or reorder anything. As long as no students have joined a run on it, a published version can be <b>reverted</b> to a draft.</p>
+    <p>When the first block is ready, you <b>publish</b> it, and the version becomes <b>published</b>. Blocks are published one at a time and in order: block 3 only after blocks 1 and 2. A published block appears at once in every run of the version; students see nothing of a block that is not published yet. A new run uses the version chosen when it is created, from the published versions that are not disabled.</p>
+    <p>In a published block you can still correct content: the titles of blocks, sequences and items, the text of pages, a video's address, an app's file, and the text, options, correct answers and explanations of quiz questions. You can no longer add, remove or reorder anything in it. Blocks that are not published yet can still be changed freely, and new blocks can be added after them. The version's label, description and number of quiz attempts no longer change once its first block is published.</p>
+    <p>The course's main admin can <b>unpublish</b> the last published block as long as no student has opened anything in it (the course's admins trying it as students do not count) and no run has a mini-project for it. The only published block stays published while a run uses the version or a student has joined it. When no block is left published, the version is a draft again.</p>
     <p>An <b>archived</b> version cannot be changed at all. Only a published version can be archived.</p>
     <p><b>Disable</b> takes a version out of use: nobody can open its content, change it, copy it or start a run on it until <b>Enable</b> brings it back. A version with a published run that is still going cannot be disabled.</p>
     <p>For bigger changes you make a new version. <b>Add version</b> starts an empty one; <b>Duplicate</b> on a version's row makes a new draft that is a full copy of it, files included. A draft can be deleted; a published or archived version cannot.</p>
-    <figure><img src="img/auth-versions.png" alt="The versions page of Applied statistics: version 2026 is published and version 2025 is archived. Each row has buttons to open, duplicate, download, disable and delete it. Below are the links Add version, Import from Open edX and Import a Mathion archive." width="1280" height="300" loading="lazy"><figcaption>A course's versions.</figcaption></figure>
-    <figure class="narrow"><img src="img/auth-settings.png" alt="The Version settings dialog of a published version: label 2026, a two-sentence description, and Max quiz attempts 3. A note says only a created version can change its info." width="640" height="243" loading="lazy"><figcaption>Version settings: label, description and quiz attempts.</figcaption></figure>
+    <figure><img src="img/auth-versions.png" alt="The versions page of Applied statistics, with the button Course admins at the top: version 2026 is published and version 2025 is archived. Each row has buttons to open, duplicate, download and disable it, and a greyed-out delete button. Below are the links Add version, Import from Open edX and Import a Mathion archive." width="1280" height="300" loading="lazy"><figcaption>A course's versions.</figcaption></figure>
+    <figure class="narrow"><img src="img/auth-settings.png" alt="The Version settings dialog of a published version: label 2026, a two-sentence description, and Max quiz attempts 3, shown without fields to edit. A note says only a draft can change its info." width="640" height="243" loading="lazy"><figcaption>Version settings: label, description and quiz attempts.</figcaption></figure>
     <p><b>Live preview</b>, at the top of the editor, opens the version in a new tab as a student sees it. Nothing you do there is saved: no progress, no quiz answers.</p>
     <figure><img src="img/auth-preview.png" alt="Live preview of Applied statistics: the course page as a student sees it, with its three blocks." width="1280" height="800" loading="lazy"><figcaption>Live preview: the version as a student sees it.</figcaption></figure>
 
     <h2 id="blocks">Blocks and sequences</h2>
     <p>The editor shows a version as a list of blocks. Open a block to see its sequences, and open a sequence to see its items in order. The pencil on a block or sequence lets you change its title in place; the pencil on an item opens it for editing in a dialog.</p>
-    <figure><img src="img/gallery-editor.png" alt="The editor for version 2026 of Applied statistics. Block 1, Descriptive statistics, is open, and its first sequence shows four items: Introduction, How much sugar in apples?, Quantiles, quartiles, percentiles, and Check yourself with 2 questions. At the bottom are the buttons Archive, Revert and Disable." width="1280" height="800" loading="lazy"><figcaption>Editing a version: blocks, sequences, items.</figcaption></figure>
+    <figure><img src="img/gallery-editor.png" alt="The editor for version 2026 of Applied statistics. Each of the three blocks is marked Published with its date. Block 1, Descriptive statistics, is open, and its first sequence shows four items: Introduction, How much sugar in apples?, Quantiles, quartiles, percentiles, and Check yourself with 2 questions. At the bottom are the buttons Archive and Disable." width="1280" height="800" loading="lazy"><figcaption>Editing a version: blocks, sequences, items.</figcaption></figure>
 
     <h2 id="items">Items</h2>
     <p>There are four main types of learning items:</p>
@@ -143,7 +153,7 @@
     <figure><img src="img/auth-app-edit.png" alt="Editing the app item Quantiles, quartiles, percentiles: the app file asta-b101.js with buttons Replace and Remove, and a preview of the app, a boxplot of twelve values with a table of quartiles and controls to change the values." width="1120" height="743" loading="lazy"><figcaption>An interactive app item.</figcaption></figure>
 
     <h2 id="files">Files</h2>
-    <p>Each version has its own files: slides, pictures, data sets, notebooks, app files. You upload them from the file list next to the page editor, by dropping them there or picking them; clicking a file puts a link to it into the text. The list marks the files that are used somewhere in the version.</p>
+    <p>Each version has its own files: slides, pictures, data sets, notebooks, app files. You upload them from the file list next to the page editor, by dropping them there or picking them; clicking a file puts a link to it into the text. The list marks the files that are used somewhere in the version. Students get a file only when the version's description, a published block or a mini-project they see uses it: a link to any other file, sent to them some other way, does not open for them.</p>
     <p>Allowed file types: PDF; pictures (PNG, JPEG, GIF); data and spreadsheets (CSV, JSON, XLS, XLSX, ODS); documents and slides (DOC, DOCX, ODT, PPT, PPTX, ODP, TXT, MD, TeX, BibTeX); code and notebooks (R, R Markdown, Quarto, Python, Jupyter, MATLAB code and data); JavaScript for apps; and ZIP. The largest file size and the largest total for a version are set by the site.</p>
 
     <h2 id="moving">Moving courses</h2>

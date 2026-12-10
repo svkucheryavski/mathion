@@ -25,6 +25,7 @@
     </ul>
   </nav>
 </div></header>
+<aside class="beta-note" aria-label="Beta notice"><div class="wrap"><span aria-hidden="true">⚠&#xFE0E;</span> Mathion is in beta: an update can still change or break how things work. Do not use it in production yet.</div></aside>
 
 <div class="wrap doc">
   <nav class="toc" aria-label="On this page">
@@ -121,23 +122,23 @@ sudo sh install.sh</code></pre>
     <dl class="terms">
       <dt>Email</dt><dd>the mail server, the login and the sender address, with a test email;</dd>
       <dt>Site name and logo</dt><dd>shown in every page's header and in emails;</dd>
-      <dt>First course</dt><dd>a course and the person who will build it, its course admin;</dd>
+      <dt>First course</dt><dd>a course and the person who will build it, its main admin;</dd>
       <dt>Sign-in and limits</dt><dd>how long a code lasts, how often it can be asked for, how long people stay signed in, and the largest file.</dd>
     </dl>
     <figure><img src="img/run-setup.png" alt="The Set up page of the superuser panel: the steps Email, Site name and logo, First course, and Sign-in and limits on the left, with Email and First course done, and the Site name and logo step open on the right." width="1280" height="800" loading="lazy"><figcaption>Set up steps.</figcaption></figure>
 
     <h2 id="panel">The superuser panel</h2>
-    <p>The panel is where the site is run. Courses are not written or taught here: course admins and teachers do that in the app itself. The superuser can be a course's admin too, by giving their own email.</p>
+    <p>The panel is where the site is run. Courses are not written or taught here: course admins and teachers do that in the app itself. The superuser can be a course's main admin too, by giving their own email.</p>
     <dl class="terms">
       <dt>Dashboard</dt><dd>the number of users and courses, the space used by files, and how many people were active in the last day and week.</dd>
       <dt>Users</dt><dd>every account with its roles and when it was last active. Make new accounts, change a name or email address, disable or enable an account, and delete an account that has no data yet. A superuser's name can be changed here, but not their email, and a superuser cannot be disabled or deleted.</dd>
-      <dt>Courses</dt><dd>make a course with its address and its course admin, change them, or delete a course that has no runs.</dd>
+      <dt>Courses</dt><dd>make a course with its address and its main admin, change them, or delete a course that has no runs. Beside the admin, a chip shows how many co-admins the course has; the main admin adds them in the course itself.</dd>
       <dt>Settings</dt><dd>email; the largest file (up to 50 MB) and the total for each course version or run; how long a sign-in code lasts, how many codes and wrong tries are allowed per hour, and the longest time people stay signed in (1, 7 or 30 days).</dd>
       <dt>Branding</dt><dd>the site's name, its logo, the browser tab icon, and the colours. For the colours, download the current theme, change the colour values in it, and upload it again.</dd>
     </dl>
-    <figure><img src="img/run-dashboard.png" alt="The Dashboard of the superuser panel: 17 users, 1 course, the storage used, and how many people were active in the last 24 hours and the last 7 days." width="1280" height="800" loading="lazy"><figcaption>The superuser panel.</figcaption></figure>
+    <figure><img src="img/run-dashboard.png" alt="The Dashboard of the superuser panel: 18 users, 1 course, the storage used, and how many people were active in the last 24 hours and the last 7 days." width="1280" height="800" loading="lazy"><figcaption>The superuser panel.</figcaption></figure>
     <figure><img src="img/run-users.png" alt="The Users page: filters All, Admins, Teachers, Students and Disabled, a search field, the button New account, and a list of people with email, role and last activity, each with an edit and a disable button." width="1280" height="800" loading="lazy"><figcaption>Users.</figcaption></figure>
-    <figure><img src="img/run-courses.png" alt="The Courses page: one course, Applied statistics, at the address applied-statistics, with its admin Ingrid Halvorsen, 2 versions and 1 run, and the button New course." width="1280" height="800" loading="lazy"><figcaption>Courses and their admins.</figcaption></figure>
+    <figure><img src="img/run-courses.png" alt="The Courses page: one course, Applied statistics, at the address applied-statistics, with its main admin Ingrid Halvorsen and a chip + 1 co-admin, 2 versions and 1 run, and the button New course." width="1280" height="800" loading="lazy"><figcaption>Courses and their admins.</figcaption></figure>
     <figure><img src="img/run-settings.png" alt="The Settings page: Email on, with a made-up mail server, login and sender; file limits of 20 MB per file and 500 MB per course version or run; sign-in rules of 10 minutes per code, 3 code requests and 5 wrong tries per hour, and 30 days at most; and the site's address, which is set on the server." width="1280" height="800" loading="lazy"><figcaption>Settings: email, sign-in, file limits.</figcaption></figure>
     <figure><img src="img/run-branding.png" alt="The Branding page: site name Mathion, the default logo in the header, the default tab icon, and the default colour theme with a button to download it." width="1280" height="800" loading="lazy"><figcaption>Branding.</figcaption></figure>
 
