@@ -16,7 +16,7 @@ ok() { echo "ok: $*"; }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
 # A fresh repo with the committed site and the files its tests read, and a
-# remote whose gh-pages holds index.html, .nojekyll and CNAME.
+# remote whose gh-pages holds index.html, a page the site no longer has, .nojekyll and CNAME.
 setup() {
   cd "$ROOT"
   rm -rf "${SCRATCH:?}"/*
@@ -27,6 +27,7 @@ setup() {
     git init -q -b gh-pages
     git config commit.gpgsign false
     echo '<p>old</p>' > index.html
+    echo '<p>gone</p>' > old-page.html
     : > .nojekyll
     echo learn.example.org > CNAME
     git add -A
@@ -84,6 +85,16 @@ for p in '^tests/' '^tools/' '^shots\.json$' '^README\.md$' '^\.gitignore$' '^\.
 done
 check "parent is the base" '[ "$(git rev-parse -q --verify "site-test^" || true)" = "$base" ]'
 check "index.html is the site's" '[ "$(git show site-test:index.html)" = "$(git show HEAD:site/index.html)" ]'
+# Every published file is in the branch, the same as in the commit (pages, CSS, pictures).
+stale=$(git ls-tree -r --name-only HEAD site/ | sed 's|^site/||' |
+  grep -Ev '^(tests/|tools/|\.work/|shots\.json$|README\.md$|\.gitignore$)' |
+  while IFS= read -r f; do
+    [ "$(git rev-parse -q --verify "site-test:$f" || true)" = "$(git rev-parse "HEAD:site/$f")" ] || echo "$f"
+  done)
+check "every site file published as committed" '[ -z "$stale" ]'
+[ -z "$stale" ] || echo "  missing or different: $stale"
+check "a page the site no longer has is gone" '! has site-test old-page.html'
+check "running.html carries the beta notice" 'git show site-test:running.html | grep -Fq "class=\"beta-note\""'
 check "HEAD unchanged" '[ "$(git rev-parse HEAD)" = "$before_head" ]'
 check "still on main" '[ "$(git branch --show-current)" = main ]'
 check "working tree unchanged" '[ -z "$(git status --porcelain)" ]'

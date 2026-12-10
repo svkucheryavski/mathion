@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const site = fileURLToPath(new URL('..', import.meta.url));
 const NAV = ['index.html', 'authoring.html', 'teaching.html', 'learning.html', 'running.html', 'developing.html'];
 const GITHUB = 'https://github.com/svkucheryavski/mathion';
+const BETA = 'Mathion is in beta: an update can still change or break how things work. Do not use it in production yet.';
 const FOOTER = 'Author: Sergey Kucheryavskiy. Mathion is open source (Apache License 2.0). Source code and bug reports: GitHub.';
 
 const pages = readdirSync(site).filter((f) => f.endsWith('.html'));
@@ -88,6 +89,13 @@ for (const page of pages) {
     assert.equal(attrs(nav[0], 'href')[0], 'index.html', 'Home comes first');
   });
 
+  test(`${page}: the beta notice follows the header`, () => {
+    const note = html.match(/<\/header>\s*<aside class="beta-note" aria-label="Beta notice">([\s\S]*?)<\/aside>/);
+    assert.ok(note, 'no beta notice right after the header');
+    // The wrap holds it all; only the sign is hidden, and it is drawn as text, not emoji.
+    assert.equal(note[1], `<div class="wrap"><span aria-hidden="true">⚠&#xFE0E;</span> ${BETA}</div>`);
+  });
+
   test(`${page}: local links and pictures exist`, () => {
     for (const ref of [...attrs(html, 'href'), ...attrs(html, 'src'), ...srcset(html)]) {
       if (/^(https?:|mailto:)/.test(ref)) continue;
@@ -137,7 +145,7 @@ for (const page of pages) {
       for (const th of body.match(/<th\b[^>]*>/g) ?? []) assert.match(th, /scope="row"/, th);
     }
     for (const tag of html.match(/<[a-z]+\b[^>]*\saria-label=[^>]*>/g) ?? []) {
-      assert.match(tag, /^<(a|button|nav|section)\b|\srole=/, `aria-label has no effect here: ${tag}`);
+      assert.match(tag, /^<(a|aside|button|nav|section)\b|\srole=/, `aria-label has no effect here: ${tag}`);
     }
   });
 
@@ -216,6 +224,24 @@ test('every page with copy buttons loads their script', () => {
 test('the self-hosting guide names where the fingerprint is published', () => {
   const md = readFileSync(join(site, '..', 'docs/self-hosting.md'), 'utf8');
   assert.ok(md.includes('https://mathion.org/running.html#verify'));
+});
+
+test('the beta notice keeps its tint and line, and wraps', () => {
+  // Every rule that names .beta-note, as written: an added padding, font-size or no-wrap fails here.
+  const rules = [...css().matchAll(/([^{}]*\.beta-note[^{}]*)\{([^}]*)\}/g)].map(([, sel, body]) => [
+    sel.trim(),
+    body.trim().replace(/\s+/g, ' '),
+  ]);
+  assert.deepEqual(rules, [
+    ['.beta-note', 'background: var(--gold-soft); border-bottom: 1px solid var(--gold); color: var(--text); font-size: 0.9375rem;'],
+    ['.beta-note .wrap', 'padding-top: 0.5em; padding-bottom: 0.5em;'],
+  ]);
+  assert.match(css(), /--gold-soft\s*:\s*#FDF4DF\s*;/, 'the tint is defined');
+});
+
+test('the readme says it is a beta under its title', () => {
+  const readme = readFileSync(join(site, '..', 'README.md'), 'utf8');
+  assert.match(readme, /^# Mathion\n\n> \*\*Beta\.\*\* An update can still change or break how things work\. Do not use\n> Mathion in production yet\.\n\n[^>\s]/, 'a blank line ends the quote');
 });
 
 test('the readme and the guide point to the site at mathion.org', () => {

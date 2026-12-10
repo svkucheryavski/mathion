@@ -1,5 +1,8 @@
 # Mathion
 
+> **Beta.** An update can still change or break how things work. Do not use
+> Mathion in production yet.
+
 **Run your own teaching platform.**
 
 Mathion is an open-source learning platform for schools, universities and
