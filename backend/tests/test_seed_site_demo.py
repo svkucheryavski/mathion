@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import func, select
 
 from mathion.models import (
-    Asset, AssetReference, Block, Course, CourseVersion, Evaluation, Group, Item, MiniProject, Run, RunAsset,
-    RunStudent, RunTeacher, Sequence, Submission,
+    Asset, AssetReference, Block, Course, CourseAdmin, CourseVersion, Evaluation, Group, Item, MiniProject, Run,
+    RunAsset, RunStudent, RunTeacher, Sequence, Submission,
 )
 from mathion.models_auth import RateLimitEntry, User, UserItemState
 from mathion import setup_state
@@ -77,6 +77,17 @@ def test_seed_builds_the_course(db, asset_tmpdir, apps_dir):
         assert os.path.isfile(os.path.join(asset_tmpdir, "courses", str(version.id), item.script_url))
 
 
+def test_seed_course_has_a_main_admin_and_one_co_admin(db, asset_tmpdir, apps_dir):
+    demo = seed(db, asset_tmpdir, apps_dir)
+    course = db.scalar(select(Course).where(Course.slug == demo.course_slug))
+    rows = db.execute(select(User.email, CourseAdmin.role).join(CourseAdmin, CourseAdmin.user_id == User.id)
+                      .where(CourseAdmin.course_id == course.id)).all()
+    assert sorted(rows) == sorted([(demo.admin_email, "main"), (demo.co_admin_email, "co")])
+    co = db.scalar(select(User.id).where(User.email == demo.co_admin_email))
+    assert db.scalar(select(func.count()).select_from(RunTeacher).where(RunTeacher.user_id == co)) == 0
+    assert db.scalar(select(func.count()).select_from(RunStudent).where(RunStudent.user_id == co)) == 0
+
+
 def test_seed_people_are_made_up(db, asset_tmpdir, apps_dir):
     demo = seed(db, asset_tmpdir, apps_dir)
     assert len(demo.teacher_emails) == 3
@@ -84,7 +95,7 @@ def test_seed_people_are_made_up(db, asset_tmpdir, apps_dir):
     superusers = db.scalars(select(User).where(User.is_superuser.is_(True))).all()
     assert [u.email for u in superusers] == [demo.superuser_email]
     emails = db.scalars(select(User.email)).all()
-    assert len(emails) == 1 + 3 + 12 + 1
+    assert len(emails) == 1 + 3 + 12 + 1 + 1
     assert all(e.endswith("@example.org") for e in emails)
     run_groups = Counter(db.scalars(select(RunStudent.group_id).where(RunStudent.run_id == demo.run_id)).all())
     assert sorted(run_groups.values()) == [6, 6]

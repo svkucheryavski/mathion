@@ -139,6 +139,19 @@
    "caption": "A course's versions."
   },
   {
+   "file": "auth-admins.png",
+   "as": "ingrid.halvorsen@example.org",
+   "path": "/courses/applied-statistics/edit",
+   "width": 1280,
+   "height": 800,
+   "element": "[role=dialog]",
+   "online": false,
+   "caption": "The Course admins dialog.",
+   "click": [
+    "button:Course admins"
+   ]
+  },
+  {
    "file": "auth-page-edit.png",
    "as": "ingrid.halvorsen@example.org",
    "path": "/courses/applied-statistics/edit/v/{version}/blocks/{block:descriptive-statistics}/sequences/{seq:descriptive-statistics/quantiles-and-percentiles}/items/{item:descriptive-statistics/quantiles-and-percentiles/introduction}",

@@ -31,8 +31,8 @@ from mathion.config import settings
 from mathion.secret_box import seal
 from mathion.markdown import render_markdown
 from mathion.models import (
-    AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Evaluation, Group, Item, MiniProject,
-    Question, Run, RunAsset, RunStudent, RunTeacher, Sequence, Submission,
+    ROLE_CO, ROLE_MAIN, AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Evaluation, Group, Item,
+    MiniProject, Question, Run, RunAsset, RunStudent, RunTeacher, Sequence, Submission,
 )
 from mathion.models_auth import RateLimitEntry, SiteSettings, SiteSetup, StudentEnrollment, User, UserItemState
 from mathion.quiz import evaluate_question
@@ -45,6 +45,7 @@ APP_FILES = ("asta-b101.js", "asta-b102.js", "asta-b204.js")
 
 SUPERUSER = ("Nils Eriksen", "nils.eriksen@example.org")
 ADMIN = ("Ingrid Halvorsen", "ingrid.halvorsen@example.org")
+CO_ADMIN = ("Jonas Dahl", "jonas.dahl@example.org")   # writes the course with Ingrid; teaches nothing
 TEACHERS = [
     ("Tomas Berg", "tomas.berg@example.org"),
     ("Amara Okafor", "amara.okafor@example.org"),
@@ -72,6 +73,7 @@ COVERAGE = [1.0, 0.95, 0.9, 0.8, 0.75, 0.7, 0.6, 0.5, 0.45, 0.35, 0.2, 0.1]
 class SiteDemo:
     course_slug: str
     admin_email: str
+    co_admin_email: str
     teacher_emails: list[str]
     student_emails: list[str]
     superuser_email: str
@@ -321,7 +323,7 @@ def _clear(db: Session, asset_root: Path) -> None:
             shutil.rmtree(os.path.join(asset_root, "courses", str(vid)), ignore_errors=True)
         for rid in run_ids:
             shutil.rmtree(os.path.join(asset_root, "runs", str(rid)), ignore_errors=True)
-    emails = [e for _, e in [SUPERUSER, ADMIN, *TEACHERS, *STUDENTS]]
+    emails = [e for _, e in [SUPERUSER, ADMIN, CO_ADMIN, *TEACHERS, *STUDENTS]]
     db.execute(delete(User).where(User.email.in_(emails)))
     db.execute(delete(RateLimitEntry).where(or_(*[RateLimitEntry.key.endswith(f":{e}") for e in emails])))
     db.flush()
@@ -470,6 +472,7 @@ def seed(db: Session, asset_root: Path, apps_dir: Path) -> SiteDemo:
 
     [superuser] = _users(db, [SUPERUSER], now - timedelta(days=450), superuser=True)
     [admin] = _users(db, [ADMIN], now - timedelta(days=440))
+    [co_admin] = _users(db, [CO_ADMIN], now - timedelta(days=60))
     teachers = _users(db, TEACHERS, now - timedelta(days=100))
     students = _users(db, STUDENTS, now - timedelta(days=76))
 
@@ -477,7 +480,8 @@ def seed(db: Session, asset_root: Path, apps_dir: Path) -> SiteDemo:
                     description="Descriptive and inferential statistics and simple regression.")
     db.add(course)
     db.flush()
-    db.add(CourseAdmin(course_id=course.id, user_id=admin.id))
+    db.add(CourseAdmin(course_id=course.id, user_id=admin.id, role=ROLE_MAIN))
+    db.add(CourseAdmin(course_id=course.id, user_id=co_admin.id, role=ROLE_CO))
 
     info = ("An introduction to applied statistics: describing data, drawing conclusions from samples, "
             "and simple regression. Each block ends with a mini-project done in groups.")
@@ -513,7 +517,8 @@ def seed(db: Session, asset_root: Path, apps_dir: Path) -> SiteDemo:
     _progress(db, students, _items_in_order(db, new), now)
     _site_settings(db, now)
 
-    return SiteDemo(course_slug=COURSE_SLUG, admin_email=ADMIN[1], teacher_emails=[e for _, e in TEACHERS],
+    return SiteDemo(course_slug=COURSE_SLUG, admin_email=ADMIN[1], co_admin_email=CO_ADMIN[1],
+                    teacher_emails=[e for _, e in TEACHERS],
                     student_emails=[e for _, e in STUDENTS], superuser_email=SUPERUSER[1], run_id=run.id)
 
 
@@ -537,7 +542,7 @@ def main() -> None:
     finally:
         db.close()
     print(f"Course: /courses/{demo.course_slug}  run id {demo.run_id}")
-    print(f"Superuser: {demo.superuser_email}\nCourse admin: {demo.admin_email}")
+    print(f"Superuser: {demo.superuser_email}\nMain admin: {demo.admin_email}\nCo-admin: {demo.co_admin_email}")
     print("Teachers: " + ", ".join(demo.teacher_emails))
     print("Students: " + ", ".join(demo.student_emails))
 

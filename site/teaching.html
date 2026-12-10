@@ -42,24 +42,24 @@
 
   <main>
     <h1>Teaching a course</h1>
-    <p class="intro">This page is for teachers and course admins: it shows how a course is taught to students. To make a published course version available to students, the course admin should create a run and assign one or several teachers who will be responsible for all run activities.</p>
+    <p class="intro">This page is for teachers and for a course's main admin: it shows how a course is taught to students. To make a published course version available to students, the main admin creates a run and assigns one or several teachers who will be responsible for all run activities.</p>
 
     <h2 id="runs">What a run is</h2>
-    <p>A run is one course taught to one set of students over a period of time, for example "Autumn 2026" or "Summer school". It has a title, a start date and an end date, a list of teachers and a list of students. If needed, students can be organized into groups. A course can have many runs, one after another or at the same time; each run has its own teachers, students and reports. A student's progress belongs to the course version: a student who joins a later run of the same version continues where they stopped, and a new version starts from scratch.</p>
-    <p>The <b>Teaching</b> page lists the runs you teach, and course admins also see the runs of their courses, with filters for active, upcoming, finished and draft runs. A run is a draft until a course admin publishes it; after that it is upcoming before its start date, active until its end date, and finished afterwards.</p>
+    <p>A run is one course taught to one set of students over a period of time, for example "Autumn 2026" or "Summer school". It has a title, a start date and an end date, a list of teachers and a list of students. If needed, students can be organized into groups. A course can have many runs, one after another or at the same time; each run has its own teachers, students and reports. A student's progress belongs to the course version: a student who joins a later run of the same version continues where they stopped, and a new version starts from scratch. A run shows only the published blocks of its version: the progress table, the mini-projects and their CSV files cover those blocks, and a block published later joins the run as soon as it is published.</p>
+    <p>The <b>Teaching</b> page lists the runs you teach, and a course's main admin also sees the runs of the course, with filters for active, upcoming, finished and draft runs. A run is a draft until the main admin publishes it; after that it is upcoming before its start date, active until its end date, and finished afterwards.</p>
     <figure><img src="img/teach-runs.png" alt="The Teaching page of the teacher Tomas Berg: filters Active, Upcoming, Finished, Draft and All, and one active run, Autumn 2026 of Applied statistics, with 12 students." width="1280" height="340" loading="lazy"><figcaption>A teacher's runs.</figcaption></figure>
 
     <h2 id="creating">Creating a run</h2>
-    <p>A course admin opens the course's runs, with the <b>Runs</b> link on the course's card, and adds a run with the <b>+</b> button. The new run gets a title, a start date, an end date, and a choice whether students work in groups. It uses the newest published version of the course; that cannot be changed later, so a new version of the course does not change a run that has already started.</p>
-    <figure><img src="img/teach-run-list.png" alt="The runs of Applied statistics as the course admin sees them: one active run, Autumn 2026, on version 2026 · v. 2, with its start and end dates, and a plus button to add a run." width="1280" height="340" loading="lazy"><figcaption>Runs of a course, as a course admin sees them.</figcaption></figure>
-    <p>A run opens on its <b>Overview</b>. Teachers and course admins can change the title and the dates there. On the right, <b>Publish readiness</b> lists what has to be true before the run can be published: at least one teacher, the course version enabled, every student in a group, and no group with more than 10 students (the last two only when groups are on). Publishing is also refused while a student on the roster is in another published run of the same course. When all of them are met, a course admin publishes the run. Until then students cannot see it. Only a course admin can unpublish a run, and only an unpublished run can be deleted, together with its students, groups and reports.</p>
-    <figure><img src="img/teach-overview.png" alt="The Overview of the run Autumn 2026: run details with title, start, end and version, a Settings card with Groups enabled, locked while the run is published, and Publish readiness with four checks met and the line Published, students have access." width="1280" height="600" loading="lazy"><figcaption>A run's overview.</figcaption></figure>
+    <p>The main admin opens the course's runs, with the <b>Runs</b> link on the course's card, and adds a run with the <b>+</b> button. The new run gets a title, a start date, an end date, and a choice whether students work in groups. It also gets its course <b>Version</b>, picked from the course's published versions that are not disabled; the newest is preselected. The version cannot be changed later, so a new version of the course does not change a run that has already started.</p>
+    <figure><img src="img/teach-run-list.png" alt="The runs of Applied statistics as the main admin sees them: one active run, Autumn 2026, on version 2026 · v. 2, with its start and end dates, and a plus button to add a run." width="1280" height="340" loading="lazy"><figcaption>Runs of a course, as the main admin sees them.</figcaption></figure>
+    <p>A run opens on its <b>Overview</b>. Teachers and the main admin can change the title and the dates there. On the right, <b>Publish readiness</b> lists what has to be true before the run can be published: at least one teacher, the course version enabled, at least one block published, every student in a group, and no group with more than 10 students (the last two only when groups are on). Publishing is also refused while a student on the roster is in another published run of the same course. When all of them are met, the main admin publishes the run. Until then students cannot see it. Only the main admin can unpublish a run, and only an unpublished run can be deleted, together with its students, groups and reports.</p>
+    <figure><img src="img/teach-overview.png" alt="The Overview of the run Autumn 2026: run details with title, start, end and version, a Settings card with Groups enabled, locked while the run is published, and Publish readiness with five checks met and the line Published, students have access." width="1280" height="600" loading="lazy"><figcaption>A run's overview.</figcaption></figure>
 
     <h2 id="people">Teachers and students</h2>
-    <p>A course admin adds teachers to a run by email on the <b>Teachers</b> tab. Each one gets an email from Mathion with a link to the run.</p>
+    <p>The main admin adds teachers to a run by email on the <b>Teachers</b> tab. Each one gets an email from Mathion with a link to the run.</p>
     <figure><img src="img/teach-teachers.png" alt="The Teachers tab of Autumn 2026, as a teacher sees it: three teachers, Tomas Berg, Amara Okafor and Lucia Romano, with their email addresses." width="1280" height="420" loading="lazy"><figcaption>The run's teachers.</figcaption></figure>
 
-    <p>Students are added on the <b>Roster</b> tab, by teachers or course admins, once the run is published. Add one student with the <b>+</b> button, or many at once with <b>Import roster</b>: paste rows from a spreadsheet such as Excel or Google Sheets.</p>
+    <p>Students are added on the <b>Roster</b> tab, by teachers or the main admin, once the run is published. Add one student with the <b>+</b> button, or many at once with <b>Import roster</b>: paste rows from a spreadsheet such as Excel or Google Sheets.</p>
     <p>The only mandatory column is the students' email. You can also provide their names; in this case, the name column comes first and the email column second. If you want students to work in groups, you can add a third column with the group name for each student. In this case, groups that do not exist yet are created automatically. Email and group alone also work, and with a first row that names the columns, any order works.</p>
 <p>If any rows in the spreadsheet are wrongly formatted, they will be skipped and shown to you after the import is over, so you can fix them in the sheet and paste them again.</p>
 
@@ -70,7 +70,7 @@
     <h2 id="groups">Groups</h2>
     <p>The main reason to organize students into groups is to provide an additional form of assignment &mdash; mini-projects. We describe mini-projects in detail below, but the idea is simple: if you want to use mini-projects, your students must be organized into groups. A group can have up to 10 students.
     </p>
-<p>If you want to use groups, you need to select this option when you create a run. This can be changed on the Overview only while the run is unpublished. Teachers and course admins create, rename and delete groups on the <b>Groups</b> tab and move students between them on the Roster. A group can be deleted only when it has no students and has handed in no reports.</p>
+<p>If you want to use groups, you need to select this option when you create a run. This can be changed on the Overview only while the run is unpublished. Teachers and the main admin create, rename and delete groups on the <b>Groups</b> tab and move students between them on the Roster. A group can be deleted only when it has no students and has handed in no reports.</p>
 
 
     <figure><img src="img/teach-groups.png" alt="The Groups tab of Autumn 2026: two groups, A and B, each with 6 of 10 places taken, a rename button and a greyed-out delete button." width="1280" height="400" loading="lazy"><figcaption>Groups.</figcaption></figure>
@@ -84,7 +84,7 @@
     <figure><img src="img/gallery-progress.png" alt="The Progress tab of Autumn 2026 in the Coverage view: twelve students with their groups, and for blocks B1 to B3 one column per sequence with the number of covered items, such as 4/4, 1/3 or 0/2, shaded from light to dark." width="1280" height="800" loading="lazy"><figcaption>A run's progress: every student, every sequence.</figcaption></figure>
 
     <h2 id="miniprojects">Mini-projects</h2>
-    <p>A mini-project is group work at the end of a block. The teacher uploads a file with the assignment and all necessary materials (e.g. datasets). Students from each group should work on the assignment and submit their report as a PDF file. After that, the teacher evaluates the report and provides feedback. Teachers and course admins set mini-projects up on the <b>Mini-projects</b> tab.</p>
+    <p>A mini-project is group work at the end of a block. The teacher uploads a file with the assignment and all necessary materials (e.g. datasets). Students from each group should work on the assignment and submit their report as a PDF file. After that, the teacher evaluates the report and provides feedback. Teachers and the main admin set mini-projects up on the <b>Mini-projects</b> tab.</p>
     
     <p>The mini-project details are written in Markdown and can link to files uploaded on the run's <b>Assets</b> tab, for example a PDF with the task and a data set. A mini-project has three deadlines:</p>
     <dl class="terms">
@@ -113,17 +113,18 @@
     <p>The page <a href="learning.html">Taking a course</a> shows the same mini-project as the students see it.</p>
 
     <h2 id="who">Who does what</h2>
-    <p>The site's superuser creates courses and names their course admins. Course admins write the course (see <a href="authoring.html">Authoring</a>) and can do everything a teacher can do in its runs.</p>
+    <p>The site's superuser creates courses and names each course's main admin. The main admin and the co-admins write the course (see <a href="authoring.html">Authoring</a>). The main admin also manages its runs and can do everything a teacher can do in them. Being a co-admin gives no rights in runs. Roles add up: a co-admin whom the main admin makes a teacher of a run has a teacher's rights in that run, and a co-admin who is a student of a run keeps their student view of it.</p>
     <table>
       <thead><tr><th>Step</th><th>Who</th></tr></thead>
       <tbody>
-        <tr><td>Create, publish, unpublish or delete a run</td><td>Course admin</td></tr>
-        <tr><td>Add or remove teachers</td><td>Course admin</td></tr>
-        <tr><td>Change a run's title and dates</td><td>Course admin or teacher</td></tr>
-        <tr><td>Add, import, move and remove students</td><td>Course admin or teacher</td></tr>
-        <tr><td>Create, rename and delete groups</td><td>Course admin or teacher</td></tr>
-        <tr><td>Set up and publish mini-projects</td><td>Course admin or teacher</td></tr>
-        <tr><td>Follow progress, evaluate reports</td><td>Course admin or teacher</td></tr>
+        <tr><td>Create, publish, unpublish or delete a run</td><td>Main admin</td></tr>
+        <tr><td>Add or remove teachers</td><td>Main admin</td></tr>
+        <tr><td>Change a run's title and dates</td><td>Main admin or teacher</td></tr>
+        <tr><td>Add, import, move and remove students</td><td>Main admin or teacher</td></tr>
+        <tr><td>Create, rename and delete groups</td><td>Main admin or teacher</td></tr>
+        <tr><td>Set up and publish mini-projects</td><td>Main admin or teacher</td></tr>
+        <tr><td>Delete a mini-project that already has reports</td><td>Main admin</td></tr>
+        <tr><td>Follow progress, evaluate reports</td><td>Main admin or teacher</td></tr>
       </tbody>
     </table>
   </main>

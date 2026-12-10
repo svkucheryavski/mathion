@@ -24,8 +24,8 @@ Project site: https://mathion.org/
 
 **For teachers**
 
-- Each course is taught as a run with its own dates; teachers add students and
-  groups to it.
+- Each course is taught as a run with its own dates and course version;
+  teachers add students and groups to it.
 - A progress table shows where every student is.
 - Mini-projects: student groups hand in a file, and teachers accept it, ask
   for a revision or reject it, with a score, written feedback and a feedback
@@ -35,8 +35,13 @@ Project site: https://mathion.org/
 
 - An editor for blocks, sequences, items and quizzes (single choice, multiple
   choice, numeric and text answers).
-- Course versions: a published version stays fixed for its students while you
-  prepare the next one.
+- Course versions: a run stays on its version, so preparing the next version
+  changes nothing for current students.
+- Publishing block by block: students see a block as soon as it is published,
+  while you write the next one.
+- Several admins per course: one main admin and up to 20 co-admins who write it
+  together; saving something another admin changed meanwhile shows who changed
+  it and lets you reload it or keep yours.
 - Import an existing Open edX course.
 - Interactive apps: upload one JavaScript file and Mathion runs it in a sandbox
   that cannot reach the network ([rules for apps](docs/interactive-apps.md)).
