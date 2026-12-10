@@ -13,8 +13,13 @@ export class HoverList {
   box = $state<HTMLElement | null>(null);
   #tipEl: HTMLElement | null = null;
   #focusEl: HTMLElement | null = null;
+  // The chip the keyboard is on, kept after Escape or a hand-back closes its tip.
+  #keyEl: HTMLElement | null = null;
   // A press on the tip blurs its chip; that blur keeps the tip.
   #pressing = false;
+  // A press on a tip moves focus to the tip; the keyboard-focused chip gets it back when the tip closes.
+  #returnTo: HTMLElement | null = null;
+  #returning = false;
   // The pointer can move from a chip onto its tip; leaving the tip closes it.
   #hover = tipHover(() => this.restore());
 
@@ -34,7 +39,17 @@ export class HoverList {
       ? { text, below, top, maxH, right: Math.max(8, s.width - r.right) }
       : { text, below, top, maxH, left: Math.max(8, r.left) };
   }
-  #hide(): void { this.tip = null; this.#tipEl = null; this.#pressing = false; }
+  #hide(): void {
+    const back = this.#returnTo;
+    const box = this.box;
+    this.tip = null; this.#tipEl = null; this.#pressing = false; this.#returnTo = null;
+    if (back?.isConnected && box && document.activeElement === box) {
+      this.#returning = true;
+      // focusVisible: a focus from the mouse-pressed tip would show no ring.
+      back.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+      this.#returning = false;
+    }
+  }
 
   /** An attachment for a chip that carries its list in `data-tip`. */
   anchor = (el: HTMLElement): (() => void) => {
@@ -43,12 +58,16 @@ export class HoverList {
       on(el, 'mouseleave', this.#hover.leaveAnchor),
       // Only keyboard focus keeps a tip after a mouse-out.
       on(el, 'focus', () => {
+        if (this.#returning) { this.#keyEl = el; return; }
+        this.#returnTo = null;
         this.#hover.cancel();
         this.#place(el);
         this.#focusEl = el.matches(':focus-visible') ? el : null;
+        this.#keyEl = this.#focusEl;
       }),
       on(el, 'blur', () => {
         if (this.#focusEl === el) this.#focusEl = null;
+        if (this.#keyEl === el) this.#keyEl = null;
         if (this.#tipEl === el && !this.#pressing) this.#hide();
       }),
     ];
@@ -56,6 +75,7 @@ export class HoverList {
       for (const off of offs) off();
       // A chip a re-render removes gets no mouse-out, so its tip goes with it.
       if (this.#focusEl === el) this.#focusEl = null;
+      if (this.#keyEl === el) this.#keyEl = null;
       if (this.#tipEl === el) this.#hide();
     };
   };
@@ -84,7 +104,10 @@ export class HoverList {
     const chip = under.map((n) => n.closest<HTMLElement>('[data-tip]')).find((c) => c && c !== this.#tipEl);
     if (chip) { this.#hover.cancel(); this.#place(chip); }
   };
-  press = (): void => { this.#pressing = true; };
+  press = (): void => {
+    this.#pressing = true;
+    if (this.#keyEl) this.#returnTo = this.#keyEl;
+  };
   release = (): void => { this.#pressing = false; };
   cancel = (): void => { this.#hover.cancel(); };
 }

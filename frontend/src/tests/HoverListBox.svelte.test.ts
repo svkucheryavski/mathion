@@ -186,3 +186,134 @@ it('a closed list does not come back with follow()', async () => {
   await settle();
   expect(tip()).toBeNull();
 });
+
+// A press on the list moves focus to the list box, as a mouse press does.
+function pressList(): void {
+  press(tip()!, 'mousedown');
+  tip()!.focus(); flushSync();
+  press(tip()!, 'mouseup');
+}
+
+it('a press on the list of a keyboard-focused anchor hands focus back to it when the list closes, list closed', () => {
+  const a = anchor('- Anna Holm');
+  a.el.focus(); flushSync();
+  pressList();
+  expect(tip()).not.toBeNull();
+  const focus = vi.spyOn(a.el, 'focus');
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).toBe(a.el);
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: true });
+  win('scroll');
+  expect(tip()).toBeNull();
+});
+
+it('Escape after a press on the list hands focus back to the keyboard-focused anchor', () => {
+  const a = anchor('- Anna Holm');
+  a.el.focus(); flushSync();
+  pressList();
+  key('Escape');
+  expect(tip()).toBeNull();
+  expect(document.activeElement).toBe(a.el);
+});
+
+it('a press on a hovered list does not move focus to its anchor when the list closes', () => {
+  const a = anchor('- Anna Holm');
+  hover(a.el);
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).not.toBe(a.el);
+});
+
+it('focus moved on after a press on the list stays where it went when the list closes', () => {
+  const a = anchor('- Anna Holm');
+  const other = document.createElement('button');
+  target.appendChild(other);
+  a.el.focus(); flushSync();
+  pressList();
+  other.focus(); flushSync();
+  key('Escape');
+  expect(document.activeElement).toBe(other);
+});
+
+it('after a press on the list, tabbing on through another anchor does not pull focus back', () => {
+  const a = anchor('- Anna Holm');
+  const b = anchor('- Ole Dahl');
+  a.el.focus(); flushSync();
+  pressList();
+  b.el.focus(); flushSync();
+  expect(tip()?.textContent).toBe('- Ole Dahl');
+  b.el.blur(); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).not.toBe(a.el);
+});
+
+it('a press on the list that leaves focus on the anchor does not pull it back when Tab moves on', () => {
+  const a = anchor('- Anna Holm');
+  a.el.focus(); flushSync();
+  press(tip()!, 'mousedown');
+  press(tip()!, 'mouseup');
+  a.el.blur(); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).not.toBe(a.el);
+});
+
+it('a press on a hovered anchor\'s list hands focus back to the anchor the keyboard is on', () => {
+  const a = anchor('- Anna Holm');
+  const b = anchor('- Ole Dahl');
+  a.el.focus(); flushSync();
+  hover(b.el);
+  expect(tip()?.textContent).toBe('- Ole Dahl');
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).toBe(a.el);
+});
+
+it('the hand-back works again on the next press on the same anchor\'s list', () => {
+  const a = anchor('- Anna Holm');
+  a.el.focus(); flushSync();
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(document.activeElement).toBe(a.el);
+  hover(a.el);
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).toBe(a.el);
+});
+
+it('after Escape, a press on the anchor\'s hovered list still hands focus back to it', () => {
+  const a = anchor('- Anna Holm');
+  a.el.focus(); flushSync();
+  key('Escape');
+  hover(a.el);
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).toBe(a.el);
+});
+
+it('an anchor the keyboard has left does not get focus back from a later press on its list', () => {
+  const a = anchor('- Anna Holm');
+  const other = document.createElement('button');
+  target.appendChild(other);
+  a.el.focus(); flushSync();
+  other.focus(); flushSync();
+  hover(a.el);
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).not.toBe(a.el);
+});
+
+it('a press on the list of a mouse-focused anchor does not hand focus back to it', () => {
+  const a = anchor('- Anna Holm');
+  a.el.matches = () => false;
+  a.el.focus(); flushSync();
+  pressList();
+  tip()!.dispatchEvent(new MouseEvent('mouseleave')); flushSync();
+  expect(tip()).toBeNull();
+  expect(document.activeElement).not.toBe(a.el);
+});
