@@ -150,6 +150,7 @@ p {
   border-bottom: 1px solid var(--gold);
   color: var(--text);
   font-size: 0.9375rem;
+  text-align: center;
 }
 
 .beta-note .wrap {
