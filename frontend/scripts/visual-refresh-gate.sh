@@ -550,6 +550,7 @@ else:
 # Math plan T7: content.css gains the 12 maths rules (font, display, error, lines, accents); the four spacing lists add div.math-display/div.math-error with unchanged declarations. +12 rules (56 -> 68).
 # Math plan T8: a display formula that opens a list item is an inline-block (WebKit marker). +1 rule (68 -> 69).
 # Zoom x main merge (2026-11-24): 56 + 2 zoom + 13 maths = 71 rules.
+# Backlog round 2 (2026-12-10): `.prose code` also styles code in answer choices (.opt-text, .ans-text); declarations, hash and order unchanged.
 WANT_FULL = [
     ('', '*,*:before,*:after', '8d5d6c83'), ('', '.live-slot:empty', 'bb6a43fd'),
     ('', '.math-display', 'e509f3e9'), ('', '.math-display>math', '6e31cced'), ('', '.math-error', '380f2da4'),
@@ -564,7 +565,7 @@ WANT_FULL = [
     ('', '.prose a', '0be0b8c6'),
     ('', '.prose a:hover', '98e62ed4'),
     ('', '.prose blockquote', '5fe22df0'),
-    ('', '.prose code', 'a92bcf18'),
+    ('', '.prose code,.opt-text code,.ans-text code', 'a92bcf18'),
     ('', '.prose h1', '8d5cc1f9'),
     ('', '.prose h2', '805a16ec'),
     ('', '.prose h3', '85586ccb'),
@@ -636,7 +637,7 @@ WANT_ORDER = [
     ('', '.prose.compact :where(ul,ol):is(.loose,:has(>li>p))>li>:where(p,ul,ol,pre,blockquote,hr,div.math,div.math-display,div.math-error):not(:last-child)'),
     ('', '.prose.compact :where(ul,ol):is(.loose,:has(>li>p))>li+li'),
     ('', '.prose :where(ul,ol)'), ('', '.prose ul>li'), ('', '.prose ol>li'),
-    ('', '.prose blockquote'), ('', '.prose hr'), ('', '.prose code'),
+    ('', '.prose blockquote'), ('', '.prose hr'), ('', '.prose code,.opt-text code,.ans-text code'),
     ('', '.prose pre'), ('', '.prose pre code'), ('', '.prose a'), ('', '.prose a:hover'),
     ('', 'math'), ('', ':is(.prose.compact,.prose) p:has(math):not(li>p:first-child,li>blockquote:first-child>p:first-child)'), ('', '.math-display'), ('', 'span.math-display'),
     ('', '.math-display>math'), ('', '.prose li>.math-display:first-child,.prose li>:is(p,blockquote):first-child>.math-display:first-child'), ('', '.math-error'), ('', 'mrow.math-overline'), ('', 'mrow.math-underline'),

@@ -158,7 +158,7 @@ def escape_text(text: str) -> str:
 
 
 def _escape_choice(text: str, before_more: bool) -> str:
-    text = _CHOICE_BACKSLASH.sub(r"\\\\", _WS.sub(" ", text)).replace("$", "\\$")
+    text = _CHOICE_BACKSLASH.sub(r"\\\\", _WS.sub(" ", text)).replace("$", "\\$").replace("`", "\\`")
     # a final backslash would escape the next segment's first character
     return text + "\\" if before_more and _odd_backslashes(text) else text
 

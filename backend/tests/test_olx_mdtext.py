@@ -86,7 +86,7 @@ CASES = [
     pytest.param("\\(\\item\\)", "$\\item$", "error", False, id="item-is-not-it"),
     pytest.param("1.000,5\\(x\\)", "$1.000{,}5x$", "math", False, id="both-separators"),
     pytest.param("\\[a`b\\]", "$$a\u2018b$$", "math", False, id="backtick-display"),
-    pytest.param("\\(a`b\\) or `", "$a\u2018b$ or `", "math", True, id="backtick-choice"),
+    pytest.param("\\(a`b\\) or `", "$a\u2018b$ or \\`", "math", True, id="backtick-choice"),
     pytest.param("\\(\\text{\\`a}\\)", "$\\text{\\`a}$", "error", False, id="escaped-backtick-kept"),
     pytest.param("\\(n\\choose k\\)2", "${n\\choose k}{}2$", "math", False, id="choose-grouped"),
     pytest.param("\\(\\displaystyle x\\)2", "${\\displaystyle x}{}2$", "math", False, id="displaystyle-grouped"),
@@ -135,6 +135,8 @@ def test_text_survives_rendering():
     assert render_markdown(escape_line_starts(render_segments(normalize_segments(split_math("It costs $5 & <b>")))))\
         == "<p>It costs $5 &amp; &lt;b&gt;</p>\n"
     assert render_option_text(render_segments(normalize_segments(split_math("a*b \\x \\! $5")), choice=True)) == "a*b \\x \\! $5"
+    # An imported choice keeps its backticks as text: choices now make code from a pair.
+    assert render_option_text(render_segments(normalize_segments(split_math("it`s `x`")), choice=True)) == "it`s `x`"
 
 
 def test_bare_urls_link_whole():

@@ -286,14 +286,14 @@ def _run_starts(src: str, env: dict | None) -> dict[int, list[int]]:
     return index[src]
 
 
-def math_inline_rule(state: StateInline, silent: bool, code_spans: bool = True) -> bool:
+def math_inline_rule(state: StateInline, silent: bool) -> bool:
     """Mathion's dollar rule: `$$…$$` first, then a pandoc-like `$…$`."""
     src, pos = state.src, state.pos
     if src[pos] != "$":
         return False
     if src.startswith("$$", pos):
         close = _next_dollar(src, pos + 2, "$$")
-        if close == -1 or (code_spans and _in_code(src, pos + 2, close, state.env)):
+        if close == -1 or _in_code(src, pos + 2, close, state.env):
             return False                              # an unclosed $$ stays text
         kind, mark = "math_inline_double", "$$"
     else:
@@ -303,7 +303,7 @@ def math_inline_rule(state: StateInline, silent: bool, code_spans: bool = True) 
         if (pos and _digit(src[pos - 1])) or not after or after.isspace():
             return False
         close = _next_dollar(src, pos + 1, "$")
-        if close == -1 or close >= state.posMax or src[close - 1].isspace() or (code_spans and _in_code(src, pos + 1, close, state.env)):
+        if close == -1 or close >= state.posMax or src[close - 1].isspace() or _in_code(src, pos + 1, close, state.env):
             return False
         if close + 1 < len(src) and (src[close + 1] == "$" or _digit(src[close + 1])):
             return False
@@ -505,8 +505,8 @@ def render_markdown(text: str | None, asset_url: Callable[[str], str] | None = N
 
 
 _opt = MarkdownIt("zero")
-_opt.inline.ruler.push("math_inline", lambda st, sl: math_inline_rule(st, sl, code_spans=False))   # backticks are text here
-_opt.enable(["escape", "text", "math_inline"])
+_opt.inline.ruler.push("math_inline", math_inline_rule)
+_opt.enable(["escape", "text", "backticks", "math_inline"])   # backticks make code, as in question text
 _opt.add_render_rule("math_inline", _render_inline)
 _opt.add_render_rule("math_inline_double",           # inline, but a broken one shows its $$
                      lambda self, t, i, o, e: render_math(_source(t[i].content), False, False, "$$"))
@@ -514,7 +514,7 @@ _opt.add_render_rule("hardbreak", lambda self, t, i, o, e: "\n")   # a backslash
 
 
 def render_option_text(text: str) -> str:
-    """An answer choice: escaped text with inline math only, no other Markdown."""
+    """An answer choice: escaped text with code spans and inline math only, no other Markdown."""
     return _clean(_opt.renderInline(text or ""))
 
 

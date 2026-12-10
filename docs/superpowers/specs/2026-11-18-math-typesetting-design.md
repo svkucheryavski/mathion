@@ -52,6 +52,7 @@ Rev 11 (Task 4 review): a formula never ends inside a code span (owner), so `The
 Rev 12 (Task 8 browser pass): WebKit list-marker rules (the first paragraph of an item gets no scroll box; a display formula opening an item is an inline-block), `overflow-y: hidden` on the inline scroll boxes, and the preview reason inline after a failed in-sentence formula (owner).
 
 Rev 13 (whole-branch review): choices skip the code-span check, since backticks are plain text there.
+Later (2026-12-10, backlog round 2, owner): backticks make code in choices too, with the same code-span check as question text; this replaces rev 13 and the "backticks are plain text" line below.
 
 ## Intent
 

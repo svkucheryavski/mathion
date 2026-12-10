@@ -172,7 +172,20 @@ def test_publish_locks_the_questions_before_any_item_or_answer_row(admin_client,
     assert lock < first_item < write
 
 
-def test_option_text_backticks_are_plain_text():          # choices have no code spans
-    got = render_option_text("$\\text{it`s}$ or `x`")
-    assert got.startswith("<math") and got.endswith(" or `x`")
-    assert render_option_text("$a`b$ c`").startswith("<math")   # a code span would have hidden the closer
+def test_option_text_backticks_make_code():
+    assert render_option_text("`df$a` and `df$b`") == "<code>df$a</code> and <code>df$b</code>"
+    assert render_option_text("`a < b`") == "<code>a &lt; b</code>"
+
+
+def test_option_text_formula_never_ends_inside_code():
+    # The same rule as in question text: a closer inside a later code span does not count.
+    assert "<math" not in render_option_text("$a `b$ c`")
+    assert render_option_text("$a`b$ c").startswith("<math")    # a lone backtick opens no code
+    assert render_option_text("$a`b$ c`") == render_markdown("$a`b$ c`")[3:-5]   # as in question text
+
+
+def test_option_text_escaped_backticks_and_formula_backticks_stay():
+    assert render_option_text("\\`x\\`") == "`x`"
+    assert render_option_text("it`s") == "it`s"
+    got = render_option_text("$\\text{it`s}$ or x")
+    assert got.startswith("<math") and got.endswith(" or x")
