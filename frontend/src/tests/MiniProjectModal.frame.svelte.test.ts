@@ -465,10 +465,11 @@ describe('MiniProjectModal — Discard and failed saves (D12, R20)', () => {
     expect(document.activeElement).toBe(btn('save'));
   });
 
-  it('a refused date (422, plain message) shows that message with no refresh hint (beta pass F3)', async () => {
+  it('a refused date marks its deadline, shows the sentence under it and moves focus there', async () => {
+    const msg = 'Resubmission deadline must be before run end (2026-07-31)';
     fetchSpy.mockImplementation((_u: string, init?: RequestInit) =>
       init?.method === 'PATCH'
-        ? jres({ detail: 'Hard deadline must be before run end (2026-07-31)' }, 422)
+        ? jres({ detail: [{ loc: ['body', 'resubmission_deadline'], msg, type: 'value_error' }] }, 422)
         : jres([]));
     open();
     await settle();
@@ -476,8 +477,47 @@ describe('MiniProjectModal — Discard and failed saves (D12, R20)', () => {
     await settle();
     btn('save')!.click();
     await settle();
-    expect(panel().querySelector('.banner-error')!.textContent!.trim())
-      .toBe('Hard deadline must be before run end (2026-07-31)');
+    const resub = panel().querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')[2];
+    expect(resub.getAttribute('aria-invalid')).toBe('true');
+    expect(panel().querySelector('#err-resubmission_deadline')!.textContent).toBe(msg);
+    expect(document.activeElement).toBe(resub);
+    expect(hardInput().getAttribute('aria-invalid')).toBeNull();
+    expect(panel().querySelector('.banner-error')!.textContent!.trim()).toBe('Please correct the highlighted fields.');
+  });
+
+  it('two refused dates mark both deadlines and focus the first on screen', async () => {
+    fetchSpy.mockImplementation((_u: string, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? jres({ detail: [
+          { loc: ['body', 'resubmission_deadline'], msg: 'Resubmission deadline must be set', type: 'value_error' },
+          { loc: ['body', 'hard_deadline'], msg: 'Hard deadline must be in the future', type: 'value_error' },
+        ] }, 422)
+        : jres([]));
+    open();
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    const resub = panel().querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')[2];
+    expect(hardInput().getAttribute('aria-invalid')).toBe('true');
+    expect(resub.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(hardInput());
+  });
+
+  it('a 422 with a plain message shows that message with no refresh hint (beta pass F3)', async () => {
+    const msg = 'Images pasted as data: URLs are not supported. Upload the file under Assets and link it by name.';
+    fetchSpy.mockImplementation((_u: string, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? jres({ detail: msg }, 422)
+        : jres([]));
+    open();
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expect(panel().querySelector('.banner-error')!.textContent!.trim()).toBe(msg);
   });
 });
 

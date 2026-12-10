@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timezone
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -94,7 +95,7 @@ def create_mini_project(
     order = _order_violations(to_utc_aware(data.soft_deadline), to_utc_aware(data.hard_deadline),
                               to_utc_aware(data.resubmission_deadline), set(_DEADLINES))
     if order:
-        raise HTTPException(status_code=422, detail="; ".join(order))
+        _refuse_dates(order)
 
     if not lock_block_for_students(db, block.id):
         raise HTTPException(status_code=409, detail=MP_NEEDS_PUBLISHED)
@@ -155,36 +156,48 @@ def get_mini_project(
 _DEADLINES = ("soft_deadline", "hard_deadline", "resubmission_deadline")
 
 
-def _date_violations(run: Run, mp: MiniProject, updates: dict, now: datetime) -> list[str]:
+def _refuse_dates(refused: list[tuple[str, str]]) -> NoReturn:
+    """422 in the shape of a field error, so the dialog marks each deadline it names; one entry per field."""
+    by_field: dict[str, list[str]] = {}
+    for field, msg in refused:
+        by_field.setdefault(field, []).append(msg)
+    raise HTTPException(status_code=422, detail=[
+        {"loc": ["body", field], "msg": "; ".join(msgs), "type": "value_error"} for field, msgs in by_field.items()])
+
+
+def _date_violations(run: Run, mp: MiniProject, updates: dict, now: datetime) -> list[tuple[str, str]]:
     """Date rules for a save, applied only to deadlines the save changes (beta pass F3)."""
     stored = {f: to_utc_aware(getattr(mp, f)) for f in _DEADLINES}
     new = {f: to_utc_aware(updates[f]) if f in updates else stored[f] for f in _DEADLINES}
     changed = {f for f in _DEADLINES if f in updates and new[f] != stored[f]}
     soft, hard, resub = new["soft_deadline"], new["hard_deadline"], new["resubmission_deadline"]
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     # Published only: what publishing checked must stay true.
     if mp.is_published:
         if "hard_deadline" in changed and hard is None:
-            out.append("Hard deadline must be set")
+            out.append(("hard_deadline", "Hard deadline must be set"))
         if "resubmission_deadline" in changed and resub is None:
-            out.append("Resubmission deadline must be set")
+            out.append(("resubmission_deadline", "Resubmission deadline must be set"))
         if "hard_deadline" in changed and hard is not None and hard <= now:
-            out.append("Hard deadline must be in the future")
+            out.append(("hard_deadline", "Hard deadline must be in the future"))
         if "hard_deadline" in changed and hard is not None and hard.date() > run.end_date:
-            out.append(f"Hard deadline must be before run end ({run.end_date.isoformat()})")
+            out.append(("hard_deadline", f"Hard deadline must be before run end ({run.end_date.isoformat()})"))
         if "resubmission_deadline" in changed and resub is not None and resub.date() > run.end_date:
-            out.append(f"Resubmission deadline must be before run end ({run.end_date.isoformat()})")
+            out.append(("resubmission_deadline",
+                        f"Resubmission deadline must be before run end ({run.end_date.isoformat()})"))
     return out + _order_violations(soft, hard, resub, changed)
 
 
 def _order_violations(soft: datetime | None, hard: datetime | None, resub: datetime | None,
-                      changed: set[str]) -> list[str]:
-    """The order the database's CHECK constraints enforce, for changed deadlines."""
-    out: list[str] = []
+                      changed: set[str]) -> list[tuple[str, str]]:
+    """The order the database's CHECK constraints enforce, for changed deadlines; marks the one changed."""
+    out: list[tuple[str, str]] = []
     if changed & {"soft_deadline", "hard_deadline"} and soft and hard and soft > hard:
-        out.append("Soft deadline must be before hard deadline")
+        field = "soft_deadline" if "soft_deadline" in changed else "hard_deadline"
+        out.append((field, "Soft deadline must be before hard deadline"))
     if changed & {"hard_deadline", "resubmission_deadline"} and hard and resub and hard > resub:
-        out.append("Hard deadline must be before resubmission deadline")
+        field = "hard_deadline" if "hard_deadline" in changed else "resubmission_deadline"
+        out.append((field, "Hard deadline must be before resubmission deadline"))
     return out
 
 
@@ -228,9 +241,9 @@ def patch_mini_project(
                     violations.append(f"{field} cannot be set to NULL once locked")
     if violations:
         raise HTTPException(status_code=409, detail="; ".join(violations))
-    violations = _date_violations(run, mp, updates, datetime.now(timezone.utc))
-    if violations:
-        raise HTTPException(status_code=422, detail="; ".join(violations))
+    refused = _date_violations(run, mp, updates, datetime.now(timezone.utc))
+    if refused:
+        _refuse_dates(refused)
 
     soft_changed = "soft_deadline" in updates and updates["soft_deadline"] != mp.soft_deadline
     for field, value in updates.items():

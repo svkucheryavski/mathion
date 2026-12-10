@@ -940,4 +940,4 @@ def test_patch_rechecks_run_end_a_run_edit_committed_before_its_lock(
         patch_mini_project(mp["id"], MiniProjectUpdate(hard_deadline=hard + timedelta(days=10)), db=sa, user=u)
     sa.rollback()
     assert exc.value.status_code == 422
-    assert exc.value.detail == f"Hard deadline must be before run end ({new_end.isoformat()})"
+    assert exc.value.detail == [{"loc": ["body", "hard_deadline"], "msg": f"Hard deadline must be before run end ({new_end.isoformat()})", "type": "value_error"}]
