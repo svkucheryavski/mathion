@@ -233,7 +233,7 @@ test('the beta notice keeps its tint and line, and wraps', () => {
     body.trim().replace(/\s+/g, ' '),
   ]);
   assert.deepEqual(rules, [
-    ['.beta-note', 'background: var(--gold-soft); border-bottom: 1px solid var(--gold); color: var(--text); font-size: 0.9375rem;'],
+    ['.beta-note', 'background: var(--gold-soft); border-bottom: 1px solid var(--gold); color: var(--text); font-size: 0.9375rem; text-align: center;'],
     ['.beta-note .wrap', 'padding-top: 0.5em; padding-bottom: 0.5em;'],
   ]);
   assert.match(css(), /--gold-soft\s*:\s*#FDF4DF\s*;/, 'the tint is defined');

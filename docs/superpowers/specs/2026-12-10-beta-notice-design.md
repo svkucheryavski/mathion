@@ -12,7 +12,7 @@ The website and the README did not say so anywhere.
 - Text *(owner, 2026-12-10)*: "Mathion is in beta: an update can still change or break how things work. Do not use it
   in production yet."
 - Website: a strip right under the header on all six pages *(owner: every page, because the install steps live on
-  Running a server)*. Full width, text aligned with the page content, a light tint of the logo's gold with a thin gold
+  Running a server)*. Full width, text centred within the page's width, a light tint of the logo's gold with a thin gold
   line under it, normal text colour, slightly smaller text, a ⚠ hidden from screen readers and drawn as text, not
   emoji (`&#xFE0E;`). The strip is an `<aside>` labelled "Beta notice", so landmark navigation reaches it *(review
   call)*. It wraps on a phone.
