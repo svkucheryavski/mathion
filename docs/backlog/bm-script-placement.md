@@ -1,6 +1,6 @@
 ---
 worth: no
-where: backend/mathion/latex_mathml.py:1262
+where: backend/mathion/latex_mathml.py:1158
 added: 2026-11-20
 ---
 # a script after a multi-atom \bm argument goes on the whole group
