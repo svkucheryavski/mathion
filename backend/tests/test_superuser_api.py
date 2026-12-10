@@ -1,5 +1,9 @@
+import logging
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import select
+
+from mathion.auth import hash_token
 from mathion.models_auth import Session as UserSession, User
 from mathion.superuser import service as panel_service
 
@@ -51,6 +55,28 @@ def test_two_factor_matrix(admin_client, auth_client, client, db):
     assert auth_client.get(f"/api/superuser/{token}/stats").status_code == 404
     # bad token + superuser session -> 404
     assert admin_client.get("/api/superuser/bogus/stats").status_code == 404
+
+
+def test_panel_link_opened_by_a_non_superuser_is_logged(admin_client, auth_client, client, db, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    token = panel_service.mint(db)
+
+    secrets = [token, hash_token(token), *db.scalars(select(User.email))]
+
+    def panel_lines() -> list[tuple[int, str]]:
+        # The whole captured log never holds the link, its hash or an email.
+        assert not [s for s in secrets if s in caplog.text]
+        lines = [(r.levelno, r.getMessage()) for r in caplog.records
+                 if r.name == "uvicorn.error" and "panel link" in r.getMessage()]
+        caplog.clear()
+        return lines
+
+    assert auth_client.get(f"/api/superuser/{token}/stats").status_code == 404
+    assert panel_lines() == [(logging.INFO, "Superuser panel link opened by an account that is not a superuser.")]
+    assert client.get(f"/api/superuser/{token}/stats").status_code == 401
+    assert panel_lines() == []
+    assert admin_client.get(f"/api/superuser/{token}/stats").status_code == 200
+    assert panel_lines() == []
 
 
 def test_counts(admin_client, db):

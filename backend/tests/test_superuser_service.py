@@ -1,3 +1,5 @@
+import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -91,3 +93,61 @@ def test_bootstrap_pin_skips_request_limit_and_clears_failures(db):
     assert keys.count("pin_request:su@example.com") == 5  # the operator's PIN isn't counted
     assert "pin_failure:other@example.com" in keys       # only this email's tries
     assert verify_pin(db, "su@example.com", result.pin, 1) is not None
+
+
+# --- The server log says why a panel link stopped working (never the link itself) ---
+
+def _panel_lines(caplog) -> list[str]:
+    records = [r for r in caplog.records if r.name == "uvicorn.error" and "panel link" in r.getMessage()]
+    assert all(r.levelno == logging.INFO for r in records)
+    return [r.getMessage() for r in records]
+
+
+def _no_secret(caplog, raw: str) -> None:
+    # The whole captured log, not just the panel lines.
+    assert raw not in caplog.text and hash_token(raw) not in caplog.text
+
+
+def test_expired_link_logs_its_age_and_idle_time(db, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    raw = panel_service.mint(db)
+    row = db.execute(select(SuperuserPanelToken)).scalar_one()
+    row.created_at = datetime.now(timezone.utc) - timedelta(minutes=40)
+    row.last_active_at = datetime.now(timezone.utc) - timedelta(minutes=31)
+    db.commit()
+    with pytest.raises(HTTPException):
+        panel_service.validate(db, raw)
+    lines = _panel_lines(caplog)
+    assert len(lines) == 1
+    assert re.fullmatch(r"Superuser panel link expired: made 24\d\d s ago, idle 18[6-9]\d s "
+                        r"\(limit 1800 s\); it is removed\.", lines[0]), lines[0]
+    _no_secret(caplog, raw)
+
+
+def test_unknown_link_is_logged(db, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    raw = panel_service.mint(db)
+    with pytest.raises(HTTPException):
+        panel_service.validate(db, raw + "x")
+    assert _panel_lines(caplog) == [
+        "Superuser panel link not found: unknown, replaced by a newer link, or already removed."]
+    _no_secret(caplog, raw + "x")
+
+
+def test_fresh_link_logs_nothing(db, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    raw = panel_service.mint(db)
+    panel_service.validate(db, raw)
+    assert _panel_lines(caplog) == []
+    _no_secret(caplog, raw)
+
+
+def test_sign_out_closing_the_link_is_logged_once(db, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    raw = panel_service.mint(db)
+    panel_service.destroy_active(db)
+    assert _panel_lines(caplog) == ["Superuser panel link closed by a superuser sign-out."]
+    _no_secret(caplog, raw)
+    caplog.clear()
+    panel_service.destroy_active(db)
+    assert _panel_lines(caplog) == []

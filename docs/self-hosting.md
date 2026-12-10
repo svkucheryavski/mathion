@@ -162,6 +162,10 @@ Either way, `sudo mathion panel` then prints a link to the admin panel. Open it
 in the browser where you are signed in. Its Set up page walks you through
 email, the site name, the first course and sign-in rules. The link stops
 working after 30 minutes without use; running the command again replaces it.
+If a link stops working sooner than you expect, `sudo mathion logs app` says
+why: expired (with its age), closed when a superuser signed out, opened while
+signed in as an account that is not a superuser, or not found (replaced by a
+newer link, mistyped, or already removed).
 
 Running `sudo mathion install` again on a set-up server finishes an
 interrupted install, or asks about HTTPS when it is still off; it never makes

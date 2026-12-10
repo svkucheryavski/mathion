@@ -1,3 +1,4 @@
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -14,6 +15,9 @@ from mathion.site_settings import load as load_site
 PANEL_INACTIVITY_SECONDS = 30 * 60  # 1800 — sliding inactivity window
 PANEL_BUMP_THROTTLE_SECONDS = 5 * 60  # 300 — at most one last_active_at write per interval
 
+# uvicorn's logger, so INFO lines reach the server log (see main.py).
+log = logging.getLogger("uvicorn.error")
+
 
 def mint(db: DBSession) -> str:
     """Replace the active panel token (delete-then-insert, single transaction).
@@ -28,9 +32,16 @@ def mint(db: DBSession) -> str:
 
 
 def destroy_active(db: DBSession) -> None:
-    """Delete the active panel token (no-op if none)."""
-    db.execute(delete(SuperuserPanelToken))
+    """Delete the active panel token on a superuser's sign-out (no-op if none)."""
+    removed = db.execute(delete(SuperuserPanelToken)).rowcount
     db.commit()
+    if removed:
+        log.info("Superuser panel link closed by a superuser sign-out.")
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    # Defensive: a naive datetime is UTC (Postgres TIMESTAMPTZ is already aware; mirrors auth.py).
+    return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
 
 
 def validate(db: DBSession, token: str) -> SuperuserPanelToken:
@@ -43,18 +54,19 @@ def validate(db: DBSession, token: str) -> SuperuserPanelToken:
         select(SuperuserPanelToken).where(SuperuserPanelToken.token_hash == hash_token(token))
     ).scalar_one_or_none()
     if row is None:
+        log.info("Superuser panel link not found: unknown, replaced by a newer link, or already removed.")
         raise HTTPException(status_code=404, detail="Not Found")
 
     now = datetime.now(timezone.utc)
-    last_active = row.last_active_at
-    if last_active is not None and last_active.tzinfo is None:
-        # Defensive: coerce any naive datetime to UTC (Postgres TIMESTAMPTZ is
-        # already tz-aware; mirrors auth.py).
-        last_active = last_active.replace(tzinfo=timezone.utc)
+    last_active = _utc(row.last_active_at)
 
     if last_active is None or (now - last_active).total_seconds() > PANEL_INACTIVITY_SECONDS:
+        made = (now - _utc(row.created_at)).total_seconds()
+        idle = (now - last_active).total_seconds() if last_active else -1
         db.delete(row)
         db.commit()
+        log.info("Superuser panel link expired: made %d s ago, idle %d s (limit %d s); it is removed.",
+                 made, idle, PANEL_INACTIVITY_SECONDS)
         raise HTTPException(status_code=404, detail="Not Found")
 
     if (now - last_active).total_seconds() > PANEL_BUMP_THROTTLE_SECONDS:

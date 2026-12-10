@@ -33,6 +33,7 @@ def require_superuser_panel(
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     # 3. role -> 404 (deliberately NOT 403, so normal users cannot tell the route exists).
     if not user.is_superuser:
+        panel_service.log.info("Superuser panel link opened by an account that is not a superuser.")
         raise HTTPException(status_code=404, detail="Not Found")
     return user
 
