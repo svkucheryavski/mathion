@@ -111,8 +111,8 @@ else.
 - The course editor's "X changed it" lines stay name only (owner): co-admins are few, and the Course admins
   dialog shows each email.
 - The Progress CSV does not change. The Submissions CSV gains `latest_submission_by_email` and
-  `latest_evaluation_by_email`, each right after its name column (owner, 2026-12-11); the columns after the first
-  move one place right and those after the second two places, as `docs/release-notes/own-name-and-emails.md` says.
+  `latest_evaluation_by_email`, each right after its name column (owner, 2026-12-11). The release note names them without a
+  column-shift warning: the project is in private beta (owner, 2026-12-11).
 
 ## With the release
 
