@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3268
+EXPECTED_CHECKS=3273
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -4052,6 +4052,9 @@ if [[ -n $REPLY ]]; then
   # 5c T5 (user): non-empty version info, muted, under the heading.
   d '\.vinfo' '' 'font-size:14px' 'color:var\(--muted\)'
   d '\.banner' '' 'padding:8px 12px' 'background:var\(--surface-2\)' 'border-left:3px solid var\(--primary\)' 'font-size:14px' 'color:var\(--text\)'
+  # The banner's "version list" link is underlined, as .prose links are.
+  chk "\.banner\.${H} a:where\(\.${H}\)" 'text-decoration:underline' 'text-decoration-thickness:1px' 'text-underline-offset:2px'
+  chk "\.banner\.${H} a:where\(\.${H}\):hover" 'text-decoration-thickness:2px'
   none "VersionEditPage pre-Slice-5a .state-* badges gone" "\.state-(created|published|archived)\.${H}"
   none "VersionEditPage .banner.err gone"                  "\.banner\.err\.${H}"
   sweep VersionEditPage $H
@@ -4099,12 +4102,13 @@ if [[ -n $REPLY ]]; then
   none "VersionEditPage no rem font sizes"                            "\.[a-z-]+\.${H}[^{]*\{[^}]*font-size:[0-9.]+rem"
   sweep VersionEditPage $H
 fi
-# Source: the state bar uses Button's own variants; Delete is the danger variant.
-# Co-admins R5: it is the main admin's, greyed with the tip for a co-admin.
-if grep -qE '<Button variant="danger" data-action="version-delete" disabled=\{busy \|\| mainOff\} title=\{mainTip\} onclick=\{\(\) => void deleteVersion\(\)\}>Delete</Button>' src/pages/editor/VersionEditPage.svelte; then
-  echo "PASS  VersionEditPage Delete uses Button variant=danger"
+# Source: the state bar holds Archive only, a secondary Button, and shows only when it can act
+# or holds its question. Co-admins R5: the main admin's, greyed with the tip for a co-admin.
+if grep -qF '{#if perms.canArchive || barAsk.open}' src/pages/editor/VersionEditPage.svelte \
+  && grep -qF '<Button variant="secondary" data-action="version-archive" disabled={busy || mainReason !== null} title={mainReason ?? undefined} onclick={() => void archive()}>Archive</Button>' src/pages/editor/VersionEditPage.svelte; then
+  echo "PASS  VersionEditPage bar: Archive only, a secondary Button, shown when it can act"
 else
-  echo "FAIL  VersionEditPage Delete uses Button variant=danger"; fail=1
+  echo "FAIL  VersionEditPage bar: Archive only, a secondary Button, shown when it can act"; fail=1
 fi
 
 echo
@@ -5676,12 +5680,11 @@ if [[ -n $REPLY ]]; then
   chk "\.modal-body>\.ask-slot\.${H}>\*" 'align-self:flex-end'
   none "AskSlot keeps no unscoped flex rule (a row host must let it wrap)" "[{},]\.ask-slot\.${H}>\*\{"
 fi
-# D45 (Task 9): the version bar's Disable and Enable are real state changes,
-# so they are secondary Buttons like Archive and Revert (no longer ghost).
-for act in disable enable; do
-  if grep -qF "<Button variant=\"secondary\" data-action=\"version-${act}\"" src/pages/editor/VersionEditPage.svelte; then
-    echo "PASS  VersionEditPage bar: ${act} is a secondary Button (D45)"
-  else echo "FAIL  VersionEditPage bar: ${act} is a secondary Button (D45)"; fail=1; fi
+# Disable, Enable and Delete live in the version list only, never inside a version.
+for act in disable enable delete; do
+  if ! grep -qF "data-action=\"version-${act}\"" src/pages/editor/VersionEditPage.svelte; then
+    echo "PASS  VersionEditPage bar: no ${act} inside a version"
+  else echo "FAIL  VersionEditPage bar: no ${act} inside a version"; fail=1; fi
 done
 # D38: the row under the title, clear of the fixed Toaster when it scrolls into view.
 own page-ask VersionEditPage.svelte
@@ -6767,10 +6770,8 @@ src1 "VersionsPage greys a row's Enable, Disable and Delete for a co-admin, with
   'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'enable'"'"')}' \
   'disabled={busy || mainReason !== null} onclick={() => void transition(v, '"'"'disable'"'"')}' \
   'disabled={busy || mainReason !== null || delReason !== null} onclick={() => void deleteVersion(v)}'
-src1 "VersionEditPage greys Archive, Disable and Enable for a co-admin, with the tip" $EDIT_PAGE \
-  'data-action="version-archive" disabled={busy || mainOff} title={mainTip}' \
-  'data-action="version-disable" disabled={busy || mainOff} title={mainTip}' \
-  'data-action="version-enable" disabled={busy || mainOff} title={mainTip}'
+src1 "VersionEditPage greys Archive for a co-admin, with the tip" $EDIT_PAGE \
+  'data-action="version-archive" disabled={busy || mainReason !== null} title={mainReason ?? undefined}'
 
 echo
 echo "--- Co-admins — the superuser Courses page shows co-admins ---"

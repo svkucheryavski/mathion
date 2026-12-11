@@ -5,21 +5,24 @@ const cases: Array<[VersionLifecycleState, boolean, Partial<ReturnType<typeof ve
   ['created', false, {
     canEditVersionMeta: true, canEditStructure: true, canEditTextFields: true,
     canAddBlock: true, canArchive: false,
-    canDisable: true, canEnable: false, canDeleteVersion: true,
   }],
   ['published', false, {
     canEditVersionMeta: false, canEditStructure: false, canEditTextFields: true,
     canAddBlock: true, canArchive: true,
-    canDisable: true, canEnable: false, canDeleteVersion: false,
   }],
   ['archived', false, {
     canEditVersionMeta: false, canEditStructure: false, canEditTextFields: false,
     canAddBlock: false, canArchive: false,
-    canDisable: true, canEnable: false, canDeleteVersion: false,
   }],
 ];
 
 describe('versionPermissions', () => {
+  it('has no Disable, Enable or Delete rights: those live in the version list', () => {
+    expect(Object.keys(versionPermissions({ state: 'created', is_disabled: false })).sort()).toEqual([
+      'canAddBlock', 'canArchive', 'canEditStructure', 'canEditTextFields', 'canEditVersionMeta',
+    ]);
+  });
+
   for (const [state, is_disabled, expected] of cases) {
     it(`state=${state}, is_disabled=${is_disabled}`, () => {
       const got = versionPermissions({ state, is_disabled });
@@ -29,33 +32,27 @@ describe('versionPermissions', () => {
     });
   }
 
-  it('is_disabled overrides everything except canEnable', () => {
+  it('is_disabled grants nothing', () => {
     for (const state of ['created', 'published', 'archived'] as const) {
       const got = versionPermissions({ state, is_disabled: true });
-      expect(got.canEnable).toBe(true);
       expect(got.canEditVersionMeta).toBe(false);
       expect(got.canEditStructure).toBe(false);
       expect(got.canEditTextFields).toBe(false);
       expect(got.canAddBlock).toBe(false);
       expect(got.canArchive).toBe(false);
-      expect(got.canDisable).toBe(false);
-      expect(got.canDeleteVersion).toBe(false);
     }
   });
 
   it('unknown state value (e.g. typo) fails closed — no permission granted', () => {
     // Defensive: if the API ever returns an unexpected state (or a typo slips
     // past the type narrowing at the boundary), the helper must not falsely
-    // grant any action. canEnable stays tied to is_disabled and is unaffected.
+    // grant any action.
     const got = versionPermissions({ state: 'creted' as VersionLifecycleState, is_disabled: false });
     expect(got.canEditVersionMeta).toBe(false);
     expect(got.canEditStructure).toBe(false);
     expect(got.canEditTextFields).toBe(false);
     expect(got.canAddBlock).toBe(false);
     expect(got.canArchive).toBe(false);
-    expect(got.canDisable).toBe(false);
-    expect(got.canEnable).toBe(false);
-    expect(got.canDeleteVersion).toBe(false);
   });
 });
 

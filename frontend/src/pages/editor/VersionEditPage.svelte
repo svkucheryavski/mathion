@@ -1,13 +1,11 @@
 <script lang="ts">
   import { setContext, onDestroy, tick, untrack } from 'svelte';
   import { api, failureText, requestsRunning } from '../../lib/api';
-  import { deleteItem, deleteVersion as deleteVersionOn } from '../../lib/checkedWrites';
+  import { deleteItem } from '../../lib/checkedWrites';
   import { navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { currentEditorVersion, loadAdminTree, clearEditorVersion, setTreeFocusNet, dropTreeFocusNet } from '../../stores/currentEditorVersion.svelte';
-  import { changedElsewhere, withLastChange } from '../../lib/changeMarks';
-  import { sendChecked } from '../../lib/changedElsewhere.svelte';
-  import { session } from '../../stores/session.svelte';
+  import { changedElsewhere } from '../../lib/changeMarks';
   import { blockPermissions, versionPermissions } from '../../lib/versionPermissions';
   import { archiveNote } from '../../lib/blockPublishing';
   import { mainOnlyReason, refusedAsNotMain, unsavedSuffix } from '../../lib/editorReasons';
@@ -588,118 +586,50 @@
     }
   }
 
-  type Transition = 'archive' | 'disable' | 'enable';
   // Every version action is the main admin's.
   const mainOnly = () => mainReason !== null;
-  const VERB: Record<Transition, string> = { archive: 'Archive', disable: 'Disable', enable: 'Enable' };
-  // D3: transitions are never blocked by an open draft. Archive / disable
-  // make every field read-only (closing open drafts), so their question
-  // warns; enable never drops a draft.
-  function transitionText(action: Transition, v: number): string {
-    const suffix = unsavedSuffix(dirtyRegistry.isAnyDirty());
-    switch (action) {
-      case 'archive': {
-        const note = tree ? archiveNote(tree.blocks, tree.version.run_count) : '';
-        return `Archive version ${v}?${note ? ` ${note}` : ''}${suffix}`;
-      }
-      case 'disable': return `Disable version ${v}?${suffix}`;
-      case 'enable': return `Enable version ${v}?`;
-    }
-  }
-  function offered(action: Transition): boolean {
-    if (!perms || mainOnly()) return false;
-    return { archive: perms.canArchive, disable: perms.canDisable, enable: perms.canEnable }[action];
+  // D3: archive is never blocked by an open draft; it makes every field
+  // read-only (closing open drafts), so its question warns.
+  function archiveText(v: number): string {
+    const note = tree ? archiveNote(tree.blocks, tree.version.run_count) : '';
+    return `Archive version ${v}?${note ? ` ${note}` : ''}${unsavedSuffix(dirtyRegistry.isAnyDirty())}`;
   }
 
-  async function transition(action: Transition) {
+  // Disable, Enable and Delete live in the version list.
+  async function archive() {
     if (busy || mainOnly()) return;
     const savedVid = vid;
     const q: Ask = {
-      warning: () => transitionText(action, savedVid),   // a getter: the suffix stays current
-      confirmLabel: VERB[action], tone: 'primary', layout: 'row', confirmDataAction: `confirm-${action}`,
+      warning: () => archiveText(savedVid),   // a getter: the suffix stays current
+      confirmLabel: 'Archive', tone: 'primary', layout: 'row', confirmDataAction: 'confirm-archive',
     };
     const a = await barAsk.ask(q);
-    // The trigger, else (the bar disabled meanwhile) the course link: never <body>.
-    if (a === 'cancel') { void focusAfter(() => firstUsable(barBtn(action), barFirst())); return; }
+    // The trigger, else (the bar disabled or gone meanwhile) the course link: never <body>.
+    if (a === 'cancel') { void focusAfter(() => firstUsable(barBtn('archive'), barFirst())); return; }
     if (a !== 'confirm') return;
-    // R49: the same version, and the action still offered.
-    if (!stillOnVid(savedVid) || busy || !offered(action)) {
-      withdraw(barAsk, q, () => firstUsable(barBtn(action), barFirst()));
+    // R49: the same version, and Archive still offered.
+    if (!stillOnVid(savedVid) || busy || mainOnly() || !perms?.canArchive) {
+      withdraw(barAsk, q, () => firstUsable(barBtn('archive'), barFirst()));
       return;
     }
     let ok = false;
     busy = true;
     try {
-      await api.post(`/api/versions/${savedVid}/${action}`);
+      await api.post(`/api/versions/${savedVid}/archive`);
       // A version switch mid-request: a forced reload of the old version would
       // discard the new version's load and strand the page on its Skeleton.
       if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
-      const past: Record<Transition, string> = { archive: 'archived', disable: 'disabled', enable: 'enabled' };
-      pushToast(`Version ${past[action]}`, 'success');
+      pushToast('Version archived', 'success');
       ok = true;
     } catch (e) {
-      pushToast(failureText(e, `Could not ${action}`), 'error');
+      pushToast(failureText(e, 'Could not archive'), 'error');
       // The role changed meanwhile: the bar shows the person's current rights.
       if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
     } finally {
       busy = false;
       // R54: the question settles once the reload has landed. Success: the
-      // first button of the new bar; a failure: the trigger first.
-      void settleTo(barAsk, q, ok ? barFirst : () => firstUsable(barBtn(action), barFirst()));
-    }
-  }
-
-  async function deleteVersion() {
-    if (busy || mainReason !== null) return;
-    const savedVid = vid;
-    const savedSlug = courseSlug;
-    const m = tree?.version.tree_change;
-    const base = m?.no ?? 0;   // Rule 2
-    const q: Ask = {
-      warning: () => withLastChange(
-        `Delete version v${savedVid}? This cannot be undone.${unsavedSuffix(dirtyRegistry.isAnyDirty())}`, m, session.user?.id ?? null),
-      confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-version',
-    };
-    const a = await barAsk.ask(q);
-    if (a === 'cancel') { void focusAfter(() => firstUsable(barBtn('delete'), barFirst())); return; }
-    if (a !== 'confirm') return;
-    // R49: the same version, still deletable.
-    if (!stillOnVid(savedVid) || busy || mainReason !== null || !perms?.canDeleteVersion) {
-      withdraw(barAsk, q, () => firstUsable(barBtn('delete'), barFirst()));
-      return;
-    }
-    let shown: Ask = q;
-    let back = false;
-    busy = true;
-    try {
-      // P4: a refusal asks "… Delete anyway?"; Cancel reloads the tree.
-      const r = await sendChecked({
-        ask: barAsk, own: q, base, kind: 'delete', layout: 'row',
-        send: (b) => deleteVersionOn(savedVid, b), still: () => stillOnVid(savedVid),
-        onAsk: (x) => { shown = x; },
-      });
-      if (r.kind !== 'done') {
-        back = true;
-        if (stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
-        return;
-      }
-      // force: the user already answered the question — no second DirtyGuard
-      // question. replace: Back must not return to the deleted version. Only
-      // while still on it — after a version switch, a forced navigate would
-      // drop the new page's drafts. The page leaves: its own load focus applies.
-      if (stillOnVid(savedVid)) {
-        barAsk.settle();
-        void navigate(`/courses/${savedSlug}/edit`, { replace: true, force: true });
-      }
-    } catch (e) {
-      back = shown !== q;   // a failed "Delete anyway": its question is settled already
-      pushToast(failureText(e, 'Delete failed'), 'error');
-      if (refusedAsNotMain(e) && stillOnVid(savedVid)) await loadAdminTree(savedVid, { force: true });
-    } finally {
-      busy = false;
-      // A failure: back to the trigger once the bar is back (R54).
-      void settleTo(barAsk, shown, () => firstUsable(barBtn('delete'), barFirst()));
-      if (back && stillOnVid(savedVid)) void focusAfter(() => firstUsable(barBtn('delete'), barFirst()));   // not after a version switch
+      // course link (no bar left); a failure: the trigger first.
+      void settleTo(barAsk, q, ok ? barFirst : () => firstUsable(barBtn('archive'), barFirst()));
     }
   }
 </script>
@@ -757,7 +687,7 @@
       {/if}
 
       {#if v.is_disabled}
-        <p class="banner">This version is disabled — editing is not allowed. Enable it first.</p>
+        <p class="banner">This version is disabled — editing is not allowed. Enable it in the <a href={`/courses/${courseSlug}/edit`} onclick={(e) => routeClick(e, `/courses/${courseSlug}/edit`)}>version list</a>.</p>
       {/if}
 
       <section class="blocks" aria-labelledby={blocksHeadingId} {@attach (el) => { el.toggleAttribute('inert', rowAsking); }}>
@@ -817,28 +747,18 @@
         {/if}
       </section>
 
-      <div class="state-actions" bind:this={barEl} {@attach (el) => { el.toggleAttribute('inert', rowAsking); }}>
-        {#if barAsk.open}
-          <!-- #20, #21: the question, in place of the whole bar. -->
-          <AskSlot ask={barAsk} />
-        {:else}
-          {@const mainOff = mainReason !== null}
-          {@const mainTip = mainReason ?? undefined}
-          <!-- Co-admins R5: the main admin's; a co-admin sees them greyed, with the tip. -->
-          {#if perms.canArchive}
-            <Button variant="secondary" data-action="version-archive" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('archive')}>Archive</Button>
+      {#if perms.canArchive || barAsk.open}
+        <!-- Archive only; the question stays even if a reload takes Archive away. -->
+        <div class="state-actions" bind:this={barEl} {@attach (el) => { el.toggleAttribute('inert', rowAsking); }}>
+          {#if barAsk.open}
+            <!-- #20, #21: the question, in place of the whole bar. -->
+            <AskSlot ask={barAsk} />
+          {:else}
+            <!-- Co-admins R5: the main admin's; a co-admin sees it greyed, with the tip. -->
+            <Button variant="secondary" data-action="version-archive" disabled={busy || mainReason !== null} title={mainReason ?? undefined} onclick={() => void archive()}>Archive</Button>
           {/if}
-          {#if perms.canDisable}
-            <Button variant="secondary" data-action="version-disable" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('disable')}>Disable</Button>
-          {/if}
-          {#if perms.canEnable}
-            <Button variant="secondary" data-action="version-enable" disabled={busy || mainOff} title={mainTip} onclick={() => void transition('enable')}>Enable</Button>
-          {/if}
-          {#if perms.canDeleteVersion}
-            <Button variant="danger" data-action="version-delete" disabled={busy || mainOff} title={mainTip} onclick={() => void deleteVersion()}>Delete</Button>
-          {/if}
-        {/if}
-      </div>
+        </div>
+      {/if}
 
       {#if expansion.expandedItem && expansion.expandedBlock && expansion.expandedSequence}
         {@const it = expansion.expandedItem}
@@ -914,6 +834,9 @@
     font-size: 14px;
     color: var(--text);
   }
+  /* A link inside a sentence is underlined, as .prose links are. */
+  .banner a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  .banner a:hover { text-decoration-thickness: 2px; }
   .refresh-err { margin-bottom: 18px; /* the 18px section rhythm (ref 1525) */ }
   /* Visually hidden, still announced (no global .sr-only class exists). No
      opacity — the gate sweeps for it. */

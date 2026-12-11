@@ -6,24 +6,17 @@ export type VersionPermissions = {
   canEditTextFields:  boolean;
   canAddBlock:        boolean;
   canArchive:         boolean;
-  canDisable:         boolean;
-  canEnable:          boolean;
-  canDeleteVersion:   boolean;
 };
 
 export function versionPermissions(v: { state: VersionLifecycleState; is_disabled: boolean }): VersionPermissions {
   const created = v.state === 'created' && !v.is_disabled;
   const published = v.state === 'published' && !v.is_disabled;
-  const archived = v.state === 'archived' && !v.is_disabled;
   return {
     canEditVersionMeta: created,
     canEditStructure:   created,
     canEditTextFields:  created || published,
     canAddBlock:        created || published,
     canArchive:         published,
-    canDisable:         !v.is_disabled && (created || published || archived),
-    canEnable:          v.is_disabled,
-    canDeleteVersion:   created,
   };
 }
 

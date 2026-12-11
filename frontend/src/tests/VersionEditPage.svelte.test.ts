@@ -11,7 +11,6 @@ import type { DirtyRegistry } from '../lib/dirtyRegistry.svelte';
 import { settle, until } from './support/settle';
 import { mark } from './support/mark';
 import { session } from '../stores/session.svelte';
-import { MAIN_ADMIN_ONLY } from '../lib/editorReasons';
 import { currentEditorVersion } from '../stores/currentEditorVersion.svelte';
 
 // Capture the page's real registry so a test can register a dirty tracker
@@ -163,10 +162,19 @@ describe('VersionEditPage — heading (3b, §5.2)', () => {
     window.removeEventListener('click', probe);
   });
 
-  it('a disabled version shows the information banner', async () => {
+  it('a disabled version shows the banner, which links to the version list', async () => {
     tree.version = mkVersion({ is_disabled: true });
     await render();
-    expect(target.querySelector('.banner')!.textContent).toBe('This version is disabled — editing is not allowed. Enable it first.');
+    const banner = target.querySelector('.banner')!;
+    expect(banner.textContent).toBe('This version is disabled — editing is not allowed. Enable it in the version list.');
+    const a = banner.querySelector<HTMLAnchorElement>('a')!;
+    expect(a.textContent).toBe('version list');
+    expect(a.getAttribute('href')).toBe('/courses/c/edit');
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    await settle();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(currentRoute.path).toBe('/courses/c/edit');
   });
 });
 
@@ -833,16 +841,25 @@ describe('VersionEditPage — state bar (T4)', () => {
   const barBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.state-actions .inline-confirm button.${k}`)!;
   const barWarning = () => target.querySelector('.state-actions .inline-confirm .warning')!.textContent!.trim();
   const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
+  const gone = ['publish', 'revert', 'disable', 'enable', 'delete'];
 
-  it('the bar has no Publish or Revert', async () => {
+  it.each([
+    ['created', {}],
+    ['archived', { state: 'archived' }],
+    ['disabled', { is_disabled: true }],
+    ['disabled published', { state: 'published', is_disabled: true }],
+  ] as [string, Partial<AdminTreeVersion>][])('a %s version has no bar', async (_name, over) => {
+    tree.version = mkVersion(over);
     await render();
-    expect(labels()).toEqual([['Disable', 'secondary'], ['Delete', 'danger']]);
-    expect(trigger('publish')).toBeNull();
-    unmount(component!); component = null;
+    expect(target.querySelector('.state-actions')).toBeNull();
+    for (const action of gone) expect(target.querySelector(`[data-action="version-${action}"]`)).toBeNull();
+  });
+
+  it('a published version offers Archive only', async () => {
     tree.version = mkVersion({ state: 'published' });
     await render();
-    expect(labels()).toEqual([['Archive', 'secondary'], ['Disable', 'secondary']]);
-    expect(trigger('revert')).toBeNull();
+    expect(labels()).toEqual([['Archive', 'secondary']]);
+    for (const action of gone) expect(target.querySelector(`[data-action="version-${action}"]`)).toBeNull();
   });
 
   it('the archive confirm names unpublished blocks and runs', async () => {
@@ -863,13 +880,7 @@ describe('VersionEditPage — state bar (T4)', () => {
     expect(barWarning()).toBe('Archive version 1?');
   });
 
-  it('disabled created: Enable (secondary, D45) only', async () => {
-    tree.version = mkVersion({ is_disabled: true });
-    await render();
-    expect(labels()).toEqual([['Enable', 'secondary']]);
-  });
-
-  it('#20: an archive refreshes the page to the new state; focus goes to the first button of the new bar', async () => {
+  it('#20: an archive refreshes the page to the new state; the bar goes and focus lands on the course link', async () => {
     tree.version = mkVersion({ state: 'published' });
     await render();
     tree.version = mkVersion({ state: 'archived' }); // the server's state after the POST
@@ -879,8 +890,25 @@ describe('VersionEditPage — state bar (T4)', () => {
     await settle();
     await settle();
     expect(target.querySelector('.editor-heading .vbadge')!.textContent).toBe('Archived');
-    expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
-    expect(document.activeElement).toBe(trigger('disable'));
+    expect(target.querySelector('.state-actions')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('[data-action="course-link"]'));
+  });
+
+  it('an open Archive question stays when a reload takes Archive away; its confirm withdraws to the course link', async () => {
+    tree.version = mkVersion({ state: 'published' });
+    await render();
+    trigger('archive')!.click();
+    await settle();
+    tree.version = mkVersion({ state: 'archived' });   // archived elsewhere
+    await loadAdminTree(1, { force: true });
+    await settle();
+    expect(target.querySelector('.state-actions .inline-confirm')).not.toBeNull();
+    barBtn('confirm').click();
+    await settle();
+    await settle();
+    expect(target.querySelector('.state-actions')).toBeNull();
+    expect(posts()).toEqual([]);
+    expect(document.activeElement).toBe(target.querySelector('[data-action="course-link"]'));
   });
 
   it('an offline archive toasts OFFLINE_MESSAGE (fix-pass review)', async () => {
@@ -907,108 +935,49 @@ describe('VersionEditPage — state bar (T4)', () => {
     expect(document.activeElement).toBe(trigger('archive'));
   });
 
-  it('archive and disable warn when dirty — one question at a time, Cancel back to its trigger', async () => {
+  it('archive warns when dirty; Cancel goes back to its trigger', async () => {
     tree.version = mkVersion({ state: 'published' });
     tree.blocks = [mkBlock(10, { published_at: PUB })];
     await render();
     hoisted.registry!.register({ isDirty: true });
-    const ask = async (action: string, text: string, verb: string) => {
-      trigger(action)!.click();
-      await settle();
-      expect(barWarning()).toBe(text);
-      expect(barBtn('confirm').textContent!.trim()).toBe(verb);
-      barBtn('cancel').click();
-      await settle();
-      expect(document.activeElement).toBe(trigger(action));
-    };
-    await ask('archive', 'Archive version 1? Unsaved edits may be lost.', 'Archive');
-    await ask('disable', 'Disable version 1? Unsaved edits may be lost.', 'Disable');
+    trigger('archive')!.click();
+    await settle();
+    expect(barWarning()).toBe('Archive version 1? Unsaved edits may be lost.');
+    expect(barBtn('confirm').textContent!.trim()).toBe('Archive');
+    barBtn('cancel').click();
+    await settle();
+    expect(document.activeElement).toBe(trigger('archive'));
     expect(posts()).toEqual([]);
   });
 
   it('#20, #21: Cancel while a block reorder disables the bar lands on the course link, never <body> (whole-branch review)', async () => {
+    tree.version = mkVersion({ state: 'published' });
     tree.blocks = [mkBlock(10), mkBlock(11)];
     let release: () => void = () => {};
     serve((url, init) => (url.endsWith('/blocks/reorder') && init?.method === 'POST'
       ? new Promise<Response>((r) => { release = () => r(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })); })
       : undefined));
     await render();
-    for (const action of ['disable', 'delete']) {
-      trigger(action)!.click();
-      await settle();
-      target.querySelector<HTMLButtonElement>('[aria-label^="Move block down"]:not([disabled])')!.click();
-      await settle();
-      expect(trigger(action)).toBeNull();          // the question stands in place of the bar
-      barBtn('cancel').click();
-      await settle();
-      expect(trigger(action)!.hasAttribute('disabled')).toBe(true);
-      expect([action, document.activeElement]).toEqual([action, target.querySelector('h1 a')]);
-      release();
-      await settle();
-    }
-  });
-
-  it('enable never carries the suffix', async () => {
-    tree.version = mkVersion({ is_disabled: true });
-    await render();
-    hoisted.registry!.register({ isDirty: true }); // dirty, so a suffix would show
-    trigger('enable')!.click();
+    trigger('archive')!.click();
     await settle();
-    expect(barWarning()).toBe('Enable version 1?');
-  });
-
-  it('a clean page asks without the suffix', async () => {
-    await render();
-    trigger('disable')!.click();
+    target.querySelector<HTMLButtonElement>('[aria-label^="Move block down"]:not([disabled])')!.click();
     await settle();
-    expect(barWarning()).toBe('Disable version 1?');
-  });
-
-  it('#21: delete-version warns when dirty and navigates with force (one question only)', async () => {
-    await render();
-    await makeDirty();
-    trigger('delete')!.click();
+    expect(trigger('archive')).toBeNull();          // the question stands in place of the bar
+    barBtn('cancel').click();
     await settle();
-    expect(barWarning()).toBe('Delete version v1? This cannot be undone. Unsaved edits may be lost.');
-    expect(barBtn('confirm').textContent!.trim()).toBe('Delete');
-    expect(barBtn('confirm').classList.contains('danger')).toBe(true);
-    barBtn('confirm').click();
+    expect(trigger('archive')!.hasAttribute('disabled')).toBe(true);
+    expect(document.activeElement).toBe(target.querySelector('h1 a'));
+    release();
     await settle();
-    expect(fetchSpy.mock.calls.filter(([u, init]) => String(u) === '/api/versions/1' && (init as RequestInit).method === 'DELETE')).toHaveLength(1);
-    expect(currentRoute.path).toBe('/courses/c/edit');
-  });
-
-  it('delete-version sends the whole-version number of the tree on screen when the confirm opened', async () => {
-    tree.version = mkVersion({ tree_change: mark(4) });
-    await render();
-    trigger('delete')!.click();
-    await settle();
-    tree.version = mkVersion({ tree_change: mark(9) });   // a reload under the open confirm
-    await loadAdminTree(1, { force: true });
-    await settle();
-    barBtn('confirm').click();
-    await settle();
-    const sent = fetchSpy.mock.calls.find(([u, init]) => String(u) === '/api/versions/1' && (init as RequestInit).method === 'DELETE');
-    expect(new Headers((sent![1] as RequestInit).headers).get('X-Mathion-Base')).toBe('4');
-  });
-
-  it('delete-version replaces the history entry, so Back skips the deleted version', async () => {
-    await render();
-    const replaceSpy = vi.spyOn(history, 'replaceState');
-    trigger('delete')!.click();
-    await settle();
-    barBtn('confirm').click();
-    await settle();
-    expect(currentRoute.path).toBe('/courses/c/edit');
-    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/courses/c/edit');
   });
 
   it('R49: a version switch withdraws the bar question', async () => {
+    tree.version = mkVersion({ state: 'published' });
     serve((url) => (url.endsWith('/versions/2/admin-tree')
-      ? jres({ ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Second' }) })
+      ? jres({ ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Second', state: 'published' }) })
       : undefined));
     const props = await renderReactive();
-    trigger('disable')!.click();
+    trigger('archive')!.click();
     await settle();
     props.versionId = '2';
     await settle();
@@ -1023,16 +992,15 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
   const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
   const barBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.state-actions .inline-confirm button.${k}`)!;
   const question = () => target.querySelector('.state-actions .inline-confirm');
-  const deletes = () => fetchSpy.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE').map(([u]) => String(u));
   const STATES: [string, Partial<AdminTreeVersion>, [string, boolean][]][] = [
-    ['created', {}, [['Disable', true], ['Delete', true]]],
-    ['published', { state: 'published' }, [['Archive', true], ['Disable', true]]],
-    ['archived', { state: 'archived' }, [['Disable', true]]],
-    ['disabled', { is_disabled: true }, [['Enable', true]]],
+    ['created', {}, []],
+    ['published', { state: 'published' }, [['Archive', true]]],
+    ['archived', { state: 'archived' }, []],
+    ['disabled', { is_disabled: true }, []],
   ];
   beforeEach(() => { tree.course.is_main_admin = false; });
 
-  it.each(STATES)('greys Archive, Disable, Enable and Delete for a co-admin, each in the state that shows it (%s)', async (_name, over, want) => {
+  it.each(STATES)('greys Archive for a co-admin; other states have no bar (%s)', async (_name, over, want) => {
     tree.version = mkVersion(over);
     await render();
     expect(bar()).toEqual(want.map(([label, grey]) => [label, grey, grey ? TIP : '']));
@@ -1045,31 +1013,21 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
     expect(bar()).toEqual(want.map(([label]) => [label, false, '']));
   });
 
-  it.each([
-    ['published', { state: 'published' }, ['archive', 'disable']],
-    ['disabled', { is_disabled: true }, ['enable']],
-    ['created', {}, ['disable', 'delete']],
-  ] as [string, Partial<AdminTreeVersion>, string[]][])('a forced click on a greyed button asks nothing and sends nothing (%s)', async (_name, over, actions) => {
-    tree.version = mkVersion(over);
+  it('a forced click on the greyed Archive asks nothing and sends nothing', async () => {
+    tree.version = mkVersion({ state: 'published' });
     await render();
-    for (const action of actions) {
-      trigger(action)!.disabled = false;
-      trigger(action)!.click();
-      await settle();
-      expect([action, question()]).toEqual([action, null]);
-    }
+    trigger('archive')!.disabled = false;
+    trigger('archive')!.click();
+    await settle();
+    expect(question()).toBeNull();
     expect(posts()).toEqual([]);
-    expect(deletes()).toEqual([]);
   });
 
-  it.each([
-    ['archive', { state: 'published' }],
-    ['delete', {}],
-  ] as [string, Partial<AdminTreeVersion>][])('R49: a %s question open when the role is lost goes without acting', async (action, over) => {
+  it('R49: an archive question open when the role is lost goes without acting', async () => {
     tree.course.is_main_admin = true;
-    tree.version = mkVersion(over);
+    tree.version = mkVersion({ state: 'published' });
     await render();
-    trigger(action)!.click();
+    trigger('archive')!.click();
     await settle();
     expect(question()).not.toBeNull();
     tree.course.is_main_admin = false;
@@ -1079,30 +1037,26 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
     await settle();
     expect(question()).toBeNull();
     expect(posts()).toEqual([]);
-    expect(deletes()).toEqual([]);
-    expect([trigger(action)!.disabled, trigger(action)!.title]).toEqual([true, TIP]);
+    expect([trigger('archive')!.disabled, trigger('archive')!.title]).toEqual([true, TIP]);
   });
 
-  it.each([
-    ['archive', { state: 'published' }, '/api/versions/1/archive', 'POST', 'h1 a'],
-    ['delete', {}, '/api/versions/1', 'DELETE', 'h1 a'],
-  ] as [string, Partial<AdminTreeVersion>, string, string, string][])('a main admin made a co-admin meanwhile: the refused %s reloads the bar, greyed, focus on the first usable', async (action, over, url, method, focus) => {
+  it('a main admin made a co-admin meanwhile: the refused archive reloads the bar, greyed, focus on the course link', async () => {
     tree.course.is_main_admin = true;
-    tree.version = mkVersion(over);
+    tree.version = mkVersion({ state: 'published' });
     serve((u, init) => {
-      if (!u.endsWith(url) || init?.method !== method) return undefined;
+      if (!u.endsWith('/api/versions/1/archive') || init?.method !== 'POST') return undefined;
       tree.course.is_main_admin = false;   // made a co-admin before this request
       return jres({ detail: TIP }, 403);
     });
     await render();
-    trigger(action)!.click();
+    trigger('archive')!.click();
     await settle();
     barBtn('confirm').click();
     await settle();
     await settle();
     expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([[TIP, 'error']]);
-    expect([trigger(action)!.disabled, trigger(action)!.title]).toEqual([true, TIP]);
-    expect(document.activeElement).toBe(target.querySelector(focus));
+    expect([trigger('archive')!.disabled, trigger('archive')!.title]).toEqual([true, TIP]);
+    expect(document.activeElement).toBe(target.querySelector('h1 a'));
   });
 
   it('another refusal leaves the bar as it was', async () => {
@@ -1122,24 +1076,18 @@ describe('VersionEditPage — the bar for a co-admin (co-admins R5)', () => {
   });
 });
 
-describe('VersionEditPage — a late transition / delete after a version switch (Review Focus 4)', () => {
-  function holdOn(match: (url: string, init?: RequestInit) => boolean) {
+describe('VersionEditPage — a late archive after a version switch (Review Focus 4)', () => {
+  it('an archive that lands after switching to v2 does not reload v1 over it', async () => {
+    tree.version = mkVersion({ state: 'published' });
     let release!: () => void;
-    const held = new Promise<Response>((r) => { release = () => r(jres({}) as unknown as Response); });
+    const held = new Promise<void>((r) => { release = r; });
     serve((url, init) => {
-      if (match(url, init)) return held.then(() => jres({}));
-      if (url.endsWith('/versions/2/admin-tree')) {
-        return jres({ ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Second' }) });
-      }
+      if (url === '/api/versions/1/archive' && init?.method === 'POST') return held.then(() => jres({}));
+      if (url.endsWith('/versions/2/admin-tree')) return jres({ ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Second' }) });
       return undefined;
     });
-    return () => release();
-  }
-
-  it('a disable that lands after switching to v2 does not reload v1 over it', async () => {
-    const release = holdOn((u) => u === '/api/versions/1/disable');
     const props = await renderReactive();
-    btnByText('Disable')!.click();
+    btnByText('Archive')!.click();
     await settle();
     target.querySelector<HTMLButtonElement>('.state-actions .inline-confirm button.confirm')!.click();
     await settle();
@@ -1151,21 +1099,6 @@ describe('VersionEditPage — a late transition / delete after a version switch 
     expect(target.querySelector('.skeleton')).toBeNull();
     expect(target.querySelector('.editor-heading .hchip')!.textContent).toBe('v. 2');
     expect(fetchSpy.mock.calls.filter(([u]) => String(u) === '/api/versions/1/admin-tree')).toHaveLength(1);
-  });
-
-  it('a delete that lands after switching to v2 does not navigate away', async () => {
-    const release = holdOn((u, init) => u === '/api/versions/1' && init?.method === 'DELETE');
-    const props = await renderReactive();
-    btnByText('Delete')!.click();
-    await settle();
-    target.querySelector<HTMLButtonElement>('.state-actions .inline-confirm button.confirm')!.click();
-    await settle();
-    props.versionId = '2';
-    await settle();
-    release();
-    await settle();
-    expect(currentRoute.path).toBe('/courses/c/edit/v/1');
-    expect(target.querySelector('.editor-heading .hchip')!.textContent).toBe('v. 2');
   });
 });
 
@@ -1858,6 +1791,7 @@ describe('VersionEditPage — the page question (Polish 1 D38, R46–R48)', () =
   const gearBtn = () => target.querySelector<HTMLButtonElement>('.editor-heading button[aria-label="Version settings"]')!;
 
   it('Enter on a block header with a draft elsewhere asks under the title; the page below freezes; Cancel returns to that header', async () => {
+    tree.version = mkVersion({ state: 'published' });   // a version with the bar
     await navigate('/courses/c/edit/v/1', { force: true });
     await renderRouted();
     await makeDirty();
@@ -2217,16 +2151,13 @@ describe('VersionEditPage — the item window rebuild (overwrite protection P4)'
   });
 });
 
-describe('VersionEditPage — Delete version and the confirm sentence (overwrite protection P4)', () => {
+describe('VersionEditPage — tree numbers after a quiz write (overwrite protection P4)', () => {
   const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
   const twoMin = new Date(Date.now() - 2 * 60_000).toISOString();
   const LARS = (no: number, at: string | null = hourAgo) => mark(no, { by_id: 2, by: 'Lars Holm', at });
   const ME = (no: number) => mark(no, { by_id: 1, by: 'Me', at: new Date().toISOString() });
   const refusal = (unit: string, no: number) =>
     jres({ detail: 'Someone else changed this meanwhile.', error_code: 'changed_elsewhere', unit, by: 'Lars Holm', at: twoMin, no }, 412);
-  const barBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`.state-actions .inline-confirm button.${k}`)!;
-  const barWarning = () => target.querySelector('.state-actions .inline-confirm .warning')!.textContent!.trim();
-  const trigger = (action: string) => target.querySelector<HTMLButtonElement>(`.state-actions [data-action="version-${action}"]`);
   const treeWarning = () => target.querySelector('.tree-ask .inline-confirm .warning')!.textContent!.trim();
   const bases = (path: string, method: string) => fetchSpy.mock.calls
     .filter(([u, i]) => String(u) === path && (i as RequestInit | undefined)?.method === method)
@@ -2240,126 +2171,6 @@ describe('VersionEditPage — Delete version and the confirm sentence (overwrite
     };
   });
   afterEach(() => { session.user = null; });
-  // The server's delete: the first `refused` answers are refusals naming 8, then `after`.
-  function refuse(path: string, method: string, refused = 1, after: () => Promise<Response> = () => jres({})) {
-    let n = 0;
-    serve((url, init) => (url === path && init?.method === method ? (n++ < refused ? refusal('version', 8) : after()) : undefined));
-  }
-
-  describe('the confirm sentence', () => {
-    it('Delete version ends with the last other writer of the version', async () => {
-      tree.version = mkVersion({ tree_change: LARS(4) });
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      expect(barWarning()).toBe('Delete version v1? This cannot be undone. Lars Holm changed it 1 hour ago.');
-    });
-
-    it('a version created or copied by someone else that nobody changed names them', async () => {
-      tree.version = mkVersion({ tree_change: LARS(1) });
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      expect(barWarning()).toContain('Lars Holm changed it 1 hour ago.');
-    });
-
-    it('no sentence when I changed it last, or when the time is unknown', async () => {
-      tree.version = mkVersion({ tree_change: ME(4) });
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
-      barBtn('cancel').click();
-      await settle();
-      tree.version = mkVersion({ tree_change: LARS(4, null) });
-      await loadAdminTree(1, { force: true });
-      await settle();
-      trigger('delete')!.click();
-      await settle();
-      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
-    });
-  });
-
-  describe('Delete version refused', () => {
-    it('Delete version: Cancel reloads the tree; Delete anyway sends the named number and leaves the version', async () => {
-      tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1', 'DELETE', 2);
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      expect(barWarning()).toBe('Lars Holm changed this version 2 minutes ago. Delete anyway?');
-      const before = treeGets();
-      barBtn('cancel').click();
-      await settle(); await settle();
-      expect(treeGets()).toBe(before + 1);
-      trigger('delete')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      expect(barBtn('confirm').textContent!.trim()).toBe('Delete anyway');
-      barBtn('confirm').click();
-      await settle(); await settle();
-      expect(bases('/api/versions/1', 'DELETE')).toEqual(['4', '4', '8']);
-      expect(currentRoute.path).toBe('/courses/c/edit');
-    });
-
-    for (const action of ['delete'] as const) {
-      it('a version switch under "… Delete anyway?" moves no focus onto the new version\'s bar', async () => {
-        tree.version = mkVersion({ tree_change: mark(4) });
-        const other: AdminTree = { ...structuredClone(tree), version: mkVersion({ id: 2, label: 'Spring' }) };
-        let n = 0;
-        const path = '/api/versions/1';
-        const method = 'DELETE';
-        serve((url, init) => (url === '/api/versions/2/admin-tree' ? jres(structuredClone(other))
-          : url === path && init?.method === method && n++ === 0 ? refusal('version', 8) : undefined));
-        await navigate('/courses/c/edit/v/1', { force: true });
-        await renderRouted();
-        trigger(action)!.click();
-        await settle();
-        barBtn('confirm').click();
-        await settle();
-        expect(target.querySelector('.state-actions .inline-confirm')).not.toBeNull();
-        const before = treeGets(1);
-        await navigate('/courses/c/edit/v/2', { force: true });
-        await settle(); await settle(); await settle();
-        expect(target.querySelector('h1')!.textContent).toBe('Applied Linear Algebra · Spring');
-        expect(treeGets(1)).toBe(before);
-        expect(document.activeElement).not.toBe(trigger(action));
-      });
-    }
-
-    it('a 403 "main admin only" on Delete anyway: today\'s message, and the tree reloads', async () => {
-      tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1', 'DELETE', 1, () => jres({ detail: MAIN_ADMIN_ONLY }, 403));
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      const before = treeGets();
-      barBtn('confirm').click();
-      await settle(); await settle();
-      expect(msgs()).toContain(MAIN_ADMIN_ONLY);
-      expect(treeGets()).toBe(before + 1);
-      expect(target.querySelector('.state-actions .inline-confirm')).toBeNull();
-    });
-
-    it('a 409 on Delete anyway: today\'s message', async () => {
-      tree.version = mkVersion({ tree_change: mark(4) });
-      refuse('/api/versions/1', 'DELETE', 1, () => jres({ detail: 'Runs use this version, so it cannot be deleted.' }, 409));
-      await render();
-      trigger('delete')!.click();
-      await settle();
-      barBtn('confirm').click();
-      await settle();
-      barBtn('confirm').click();
-      await settle(); await settle();
-      expect(msgs()).toContain('Runs use this version, so it cannot be deleted.');
-      expect(document.activeElement).toBe(trigger('delete'));
-    });
-  });
 
   describe('closing an item window after a quiz write', () => {
     const question = { id: 1, item_id: 30, text_md: 'Q1', text_html: '<p>Q1</p>', type: 'single_choice', order: 1,
@@ -2528,7 +2339,7 @@ describe('VersionEditPage — Delete version and the confirm sentence (overwrite
       expect(treeGets()).toBe(before + 1);
     });
 
-    it('a person alone never gets a question: write, close, write again, close; then a row delete and Delete version send the numbers on screen', async () => {
+    it('a person alone never gets a question: write, close, write again, close; then a row delete sends the number on screen', async () => {
       await open(30);
       await markAnswer(1);
       await close();
@@ -2543,13 +2354,6 @@ describe('VersionEditPage — Delete version and the confirm sentence (overwrite
       target.querySelector<HTMLButtonElement>('.tree-ask .inline-confirm button.confirm')!.click();
       await settle(); await settle();
       expect(bases('/api/items/30', 'DELETE')).toEqual(['6']);
-      trigger('delete')!.click();
-      await settle();
-      expect(barWarning()).toBe('Delete version v1? This cannot be undone.');
-      barBtn('confirm').click();
-      await settle(); await settle();
-      expect(bases('/api/versions/1', 'DELETE')).toEqual([String(currentEditorVersion.value!.version.tree_change.no)]);
-      expect(bases('/api/versions/1', 'DELETE')).toEqual(['6']);
       expect(noQuestion()).toBe(true);
     });
   });
