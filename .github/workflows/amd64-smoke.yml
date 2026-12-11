@@ -25,7 +25,7 @@ on:
       app_version:
         description: "App image tag to deploy and assert on /version"
         required: false
-        default: "v0.7.0"
+        default: "v0.7.1"
 
 permissions:
   contents: read
