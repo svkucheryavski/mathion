@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from mathion.models_auth import LoginPIN, Session, User
 from tests.publishing import new_run
 
@@ -163,6 +165,64 @@ def test_api_update_profile(auth_client):
                                  headers={"X-Requested-With": "mathion"})
     assert response.status_code == 200
     assert response.json()["full_name"] == "New Name"
+
+
+def _stored_name(db, user):
+    db.expire_all()
+    return db.get(User, user.id).full_name
+
+
+def test_own_name_saved_trimmed(auth_client, db, test_user):
+    r = auth_client.patch("/api/auth/me", json={"full_name": "  Anna Berg  "})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["full_name"] == "Anna Berg"
+    assert {"has_course_admin", "has_run_teacher", "has_main_admin"} <= body.keys()
+    assert _stored_name(db, test_user) == "Anna Berg"
+
+
+def test_own_name_answer_has_flags(teacher_client, teacher_user, seed_publishable_version, db):
+    from mathion.models import CourseAdmin
+    course, _ = seed_publishable_version()
+    db.add(CourseAdmin(user_id=teacher_user.id, course_id=course["id"], role="co"))
+    db.commit()
+    r = teacher_client.patch("/api/auth/me", json={"full_name": "Co Admin"})
+    assert r.status_code == 200
+    assert r.json()["has_course_admin"] is True
+    assert r.json()["has_main_admin"] is False
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_own_name_refuses_empty(auth_client, db, test_user, name):
+    r = auth_client.patch("/api/auth/me", json={"full_name": name})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["msg"] == "Value error, Enter your name"
+    assert _stored_name(db, test_user) == "Test User"
+
+
+@pytest.mark.parametrize("name, msg", [
+    ("x" * 201, "Value error, A name is at most 200 characters"),
+    ("A\tB", "Value error, A name can't contain line breaks or tabs"),
+])
+def test_own_name_refuses_long_and_control(auth_client, db, test_user, name, msg):
+    r = auth_client.patch("/api/auth/me", json={"full_name": name})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["msg"] == msg
+    assert _stored_name(db, test_user) == "Test User"
+
+
+@pytest.mark.parametrize("body", [{}, {"full_name": "X", "email": "x@y.z"}, {"full_name": None}])
+def test_own_name_body_strict(auth_client, db, test_user, body):
+    r = auth_client.patch("/api/auth/me", json=body)
+    assert r.status_code == 422
+    assert _stored_name(db, test_user) == "Test User"
+
+
+def test_own_name_needs_csrf(auth_client, db, test_user):
+    r = auth_client.patch("/api/auth/me", json={"full_name": "Anna"},
+                          headers={"X-Requested-With": ""})
+    assert r.status_code == 403
+    assert _stored_name(db, test_user) == "Test User"
 
 
 def test_api_request_pin_without_csrf_header(client, db):

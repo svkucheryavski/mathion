@@ -20,7 +20,7 @@ from mathion.notifications.mailer import DEV_MODES, build_mailer, logs_in
 from mathion.notifications.smtp_errors import SMTP_FAILURES, closed_after, describe, stops_the_batch
 from mathion.notifications.templates import build_login_pin_message
 from mathion.page_fill import branding_public
-from mathion.schemas import AuthConfigResponse, PinRequestSchema, PinVerifySchema, UserResponse, UserUpdate
+from mathion.schemas import AuthConfigResponse, PinRequestSchema, PinVerifySchema, UserResponse, OwnNameUpdate
 from mathion.site_settings import load as load_site, password_is_readable
 from mathion.superuser import service as panel_service
 
@@ -208,12 +208,11 @@ def get_profile(
 
 
 @router.patch("/me", response_model=UserResponse)
-def update_profile(data: UserUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    for field, value in data.model_dump(exclude_unset=True).items():
-        setattr(user, field, value)
+def update_profile(data: OwnNameUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.full_name = data.full_name
     db.commit()
     db.refresh(user)
-    return user
+    return _user_response_with_flags(db, user)
 
 
 @router.post("/logout")

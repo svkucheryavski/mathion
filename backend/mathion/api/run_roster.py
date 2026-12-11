@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
@@ -232,8 +232,15 @@ def add_students_batch(
 
         sp = db.begin_nested()
         try:
-            if row.name and not target.full_name:
-                target.full_name = row.name
+            if row.name:
+                # Only an empty name is filled; one saved meanwhile stays.
+                db.execute(
+                    update(User)
+                    .where(User.id == target.id, User.full_name.is_(None))
+                    .values(full_name=row.name)
+                    .execution_options(synchronize_session=False)
+                )
+                db.expire(target, ["full_name"])
             gid: int | None = None
             if row.group:
                 g = db.execute(

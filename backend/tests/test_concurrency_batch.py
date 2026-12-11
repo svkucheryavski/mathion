@@ -452,3 +452,34 @@ def test_batch_wiring_ordering_and_email_order(
 
     assert [r["email"] for r in resp["results"]] == input_emails  # response in INPUT order
     assert all(r["status"] == "added" for r in resp["results"])
+
+
+def test_batch_keeps_name_saved_meanwhile(
+    concurrency, monkeypatch, admin_client, seed_publishable_version, db
+):
+    """A name the person saves while the batch runs is not overwritten by the list."""
+    _, run_id = _published_run(admin_client, seed_publishable_version, "keep-name", "Keep Name")
+    db.add(User(email="pre@example.com"))
+    db.commit()
+
+    s_batch, s_other = concurrency.make_sessions(2)
+    real_hook = advisory.interleave_hook
+
+    def hook(label):
+        if label == "batch_between_users":
+            u = s_other.scalar(select(User).where(User.email == "pre@example.com"))
+            u.full_name = "Chosen"
+            s_other.commit()
+        return real_hook(label)
+
+    monkeypatch.setattr(advisory, "interleave_hook", hook)
+
+    res = add_students_batch(
+        run_id,
+        RunStudentBatchRequest(rows=[{"name": "Imported", "email": "pre@example.com"}]),
+        db=s_batch,
+        user=_admin(s_batch),
+    )
+    assert [r["status"] for r in res["results"]] == ["added"]
+    db.expire_all()
+    assert db.scalar(select(User.full_name).where(User.email == "pre@example.com")) == "Chosen"

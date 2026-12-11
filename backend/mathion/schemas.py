@@ -266,8 +266,18 @@ class UserResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class UserUpdate(BaseModel):
-    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+class OwnNameUpdate(BaseModel):
+    """A person's own name: required, so it can change but not be removed."""
+    model_config = ConfigDict(extra="forbid")
+    full_name: str
+
+    @field_validator("full_name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        name = _panel_person_name(v)
+        if name is None:
+            raise ValueError("Enter your name")
+        return name
 
 
 class EnrollmentResponse(BaseModel):
@@ -568,6 +578,11 @@ class RunStudentBatchRow(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     email: str = Field(min_length=1, max_length=254)
     group: str | None = Field(default=None, max_length=80)  # group name; auto-created if missing
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: str | None) -> str | None:
+        return clean_import_name(v)
 
     @field_validator("email")
     @classmethod
@@ -1211,6 +1226,13 @@ def _panel_person_name(v: str | None) -> str | None:
     if _CONTROL_CHARS.search(v):
         raise ValueError("A name can't contain line breaks or tabs")
     return v
+
+
+def clean_import_name(v: str | None) -> str | None:
+    """A listed name with control characters turned into spaces; blank means none."""
+    if v is None:
+        return None
+    return re.sub(_CONTROL_CHARS.pattern + "+", " ", v).strip() or None
 
 
 PanelUserRole = Literal["all", "admins", "teachers", "students", "disabled"]

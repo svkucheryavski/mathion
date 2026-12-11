@@ -220,6 +220,45 @@ def test_batch_add_no_group_field(admin_client, seed_publishable_version):
     assert response.json()["results"][0]["status"] == "added"
 
 
+def test_batch_cleans_imported_name(admin_client, db, seed_publishable_version):
+    from mathion.models_auth import User
+    run = _make_published_run(admin_client, seed_publishable_version)
+    response = admin_client.post(
+        f"/api/runs/{run['id']}/students/batch",
+        json={"rows": [
+            {"name": "  Anna\tBerg \n", "email": "anna@example.com"},
+            {"name": " \t ", "email": "blank@example.com"},
+            {"name": "A\x00B", "email": "nul@example.com"},
+        ]},
+    )
+    assert response.status_code == 207
+    assert [r["status"] for r in response.json()["results"]] == ["added"] * 3
+    db.expire_all()
+    names = {u.email: u.full_name for u in db.query(User).filter(User.email.in_(
+        ["anna@example.com", "blank@example.com", "nul@example.com"]))}
+    assert names == {"anna@example.com": "Anna Berg", "blank@example.com": None, "nul@example.com": "A B"}
+
+
+def test_batch_fills_name_only_when_empty(admin_client, db, seed_publishable_version):
+    from mathion.models_auth import User
+    run = _make_published_run(admin_client, seed_publishable_version)
+    db.add_all([User(email="nameless@example.com"), User(email="named@example.com", full_name="Own Name")])
+    db.commit()
+    response = admin_client.post(
+        f"/api/runs/{run['id']}/students/batch",
+        json={"rows": [
+            {"name": "From List", "email": "nameless@example.com"},
+            {"name": "From List", "email": "named@example.com"},
+        ]},
+    )
+    assert response.status_code == 207
+    assert [r["status"] for r in response.json()["results"]] == ["added", "added"]
+    db.expire_all()
+    names = {u.email: u.full_name for u in db.query(User).filter(User.email.in_(
+        ["nameless@example.com", "named@example.com"]))}
+    assert names == {"nameless@example.com": "From List", "named@example.com": "Own Name"}
+
+
 def test_batch_savepoint_rolls_back_auto_group_on_failure(admin_client, db, seed_publishable_version):
     """Regression: when enroll_user_in_run raises mid-row, a group auto-created
     in the same row must roll back with the savepoint — no orphan groups."""
