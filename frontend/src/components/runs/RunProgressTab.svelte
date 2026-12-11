@@ -320,7 +320,7 @@
     i: number,
     m: Mode,
   ): string {
-    const name = s.full_name ?? s.email;
+    const name = s.full_name ? `${s.full_name}, ${s.email}` : s.email;
     const text = cellText(s, i, m);
     if (text === '—') return `${name}, ${seq.sequence_title}: no data`;
     return `${name}, ${seq.sequence_title}: ${text}`;
@@ -472,7 +472,8 @@
             <tr>
               <th scope="row" class="sticky-name">
                 <div class="name-box">
-                  <span class="pg-name" class:off>{s.full_name ?? s.email}</span>
+                  <span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>
+                  {#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}
                   {#if s.user_is_disabled}<span class="chip-disabled">disabled</span>{/if}
                 </div>
               </th>

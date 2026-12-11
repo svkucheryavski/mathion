@@ -25,6 +25,7 @@
     evaluationContent,
     evaluatedLine,
     type EvaluationView,
+    type EvaluatedLine,
   } from './SubmissionCards.svelte';
   import ProgressBreakdown from './ProgressBreakdown.svelte';
   import Modal from '../ui/Modal.svelte';
@@ -89,6 +90,7 @@
 
   const uid = $props.id();
   const titleId = `${uid}-title`;
+  const emailId = `${uid}-email`;
   let titleEl = $state<HTMLElement>();
   let discardEl = $state<HTMLElement>();
   let saveEl = $state<HTMLButtonElement>();
@@ -696,6 +698,8 @@
         ? (data.student.full_name ?? data.student.email)
         : 'Item details',
   );
+  // A named student's email, under the name and in the dialog's name.
+  const studentEmail = $derived(target.kind === 'progress' && data?.student.full_name ? data.student.email : null);
   const subtitle = $derived(
     target.kind === 'submission'
       ? (blockLabel ? `${target.entry.group_name} · ${blockLabel}` : target.entry.group_name)
@@ -708,6 +712,7 @@
 {#snippet head()}
   <div class="sp-titles">
     <h2 class="sp-title" id={titleId} tabindex="-1" bind:this={titleEl}>{title}</h2>
+    {#if studentEmail}<p class="sp-email" id={emailId}>{studentEmail}</p>{/if}
     {#if subtitle}<p class="sp-sub">{subtitle}</p>{/if}
   </div>
   {#if target.kind === 'submission'}
@@ -729,7 +734,7 @@
   </div>
 {/snippet}
 
-{#snippet evaluationCard(ev: EvaluationView, evaluated: string, withEdit: boolean)}
+{#snippet evaluationCard(ev: EvaluationView, evaluated: EvaluatedLine, withEdit: boolean)}
   <section class="sp-card" aria-labelledby="{uid}-eval" data-test="evaluation-card">
     <div class="sp-card-head">
       <h3 class="sp-h" id="{uid}-eval" tabindex="-1">Evaluation</h3>
@@ -893,7 +898,7 @@
 <Modal
   placement="right"
   width={520}
-  labelledby={titleId}
+  labelledby={studentEmail ? `${titleId} ${emailId}` : titleId}
   closeDisabled={submitting}
   closeTitle={SAVE_WAIT}
   autofocusSelector={AUTOFOCUS}
@@ -932,7 +937,7 @@
     {:else if effectiveEvaluation && !editing}
       {@render evaluationCard(
         effectiveEvaluation,
-        sub.evaluation ? evaluatedLine(sub.evaluation) : 'You · Just now',
+        sub.evaluation ? evaluatedLine(sub.evaluation) : { text: 'You · Just now', email: null },
         canWrite,
       )}
     {:else if effectiveEvaluation && canWrite}
@@ -980,6 +985,7 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
+  .sp-email { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .sp-sub {
     margin: 0;
     font-family: var(--font-mono);

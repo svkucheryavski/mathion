@@ -16,14 +16,14 @@ afterEach(() => {
 function sub(o: Partial<ThreadSubmissionBase> = {}): ThreadSubmissionBase {
   return {
     id: 42, submission_number: 3, submitted_at: '2026-06-01T10:00:00Z',
-    submitted_by: { user_id: 5, full_name: 'Alice' },
+    submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' },
     is_late: false, is_resubmission: false, file_size: 2_400_000, ...o,
   };
 }
 
 function ev(o: Partial<ThreadEvaluation> = {}): ThreadEvaluation {
   return {
-    id: 11, evaluated_at: '2026-06-02T09:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof' },
+    id: 11, evaluated_at: '2026-06-02T09:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' },
     result: 'minor_revision', score: 72, feedback_text: 'Line 1\nLine 2', has_feedback_file: true, ...o,
   };
 }
@@ -36,8 +36,17 @@ function render(props: Record<string, unknown>) {
 }
 
 const part = (id: string) => host.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+// A row's value without its muted email line.
+const value = (dd: Element | null | undefined) => {
+  const c = dd?.cloneNode(true) as HTMLElement | undefined;
+  c?.querySelector('.sc-email')?.remove();
+  return c?.textContent?.trim();
+};
 const rows = (el: Element) =>
-  Array.from(el.querySelectorAll('dt')).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent?.trim()]);
+  Array.from(el.querySelectorAll('dt')).map((dt) => [dt.textContent, value(dt.nextElementSibling)]);
+const emailOf = (el: Element, key: string) =>
+  Array.from(el.querySelectorAll('dt')).find((dt) => dt.textContent === key)
+    ?.nextElementSibling?.querySelector('.sc-email')?.textContent ?? null;
 
 describe('SubmissionCards — submissionChips', () => {
   it('no chips for a first, on-time submission', () => {
@@ -61,14 +70,17 @@ describe('SubmissionCards — submissionContent', () => {
       ['By', 'Alice'],
       ['Number', '3'],
     ]);
+    expect(emailOf(part('sub'), 'By')).toBe('alice@example.com');
   });
-  it('By falls back to the user id, then to "—"', () => {
-    render({ sub: sub({ submitted_by: { user_id: 5, full_name: null } }) });
-    expect(rows(part('sub'))[1]).toEqual(['By', '5']);
+  it('By shows the email once when there is no name, then "—"', () => {
+    render({ sub: sub({ submitted_by: { user_id: 5, full_name: null, email: 's5@example.com' } }) });
+    expect(rows(part('sub'))[1]).toEqual(['By', 's5@example.com']);
+    expect(emailOf(part('sub'), 'By')).toBeNull();
     unmount(component!); component = null; host.remove();
     render({ sub: sub({ submitted_by: null, submitted_at: null }) });
     expect(rows(part('sub'))[0]).toEqual(['Submitted', '—']);
     expect(rows(part('sub'))[1]).toEqual(['By', '—']);
+    expect(emailOf(part('sub'), 'By')).toBeNull();
   });
   it('the file card (D26): "Submission 3", "PDF · 2.3 MB" (1024-based) and a download link', () => {
     render({ sub: sub() });
@@ -95,15 +107,17 @@ describe('SubmissionCards — evaluationContent', () => {
       ['Feedback', 'Line 1\nLine 2'],
       ['Evaluated', `Prof · ${formatLocalWithTz('2026-06-02T09:00:00Z')}`],
     ]);
+    expect(emailOf(box, 'Evaluated')).toBe('prof@example.com');
   });
   it('"—" for an empty score and for empty or missing feedback', () => {
-    render({ sub: sub(), ev: ev({ score: null, feedback_text: '' }), evaluated: 'You · Just now' });
+    render({ sub: sub(), ev: ev({ score: null, feedback_text: '' }), evaluated: { text: 'You · Just now', email: null } });
     expect(rows(part('ev')).slice(1)).toEqual([
       ['Score', '—'], ['Feedback', '—'], ['Evaluated', 'You · Just now'],
     ]);
+    expect(emailOf(part('ev'), 'Evaluated')).toBeNull();
   });
   it('the feedback file card only when there is a file', () => {
-    render({ sub: sub(), ev: ev(), evaluated: '' });
+    render({ sub: sub(), ev: ev(), evaluated: { text: '', email: null } });
     const card = part('ev').querySelector('.sc-file') as HTMLElement;
     expect(card.querySelector('.sc-file-name')!.textContent).toBe('Feedback file');
     expect(card.querySelector('.sc-file-meta')!.textContent).toBe('PDF');
@@ -111,11 +125,14 @@ describe('SubmissionCards — evaluationContent', () => {
     expect(a.getAttribute('href')).toBe('/api/evaluations/11/feedback-file');
     expect(a.getAttribute('aria-label')).toBe('Download feedback file');
     unmount(component!); component = null; host.remove();
-    render({ sub: sub(), ev: ev({ has_feedback_file: false }), evaluated: '' });
+    render({ sub: sub(), ev: ev({ has_feedback_file: false }), evaluated: { text: '', email: null } });
     expect(part('ev').querySelector('.sc-file')).toBeNull();
   });
-  it('evaluatedLine: the user id, then "—", when the name or the time is missing', () => {
-    expect(evaluatedLine(ev({ evaluated_by: { user_id: 3, full_name: null }, evaluated_at: null }))).toBe('3 · —');
-    expect(evaluatedLine(ev({ evaluated_by: null }))).toBe(`— · ${formatLocalWithTz('2026-06-02T09:00:00Z')}`);
+  it('evaluatedLine: the name with the email apart; the email once without a name; "—" when missing', () => {
+    const when = formatLocalWithTz('2026-06-02T09:00:00Z');
+    expect(evaluatedLine(ev())).toEqual({ text: `Prof · ${when}`, email: 'prof@example.com' });
+    expect(evaluatedLine(ev({ evaluated_by: { user_id: 3, full_name: null, email: 'p3@example.com' }, evaluated_at: null })))
+      .toEqual({ text: 'p3@example.com · —', email: null });
+    expect(evaluatedLine(ev({ evaluated_by: null }))).toEqual({ text: `— · ${when}`, email: null });
   });
 });

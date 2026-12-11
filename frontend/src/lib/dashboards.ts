@@ -123,7 +123,7 @@ export interface ThreadSubmissionBase {
   id: number;
   submission_number: number;
   submitted_at: string | null;
-  submitted_by: { user_id: number; full_name: string | null } | null;
+  submitted_by: { user_id: number; full_name: string | null; email: string } | null;
   is_late: boolean;
   is_resubmission: boolean;
   file_size: number;
@@ -132,7 +132,7 @@ export interface ThreadSubmissionBase {
 export interface ThreadEvaluation {
   id: number;
   evaluated_at: string | null;
-  evaluated_by: { user_id: number; full_name: string | null } | null;
+  evaluated_by: { user_id: number; full_name: string | null; email: string } | null;
   result: string;
   score: number | null;
   feedback_text: string | null;

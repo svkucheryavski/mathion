@@ -543,8 +543,8 @@ describe('RunSubmissionTab', () => {
     expect(host.querySelector('table.submission-grid')).toBeTruthy();
   });
 
-  // T17 – CSV download: long format, 15 columns, RFC 4180 quoting
-  it('CSV download: long format with all 15 columns, one row per (group, MP); filename sanitized', async () => {
+  // T17 – CSV download: long format, 17 columns, RFC 4180 quoting
+  it('CSV download: long format with all 17 columns, one row per (group, MP); filename sanitized', async () => {
     const body = submissionMock({
       run: { id: 1, title: 'My Run/Test', groups_enabled: true },
     });
@@ -559,7 +559,7 @@ describe('RunSubmissionTab', () => {
     const [csvText, filename] = vi.mocked(downloadCSV).mock.calls[0] as [string, string];
     // Filename uses sanitized title
     expect(filename).toMatch(/^submissions-My_Run_Test-\d{4}-\d{2}-\d{2}\.csv$/);
-    // Check header has all 15 columns
+    // Check header has all 17 columns
     const lines = csvText.replace(/^﻿/, '').split('\r\n');
     const headers = lines[0].split(',');
     expect(headers).toContain('group_name');
@@ -569,15 +569,20 @@ describe('RunSubmissionTab', () => {
     expect(headers).toContain('latest_submission_number');
     expect(headers).toContain('latest_submission_at');
     expect(headers).toContain('latest_submission_by');
+    expect(headers).toContain('latest_submission_by_email');
     expect(headers).toContain('is_late');
     expect(headers).toContain('is_resubmission');
     expect(headers).toContain('file_size');
     expect(headers).toContain('latest_evaluation_at');
     expect(headers).toContain('latest_evaluation_by');
+    expect(headers).toContain('latest_evaluation_by_email');
     expect(headers).toContain('evaluation_result');
     expect(headers).toContain('evaluation_score');
     expect(headers).toContain('has_feedback_file');
-    expect(headers.length).toBe(15);
+    expect(headers.length).toBe(17);
+    // Each person column is followed by its email column.
+    expect(headers.indexOf('latest_submission_by_email')).toBe(headers.indexOf('latest_submission_by') + 1);
+    expect(headers.indexOf('latest_evaluation_by_email')).toBe(headers.indexOf('latest_evaluation_by') + 1);
     // 2 groups × 2 MPs = 4 data rows
     expect(lines.filter((l) => l.length > 0).length).toBe(5); // header + 4 rows
   });
@@ -622,14 +627,14 @@ describe('RunSubmissionTab', () => {
               latest_submission: {
                 submission_number: 2,
                 submitted_at: '2026-01-10T12:00:00Z',
-                submitted_by: { full_name: 'Alice' },
+                submitted_by: { full_name: 'Alice', email: 'alice@example.com' },
                 is_late: true,
                 is_resubmission: false,
                 file_size: 12345,
               },
               latest_evaluation: {
                 evaluated_at: '2026-01-11T10:00:00Z',
-                evaluated_by: { full_name: 'Prof B' },
+                evaluated_by: { full_name: 'Prof B', email: 'prof.b@example.com' },
                 result: 'major_revision',
                 score: 85,
                 has_feedback_file: true,
@@ -666,6 +671,11 @@ describe('RunSubmissionTab', () => {
     // evaluation_result should be raw enum value, NOT human label (spec lines 1271)
     const evalResIdx = headers.indexOf('evaluation_result');
     expect(values[evalResIdx]).toBe('major_revision');
+    // The submitter and evaluator: name and email in their own columns.
+    expect(values[headers.indexOf('latest_submission_by')]).toBe('Alice');
+    expect(values[headers.indexOf('latest_submission_by_email')]).toBe('alice@example.com');
+    expect(values[headers.indexOf('latest_evaluation_by')]).toBe('Prof B');
+    expect(values[headers.indexOf('latest_evaluation_by_email')]).toBe('prof.b@example.com');
     // Sanity: human label 'Major revision' must NOT appear in that cell
     expect(values[evalResIdx]).not.toBe('Major revision');
   });
@@ -838,7 +848,7 @@ describe('RunSubmissionTab', () => {
           groups: [
             {
               group_id: 1, group_name: 'G1', group_is_disabled: false, status: 'awaiting_eval',
-              latest_submission: { id: 50, submission_number: 1, submitted_at: '2026-06-01T10:00:00Z', submitted_by: { user_id: 5, full_name: 'Alice' }, is_late: false, is_resubmission: false, file_size: 1024 },
+              latest_submission: { id: 50, submission_number: 1, submitted_at: '2026-06-01T10:00:00Z', submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false, file_size: 1024 },
               latest_evaluation: null,
             },
           ],
@@ -854,9 +864,9 @@ describe('RunSubmissionTab', () => {
           groups: [
             {
               group_id: 1, group_name: 'G1', group_is_disabled: false, status: 'accepted',
-              latest_submission: { id: 50, submission_number: 1, submitted_at: '2026-06-01T10:00:00Z', submitted_by: { user_id: 5, full_name: 'Alice' }, is_late: false, is_resubmission: false, file_size: 1024 },
+              latest_submission: { id: 50, submission_number: 1, submitted_at: '2026-06-01T10:00:00Z', submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false, file_size: 1024 },
               latest_evaluation: {
-                id: 42, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof' },
+                id: 42, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' },
                 result: 'accepted', score: 90, feedback_text: 'Good', has_feedback_file: true,
               },
             },

@@ -17,11 +17,12 @@
   // just-saved one (lib/evaluations' Evaluation) before the refetch.
   export type EvaluationView = Pick<ThreadEvaluation, 'id' | 'result' | 'score' | 'feedback_text' | 'has_feedback_file'>;
 
-  // The Evaluated row: "{by} · {when}".
-  export function evaluatedLine(ev: ThreadEvaluation): string {
-    const by = ev.evaluated_by?.full_name ?? ev.evaluated_by?.user_id ?? '—';
+  // The Evaluated row: "{by} · {when}", and the email apart when the evaluator has a name.
+  export type EvaluatedLine = { text: string; email: string | null };
+  export function evaluatedLine(ev: ThreadEvaluation): EvaluatedLine {
+    const by = ev.evaluated_by?.full_name ?? ev.evaluated_by?.email ?? '—';
     const when = ev.evaluated_at ? formatLocalWithTz(ev.evaluated_at) : '—';
-    return `${by} · ${when}`;
+    return { text: `${by} · ${when}`, email: ev.evaluated_by?.full_name ? ev.evaluated_by.email : null };
   }
 
   export { submissionChips, submissionContent, evaluationContent };
@@ -37,7 +38,10 @@
     <dt class="sc-k">Submitted</dt>
     <dd class="sc-v">{sub.submitted_at ? formatLocalWithTz(sub.submitted_at) : '—'}</dd>
     <dt class="sc-k">By</dt>
-    <dd class="sc-v">{sub.submitted_by?.full_name ?? sub.submitted_by?.user_id ?? '—'}</dd>
+    <dd class="sc-v">
+      {sub.submitted_by?.full_name ?? sub.submitted_by?.email ?? '—'}
+      {#if sub.submitted_by?.full_name}<span class="sc-email">{sub.submitted_by.email}</span>{/if}
+    </dd>
     <dt class="sc-k">Number</dt>
     <dd class="sc-v sc-mono">{sub.submission_number}</dd>
   </dl>
@@ -58,7 +62,7 @@
   </div>
 {/snippet}
 
-{#snippet evaluationContent(ev: EvaluationView, evaluated: string)}
+{#snippet evaluationContent(ev: EvaluationView, evaluated: EvaluatedLine)}
   <dl class="sc-rows" data-test="evaluation-content">
     <dt class="sc-k">Result</dt>
     <dd class="sc-v"><StatusBadge status={resultToStatus(ev.result)} label={resultLabel(ev.result)} /></dd>
@@ -67,7 +71,10 @@
     <dt class="sc-k">Feedback</dt>
     <dd class="sc-v sc-pre">{ev.feedback_text || '—'}</dd>
     <dt class="sc-k">Evaluated</dt>
-    <dd class="sc-v">{evaluated}</dd>
+    <dd class="sc-v">
+      {evaluated.text}
+      {#if evaluated.email}<span class="sc-email">{evaluated.email}</span>{/if}
+    </dd>
   </dl>
   {#if ev.has_feedback_file}
     <div class="sc-file">
@@ -98,6 +105,8 @@
   .sc-k { margin: 0; color: var(--muted); }
   .sc-v { margin: 0; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
   .sc-mono { font-family: var(--font-mono); }
+  /* A named person's email: a second, smaller muted line. */
+  .sc-email { display: block; font-size: 11.5px; color: var(--muted); }
   .sc-pre { white-space: pre-wrap; }
   .sc-chip {
     padding: 3px 8px;

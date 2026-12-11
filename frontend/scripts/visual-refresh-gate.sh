@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3289
+EXPECTED_CHECKS=3296
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5078,6 +5078,11 @@ if [[ -n $REPLY ]]; then
   d '\.chip-disabled' '' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)'
   sweep RunProgressTab $H
 fi
+# Own name: a named student's email is the name's tooltip and hidden text after it; rows keep their height.
+if grep -qF '<span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>' src/components/runs/RunProgressTab.svelte \
+  && grep -qF '{#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}' src/components/runs/RunProgressTab.svelte; then
+  echo "PASS  RunProgressTab: the email is a tooltip and hidden text, not a second line"
+else echo "FAIL  RunProgressTab: the email is a tooltip and hidden text, not a second line"; fail=1; fi
 
 if grep -q 'disabled-row' src/components/runs/RunSubmissionTab.svelte; then
   echo "FAIL  RunSubmissionTab still has a .disabled-row rule"; fail=1
@@ -5492,6 +5497,7 @@ if [[ -n $REPLY ]]; then
   N=DashboardSidePanel; H=$REPLY
   d '\.sp-title' '' 'margin:0' 'font-size:14\.5px' 'font-weight:600' 'color:var\(--text\)'
   d '\.sp-sub' '' 'font-family:var\(--font-mono\)' 'font-size:11\.5px' 'color:var\(--muted\)'
+  d '\.sp-email' '' 'margin:0' 'font-size:12px' 'color:var\(--muted\)'
 fi
 own pb-card ProgressBreakdown.svelte
 uniq1 pb-card
@@ -5547,6 +5553,8 @@ if [[ -n $REPLY ]]; then
   N=SubmissionCards; H=$REPLY
   d '\.sc-rows' '' 'display:grid' 'grid-template-columns:104px 1fr' 'gap:6px 12px' 'font-size:12\.5px'
   d '\.sc-k' '' 'color:var\(--muted\)'
+  # Own name: a named person's email is a second, smaller muted line.
+  d '\.sc-email' '' 'display:block' 'font-size:11\.5px' 'color:var\(--muted\)'
   d '\.sc-chip' '' 'padding:3px 8px' 'border-radius:var\(--radius-pill\)' 'background:var\(--surface-2\)' 'color:var\(--text-3\)' 'font-size:11px' 'font-weight:500'
   d '\.sc-late' '' 'background:var\(--status-needs-revision-bg\)' 'color:var\(--status-needs-revision-fg\)'
   d '\.sc-file' '' 'display:flex' 'align-items:center' 'gap:9px' 'padding:8px 10px' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface-3\)'

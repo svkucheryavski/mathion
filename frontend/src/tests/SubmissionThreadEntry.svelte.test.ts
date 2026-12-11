@@ -14,11 +14,11 @@ afterEach(() => {
 function makeSubmission(overrides: Partial<ThreadSubmission> = {}): ThreadSubmission {
   return {
     id: 42, submission_number: 3, submitted_at: '2026-06-01T10:00:00Z',
-    submitted_by: { user_id: 5, full_name: 'Alice' },
+    submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' },
     is_late: false, is_resubmission: false, file_size: 2048,
     evaluation: {
       id: 11, evaluated_at: '2026-06-02T09:00:00Z',
-      evaluated_by: { user_id: 3, full_name: 'Prof' },
+      evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' },
       result: 'accepted', score: 90, feedback_text: 'Good', has_feedback_file: true,
     },
     ...overrides,

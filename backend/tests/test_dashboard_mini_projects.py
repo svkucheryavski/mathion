@@ -224,6 +224,8 @@ def test_mp_dashboard_auto_accepted_resubmission(admin_client, db):
     assert g["latest_submission"]["submission_number"] == 2
     assert g["latest_evaluation"]["result"] == "accepted"
     assert g["latest_evaluation"]["evaluated_by"]["user_id"] == teacher.id
+    assert g["latest_evaluation"]["evaluated_by"]["email"] == "aar-teacher@example.com"
+    assert g["latest_submission"]["submitted_by"]["email"] == ctx["student"].email
     assert g["latest_evaluation"]["feedback_text"] is None
 
 

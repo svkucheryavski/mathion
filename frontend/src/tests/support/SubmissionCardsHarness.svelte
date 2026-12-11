@@ -5,13 +5,14 @@
     submissionContent,
     evaluationContent,
     type EvaluationView,
+    type EvaluatedLine,
   } from '../../components/runs/SubmissionCards.svelte';
   import type { ThreadSubmissionBase } from '../../lib/dashboards';
 
-  let { sub, ev = null, evaluated = '' }: {
+  let { sub, ev = null, evaluated = { text: '', email: null } }: {
     sub: ThreadSubmissionBase;
     ev?: EvaluationView | null;
-    evaluated?: string;
+    evaluated?: EvaluatedLine;
   } = $props();
 </script>
 

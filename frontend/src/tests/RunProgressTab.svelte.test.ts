@@ -425,8 +425,9 @@ describe('RunProgressTab', () => {
     // Real panel is mounted — check for dialog role
     const panel = host.querySelector('[role="dialog"]');
     expect(panel).toBeTruthy();
-    // Named by its <h2>: the student once the drill-down has loaded (6c §Progress variant).
-    expect(document.getElementById(panel!.getAttribute('aria-labelledby')!)?.textContent).toBe('Alice');
+    // Named by the student and their email once the drill-down has loaded (6c §Progress variant).
+    const name = panel!.getAttribute('aria-labelledby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
+    expect(name).toBe('Alice a@x');
   });
 
   // T16 – Disabled user
@@ -447,6 +448,35 @@ describe('RunProgressTab', () => {
     expect(th.children).toHaveLength(1);
     expect(box.querySelector('.pg-name')?.textContent).toBe('s123456@student.university.example');
     expect(box.querySelector('.chip-disabled')?.textContent?.trim()).toBe('disabled');
+    // No name: the email shows once, with no tooltip or hidden copy.
+    expect(box.querySelector('.pg-name')?.hasAttribute('title')).toBe(false);
+    expect(box.querySelector('.sr-only')).toBeNull();
+    expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')).toMatch(/^s123456@student\.university\.example, [^@]*$/);
+  });
+
+  it('a named student: the email is a tooltip on the name and hidden text after it, and in the cell labels', async () => {
+    const body = progressMock({
+      students: [
+        { user_id: 100, full_name: 'Anna Berg', email: 'anna@example.com', user_is_disabled: false,
+          group_id: 1, group_name: 'G1', group_is_disabled: false,
+          coverage: [{ sequence_id: 10, covered: 2, total: 4 }],
+          quizzes: [{ sequence_id: 10, correct: 1, total: 2 }] },
+      ],
+    });
+    vi.stubGlobal('fetch', mockFetch(200, body));
+    mountTab();
+    await settle();
+    const th = host.querySelector('tbody th.sticky-name') as HTMLElement;
+    expect(th.children).toHaveLength(1);
+    expect(th.hasAttribute('title')).toBe(false);
+    const box = th.querySelector(':scope > .name-box') as HTMLElement;
+    const name = box.querySelector('.pg-name') as HTMLElement;
+    expect(name.textContent).toBe('Anna Berg');
+    expect(name.getAttribute('title')).toBe('anna@example.com');
+    const hidden = box.querySelector(':scope > .sr-only') as HTMLElement;
+    expect(hidden.textContent).toBe(' anna@example.com');
+    expect(name.nextElementSibling).toBe(hidden);
+    expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')?.startsWith('Anna Berg, anna@example.com, ')).toBe(true);
   });
 
   it('disabled user: italic muted name + "disabled" chip after the name; no opacity row class', async () => {

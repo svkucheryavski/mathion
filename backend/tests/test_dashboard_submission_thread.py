@@ -95,6 +95,8 @@ def test_thread_newest_first_with_nested_eval(admin_client, db):
     assert subs[1]["evaluation"]["result"] == "rejected"
     assert subs[1]["evaluation"]["score"] == 40
     assert subs[1]["evaluation"]["evaluated_by"]["full_name"] == "Stu Dent"
+    assert subs[0]["submitted_by"]["email"] == "nf-s@example.com"
+    assert subs[1]["evaluation"]["evaluated_by"]["email"] == "nf-s@example.com"
     assert subs[1]["evaluation"]["has_feedback_file"] is True
 
 

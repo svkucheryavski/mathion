@@ -242,33 +242,33 @@ def _derive_status(latest_sub, latest_eval) -> str:
     return "awaiting_eval"  # defensive
 
 
-def _serialize_user_ref(user_id: int | None, full_name: str | None) -> dict | None:
+def _serialize_user_ref(user_id: int | None, full_name: str | None, email: str | None) -> dict | None:
     if user_id is None:
         return None
-    return {"user_id": user_id, "full_name": full_name}
+    return {"user_id": user_id, "full_name": full_name, "email": email}
 
 
-def _serialize_submission(sub, submitter_user_id, submitter_full_name) -> dict | None:
+def _serialize_submission(sub, submitter_user_id, submitter_full_name, submitter_email) -> dict | None:
     if sub is None:
         return None
     return {
         "id": sub.id,
         "submission_number": sub.submission_number,
         "submitted_at": sub.submitted_at.isoformat() if sub.submitted_at else None,
-        "submitted_by": _serialize_user_ref(submitter_user_id, submitter_full_name),
+        "submitted_by": _serialize_user_ref(submitter_user_id, submitter_full_name, submitter_email),
         "is_late": sub.is_late,
         "is_resubmission": sub.is_resubmission,
         "file_size": sub.file_size,
     }
 
 
-def _serialize_evaluation(ev, evaluator_user_id, evaluator_full_name) -> dict | None:
+def _serialize_evaluation(ev, evaluator_user_id, evaluator_full_name, evaluator_email) -> dict | None:
     if ev is None:
         return None
     return {
         "id": ev.id,
         "evaluated_at": ev.evaluated_at.isoformat() if ev.evaluated_at else None,
-        "evaluated_by": _serialize_user_ref(evaluator_user_id, evaluator_full_name),
+        "evaluated_by": _serialize_user_ref(evaluator_user_id, evaluator_full_name, evaluator_email),
         "result": ev.result,
         "score": ev.score,
         "feedback_text": ev.feedback_text,
@@ -300,7 +300,7 @@ def get_mini_projects(
     # 2. Latest submission + evaluation per (mp, group). One pass.
     if mps:
         sub_rows = db.execute(
-            select(Submission, Evaluation, User.id, User.full_name)
+            select(Submission, Evaluation, User.id, User.full_name, User.email)
             .outerjoin(Evaluation, Evaluation.submission_id == Submission.id)
             .outerjoin(User, User.id == Submission.submitted_by)
             .where(Submission.mini_project_id.in_([mp.id for mp, _ in mps]))
@@ -312,13 +312,13 @@ def get_mini_projects(
     # Reduce to latest per (mp_id, group_id). Iteration is in DESC submission_number order
     # so the first-seen (mp, group) pair is the latest.
     latest_by_pair: dict[tuple[int, int], tuple] = {}
-    for sub, ev, sub_by_id, sub_by_name in sub_rows:
+    for sub, ev, sub_by_id, sub_by_name, sub_by_email in sub_rows:
         key = (sub.mini_project_id, sub.group_id)
         if key not in latest_by_pair:
-            latest_by_pair[key] = (sub, ev, sub_by_id, sub_by_name)
+            latest_by_pair[key] = (sub, ev, sub_by_id, sub_by_name, sub_by_email)
 
     # Pre-load evaluator user names
-    evaluator_ids = {ev.evaluated_by for (_, ev, _, _) in latest_by_pair.values() if ev is not None}
+    evaluator_ids = {ev.evaluated_by for (_, ev, _, _, _) in latest_by_pair.values() if ev is not None}
     evaluators = {u.id: u for u in db.execute(
         select(User).where(User.id.in_(evaluator_ids))
     ).scalars().all()} if evaluator_ids else {}
@@ -332,25 +332,26 @@ def get_mini_projects(
         for g in groups:
             entry = latest_by_pair.get((mp.id, g.id))
             sub = ev = None
-            sub_by_id = sub_by_name = None
+            sub_by_id = sub_by_name = sub_by_email = None
             if entry is not None:
-                sub, ev, sub_by_id, sub_by_name = entry
+                sub, ev, sub_by_id, sub_by_name, sub_by_email = entry
             status = _derive_status(sub, ev)
 
-            evaluator_id = evaluator_name = None
+            evaluator_id = evaluator_name = evaluator_email = None
             if ev is not None:
                 evaluator = evaluators.get(ev.evaluated_by)
                 if evaluator is not None:
                     evaluator_id = evaluator.id
                     evaluator_name = evaluator.full_name
+                    evaluator_email = evaluator.email
 
             group_entries.append({
                 "group_id": g.id,
                 "group_name": g.name,
                 "group_is_disabled": g.is_disabled,
                 "status": status,
-                "latest_submission": _serialize_submission(sub, sub_by_id, sub_by_name),
-                "latest_evaluation": _serialize_evaluation(ev, evaluator_id, evaluator_name),
+                "latest_submission": _serialize_submission(sub, sub_by_id, sub_by_name, sub_by_email),
+                "latest_evaluation": _serialize_evaluation(ev, evaluator_id, evaluator_name, evaluator_email),
             })
             counts["total_groups"] += 1
             counts[status] += 1
@@ -406,7 +407,7 @@ def get_submission_thread(
 
     # 1. All submissions for (mp, group), newest-first, + submitter name (OUTER).
     sub_rows = db.execute(
-        select(Submission, User.id, User.full_name)
+        select(Submission, User.id, User.full_name, User.email)
         .outerjoin(User, User.id == Submission.submitted_by)
         .where(
             Submission.mini_project_id == mp_id,
@@ -416,26 +417,26 @@ def get_submission_thread(
     ).all()
 
     # 2. Evaluations for those submissions, indexed by submission_id, + evaluator name (OUTER).
-    submission_ids = [sub.id for sub, _, _ in sub_rows]
+    submission_ids = [sub.id for sub, _, _, _ in sub_rows]
     eval_by_sub: dict[int, tuple] = {}
     if submission_ids:
         eval_rows = db.execute(
-            select(Evaluation, User.id, User.full_name)
+            select(Evaluation, User.id, User.full_name, User.email)
             .outerjoin(User, User.id == Evaluation.evaluated_by)
             .where(Evaluation.submission_id.in_(submission_ids))
         ).all()
-        for ev, ev_by_id, ev_by_name in eval_rows:
-            eval_by_sub[ev.submission_id] = (ev, ev_by_id, ev_by_name)
+        for ev, ev_by_id, ev_by_name, ev_by_email in eval_rows:
+            eval_by_sub[ev.submission_id] = (ev, ev_by_id, ev_by_name, ev_by_email)
 
     # 3. Stitch: each submission with its nested evaluation (or None).
     submissions = []
-    for sub, sub_by_id, sub_by_name in sub_rows:
-        entry = _serialize_submission(sub, sub_by_id, sub_by_name)
+    for sub, sub_by_id, sub_by_name, sub_by_email in sub_rows:
+        entry = _serialize_submission(sub, sub_by_id, sub_by_name, sub_by_email)
         assert entry is not None  # sub is a live row from the query, never None
         ev_tuple = eval_by_sub.get(sub.id)
         if ev_tuple is not None:
-            ev, ev_by_id, ev_by_name = ev_tuple
-            entry["evaluation"] = _serialize_evaluation(ev, ev_by_id, ev_by_name)
+            ev, ev_by_id, ev_by_name, ev_by_email = ev_tuple
+            entry["evaluation"] = _serialize_evaluation(ev, ev_by_id, ev_by_name, ev_by_email)
         else:
             entry["evaluation"] = None
         submissions.append(entry)

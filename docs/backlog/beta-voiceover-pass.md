@@ -26,6 +26,7 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - Re-test: a question input or legend named by a prompt with a new-tab link reads sensibly, with the note once.
 - Re-test: the strip's current item is announced as current (`aria-current="step"`).
 - CHECK: the 404 announces itself once, title then message, and not again on re-render.
+- CHECK: the header name reads "Anna Berg, change your name, button" (any page, any role). Chrome's tree shows a space before the comma; is the pause natural? Its "Your name" dialog reads the Name field as required, and a refused name's message.
 
 ## Authoring
 
@@ -60,6 +61,9 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - CHECK: is the disabled Publish too silent without a description? If so, add `aria-describedby` to the box heading.
 - CHECK: Done reads its summary ("Done, button, 1 added, 1 failed"); the import tiles read "Valid" and "Will skip".
 - CHECK: how "Import roster, button" sounds as the import opens from the empty-roster link.
+- CHECK: a progress-grid row header reads the name, the email, then "disabled". The name also has the email as its `title`: is the email read twice?
+- CHECK: a grid cell reads "Anna Berg, anna@…, S1: 2/4". Is the email in every cell label too much?
+- CHECK: the item dialog opened from a cell is named "Anna Berg anna@…" (title and email line).
 
 ## Kept on purpose
 
