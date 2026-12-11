@@ -229,14 +229,15 @@ def test_batch_cleans_imported_name(admin_client, db, seed_publishable_version):
             {"name": "  Anna\tBerg \n", "email": "anna@example.com"},
             {"name": " \t ", "email": "blank@example.com"},
             {"name": "A\x00B", "email": "nul@example.com"},
+            {"name": "\u200b", "email": "zw@example.com"},
         ]},
     )
     assert response.status_code == 207
-    assert [r["status"] for r in response.json()["results"]] == ["added"] * 3
+    assert [r["status"] for r in response.json()["results"]] == ["added"] * 4
     db.expire_all()
     names = {u.email: u.full_name for u in db.query(User).filter(User.email.in_(
-        ["anna@example.com", "blank@example.com", "nul@example.com"]))}
-    assert names == {"anna@example.com": "Anna Berg", "blank@example.com": None, "nul@example.com": "A B"}
+        ["anna@example.com", "blank@example.com", "nul@example.com", "zw@example.com"]))}
+    assert names == {"anna@example.com": "Anna Berg", "blank@example.com": None, "nul@example.com": "A B", "zw@example.com": None}
 
 
 def test_batch_fills_name_only_when_empty(admin_client, db, seed_publishable_version):

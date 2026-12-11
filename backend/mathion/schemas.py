@@ -1215,11 +1215,11 @@ class CourseDeleteImpact(BaseModel):
 
 
 def _panel_person_name(v: str | None) -> str | None:
-    """Trimmed; empty means no name (D17); same limits as a course name."""
+    """Trimmed; empty or blank-looking means no name (D17); same limits as a course name."""
     if v is None:
         return None
     v = v.strip()
-    if not v:
+    if not any(ch.isalnum() for ch in v):  # blank-looking: no letter or digit
         return None
     if len(v) > 200:
         raise ValueError("A name is at most 200 characters")
@@ -1232,7 +1232,8 @@ def clean_import_name(v: str | None) -> str | None:
     """A listed name with control characters turned into spaces; blank means none."""
     if v is None:
         return None
-    return re.sub(_CONTROL_CHARS.pattern + "+", " ", v).strip() or None
+    v = re.sub(_CONTROL_CHARS.pattern + "+", " ", v).strip()
+    return v if any(ch.isalnum() for ch in v) else None
 
 
 PanelUserRole = Literal["all", "admins", "teachers", "students", "disabled"]

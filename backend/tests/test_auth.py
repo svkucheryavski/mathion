@@ -192,7 +192,7 @@ def test_own_name_answer_has_flags(teacher_client, teacher_user, seed_publishabl
     assert r.json()["has_main_admin"] is False
 
 
-@pytest.mark.parametrize("name", ["", "   "])
+@pytest.mark.parametrize("name", ["", "   ", "\u200b", " \u200b\u200d ", "-"])
 def test_own_name_refuses_empty(auth_client, db, test_user, name):
     r = auth_client.patch("/api/auth/me", json={"full_name": name})
     assert r.status_code == 422

@@ -57,10 +57,11 @@ Tests read the name back with a fresh query: a nameless account gets the import'
 keeps it; a name saved between the read and the fill survives (via the existing `batch_between_users` interleave
 hook, as in `tests/test_concurrency_batch.py`; the old in-memory check must fail it). My call: the import's name
 is cleaned before the fill and never refuses a row: every run of control characters (the set `_CONTROL_CHARS`,
-which includes tabs and line breaks) becomes one space, then the name is trimmed, and empty means no name. So
-the import cannot store a blank-looking name or one the own-name dialog would refuse. `max_length=200` on
-`RunStudentBatchRow.name` stays as it is. The superuser's own edit stays a deliberate overwrite (last save
-wins).
+which includes tabs and line breaks) becomes one space, then the name is trimmed, and empty means no name.
+A name with no letter or digit (for example only invisible characters) also means no name, in the import,
+the own-name dialog and the superuser panel. So the import cannot store a blank-looking name or one the
+own-name dialog would refuse. `max_length=200` on `RunStudentBatchRow.name` stays as it is. The superuser's
+own edit stays a deliberate overwrite (last save wins).
 
 **Names are free.** A user may choose any name, also one someone else has. Teachers tell people apart by
 the email (below) and the superuser can change a name back. Ruling — cost if wrong: a student could pose as
@@ -109,7 +110,9 @@ else.
 - Student pages get no email lines (they show no more of anyone's email than today).
 - The course editor's "X changed it" lines stay name only (owner): co-admins are few, and the Course admins
   dialog shows each email.
-- CSV exports do not change.
+- The Progress CSV does not change. The Submissions CSV gains `latest_submission_by_email` and
+  `latest_evaluation_by_email`, each right after its name column (owner, 2026-12-11); the columns after the first
+  move one place right and those after the second two places, as `docs/release-notes/own-name-and-emails.md` says.
 
 ## With the release
 

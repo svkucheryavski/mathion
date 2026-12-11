@@ -258,7 +258,8 @@ def test_create_account_sends_no_email(panel, db):
 
 def test_create_without_name(panel, db):
     client, base = panel
-    for body in ({"email": "a@x"}, {"email": "b@x", "full_name": "   "}, {"email": "c@x", "full_name": None}):
+    for body in ({"email": "a@x"}, {"email": "b@x", "full_name": "   "}, {"email": "c@x", "full_name": None},
+                 {"email": "d@x", "full_name": "\u200b"}):
         r = client.post(f"{base}/users", json=body)
         assert r.status_code == 201, body
         assert r.json()["full_name"] is None, body
@@ -306,6 +307,9 @@ def test_edit_name_and_clear_name(panel, db):
     r = client.patch(f"{base}/users/{anna.id}", json={"full_name": "Anna"})
     r = client.patch(f"{base}/users/{anna.id}", json={"full_name": ""})
     assert r.json()["full_name"] is None
+    client.patch(f"{base}/users/{anna.id}", json={"full_name": "Anna"})
+    r = client.patch(f"{base}/users/{anna.id}", json={"full_name": "-"})
+    assert (r.status_code, r.json()["full_name"]) == (200, None)
 
 
 def test_edit_needs_a_field(panel, db):
