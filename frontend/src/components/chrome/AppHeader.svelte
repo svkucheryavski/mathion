@@ -5,11 +5,13 @@
   import { logout } from '../../lib/auth.svelte';
   import SiteLogo from './SiteLogo.svelte';
   import Button from '../ui/Button.svelte';
+  import OwnNameDialog from './OwnNameDialog.svelte';
 
   const brandHref = $derived(defaultLandingPath(session.user));
   const isAuthoringActive = $derived(currentRoute.path.startsWith('/courses'));
   const isTeachingActive  = $derived(currentRoute.path.startsWith('/teaching'));
   const displayName = $derived(session.user?.full_name ?? session.user?.email ?? '');
+  let naming = $state(false);
 
   async function onLogout() {
     await logout();
@@ -39,11 +41,13 @@
     </div>
 
     <div class="right">
-      <span class="name">{displayName}</span>
+      <button type="button" class="name" onclick={() => { naming = true; }}>{displayName}<span class="vh">, change your name</span></button>
       <Button variant="ghost" onclick={onLogout}>Logout</Button>
     </div>
   </nav>
 </header>
+
+{#if naming}<OwnNameDialog onClose={() => { naming = false; }} />{/if}
 
 <style>
   /* 44px bar; border sits inside the height (box-sizing) per spec §4. */
@@ -90,13 +94,21 @@
     font-weight: 500;
   }
   .right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-  /* Branding D4: a long name gets an ellipsis at 400px, next to a wide logo. */
+  /* A plain-text button that opens Your name; a long name gets an ellipsis at 400px (Branding D4). */
   .name {
+    position: relative; /* clips the hidden .vh text, which would widen the page */
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
     font-size: 12.5px;
     color: var(--muted);
+    cursor: pointer;
+    --ring: var(--muted);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .name:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 </style>

@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3273
+EXPECTED_CHECKS=3289
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -4683,6 +4683,21 @@ if [[ -n $REPLY ]]; then
   d '\.brand' '' 'flex:none'
   d '\.right' '' 'min-width:0'
   d '\.name' '' 'overflow:hidden' 'text-overflow:ellipsis' 'white-space:nowrap'
+  # Own name: the name is a plain-text button that opens Your name.
+  d '\.name' '' 'padding:0' 'border:0' 'background:none' 'cursor:pointer' '--ring: var\(--muted\)' 'position:relative'
+  d '\.name' ':hover' 'color:var\(--text\)' 'text-decoration:underline'
+fi
+if grep -qF '<button type="button" class="name" onclick={() => { naming = true; }}>{displayName}<span class="vh">, change your name</span></button>' src/components/chrome/AppHeader.svelte; then
+  echo "PASS  AppHeader: the name is a button that says it changes your name"
+else echo "FAIL  AppHeader: the name is a button that says it changes your name"; fail=1; fi
+# Your name dialog: the item modal field and the danger error line.
+own on-input OwnNameDialog.svelte
+uniq1 on-input
+if [[ -n $REPLY ]]; then
+  N=OwnNameDialog; H=$REPLY
+  d '\.on-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)'
+  d '\.on-input' ':focus-visible' 'outline:none' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
+  d '\.on-err' '' 'color:var\(--danger\)'
 fi
 # R3 / T1 ruling: the canvas shades <body> through a scoped :has() and the tokens
 # only. Polish 2 D50: with nothing open (d0) the page ground is already
@@ -5922,10 +5937,11 @@ fi
 # wrapper) would silently recolour every ring inside it. The eleventh is the
 # superuser panel's nav pill (D23), AppHeader's nav amber. The twelfth is
 # IconButton's ✕ Cancel (VR-B, call 10). The thirteenth is InlineConfirm's
-# Reload (overwrite protection), which rings like its Cancel.
+# Reload (overwrite protection), which rings like its Cancel. The fourteenth is
+# AppHeader's name button (own name), which rings like Logout.
 nring=$(grep -oE -- '--ring: ?var\(' $CSS | wc -l | tr -d ' ')
-if [[ $nring -eq 13 ]]; then echo "PASS  --ring is declared exactly thirteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection)"
-else echo "FAIL  --ring is declared exactly thirteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection) (found $nring)"; fail=1; fi
+if [[ $nring -eq 14 ]]; then echo "PASS  --ring is declared exactly fourteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection, own name)"
+else echo "FAIL  --ring is declared exactly fourteen times, all on leaf controls (D60, D61, D23, VR-B, overwrite protection, own name) (found $nring)"; fail=1; fi
 
 # Task 2 — the page ground (D50) and the reading sheets (D56).
 # Disabled fills use --disabled-bg (the old #FBFBFC), so they stay a step above
