@@ -4,6 +4,7 @@
   import { externalLinks } from '../../../lib/externalLinks';
   import { plainText } from '../../../lib/plainText';
   import { appZoom, rectScale } from '../../../lib/tipSpace';
+  import { DRAG_THRESHOLD, edgeScroll } from '../../../lib/dnd/drag';
   import {
     type Placements, knownPlacements, place, unplace, itemsIn, zoneAt, pointToBoard, zoneName, zoneSpoken,
   } from '../../../lib/dnd/board';
@@ -29,6 +30,14 @@
   let failedUrl = $state<string | null>(null);
   let boardEl = $state<HTMLElement>();
   let rootEl = $state<HTMLElement>();
+  // A press on an item or chip; it becomes a drag after DRAG_THRESHOLD px.
+  type Press = { id: number; type: string; key: string; el: HTMLElement; x: number; y: number; dragging: boolean; offX: number; offY: number };
+  let press: Press | null = null;
+  let ghost = $state<{ key: string; left: number; top: number; width: number } | null>(null);
+  let dropped = false;
+  let lastY = 0;
+  let frame = 0;
+  let lastT = 0;
 
   const url = $derived(board.background?.url ?? null);
   const showPicture = $derived(url !== null && failedUrl !== url);
@@ -36,8 +45,11 @@
   const picked = $derived(locked || pick === null || !names.has(pick) ? null : pick);
   // A lock, or the item leaving the board, ends the pick-up for good.
   $effect.pre(() => {
-    if (pick !== null && (locked || !names.has(pick))) { pick = null; live = ''; }
+    const known = names;
+    if (pick !== null && (locked || !known.has(pick))) { pick = null; live = ''; }
+    if (locked || (press !== null && !known.has(press.key))) endPress();
   });
+  $effect(() => endPress);
 
   const name = (key: string) => names.get(key) ?? '';
   const pct = (n: number) => `${n / 100}%`;
@@ -82,8 +94,7 @@
     await refocus(key, focusItem);
   }
 
-  async function placeOn(zone: StudentZone, focusChip: boolean): Promise<void> {
-    const key = picked;
+  async function placeOn(key: string | null, zone: StudentZone, focusChip: boolean): Promise<void> {
     if (key === null) return;
     pick = null;
     const { placements: next, bumped } = place(placements, key, zone.key, board.one_per_zone);
@@ -92,8 +103,7 @@
     await refocus(key, focusChip);
   }
 
-  async function putBack(focusItem: boolean): Promise<void> {
-    const key = picked;
+  async function putBack(key: string | null, focusItem: boolean): Promise<void> {
     if (key === null) return;
     pick = null;
     if (placements[key] !== undefined) {
@@ -110,8 +120,26 @@
     return el?.dataset.key ?? null;
   }
 
+  /** The zone under a pointer position, if any. */
+  function zoneUnder(clientX: number, clientY: number): StudentZone | undefined {
+    if (!boardEl) return undefined;
+    // Older Safari reports the box unzoomed: bring the pointer into the box's space.
+    const zoom = appZoom();
+    const k = rectScale(zoom) / zoom;
+    const at = pointToBoard(clientX * k, clientY * k, boardEl.getBoundingClientRect());
+    const zoneKey = at === null ? null : zoneAt(board.zones, at.fx, at.fy);
+    return zones.find((x) => x.key === zoneKey);
+  }
+
+  /** The click a browser sends after a drag ends. */
+  function swallowed(): boolean {
+    if (!dropped) return false;
+    dropped = false;
+    return true;
+  }
+
   function onBoardClick(e: MouseEvent): void {
-    if (locked) return;
+    if (swallowed() || locked) return;
     const chipKey = keyOf(e.target, 'button.dnd-chip');
     if (picked === null) {
       if (chipKey !== null) void pickUp(chipKey, e.detail === 0);
@@ -122,29 +150,23 @@
     const pressed = keyOf(e.target, '.dnd-zone');
     if (pressed !== null || (e.detail === 0 && chipKey !== null)) {
       const z = zones.find((x) => x.key === (pressed ?? placements[chipKey!]));
-      if (z) void placeOn(z, true);
+      if (z) void placeOn(picked, z, true);
       return;
     }
     if (e.detail === 0) return;
-    if (!boardEl) return;
-    // Older Safari reports the box unzoomed: bring the pointer into the box's space.
-    const zoom = appZoom();
-    const k = rectScale(zoom) / zoom;
-    const at = pointToBoard(e.clientX * k, e.clientY * k, boardEl.getBoundingClientRect());
-    const zoneKey = at === null ? null : zoneAt(board.zones, at.fx, at.fy);
-    const z = zones.find((x) => x.key === zoneKey);
-    if (z) void placeOn(z, false);
+    const z = zoneUnder(e.clientX, e.clientY);
+    if (z) void placeOn(picked, z, false);
   }
 
   function onListClick(e: MouseEvent): void {
-    if (locked) return;
+    if (swallowed() || locked) return;
     const itemKey = keyOf(e.target, 'button.dnd-item');
     if (picked === null) {
       if (itemKey !== null) void pickUp(itemKey, e.detail === 0);
       return;
     }
     if (itemKey === picked) { void cancel(false); return; }
-    void putBack(e.detail === 0);
+    void putBack(picked, e.detail === 0);
   }
 
   /** Escape on the picked button itself cancels; a held Enter or Space presses nothing. */
@@ -169,8 +191,100 @@
     else if (e.key === 'Enter' || e.key === ' ') {
       // Back to the list is a real button: only its held repeats are stopped.
       if (zone !== null || e.repeat) e.preventDefault();
-      if (zone !== null && !e.repeat) void placeOn(zone, true);
+      if (zone !== null && !e.repeat) void placeOn(picked, zone, true);
     }
+  }
+
+  // Dragging.
+
+  function onPointerDown(e: PointerEvent): void {
+    if (locked || press !== null || e.button !== 0 || e.isPrimary === false) return;
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-key]') : null;
+    const key = el?.dataset.key;
+    if (!el || !key) return;
+    press = { id: e.pointerId, type: e.pointerType, key, el, x: e.clientX, y: e.clientY, dragging: false, offX: 0, offY: 0 };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('blur', endPress);
+    window.addEventListener('pointerdown', onStrayDown, true);
+  }
+
+  function onPointerMove(e: PointerEvent): void {
+    const p = press;
+    if (p === null || e.pointerId !== p.id) return;
+    // A lost pointerup (context menu, other button held): a mouse or pen moves with the main button up.
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && (e.buttons & 1) === 0) {
+      if (p.dragging) swallowNextClick();
+      endPress();
+      return;
+    }
+    const zoom = appZoom();
+    if (!p.dragging) {
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
+      p.dragging = true;
+      if (pick !== null) { pick = null; live = ''; }
+      // The copy is placed in layout px: the pointer over the zoom, the box over its own scale.
+      const s = rectScale(zoom);
+      const r = (buttonFor(p.key) ?? p.el).getBoundingClientRect();
+      p.offX = p.x / zoom - r.left / s;
+      p.offY = p.y / zoom - r.top / s;
+      ghost = { key: p.key, left: 0, top: 0, width: r.width / s };
+      lastT = 0;
+      frame = requestAnimationFrame(scrollFrame);
+    }
+    lastY = e.clientY;
+    ghost = { ...ghost!, left: e.clientX / zoom - p.offX, top: e.clientY / zoom - p.offY };
+  }
+
+  function onPointerUp(e: PointerEvent): void {
+    const p = press;
+    if (p === null || e.pointerId !== p.id) return;
+    endPress();
+    if (!p.dragging || locked) return;
+    swallowNextClick();
+    const z = zoneUnder(e.clientX, e.clientY);
+    if (z) void placeOn(p.key, z, false);
+    else void putBack(p.key, false);
+  }
+
+  /** The click a browser sends after a drag ends must not act. */
+  function swallowNextClick(): void {
+    dropped = true;
+    setTimeout(() => { dropped = false; }, 0);
+  }
+
+  /** A new press of the same pointer, or a new primary one of its type, means the release was lost. */
+  function onStrayDown(e: PointerEvent): void {
+    if (press === null) return;
+    if (e.pointerId === press.id || (e.isPrimary === true && e.pointerType === press.type)) endPress();
+  }
+
+  function onPointerCancel(e: PointerEvent): void {
+    if (e.pointerId === press?.id) endPress();
+  }
+
+  function scrollFrame(t: number): void {
+    if (!press?.dragging) { frame = 0; return; }
+    // The step is per 60 fps frame: scaled by the real frame time, a long gap capped at 50 ms.
+    const ms = lastT === 0 ? 1000 / 60 : Math.min(t - lastT, 50);
+    lastT = t;
+    const dy = edgeScroll(lastY, window.innerHeight) * ms * 0.06;
+    if (dy !== 0) window.scrollBy(0, dy);
+    frame = requestAnimationFrame(scrollFrame);
+  }
+
+  /** Ends a press or drag; nothing is placed. */
+  function endPress(): void {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    window.removeEventListener('blur', endPress);
+    window.removeEventListener('pointerdown', onStrayDown, true);
+    if (frame !== 0) cancelAnimationFrame(frame);
+    frame = 0;
+    press = null;
+    ghost = null;
   }
 </script>
 
@@ -184,6 +298,7 @@
     bind:this={boardEl}
     onclick={onBoardClick}
     onkeydown={onButtonKey}
+    onpointerdown={onPointerDown}
   >
     {#if showPicture}
       <img src={url} alt={board.background?.description ?? ''} onerror={() => { failedUrl = url; }} />
@@ -210,7 +325,7 @@
           {#each held as it (it.key)}
             <button
               type="button"
-              class="dnd-chip"
+              class={['dnd-chip', { lifted: ghost?.key === it.key }]}
               data-key={it.key}
               aria-pressed={picked === it.key}
               disabled={locked}
@@ -222,11 +337,11 @@
   </div>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="dnd-list" onclick={onListClick} onkeydown={onButtonKey}>
+  <div class="dnd-list" onclick={onListClick} onkeydown={onButtonKey} onpointerdown={onPointerDown}>
     {#each unplaced as it (it.key)}
       <button
         type="button"
-        class="dnd-item"
+        class={['dnd-item', { lifted: ghost?.key === it.key }]}
         data-key={it.key}
         aria-pressed={picked === it.key}
         disabled={locked}
@@ -234,11 +349,18 @@
     {/each}
   </div>
   {#if picked !== null}
-    <button type="button" class="dnd-back" onclick={(e) => putBack(e.detail === 0)} onkeydown={(e) => onTargetKey(e, null)}>
+    <button type="button" class="dnd-back" onclick={(e) => putBack(picked, e.detail === 0)} onkeydown={(e) => onTargetKey(e, null)}>
       Back to the list
     </button>
   {/if}
   <p class="dnd-live" aria-live="polite">{live}</p>
+  {#if ghost}
+    <div
+      class="dnd-ghost"
+      aria-hidden="true"
+      style="left: {ghost.left}px; top: {ghost.top}px; width: {ghost.width > 0 ? `${ghost.width}px` : 'auto'}"
+    >{@html board.items.find((i) => i.key === ghost?.key)?.text_html ?? ''}</div>
+  {/if}
 </div>
 
 <style>
@@ -319,6 +441,29 @@
     overflow-wrap: anywhere;
     cursor: pointer;
     touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .dnd-chip.lifted, .dnd-item.lifted { opacity: 0.4; }
+  /* Fixed, so the board's clip never cuts it; above focused chips and the player bar. */
+  .dnd-ghost {
+    position: fixed;
+    z-index: 10;
+    box-sizing: border-box;
+    padding: 3px 8px;
+    /* 1px border like the button, so the text fits the measured width; a ring adds the second px. */
+    border: 1px solid var(--primary);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--primary), 0 4px 12px rgb(0 0 0 / 0.2);
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
   }
   /* Chips keep their full height in a short zone. */
   .dnd-chip { flex-shrink: 0; pointer-events: auto; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }

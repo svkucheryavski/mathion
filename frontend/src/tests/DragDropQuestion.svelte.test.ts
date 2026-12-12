@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mount, unmount, flushSync, tick } from 'svelte';
 import DragDrop from '../components/items/quiz/DragDropQuestion.svelte';
 import type { Answer, BoardKeyItem, DragDropQuestion, StudentBoard } from '../lib/types';
@@ -614,5 +614,678 @@ describe('DragDropQuestion: the 115 % zoom', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = real;
     }
+  });
+});
+
+describe('DragDropQuestion: dragging', () => {
+  let frames: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.style.removeProperty('--app-zoom');
+  });
+
+  // jsdom has no PointerEvent: a MouseEvent with the pointer event's name.
+  type Extra = { pointerId?: number; button?: number; buttons?: number; isPrimary?: boolean; pointerType?: string };
+  function pointer(target: EventTarget, type: string, x: number, y: number, o: Extra = {}): void {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: o.button ?? 0, buttons: o.buttons ?? 0 });
+    for (const k of ['pointerId', 'isPrimary', 'pointerType'] as const) {
+      if (o[k] !== undefined) Object.defineProperty(e, k, { value: o[k] });
+    }
+    target.dispatchEvent(e);
+    flushSync();
+  }
+  function drag(el: Element, from: [number, number], to: [number, number], end: 'pointerup' | 'pointercancel' = 'pointerup'): void {
+    pointer(el, 'pointerdown', ...from);
+    pointer(window, 'pointermove', ...to);
+    pointer(window, end, ...to);
+  }
+  const ghost = () => one('.dnd-ghost');
+
+  it('dragging an item onto a zone places it, and the click that follows picks nothing up', () => {
+    render();
+    drag(item(IA)!, [10, 250], [300, 100]);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+    expect(live()).toBe('Alpha placed on zone 2');
+    click(chip(IA)!, 300, 100);
+    expect(chip(IA)!.getAttribute('aria-pressed')).toBe('false');
+    expect(ghost()).toBeNull();
+  });
+
+  it('a drag released outside every zone puts a chip back', () => {
+    render({ value: { [IA]: Z1 } });
+    drag(chip(IA)!, [100, 100], [300, 400]);
+    expect(onanswer).toHaveBeenCalledWith({});
+    expect(live()).toBe('Alpha moved back to the list');
+  });
+
+  it('a list item dragged and dropped outside every zone sends nothing', () => {
+    render();
+    drag(item(IA)!, [10, 250], [10, 400]);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a press that moves under 5 px is a click', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 13, 252);
+    pointer(window, 'pointerup', 13, 252);
+    expect(ghost()).toBeNull();
+    click(item(IA)!, 13, 252);
+    expect(item(IA)!.getAttribute('aria-pressed')).toBe('true');
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel puts nothing anywhere', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 300, 100);
+    expect(ghost()).not.toBeNull();
+    expect(chip(IA)!.classList.contains('lifted')).toBe(true);
+    pointer(window, 'pointercancel', 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+    expect(ghost()).toBeNull();
+    expect(chip(IA)!.classList.contains('lifted')).toBe(false);
+  });
+
+  it('the floating copy shows the item and is hidden from screen readers', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 60, 250);
+    expect(ghost()!.textContent).toBe('Alpha');
+    expect(ghost()!.getAttribute('aria-hidden')).toBe('true');
+    pointer(window, 'pointerup', 60, 250);
+  });
+
+  it('dragging near the window bottom edge scrolls the page', () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    vi.stubGlobal('innerHeight', 800);
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 10, 790);
+    expect(frames.length).toBeGreaterThan(0);
+    frames.shift()!(0);
+    expect(scrollBy).toHaveBeenCalledWith(0, 12);
+    pointer(window, 'pointerup', 10, 790);
+    expect(frames).toHaveLength(0);
+  });
+
+  it('under the 115 % zoom the drop lands by the box fractions and the copy follows in layout px', () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.15');
+    render();
+    stubRect({ left: 0, top: 0, width: 460, height: 230 });
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 30, 250);
+    const x0 = parseFloat(ghost()!.style.left);
+    pointer(window, 'pointermove', 145, 250);
+    expect(parseFloat(ghost()!.style.left) - x0).toBeCloseTo(100, 5);
+    pointer(window, 'pointermove', 345, 115);
+    pointer(window, 'pointerup', 345, 115);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('starting a drag ends a pick-up', () => {
+    render();
+    click(item(IB)!);
+    drag(item(IA)!, [10, 250], [300, 100]);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('false');
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('only the pointer that started the drag moves or ends it', () => {
+    render();
+    const send = (target: EventTarget, type: string, x: number, y: number, id: number) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+      Object.defineProperty(e, 'pointerId', { value: id });
+      target.dispatchEvent(e);
+      flushSync();
+    };
+    send(item(IA)!, 'pointerdown', 10, 250, 1);
+    send(window, 'pointermove', 300, 100, 1);
+    const left = ghost()!.style.left;
+    send(window, 'pointermove', 50, 50, 2);
+    expect(ghost()!.style.left).toBe(left);
+    send(window, 'pointercancel', 50, 50, 2);
+    send(window, 'pointerup', 50, 50, 2);
+    expect(ghost()).not.toBeNull();
+    send(window, 'pointerup', 300, 100, 1);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a mouse move with no button held ends the drag with nothing placed', async () => {
+    render();
+    const m = { pointerType: 'mouse', buttons: 1 };
+    pointer(item(IA)!, 'pointerdown', 10, 250, m);
+    pointer(window, 'pointermove', 300, 100, m);
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointermove', 310, 100, { pointerType: 'mouse', buttons: 0 });
+    expect(ghost()).toBeNull();
+    expect(item(IA)!.classList.contains('lifted')).toBe(false);
+    pointer(window, 'pointerup', 310, 100, { pointerType: 'mouse', buttons: 0 });
+    expect(onanswer).not.toHaveBeenCalled();
+    // A later click comes in a later task, after the swallow flag clears.
+    await new Promise((r) => setTimeout(r, 0));
+    click(item(IB)!);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a press whose pointerup was lost never becomes a drag', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'mouse', buttons: 0 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointermove', 310, 100, { pointerType: 'mouse', buttons: 0 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 310, 100, { pointerType: 'mouse' });
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('releasing the main button while another is held ends the drag', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'mouse', buttons: 3 });
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointermove', 310, 100, { pointerType: 'mouse', buttons: 2 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 310, 100, { pointerType: 'mouse', button: 2 });
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('each drag starts its edge scroll with one plain step', () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    vi.stubGlobal('innerHeight', 800);
+    render();
+    for (const t of [1000, 1040]) {
+      pointer(item(IA)!, 'pointerdown', 10, 250);
+      pointer(window, 'pointermove', 10, 790);
+      frames.shift()!(t);
+      pointer(window, 'pointercancel', 10, 790);
+    }
+    const steps = scrollBy.mock.calls.map((c) => c[1] as number);
+    expect(steps).toHaveLength(2);
+    steps.forEach((v) => expect(v).toBeCloseTo(12, 6));
+  });
+
+  it('the click that follows a chorded release is not a pick-up', async () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 20, 250, { pointerType: 'mouse', buttons: 3 });
+    pointer(window, 'pointermove', 20, 250, { pointerType: 'mouse', buttons: 2 });
+    click(item(IA)!, 20, 250);
+    expect(item(IA)!.getAttribute('aria-pressed')).toBe('false');
+    await new Promise((r) => setTimeout(r, 0));
+    click(item(IA)!, 20, 250);
+    expect(item(IA)!.getAttribute('aria-pressed')).toBe('true');
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('the window losing focus ends the drag, the copy and the scroll loop', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 10, 400);
+    expect(frames).toHaveLength(1);
+    window.dispatchEvent(new Event('blur'));
+    flushSync();
+    expect(ghost()).toBeNull();
+    expect(frames).toHaveLength(0);
+    pointer(window, 'pointerup', 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a pen hovering with no button held ends the drag', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'pen', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'pen', buttons: 1 });
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointermove', 310, 100, { pointerType: 'pen', buttons: 0 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 310, 100, { pointerType: 'pen' });
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a new press of the same pointer ends a drag whose release was lost', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    expect(ghost()).not.toBeNull();
+    pointer(document.body, 'pointerdown', 700, 700, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointerup', 700, 700, { pointerId: 1, pointerType: 'mouse' });
+    expect(ghost()).toBeNull();
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a new press on an item after a lost release starts a fresh press on that item', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(item(IB)!, 'pointerdown', 40, 250, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    expect(ghost()!.textContent).toBe('Beta');
+    pointer(window, 'pointerup', 300, 100, { pointerId: 1, pointerType: 'mouse' });
+    expect(onanswer).toHaveBeenCalledTimes(1);
+    expect(onanswer).toHaveBeenCalledWith({ [IB]: Z2 });
+  });
+
+  it('a new press after a lost release of a press that did not travel drags the newly pressed item', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(item(IB)!, 'pointerdown', 40, 250, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    expect(ghost()!.textContent).toBe('Beta');
+    pointer(window, 'pointerup', 300, 100, { pointerId: 1, pointerType: 'mouse' });
+    expect(onanswer).toHaveBeenCalledTimes(1);
+    expect(onanswer).toHaveBeenCalledWith({ [IB]: Z2 });
+  });
+
+  it('a new press with another button also ends a drag whose release was lost', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1, pointerType: 'mouse', buttons: 1 });
+    pointer(document.body, 'pointerdown', 700, 700, { pointerId: 1, pointerType: 'mouse', button: 2, buttons: 2 });
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 700, 700, { pointerId: 1, pointerType: 'mouse', button: 2 });
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a new primary touch ends a touch drag whose release was lost', () => {
+    render();
+    const t = (id: number, primary: boolean) => ({ pointerId: id, pointerType: 'touch', isPrimary: primary });
+    pointer(item(IA)!, 'pointerdown', 10, 250, t(10, true));
+    pointer(window, 'pointermove', 300, 100, t(10, true));
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(item(IB)!, 'pointerdown', 40, 250, t(11, true));
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointermove', 300, 100, t(11, true));
+    expect(ghost()!.textContent).toBe('Beta');
+    pointer(window, 'pointerup', 300, 100, t(11, true));
+    expect(onanswer).toHaveBeenCalledTimes(1);
+    expect(onanswer).toHaveBeenCalledWith({ [IB]: Z2 });
+  });
+
+  it('a second finger does not end a live touch drag', () => {
+    render();
+    const t = (id: number, primary: boolean) => ({ pointerId: id, pointerType: 'touch', isPrimary: primary });
+    pointer(item(IA)!, 'pointerdown', 10, 250, t(10, true));
+    pointer(window, 'pointermove', 300, 100, t(10, true));
+    pointer(item(IB)!, 'pointerdown', 40, 250, t(11, false));
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(window, 'pointerup', 300, 100, t(10, true));
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a primary press of another pointer type does not end a drag', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerId: 10, pointerType: 'touch', isPrimary: true });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 10, pointerType: 'touch', isPrimary: true });
+    pointer(document.body, 'pointerdown', 700, 700, { pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 });
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(window, 'pointerup', 300, 100, { pointerId: 10, pointerType: 'touch', isPrimary: true });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('the new-press listener is removed at capture, as it was added', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const flags = (spy: typeof add) => spy.mock.calls.filter((c) => c[0] === 'pointerdown').map((c) => c[2]);
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointerup', 10, 250);
+    expect(flags(add)).toEqual([true]);
+    expect(flags(remove)).toEqual([true]);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('a new primary touch ends a touch press that did not travel and whose release was lost', () => {
+    render();
+    const t = (id: number) => ({ pointerId: id, pointerType: 'touch', isPrimary: true });
+    pointer(item(IA)!, 'pointerdown', 10, 250, t(10));
+    pointer(item(IB)!, 'pointerdown', 40, 250, t(11));
+    pointer(window, 'pointermove', 300, 100, t(11));
+    expect(ghost()!.textContent).toBe('Beta');
+    pointer(window, 'pointerup', 300, 100, t(11));
+    expect(onanswer).toHaveBeenCalledTimes(1);
+    expect(onanswer).toHaveBeenCalledWith({ [IB]: Z2 });
+  });
+
+  it('a new primary touch leaves a chip whose release was lost where it was', () => {
+    render({ value: { [IA]: Z1 } });
+    const t = (id: number) => ({ pointerId: id, pointerType: 'touch', isPrimary: true });
+    pointer(chip(IA)!, 'pointerdown', 100, 100, t(10));
+    pointer(window, 'pointermove', 300, 100, t(10));
+    pointer(document.body, 'pointerdown', 700, 700, t(11));
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 700, 700, t(11));
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a pen that comes back with a new id ends a pen drag whose release was lost', () => {
+    render();
+    const p = (id: number) => ({ pointerId: id, pointerType: 'pen', isPrimary: true, buttons: 1 });
+    pointer(item(IA)!, 'pointerdown', 10, 250, p(20));
+    pointer(window, 'pointermove', 300, 100, p(20));
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(item(IB)!, 'pointerdown', 40, 250, p(21));
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointermove', 300, 100, p(21));
+    expect(ghost()!.textContent).toBe('Beta');
+  });
+
+  it('a primary touch does not end a mouse drag', () => {
+    render();
+    const mouse = { pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 };
+    pointer(item(IA)!, 'pointerdown', 10, 250, mouse);
+    pointer(window, 'pointermove', 300, 100, mouse);
+    pointer(document.body, 'pointerdown', 700, 700, { pointerId: 10, pointerType: 'touch', isPrimary: true });
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(window, 'pointerup', 300, 100, { ...mouse, buttons: 0 });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a chorded release of a press that did not travel is still a click', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 10, 250, { pointerType: 'mouse', buttons: 3 });
+    pointer(window, 'pointermove', 10, 250, { pointerType: 'mouse', buttons: 2 });
+    click(item(IA)!, 10, 250);
+    expect(item(IA)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('the blur listener lives only while a press is held', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const blurs = (spy: typeof add) => spy.mock.calls.filter((c) => c[0] === 'blur').length;
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    expect(blurs(add)).toBe(1);
+    pointer(window, 'pointerup', 10, 250);
+    expect(blurs(remove)).toBe(1);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('the window losing focus leaves a dragged chip where it was, and the next click acts', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 300, 100);
+    window.dispatchEvent(new Event('blur'));
+    flushSync();
+    expect(ghost()).toBeNull();
+    expect(onanswer).not.toHaveBeenCalled();
+    click(item(IB)!);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('another element losing focus during a press does not end it', () => {
+    render();
+    item(IB)!.focus();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    item(IB)!.blur();
+    pointer(window, 'pointermove', 300, 100);
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointerup', 300, 100);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a touch move reports no buttons and still drags', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'touch' });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'touch', buttons: 0 });
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'touch' });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('an item that leaves the board mid-drag ends the drag and sends nothing', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    props.question = question(board({ items: [{ key: IB, text_html: 'Beta' }] }));
+    flushSync();
+    expect(ghost()).toBeNull();
+    pointer(window, 'pointerup', 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a chip moved between the press and the drag start is measured where it is now', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    props.value = { [IA]: Z2 };
+    flushSync();
+    const c = chip(IA)!;
+    c.getBoundingClientRect = () => ({ left: 250, top: 50, width: 60, height: 20, right: 310, bottom: 70, x: 250, y: 50, toJSON: () => ({}) }) as DOMRect;
+    pointer(window, 'pointermove', 300, 100);
+    expect(ghost()!.style.left).toBe('450px');
+    expect(ghost()!.style.top).toBe('50px');
+    expect(ghost()!.style.width).toBe('60px');
+    pointer(window, 'pointerup', 300, 100);
+  });
+
+  it('the edge scroll keeps its speed on a faster screen, and a long frame gap is capped', () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    vi.stubGlobal('innerHeight', 800);
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 10, 790);
+    frames.shift()!(1000);
+    frames.shift()!(1000 + 1000 / 120);
+    frames.shift()!(2000);
+    const steps = scrollBy.mock.calls.map((c) => c[1] as number);
+    expect(steps).toHaveLength(3);
+    [12, 6, 36].forEach((v, i) => expect(steps[i]).toBeCloseTo(v, 6));
+    pointer(window, 'pointerup', 10, 790);
+  });
+
+  // Pins from review.
+  it('disabled: a press that travels shows no copy and starts no frame', () => {
+    render({ value: { [IA]: Z1 }, disabled: true });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 300, 100);
+    expect(ghost()).toBeNull();
+    expect(frames).toHaveLength(0);
+  });
+
+  it('a second press while one is held is ignored', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerId: 1 });
+    pointer(item(IB)!, 'pointerdown', 40, 250, { pointerId: 2 });
+    pointer(window, 'pointermove', 300, 100, { pointerId: 1 });
+    expect(ghost()!.textContent).toBe('Alpha');
+    pointer(window, 'pointerup', 300, 100, { pointerId: 1 });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a press with another button, or a pointer that is not primary, never drags', () => {
+    render();
+    for (const o of [{ button: 2 }, { isPrimary: false }]) {
+      pointer(item(IA)!, 'pointerdown', 10, 250, o);
+      pointer(window, 'pointermove', 300, 100, o);
+      expect(ghost()).toBeNull();
+      pointer(window, 'pointerup', 300, 100, o);
+    }
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('exactly 5 px of travel starts a drag', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 13, 254);
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointercancel', 13, 254);
+  });
+
+  it('the drag start ends a pick-up at once, and a cancel does not bring it back', () => {
+    render();
+    click(item(IB)!);
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('false');
+    expect(live()).toBe('');
+    pointer(window, 'pointercancel', 300, 100);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('false');
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('the copy starts under the pointer under zoom when the box is unzoomed (older Safari)', () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.15');
+    render();
+    item(IA)!.getBoundingClientRect = () => ({ left: 23, top: 300, width: 80, height: 24, right: 103, bottom: 324, x: 23, y: 300, toJSON: () => ({}) }) as DOMRect;
+    pointer(item(IA)!, 'pointerdown', 46, 322);
+    pointer(window, 'pointermove', 115, 230);
+    expect(parseFloat(ghost()!.style.left)).toBeCloseTo(83, 5);
+    expect(parseFloat(ghost()!.style.top)).toBeCloseTo(220, 5);
+    expect(ghost()!.style.width).toBe('80px');
+    pointer(window, 'pointercancel', 115, 230);
+  });
+
+  it('the copy starts under the pointer under zoom when the box is zoomed (current engines)', () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.25');
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.hasAttribute('data-zoom-probe')) return { width: 125, height: 0, left: 0, top: 0, right: 125, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      return real.call(this);
+    };
+    try {
+      render();
+      item(IA)!.getBoundingClientRect = () => ({ left: 25, top: 300, width: 100, height: 20, right: 125, bottom: 320, x: 25, y: 300, toJSON: () => ({}) }) as DOMRect;
+      pointer(item(IA)!, 'pointerdown', 50, 325);
+      pointer(window, 'pointermove', 250, 125);
+      expect(parseFloat(ghost()!.style.left)).toBeCloseTo(180, 5);
+      expect(parseFloat(ghost()!.style.top)).toBeCloseTo(80, 5);
+      expect(parseFloat(ghost()!.style.width)).toBeCloseTo(80, 5);
+      pointer(window, 'pointercancel', 250, 125);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real;
+    }
+  });
+
+  it('a lock mid-drag removes the copy, the dimming and the frame at once', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    props.disabled = true;
+    flushSync();
+    expect(ghost()).toBeNull();
+    expect(item(IA)!.classList.contains('lifted')).toBe(false);
+    expect(frames).toHaveLength(0);
+    pointer(window, 'pointermove', 310, 100);
+    expect(ghost()).toBeNull();
+  });
+
+  it('after a touch drop with no click, the next click works', async () => {
+    render();
+    drag(item(IA)!, [10, 250], [300, 100]);
+    await new Promise((r) => setTimeout(r, 0));
+    click(item(IB)!);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a drop does not pull focus onto the board when focus was outside', async () => {
+    render({ value: { [IB]: Z1 } });
+    (document.activeElement as HTMLElement | null)?.blur();
+    drag(item(IA)!, [10, 250], [300, 100]);
+    await settle();
+    expect(host.contains(document.activeElement)).toBe(false);
+    drag(chip(IB)!, [100, 100], [100, 400]);
+    await settle();
+    expect(host.contains(document.activeElement)).toBe(false);
+  });
+
+  it('the edge scroll runs every frame while the pointer stays at the edge', () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    vi.stubGlobal('innerHeight', 800);
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 10, 790);
+    for (let i = 0; i < 3; i++) frames.shift()!(i * 16);
+    expect(scrollBy).toHaveBeenCalledTimes(3);
+    expect(frames).toHaveLength(1);
+    pointer(window, 'pointerup', 10, 790);
+  });
+
+  it('window pointer listeners live only while a press is held', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const count = (spy: typeof add) => spy.mock.calls.filter((c) => String(c[0]).startsWith('pointer')).length;
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    expect(count(add)).toBe(4);
+    pointer(window, 'pointerup', 10, 250);
+    expect(count(remove)).toBe(4);
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointercancel', 10, 250);
+    expect(count(add)).toBe(8);
+    expect(count(remove)).toBe(8);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('unmounting mid-drag stops the frame loop and the listeners', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    unmount(component!);
+    component = null;
+    expect(frames).toHaveLength(0);
+    pointer(window, 'pointerup', 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a second drag after a drop works', () => {
+    render();
+    drag(item(IA)!, [10, 250], [300, 100]);
+    pointer(item(IB)!, 'pointerdown', 40, 250);
+    pointer(window, 'pointermove', 100, 100);
+    expect(ghost()!.textContent).toBe('Beta');
+    pointer(window, 'pointerup', 100, 100);
+    expect(onanswer).toHaveBeenLastCalledWith({ [IA]: Z2, [IB]: Z1 });
+  });
+
+  it('a list item dragged a little and let go is not picked up by the click that follows', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 10, 260);
+    expect(item(IA)!.classList.contains('lifted')).toBe(true);
+    pointer(window, 'pointerup', 10, 260);
+    click(item(IA)!);
+    expect(item(IA)!.getAttribute('aria-pressed')).toBe('false');
+    expect(live()).toBe('');
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('only the dragged chip is dimmed', () => {
+    render({ value: { [IA]: Z1, [IB]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 300, 100);
+    expect(chip(IA)!.classList.contains('lifted')).toBe(true);
+    expect(chip(IB)!.classList.contains('lifted')).toBe(false);
+    pointer(window, 'pointercancel', 300, 100);
+  });
+
+  it('disabled ignores a drag', () => {
+    render({ value: { [IA]: Z1 }, disabled: true });
+    drag(chip(IA)!, [100, 100], [300, 100]);
+    expect(onanswer).not.toHaveBeenCalled();
+    expect(ghost()).toBeNull();
+  });
+
+  it('a board that locks during a drag drops nothing', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    props.disabled = true;
+    flushSync();
+    pointer(window, 'pointerup', 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+    expect(ghost()).toBeNull();
   });
 });
