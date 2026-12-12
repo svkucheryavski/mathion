@@ -251,6 +251,7 @@ RAISES = {
     ("DELETE", "/api/items/{item_id}"), ("POST", "/api/sequences/{sequence_id}/items/reorder"),
     ("POST", "/api/items/{item_id}/questions"), ("PATCH", "/api/questions/{question_id}"),
     ("DELETE", "/api/questions/{question_id}"), ("POST", "/api/items/{item_id}/questions/reorder"),
+    ("PATCH", "/api/questions/{question_id}/board"),     # its numbers: tests/test_dnd_api.py
     ("POST", "/api/questions/{question_id}/options"), ("PATCH", "/api/options/{option_id}"),
     ("DELETE", "/api/options/{option_id}"), ("POST", "/api/questions/{question_id}/options/reorder"),
     ("PATCH", "/api/versions/{version_id}"),

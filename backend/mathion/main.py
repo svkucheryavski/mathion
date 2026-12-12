@@ -196,12 +196,15 @@ app.add_middleware(_SuperuserNoStore)
 @app.exception_handler(RequestValidationError)
 async def _validation_error(request: Request, exc: RequestValidationError):
     """Superuser Settings D9b: a panel 422 never echoes its input, which may hold
-    a typed SMTP password. Elsewhere, FastAPI's default answer."""
-    if request.url.path.startswith("/api/superuser/"):
-        return JSONResponse(status_code=422, content={
-            "detail": [{"loc": list(e.get("loc", ())), "msg": e.get("msg", "")} for e in exc.errors()],
-        })
-    return await request_validation_exception_handler(request, exc)
+    a typed SMTP password. Elsewhere, FastAPI's default answer, unless its input cannot be sent as JSON."""
+    if not request.url.path.startswith("/api/superuser/"):
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except (ValueError, RecursionError):           # an echoed NaN, Infinity or deep nesting cannot be sent
+            pass
+    return JSONResponse(status_code=422, content={
+        "detail": [{"loc": list(e.get("loc", ())), "msg": e.get("msg", "")} for e in exc.errors()],
+    })
 
 
 @app.exception_handler(ChangedElsewhere)

@@ -5,7 +5,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from mathion.api.block_state import block_mode, block_of_item, require_restructurable
-from mathion.api.change_marks import check_base, raise_numbers, read_base
+from mathion.api.change_marks import CHANGED_ELSEWHERE, check_base, raise_numbers, read_base
+from mathion.api.dnd_files import board_with_frame, file_exists, picture_size, sync_question_references
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -13,7 +14,9 @@ from mathion.api.lookups import INT4_MAX, get_or_404
 from mathion.api.authz import require_course_admin
 from mathion.api.asset_render import render_with_assets, sync_asset_references
 from mathion.database import get_db
-from mathion.dnd.board import new_board
+from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, new_board, render_board
+from mathion.dnd.score import publish_problem
+from mathion.dnd.write import BoardWrite, Stale, apply_write, published_problem
 from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
@@ -188,7 +191,7 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     if "explanation_md" in updates:
         question.explanation_html = render_with_assets(db, version.id, question.explanation_md)
     if "text_md" in updates or "explanation_md" in updates:
-        sync_asset_references(db, version.id, [question.text_md, question.explanation_md], {"question_id": question.id})
+        sync_question_references(db, version.id, question)
 
     # Validate invariants after update (prevent breaking published quiz)
     if question.type == "numeric_answer" and question.correct_numeric is None:
@@ -199,6 +202,71 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     _raise_item(db, version, question.item_id, user)
     if "text_md" in updates or "explanation_md" in updates:
         bump_content_updated_at(version)               # after the item: the version row is written last
+    db.commit()
+    db.refresh(question)
+    return question
+
+
+def _new_picture(db: Session, version_id: int, board: dict) -> dict:
+    """The board with the frame of a newly picked picture; 422 when it is not a readable picture file."""
+    name = board["background"]["file"]
+    if "." not in name or name.rsplit(".", 1)[1].lower() not in IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=422, detail="The background must be a png, jpg, jpeg or gif course file.")
+    if not file_exists(db, version_id, name):
+        raise HTTPException(status_code=422, detail=f"There is no course file named '{name}' in this version.")
+    size = picture_size(db, version_id, name)
+    if size is None:
+        raise HTTPException(status_code=422, detail="This picture cannot be read.")
+    return {**board, "frame": {"width": size[0], "height": size[1]}}
+
+
+@router.patch("/api/questions/{question_id}/board", response_model=QuestionResponse)
+def write_board(question_id: int, w: BoardWrite, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user), base: int | None = Depends(read_base)):
+    question, version = _get_version_for_question(db, question_id)
+    lock_draft(db, version.id)                         # the draft's write lock, then fresh reads
+    question, version = _get_version_for_question(db, question_id)
+    require_course_admin(db, user, version.course_id)
+    if base is None:
+        raise HTTPException(status_code=400, detail="A board write needs the X-Mathion-Base header")
+    _check_item(db, question.item_id, base, user)
+    if version.is_disabled:
+        raise HTTPException(status_code=403, detail="Version is disabled")
+    mode = _block_mode_of_item(db, version, question.item_id)
+    if mode == "archived":
+        raise HTTPException(status_code=409, detail="Cannot edit questions in archived versions")
+    if question.type != "drag_and_drop":
+        raise HTTPException(status_code=409, detail="Only drag-and-drop questions have a board")
+
+    question = _lock_question(db, question_id)
+    old = question.board
+    try:
+        new = apply_write(old, w)
+    except Stale:
+        raise HTTPException(status_code=409, detail=CHANGED_ELSEWHERE) from None
+    except BoardError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if new is None:
+        return question                                # the same part is already saved
+
+    old_file = (old.get("background") or {}).get("file")
+    if new["background"] is not None and new["background"]["file"] != old_file:
+        new = _new_picture(db, version.id, new)
+    else:
+        new = board_with_frame(db, version.id, new)    # keeps the frame when the file cannot be read
+    if mode == "published":
+        problem = published_problem(old, new)
+        if problem is None:
+            picture = new["background"]
+            phrase = publish_problem(new, picture is not None and file_exists(db, version.id, picture["file"]))
+            problem = f"This question {phrase}." if phrase else None
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
+
+    question.board = render_board(new)                 # a new dict: the JSON column tracks assignment only
+    sync_question_references(db, version.id, question)
+    _raise_item(db, version, question.item_id, user)
+    bump_content_updated_at(version)                   # after the item: the version row is written last
     db.commit()
     db.refresh(question)
     return question
