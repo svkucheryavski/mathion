@@ -18,6 +18,7 @@ from mathion.archive.format import (
     ArchiveQuestion, ArchiveSequence, ArchiveVersion,
 )
 from mathion.config import settings
+from mathion.dnd.board import without_html
 from mathion.models import Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.files import site_limits
 
@@ -39,6 +40,7 @@ def _question(q: Question) -> ArchiveQuestion:
         type=q.type, text_md=q.text_md, explanation_md=q.explanation_md,
         correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text,
         options=[ArchiveOption(text=o.text, is_correct=o.is_correct) for o in q.options],
+        board=None if q.board is None else without_html(q.board),
     )
 
 

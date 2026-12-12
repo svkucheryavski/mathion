@@ -37,7 +37,7 @@ def _keys(node):
 def test_document_full_fidelity(admin_client, db):
     _, v, _ = _build_full_source(admin_client, db)
     d = _doc(db, v["id"])
-    assert d["format"] == 2
+    assert d["format"] == 3
     assert d["made_by"] == settings.version
     assert d["course"] == {"name": "F", "slug": "full", "description": ""}
     assert d["version"] == {"label": "L", "info_md": "Welcome ![logo](logo.png)", "max_quiz_attempts": 3,
@@ -89,7 +89,8 @@ KEYS = {
     "block": {"title", "slug", "info", "sequences"},
     "sequence": {"title", "slug", "items"},
     "item": {"title", "slug", "type", "content_md", "video_url", "script", "questions"},
-    "question": {"type", "text_md", "explanation_md", "correct_numeric", "precision", "correct_text", "options"},
+    "question": {"type", "text_md", "explanation_md", "correct_numeric", "precision", "correct_text", "options",
+                 "board"},
     "option": {"text", "is_correct"},
 }
 

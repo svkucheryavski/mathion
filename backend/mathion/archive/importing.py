@@ -21,9 +21,11 @@ from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
 from mathion.api.change_marks import TREE, raise_numbers, record_creation
 from mathion.api.olx_import import MAX_ERRORS
 from mathion.api.text_utils import bump_content_updated_at
-from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem
+from mathion.api.dnd_files import refresh_frame, sync_question_references
+from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem, ArchiveQuestion
 from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
 from mathion.config import settings
+from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, check_board, render_board
 from mathion.markdown import extract_asset_filenames, is_data_url, move_own_addresses, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.apply import ApplyRefused, check_importer, lock_draft_row, refuse_unless_empty
@@ -41,7 +43,7 @@ DRAFT_TOO_LARGE = "The draft's files would add up to more than 5 GB."
 WRITE_FAILED = "Failed to write asset to disk"
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ITEM_TYPES = {"static_page", "video", "quiz", "interactive_app"}
-QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer"}
+QUESTION_TYPES = {"single_choice", "multiple_choice", "numeric_answer", "text_answer", "drag_and_drop"}
 TEN_PLACES = Decimal(1).scaleb(-10)
 MB = 1024 * 1024
 ARCHIVE_FILE_MAX = 55 * MB                                 # above the Settings maximum, below the bundled proxy's limit
@@ -88,7 +90,7 @@ def _where(loc: tuple) -> tuple[str, str]:
     parts, rest, i = [], [], 0
     while i < len(loc):
         key = loc[i]
-        if key in _LEVELS and i + 1 < len(loc) and isinstance(loc[i + 1], int):
+        if key in _LEVELS and not rest and i + 1 < len(loc) and isinstance(loc[i + 1], int):
             parts.append(f"{_LEVELS[key]} {loc[i + 1] + 1}")
             i += 2
             continue
@@ -193,14 +195,34 @@ def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons, notes: 
         if v is not None and (not -20 <= v.as_tuple().exponent <= 20 if v == 0
                               else v.adjusted() >= 10 or v != v.quantize(TEN_PLACES)):
             out.append(_line((*qloc, "correct_numeric"), "must have at most 10 digits before and 10 after the point"))
-        if q.options and q.type in ("numeric_answer", "text_answer"):
+        if q.options and q.type in ("numeric_answer", "text_answer", "drag_and_drop"):
             out.append(_line((*qloc, "options"), "only a choice question has options"))
+        _board(q, qloc, out)
         if q.type == "single_choice" and sum(o.is_correct for o in q.options) > 1:
             notes.append(_line((*qloc, "options"),
                                "a single-choice question with several correct options; publishing asks for one"))
         for on, o in enumerate(q.options):
             if not 1 <= len(o.text) <= 500:
                 out.append(_line((*qloc, "options", on, "text"), "must be 1 to 500 characters"))
+
+
+def _board(q: ArchiveQuestion, qloc: tuple, out: _Reasons) -> None:
+    """The draft API's board checks; the background's presence is checked with the other linked files."""
+    if q.type != "drag_and_drop":
+        if q.board is not None:
+            out.append(_line((*qloc, "board"), "only a drag-and-drop question has a board"))
+        return
+    if q.board is None:
+        out.append(_line((*qloc, "board"), "a drag-and-drop question needs its board"))
+        return
+    try:
+        check_board(q.board.model_dump())
+    except BoardError as exc:
+        out.append(_line((*qloc, "board"), str(exc)))
+    picture = q.board.background
+    if picture is not None and picture.file.rsplit(".", 1)[-1] not in IMAGE_EXTENSIONS:
+        out.append(_line((*qloc, "board", "background", "file"),
+                         f"{_q(picture.file)} must be a png, jpg, jpeg or gif file"))
 
 
 def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons, notes: _Reasons) -> None:
@@ -298,6 +320,8 @@ def _linked(doc: ArchiveDoc) -> set[str]:
                 for q in item.questions:
                     names |= extract_asset_filenames(q.text_md or "")
                     names |= extract_asset_filenames(q.explanation_md or "")
+                    if q.board is not None and q.board.background is not None:
+                        names.add(q.board.background.file)
     return names
 
 
@@ -374,9 +398,12 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
                             type=q.type, order=qn, explanation_md=q.explanation_md,
                             explanation_html=render_with_assets(db, version_id, q.explanation_md),
                             correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text)
+        if q.board is not None:
+            question.board = render_board(check_board(q.board.model_dump()))
         db.add(question)
         db.flush()
-        sync_asset_references(db, version_id, [q.text_md, q.explanation_md], {"question_id": question.id})
+        refresh_frame(db, version_id, question)
+        sync_question_references(db, version_id, question)
         for on, o in enumerate(q.options, 1):
             db.add(AnswerOption(question_id=question.id, text=o.text, is_correct=o.is_correct, order=on))
     return removed

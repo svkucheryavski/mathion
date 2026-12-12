@@ -142,6 +142,10 @@ describe('readArchive', () => {
       items: [{ title: 'I', questions: [{ options: [{ text: 'a' }, { text: 'PLACE' }] }] }] }] }] }).replace('PLACE', '\\ud800');
     expect(await refusal([doc(deep)]))
       .toBe('mathion-course.json holds text that is not valid (Block 1 › Sequence 1 › Item 1 › Question 1 › Option 2: text), so the archive cannot be imported.');
+    const board = JSON.stringify({ ...DOC, blocks: [{ title: 'B', slug: 'b', info: '', sequences: [{ title: 'S', slug: 's',
+      items: [{ title: 'I', questions: [{ board: { items: [{ text: 'PLACE' }] } }] }] }] }] }).replace('PLACE', '\\ud800');
+    expect(await refusal([doc(board)]))
+      .toBe('mathion-course.json holds text that is not valid (Block 1 › Sequence 1 › Item 1 › Question 1: board.items.0.text), so the archive cannot be imported.');
     const odd = JSON.stringify({ ...DOC, extra: { constructor: ['PLACE'] } }).replace('PLACE', '\\ud800');
     expect(await refusal([doc(odd)]))
       .toBe('mathion-course.json holds text that is not valid (The archive: extra.constructor.0), so the archive cannot be imported.');

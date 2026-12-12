@@ -39,7 +39,7 @@ function place(path: Path): string {
   const rest: string[] = [];
   for (let i = 0; i < path.length; i++) {
     const k = path[i];
-    if (typeof k === 'string' && Object.hasOwn(LISTS, k) && typeof path[i + 1] === 'number') {
+    if (typeof k === 'string' && Object.hasOwn(LISTS, k) && !rest.length && typeof path[i + 1] === 'number') {
       parts.push(`${LISTS[k]} ${(path[++i] as number) + 1}`);
     } else if (!parts.length && !rest.length && (k === 'version' || k === 'course')) {
       parts.push(k === 'version' ? 'Version' : 'Course');

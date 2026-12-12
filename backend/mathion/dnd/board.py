@@ -87,14 +87,19 @@ class _Item(_ItemCore):
     wrong_html: StrictStr | None = None
 
 
-class _Board(_Strict):
+class BoardShape(_Strict):
+    """A board without the items' HTML, as the course archive carries it."""
     frame: _Frame
     background: _Background | None
     zones: Annotated[list[_Zone], Field(max_length=MAX_ZONES)]
-    items: Annotated[list[_Item], Field(max_length=MAX_ITEMS)]
+    items: Annotated[list[_ItemCore], Field(max_length=MAX_ITEMS)]
     one_per_zone: StrictBool
     show_labels: StrictBool
     show_borders: StrictBool
+
+
+class _Board(BoardShape):
+    items: Annotated[list[_Item], Field(max_length=MAX_ITEMS)]
 
 
 def new_board() -> dict:
