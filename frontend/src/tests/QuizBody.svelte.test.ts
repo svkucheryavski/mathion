@@ -16,6 +16,21 @@ describe('QuizBody delete title (math plan T6)', () => {
     await settle();
     expect(text(cardAsk(cards()[0])!.querySelector('.warning'))).toBe('Delete question "a x2"? This cannot be undone.');
   });
+
+  it('cuts a long question at 80 characters', async () => {
+    const long = 'x'.repeat(90);
+    await renderQuiz(new QuizServer([q({ id: 1, text_md: long, text_html: `<p>${long}</p>` })]));
+    byName(cards()[0], 'Delete question 1')!.click();
+    await settle();
+    expect(text(cardAsk(cards()[0])!.querySelector('.warning'))).toBe(`Delete question "${'x'.repeat(80)}"? This cannot be undone.`);
+  });
+
+  it('names a question without text by its number', async () => {
+    await renderQuiz(new QuizServer([q({ id: 1 }), q({ id: 2, text_md: '![](a.png)', text_html: '<p><img src="a.png" alt=""></p>' })]));
+    byName(cards()[1], 'Delete question 2')!.click();
+    await settle();
+    expect(text(cardAsk(cards()[1])!.querySelector('.warning'))).toBe('Delete question "Question 2"? This cannot be undone.');
+  });
 });
 
 describe('QuizBody — a refused question delete (overwrite protection P4)', () => {

@@ -1,0 +1,88 @@
+import type { Answer, BoardKeyItem, StudentBoard, StudentBoardItem, StudentZone } from '../types';
+
+/** Item key to zone key. */
+export type Placements = Record<string, string>;
+
+export type RevealState = 'right' | 'wrong' | 'left_out' | 'decoy_out' | 'decoy_placed';
+
+type Rect = { left: number; top: number; width: number; height: number };
+
+/** A point in hundredths of a percent of the rect, or null outside it. */
+export function pointToBoard(clientX: number, clientY: number, rect: Rect): { fx: number; fy: number } | null {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const fx = ((clientX - rect.left) / rect.width) * 10000;
+  const fy = ((clientY - rect.top) / rect.height) * 10000;
+  if (!(fx >= 0 && fx <= 10000 && fy >= 0 && fy <= 10000)) return null;
+  return { fx, fy };
+}
+
+/** The smallest zone holding the point; a tie goes to the later zone. */
+export function zoneAt(zones: StudentZone[], fx: number, fy: number): string | null {
+  let best: StudentZone | null = null;
+  for (const z of zones) {
+    if (!(fx >= z.x && fx <= z.x + z.w && fy >= z.y && fy <= z.y + z.h)) continue;
+    if (best === null || z.w * z.h <= best.w * best.h) best = z;
+  }
+  return best?.key ?? null;
+}
+
+/** The stored answer's placements that still fit the board. */
+export function knownPlacements(value: Answer | null | undefined, board: StudentBoard): Placements {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  const items = new Set(board.items.map((i) => i.key));
+  const zones = new Set(board.zones.map((z) => z.key));
+  const out: Placements = {};
+  for (const [item, zone] of Object.entries(value)) {
+    if (items.has(item) && typeof zone === 'string' && zones.has(zone)) out[item] = zone;
+  }
+  return out;
+}
+
+export function place(p: Placements, item: string, zone: string, onePerZone: boolean): { placements: Placements; bumped: string | null } {
+  const out: Placements = { ...p };
+  let bumped: string | null = null;
+  if (onePerZone) {
+    for (const [other, z] of Object.entries(out)) {
+      if (z === zone && other !== item) {
+        delete out[other];
+        bumped ??= other;
+      }
+    }
+  }
+  out[item] = zone;
+  return { placements: out, bumped };
+}
+
+export function unplace(p: Placements, item: string): Placements {
+  const out: Placements = { ...p };
+  delete out[item];
+  return out;
+}
+
+/** The items placed in a zone, in board order. */
+export function itemsIn(p: Placements, board: StudentBoard, zone: string): StudentBoardItem[] {
+  return board.items.filter((i) => p[i.key] === zone);
+}
+
+export function zoneName(z: StudentZone): string {
+  const label = z.label.trim();
+  return label === '' ? `Zone ${z.number}` : `Zone ${z.number}, ${label}`;
+}
+
+/** What a screen reader hears for a zone. */
+export function zoneSpoken(z: StudentZone, holds: string[]): string {
+  const parts = [zoneName(z)];
+  const description = z.description.trim();
+  if (description !== '') parts.push(description);
+  parts.push(holds.length === 0 ? 'holds nothing' : `holds: ${holds.join(', ')}`);
+  return parts.join(', ');
+}
+
+/** Rule A per item; an item missing from the key counts as a decoy. */
+export function revealState(item: string, p: Placements, key: BoardKeyItem[]): RevealState {
+  const zones = key.find((k) => k.key === item)?.zones ?? [];
+  const at = p[item];
+  if (zones.length === 0) return at === undefined ? 'decoy_out' : 'decoy_placed';
+  if (at === undefined) return 'left_out';
+  return zones.includes(at) ? 'right' : 'wrong';
+}
