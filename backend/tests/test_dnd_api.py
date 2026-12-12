@@ -1,4 +1,5 @@
 """Drag-and-drop questions through the authoring API."""
+import pytest
 from sqlalchemy import text
 
 from mathion.dnd.board import new_board
@@ -485,3 +486,87 @@ def test_deeply_nested_value_is_422(admin_client):
     r = admin_client.patch(f"/api/questions/{q['id']}/board", content=body,
                            headers={**H, "Content-Type": "application/json"})
     assert r.status_code == 422
+
+
+# ---- the publish check ----
+
+def _ok(client, qid, body):
+    r = _w(client, qid, body)
+    assert r.status_code == 200, r.text
+    return r.json()["board"]
+
+
+def _no_picture(c, ids, q):
+    pass
+
+
+def _picture_gone(c, ids, q):
+    _ready(c, ids, q)
+    asset = c.get(f"/api/versions/{ids['version']['id']}/assets").json()[0]
+    assert c.delete(f"/api/assets/{asset['id']}?force=true").status_code == 204
+
+
+def _no_zone(c, ids, q):
+    _upload(c, ids["version"]["id"], "map.png", _png(10, 10))
+    _ok(c, q["id"], {"part": "background", "before": None, "value": {"file": "map.png"}})
+
+
+def _all_decoys(c, ids, q):
+    _no_zone(c, ids, q)
+    _ok(c, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
+    board = _ok(c, q["id"], {"part": "item", "before": None, "value": _item(IA, [])})
+    assert [i["zones"] for i in board["items"]] == [[]]
+
+
+def _one_per_zone_unsolvable(c, ids, q):
+    _no_zone(c, ids, q)
+    _ok(c, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA), _zone(ZB)]})
+    _ok(c, q["id"], {"part": "item", "before": None, "value": _item(IA, [ZA])})
+    _ok(c, q["id"], {"part": "item", "before": None, "value": _item(IB, [ZA])})
+    board = _ok(c, q["id"], {"part": "settings", "before": SETTINGS, "value": {**SETTINGS, "one_per_zone": True}})
+    assert board["one_per_zone"] is True and [i["zones"] for i in board["items"]] == [[ZA], [ZA]]
+
+
+@pytest.mark.parametrize("make,phrase", [
+    (_no_picture, "needs a background picture"),
+    (_picture_gone, "needs its picture 'map.png', which is not among the course files"),
+    (_no_zone, "needs at least one zone"),
+    (_all_decoys, "needs at least one item that belongs in a zone"),
+    (_one_per_zone_unsolvable,
+     "needs a correct zone of its own for every item, because one item per zone is on"),
+])
+def test_publish_needs_picture_zone_real_item(admin_client, make, phrase):
+    ids, q = _dnd(admin_client)
+    make(admin_client, ids, q)
+    r = publish_all(admin_client, ids["version"]["id"], expect_ok=False)
+    assert r.status_code == 409
+    assert r.json()["detail"] == f"Question 'Place.' {phrase}."
+
+
+def test_publish_check_uses_first_50_characters(admin_client):
+    ids = _make_quiz_via_api(admin_client)
+    text = "x" * 60
+    admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={"text_md": text, "type": "drag_and_drop"})
+    r = publish_all(admin_client, ids["version"]["id"], expect_ok=False)
+    assert r.json()["detail"] == f"Question '{'x' * 50}' needs a background picture."
+
+
+def test_good_board_publishes(admin_client):
+    ids, q = _dnd(admin_client)
+    _ready(admin_client, ids, q)
+    board = _ok(admin_client, q["id"], {"part": "settings", "before": SETTINGS,
+                                        "value": {**SETTINGS, "one_per_zone": True}})
+    assert board["one_per_zone"] is True and [i["zones"] for i in board["items"]] == [[ZA], [ZB]]
+    r = publish_all(admin_client, ids["version"]["id"])
+    assert r.status_code == 200
+
+
+def test_publish_check_looks_in_its_own_version(admin_client):
+    course = admin_client.post("/api/courses", json={"slug": "other", "name": "O", "description": ""}).json()
+    other = admin_client.post(f"/api/courses/{course['id']}/versions", json={"label": "L", "info_md": ""}).json()
+    _upload(admin_client, other["id"], "map.png", _png(10, 10))
+    ids, q = _dnd(admin_client)
+    assert ids["version"]["id"] != ids["block"]["id"] == other["id"]   # a block-id slip would find map.png
+    _picture_gone(admin_client, ids, q)
+    r = publish_all(admin_client, ids["version"]["id"], expect_ok=False)
+    assert r.status_code == 409 and "map.png" in r.json()["detail"]

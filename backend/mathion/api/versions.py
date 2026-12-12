@@ -16,12 +16,13 @@ from mathion.api.text_utils import bump_content_updated_at
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import has_run_teacher_on_course, require_course_admin, require_main_admin
 from mathion.api.asset_render import render_with_assets, sync_asset_references
-from mathion.api.dnd_files import refresh_frame, sync_question_references
+from mathion.api.dnd_files import file_exists, refresh_frame, sync_question_references
 from mathion.api.version_clone import clone_version_content, collect_referenced_filenames, copy_version_assets
 from mathion.archive.format import ARCHIVE_DRAFT_COPY, ARCHIVE_UNFINISHED
 from mathion.config import settings
 from mathion.database import get_db
 from mathion.dnd.board import render_board, without_html
+from mathion.dnd.score import publish_problem
 from mathion.dependencies import get_current_user
 from mathion.markdown import move_own_addresses, render_markdown
 from mathion.models import (
@@ -369,6 +370,12 @@ def _check_block(db: Session, block: Block) -> None:
                         status_code=409,
                         detail=f"Question '{q.text_md[:50]}' is missing correct_text to publish.",
                     )
+            elif q.type == "drag_and_drop":
+                picture = q.board["background"]
+                phrase = publish_problem(
+                    q.board, picture is not None and file_exists(db, block.version_id, picture["file"]))
+                if phrase:
+                    raise HTTPException(status_code=409, detail=f"Question '{q.text_md[:50]}' {phrase}.")
 
 
 def _render_block(db: Session, version: CourseVersion, block: Block) -> None:
