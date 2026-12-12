@@ -113,6 +113,8 @@ def upload_asset(
                 pass
         db.rollback()
         raise HTTPException(status_code=500, detail="Failed to write asset to disk")
+    from mathion.api.dnd_files import refresh_frames_for_file   # here: dnd_files imports this module
+    refresh_frames_for_file(db, version_id, filename)  # read after the new bytes are in place
     db.commit()
 
     # A version deleted right after the commit leaves no folder behind.

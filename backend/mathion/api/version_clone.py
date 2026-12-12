@@ -63,6 +63,7 @@ def collect_referenced_filenames(db: Session, source: "CourseVersion") -> set[st
     each interactive_app item's script_url (skipped when None). Used by the
     /duplicate preflight to guarantee no render_with_assets/sync_script_reference
     call can 422 mid-clone after files have been written."""
+    from mathion.api.asset_refs import background_names
     from mathion.markdown import extract_asset_filenames
     from mathion.models import Block, Item, Question, Sequence
 
@@ -94,6 +95,7 @@ def collect_referenced_filenames(db: Session, source: "CourseVersion") -> set[st
             names |= extract_asset_filenames(q.text_md)
         if q.explanation_md:
             names |= extract_asset_filenames(q.explanation_md)
+        names |= background_names(q.board)
 
     return names
 
@@ -107,6 +109,8 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
     parents, so no collision is possible. Every copied unit starts at 0 with `user_id` as its writer."""
     from mathion.api.change_marks import TREE, record_creation
     from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
+    from mathion.api.dnd_files import refresh_frame, sync_question_references
+    from mathion.dnd.board import render_board, without_html
     from mathion.markdown import move_own_addresses, render_markdown
     from mathion.models import AnswerOption, Block, Item, Question, Sequence
 
@@ -169,10 +173,12 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
                         explanation_html=render_with_assets(db, new.id, explanation_md),
                         correct_numeric=sq.correct_numeric, precision=sq.precision,
                         correct_text=sq.correct_text,
+                        board=None if sq.board is None else render_board(without_html(sq.board)),
                     )
                     db.add(nq)
                     db.flush()
-                    sync_asset_references(db, new.id, [text_md, explanation_md], {"question_id": nq.id})
+                    refresh_frame(db, new.id, nq)      # the copy's own file, already copied
+                    sync_question_references(db, new.id, nq)
 
                     src_options = db.execute(
                         select(AnswerOption).where(AnswerOption.question_id == sq.id).order_by(AnswerOption.order, AnswerOption.id)

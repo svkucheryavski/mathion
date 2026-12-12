@@ -5,11 +5,11 @@ from urllib.parse import quote
 from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
-from mathion.api.asset_refs import referenced_names
+from mathion.api.asset_refs import background_names, referenced_names
 from mathion.api.assets import _asset_dir
 from mathion.dnd.board import frame_of
 from mathion.image_size import file_image_size
-from mathion.models import Asset, AssetReference, Question
+from mathion.models import Asset, AssetReference, Block, Item, Question, Sequence
 
 
 def asset_path(version_id: int, filename: str) -> str:
@@ -27,11 +27,7 @@ def file_exists(db: Session, version_id: int, filename: str) -> bool:
 
 def question_file_names(q: Question, version_id: int) -> set[str]:
     """Files the question's texts link, plus its board's picture."""
-    names = referenced_names([q.text_md, q.explanation_md], version_id)
-    background = (q.board or {}).get("background")
-    if background:
-        names.add(background["file"])
-    return names
+    return referenced_names([q.text_md, q.explanation_md], version_id) | background_names(q.board)
 
 
 def sync_question_references(db: Session, version_id: int, q: Question) -> None:
@@ -62,6 +58,20 @@ def board_with_frame(db: Session, version_id: int, board: dict) -> dict:
         return board
     frame = frame_of(size, board["frame"])
     return board if frame == board["frame"] else {**board, "frame": frame}
+
+
+def refresh_frames_for_file(db: Session, version_id: int, filename: str) -> None:
+    """Set the frame of every drag-and-drop question of the version whose picture is this file."""
+    questions = db.execute(
+        select(Question)
+        .join(Item, Item.id == Question.item_id).join(Sequence, Sequence.id == Item.sequence_id)
+        .join(Block, Block.id == Sequence.block_id)
+        .where(Block.version_id == version_id, Question.board.is_not(None))
+        .order_by(Question.id)
+    ).scalars().all()
+    for q in questions:
+        if filename in background_names(q.board):
+            refresh_frame(db, version_id, q)
 
 
 def refresh_frame(db: Session, version_id: int, q: Question) -> None:

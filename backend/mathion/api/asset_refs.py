@@ -16,6 +16,12 @@ def referenced_names(texts: list[str | None], version_id: int, *, own_only: bool
     return names
 
 
+def background_names(board: dict | None) -> set[str]:
+    """The board's picture file, if any."""
+    background = (board or {}).get("background")
+    return {background["file"]} if background else set()
+
+
 def rebuild_version_references(db: Session, version_id: int) -> None:
     """Re-create every reference row of the version from its content; a name with no file is skipped."""
     files = dict(db.execute(select(Asset.filename, Asset.id).where(Asset.version_id == version_id)).all())
@@ -43,11 +49,11 @@ def rebuild_version_references(db: Session, version_id: int) -> None:
         else:
             add(referenced_names([content_md], version_id), item_id=item_id)
     questions = db.execute(
-        select(Question.id, Question.text_md, Question.explanation_md)
+        select(Question.id, Question.text_md, Question.explanation_md, Question.board)
         .join(Item, Item.id == Question.item_id).join(Sequence, Sequence.id == Item.sequence_id)
         .join(Block, Block.id == Sequence.block_id).where(Block.version_id == version_id))
-    for question_id, text_md, explanation_md in questions:
-        add(referenced_names([text_md, explanation_md], version_id), question_id=question_id)
+    for question_id, text_md, explanation_md, board in questions:
+        add(referenced_names([text_md, explanation_md], version_id) | background_names(board), question_id=question_id)
     db.flush()
 
 

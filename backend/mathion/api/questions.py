@@ -12,7 +12,7 @@ from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.api.lookups import INT4_MAX, get_or_404
 from mathion.api.authz import require_course_admin
-from mathion.api.asset_render import render_with_assets, sync_asset_references
+from mathion.api.asset_render import render_with_assets
 from mathion.database import get_db
 from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, new_board, render_board
 from mathion.dnd.score import publish_problem
@@ -145,7 +145,7 @@ def create_question(item_id: int, data: QuestionCreate, db: Session = Depends(ge
     )
     db.add(question)
     db.flush()
-    sync_asset_references(db, version.id, [data.text_md, data.explanation_md], {"question_id": question.id})
+    sync_question_references(db, version.id, question)
     _raise_item(db, version, item_id, user)
     bump_content_updated_at(version)                   # after the item: the version row is written last
     db.commit()
