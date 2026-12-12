@@ -2,6 +2,7 @@ import { api } from '../lib/api';
 import { ApiError } from '../lib/api';
 import { fetchListSwallow403 } from '../lib/studentMiniProjects';
 import type {
+  Answer,
   BlockContent,
   ItemStateEntry,
   QuizSubmitResponse,
@@ -165,7 +166,7 @@ export function markItemCovered(itemId: number): void {
 // a record, and the visit write may not have landed): create it, as a visit does.
 export function recordQuizAttempt(
   res: QuizSubmitResponse,
-  answers: Record<string, number[] | string>,
+  answers: Record<string, Answer>,
 ): void {
   if (currentCourse.value === null) return;
   const items = currentCourse.value.state.items;

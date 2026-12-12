@@ -121,7 +121,11 @@ export type Question =
   | SingleChoiceQuestion
   | MultipleChoiceQuestion
   | NumericQuestion
-  | TextQuestion;
+  | TextQuestion
+  | DragDropQuestion;
+
+// A student's answer: option ids, typed text, or item key to zone key.
+export type Answer = number[] | string | Record<string, string>;
 
 type QuestionBase = {
   id: number;
@@ -148,6 +152,37 @@ export type TextQuestion = QuestionBase & {
   type: 'text_answer';
 };
 
+// Zone geometry is in hundredths of a percent of the picture (0 to 10000).
+export type StudentZone = {
+  key: string;
+  number: number;
+  label: string;
+  description: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type StudentBoardItem = { key: string; text_html: string };
+
+export type StudentBoard = {
+  frame: { width: number; height: number };
+  background: { url: string | null; description: string } | null;
+  zones: StudentZone[];
+  items: StudentBoardItem[];
+  one_per_zone: boolean;
+  show_labels: boolean;
+  show_borders: boolean;
+};
+
+export type DragDropQuestion = QuestionBase & {
+  type: 'drag_and_drop';
+  board: StudentBoard;
+};
+
+export type BoardKeyItem = { key: string; zones: string[]; right_html: string; wrong_html: string };
+
 // ---- State (`/api/versions/:id/state`) ----
 export type VersionState = {
   version_id: number;
@@ -165,12 +200,12 @@ export type ItemStateEntry = {
   attempt_count: number;
   max_attempts: number;
   last_score: { correct: number; total: number } | null; // latest quiz attempt
-  last_answers: Record<string, number[] | string> | null;
+  last_answers: Record<string, Answer> | null;
 };
 
 // ---- Quiz submit ----
 export type QuizSubmitRequest = {
-  answers: Record<string, number[] | string>;
+  answers: Record<string, Answer>;
 };
 
 export type QuizSubmitResponse = {
@@ -191,7 +226,8 @@ export type QuestionReveal = {
   correct_option_ids: number[];
   correct_numeric: number | null;
   correct_text: string | null;
-  student_answer: number[] | string | null;
+  student_answer: Answer | null;
+  board_key?: BoardKeyItem[] | null;
 };
 
 export type QuizRevealResponse = {

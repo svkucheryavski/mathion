@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { TextQuestion } from '../../../lib/types';
+  import type { Answer, TextQuestion } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
 
   let { question, value, onanswer, disabled = false, correctValue = null }: {
     question: TextQuestion;
-    value: number[] | string | undefined;
+    value: Answer | undefined;
     onanswer: (ans: string) => void;
     disabled?: boolean;
     correctValue?: string | null;

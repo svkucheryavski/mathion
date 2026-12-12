@@ -16,7 +16,7 @@ import {
 import { session } from '../stores/session.svelte';
 import { api } from '../lib/api';
 import { logout, verifyPin, bootstrapSession } from '../lib/auth.svelte';
-import type { User } from '../lib/types';
+import type { Answer, User } from '../lib/types';
 
 function user(id: number): User {
   return {
@@ -62,6 +62,14 @@ describe('holdsAnswers (D83)', () => {
     expect(holdsAnswers('  ')).toBe(false);
     expect(holdsAnswers(undefined)).toBe(false);
   });
+
+  it('an answer object holds answers once it has a placement', () => {
+    expect(holdsAnswers({})).toBe(false);
+    expect(holdsAnswers({ iaaaaaaaa: 'zaaaaaaaa' })).toBe(true);
+    expect(holdsAnswers([])).toBe(false);
+    expect(holdsAnswers(' ')).toBe(false);
+    expect(holdsAnswers(null as unknown as Answer)).toBe(false);
+  });
 });
 
 describe('quiz drafts (D83, C14)', () => {
@@ -88,6 +96,20 @@ describe('quiz drafts (D83, C14)', () => {
     setDraft(5, { '11': '' });
     expect(getDraft(5)).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('a draft holding only an empty board answer is dropped', () => {
+    setDraft(7, { '1': {} });
+    expect(getDraft(7)).toBeUndefined();
+    setDraft(7, { '1': { iaaaaaaaa: 'zaaaaaaaa' } });
+    expect(getDraft(7)).toEqual({ '1': { iaaaaaaaa: 'zaaaaaaaa' } });
+  });
+
+  it('a stored board answer is a copy of what the page holds', () => {
+    const board: Record<string, string> = { iaaaaaaaa: 'zaaaaaaaa' };
+    setDraft(7, { '1': board });
+    board.ibbbbbbbb = 'zbbbbbbbb';
+    expect(getDraft(7)).toEqual({ '1': { iaaaaaaaa: 'zaaaaaaaa' } });
   });
 
   it('an emptied multi-choice answer drops the draft and the unload warning', () => {

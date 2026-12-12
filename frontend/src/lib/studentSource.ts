@@ -2,12 +2,12 @@
 import { loadCourse } from '../stores/currentCourse.svelte';
 import { api } from './api';
 import type { PostTrack } from './coverage.svelte';
-import type { QuizSubmitResponse, QuizRevealResponse } from './types';
+import type { Answer, QuizSubmitResponse, QuizRevealResponse } from './types';
 
 export type StudentSource = {
   load(slug: string): Promise<void>;
   track: PostTrack;
-  submit(itemId: number, answers: Record<string, number[] | string>): Promise<QuizSubmitResponse>;
+  submit(itemId: number, answers: Record<string, Answer>): Promise<QuizSubmitResponse>;
   reveal(itemId: number): Promise<QuizRevealResponse>;
   courseBase(slug: string): string;
   showBackToCourses: boolean;

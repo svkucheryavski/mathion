@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { SingleChoiceQuestion } from '../../../lib/types';
+  import type { Answer, SingleChoiceQuestion } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
 
   let { question, value, onanswer, disabled = false, correctOptionIds = null }: {
     question: SingleChoiceQuestion;
-    value: number[] | string | undefined;
+    value: Answer | undefined;
     onanswer: (ans: number[]) => void;
     disabled?: boolean;
     correctOptionIds?: number[] | null;

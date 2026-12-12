@@ -1,18 +1,20 @@
 import { session } from './session.svelte';
+import type { Answer } from '../lib/types';
 
 // D83: a student's unsubmitted quiz answers, kept per quiz while they move
 // around the course. QuizItem keeps its own `answers`; this is its mirror.
 // Item ids are global primary keys, so the id alone is unique.
-export type Draft = Record<string, number[] | string>;
+export type Draft = Record<string, Answer>;
 
 // C14: each draft records who typed it. A 401 → sign-in round trip keeps the
 // drafts; an explicit sign-out or a different user signing in drops them.
 const drafts = $state<Record<number, { owner: number; answers: Draft }>>({});
 
-/** The same test as QuizItem's `allAnswered`: a non-empty array or a non-blank string. */
-export function holdsAnswers(a: number[] | string | undefined): boolean {
+/** The same test as QuizItem's `allAnswered`: a non-empty array, a non-blank string, or a placement. */
+export function holdsAnswers(a: Answer | undefined): boolean {
   if (Array.isArray(a)) return a.length > 0;
-  return typeof a === 'string' && a.trim().length > 0;
+  if (typeof a === 'string') return a.trim().length > 0;
+  return typeof a === 'object' && a !== null && Object.keys(a).length > 0;
 }
 
 export function getDraft(itemId: number): Draft | undefined {

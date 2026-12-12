@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
+  import type { Answer, QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
   import { studentSource } from '../../lib/studentSource';
   import { recordQuizAttempt, recordQuizExhausted, currentCourse, reloadCourse } from '../../stores/currentCourse.svelte';
@@ -24,7 +24,7 @@
   // D83: start from the draft kept while the student was elsewhere. ItemRouter
   // keys this component on the item id (C13), so `item` never changes under it.
   // svelte-ignore state_referenced_locally
-  let answers = $state<Record<string, number[] | string>>(getDraft(item.id) ?? {});
+  let answers = $state<Record<string, Answer>>(getDraft(item.id) ?? {});
   let inflight = $state<Promise<QuizSubmitResponse> | null>(null);
   let lastResult = $state<QuizSubmitResponse | null>(null);
   let revealed = $state<QuizRevealResponse | null>(null);
@@ -86,7 +86,7 @@
   // last submitted answers (revealed.student_answer) when we auto-loaded the
   // reveal, or from the stored result (D89); otherwise use the in-progress
   // `answers` map.
-  function valueFor(qid: number): number[] | string | undefined {
+  function valueFor(qid: number): Answer | undefined {
     if (stored !== null) return stored.answers[String(qid)];
     const r = revealById?.[qid];
     if (r && autoRevealed && r.student_answer !== null && r.student_answer !== undefined) {
@@ -132,7 +132,7 @@
     touched = true;
   });
 
-  function setAnswer(qid: number, ans: number[] | string): void {
+  function setAnswer(qid: number, ans: Answer): void {
     touched = true;
     answers[String(qid)] = ans;
     setDraft(item.id, $state.snapshot(answers));
@@ -262,6 +262,7 @@
       case 'multiple_choice':
       case 'numeric_answer':
       case 'text_answer':
+      case 'drag_and_drop':
         return;
       default:
         assertNever(q);

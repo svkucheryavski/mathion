@@ -3,7 +3,7 @@ import { api, ApiError } from '../api';
 import { currentCourse } from '../../stores/currentCourse.svelte';
 import { previewKey, previewMeta, readSaved } from './previewState.svelte';
 import { quizIn } from './previewSource';
-import type { ItemStateEntry, PreviewCheckResponse, PreviewContent, QuizItem } from '../types';
+import type { Answer, ItemStateEntry, PreviewCheckResponse, PreviewContent, QuizItem } from '../types';
 
 export type ColdLoad = { ok: true } | { ok: false; kind: 'disabled' | 'unavailable' | 'retry' };
 
@@ -16,7 +16,7 @@ function contentFailure(e: unknown): 'disabled' | 'unavailable' | 'retry' {
 }
 
 // False when a saved answer no longer fits its question: a choice gone, or the wrong kind of answer.
-function answersStillFit(quiz: QuizItem, answers: Record<string, number[] | string>): boolean {
+function answersStillFit(quiz: QuizItem, answers: Record<string, Answer>): boolean {
   return Object.entries(answers).every(([qid, ans]) => {
     const q = quiz.questions.find((x) => String(x.id) === qid);
     if (!q) return true;
@@ -27,7 +27,7 @@ function answersStillFit(quiz: QuizItem, answers: Record<string, number[] | stri
   });
 }
 
-async function remark(itemId: string, entry: ItemStateEntry, answers: Record<string, number[] | string>): Promise<Outcome | 'clear'> {
+async function remark(itemId: string, entry: ItemStateEntry, answers: Record<string, Answer>): Promise<Outcome | 'clear'> {
   try {
     const r = await api.post<PreviewCheckResponse>(`/api/preview/items/${itemId}/check`, { answers });
     entry.last_score = { correct: r.score_correct, total: r.score_total };
