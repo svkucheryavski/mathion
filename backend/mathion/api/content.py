@@ -3,7 +3,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from mathion.api.change_marks import TREE, mark_json, names_for
+from mathion.api.dnd_files import picture_url
 from mathion.database import get_db
+from mathion.dnd.score import student_board
 from mathion.dependencies import get_current_user
 from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Run, Sequence
 from mathion.models_auth import StudentEnrollment, User
@@ -99,7 +101,7 @@ def build_version_content(db: Session, version: CourseVersion, published_only: b
                             "slug": seq.slug,
                             "order": seq.order,
                             "items": sorted(
-                                [_serialize_item(item) for item in seq.items],
+                                [_serialize_item(item, version.id) for item in seq.items],
                                 key=lambda x: x["order"],
                             ),
                         }
@@ -213,7 +215,26 @@ def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = 
     }
 
 
-def _serialize_item(item):
+def _question(q, version_id: int) -> dict:
+    out = {
+        "id": q.id,
+        "text_html": q.text_html,
+        "type": q.type,
+        "order": q.order,
+        "options": [
+            {"id": o.id, "text": o.text, "text_html": o.text_html, "order": o.order}
+            for o in sorted(q.options, key=lambda o: o.order)
+        ]
+        if q.type in ("single_choice", "multiple_choice")
+        else [],
+    }
+    if q.type == "drag_and_drop":
+        picture = q.board["background"]
+        out["board"] = student_board(q.board, picture and picture_url(version_id, picture["file"]))
+    return out
+
+
+def _serialize_item(item, version_id: int):
     result = {
         "id": item.id,
         "title": item.title,
@@ -229,20 +250,6 @@ def _serialize_item(item):
     elif item.type == "interactive_app":
         result["script_url"] = item.script_url
     elif item.type == "quiz":
-        result["questions"] = [
-            {
-                "id": q.id,
-                "text_html": q.text_html,
-                "type": q.type,
-                "order": q.order,
-                "options": [
-                    {"id": o.id, "text": o.text, "text_html": o.text_html, "order": o.order}
-                    for o in sorted(q.options, key=lambda o: o.order)
-                ]
-                if q.type in ("single_choice", "multiple_choice")
-                else [],
-            }
-            for q in sorted(item.questions, key=lambda q: q.order)
-        ]
+        result["questions"] = [_question(q, version_id) for q in sorted(item.questions, key=lambda q: q.order)]
 
     return result

@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, func, select
+from sqlalchemy import JSON, case, column, func, select
 from sqlalchemy.orm import Session
 
 from mathion.api.lookups import get_or_404
@@ -78,6 +78,7 @@ def _load_quiz_max_per_sequence(db: Session, version_id: int) -> dict[int, int]:
     Per-question max:
       - 1 for single_choice / numeric_answer / text_answer
       - count(correct AnswerOptions) for multiple_choice
+      - count(items with a zone) for drag_and_drop
     Sequences without quiz items are absent from the dict.
     """
     correct_count_subq = (
@@ -90,6 +91,14 @@ def _load_quiz_max_per_sequence(db: Session, version_id: int) -> dict[int, int]:
         .subquery()
     )
 
+    item = func.json_array_elements(Question.board["items"]).table_valued(column("value", JSON)).alias("item")
+    real_items = (
+        select(func.count())
+        .select_from(item)
+        .where(func.json_array_length(item.c.value["zones"]) > 0)
+        .correlate(Question)
+        .scalar_subquery()
+    )
     rows = db.execute(
         select(
             Sequence.id,
@@ -97,6 +106,7 @@ def _load_quiz_max_per_sequence(db: Session, version_id: int) -> dict[int, int]:
                 case(
                     (Question.type == "multiple_choice",
                      func.coalesce(correct_count_subq.c.correct_count, 0)),
+                    (Question.type == "drag_and_drop", real_items),
                     else_=1,
                 )
             ),

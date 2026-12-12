@@ -12,6 +12,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
+from mathion.dnd.score import answer_key
 from mathion.quiz import evaluate_question
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
 
@@ -123,6 +124,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
             correct_numeric=q.correct_numeric,
             precision=q.precision,
             correct_text=q.correct_text,
+            board=q.board,
         )
         score_correct += picks
         score_total += total
@@ -205,6 +207,7 @@ def reveal_quiz(item_id: int, user: User = Depends(get_current_user), db: Sessio
             correct_option_ids=correct_ids,
             correct_numeric=q.correct_numeric,
             correct_text=q.correct_text,
+            board_key=answer_key(q.board) if q.type == "drag_and_drop" else None,
             student_answer=last_answers.get(str(q.id)),
         ))
 

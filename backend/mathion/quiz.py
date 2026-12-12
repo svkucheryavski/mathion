@@ -1,17 +1,20 @@
 import logging
 from decimal import Decimal, DecimalException, InvalidOperation
 
+from mathion.dnd.score import score_board
+
 logger = logging.getLogger(__name__)
 
 
 def evaluate_question(
     q_type: str,
-    student_answer: list[int] | str,
+    student_answer: list[int] | str | dict[str, str],
     correct_option_ids: set[int],
     all_option_ids: set[int],
     correct_numeric: Decimal | None,
     precision: int | None,
     correct_text: str | None,
+    board: dict | None = None,
 ) -> tuple[int, int]:
     """Evaluate a single question answer.
 
@@ -19,6 +22,7 @@ def evaluate_question(
     The denominator is the maximum possible score for the question:
       - 1 for single_choice / numeric_answer / text_answer
       - count(correct options) for multiple_choice
+      - count(real items) for drag_and_drop (rule A, mathion/dnd/score.py)
     For multi-choice, picks_in_correct_set minus picks_in_incorrect_set,
     floored at zero (strict subtraction prevents the "select all" exploit).
     """
@@ -42,8 +46,13 @@ def evaluate_question(
         incorrect_picks = len(picks & (all_option_ids - correct_option_ids))
         return (max(0, correct_picks - incorrect_picks), total)
 
+    if q_type == "drag_and_drop":
+        if board is None:
+            return (0, 0)
+        return score_board(board, student_answer)
+
     if q_type == "numeric_answer":
-        if correct_numeric is None or precision is None:
+        if isinstance(student_answer, dict) or correct_numeric is None or precision is None:
             return (0, 1)
         try:
             student_val = Decimal(str(student_answer))
@@ -59,7 +68,7 @@ def evaluate_question(
             return (0, 1)
 
     if q_type == "text_answer":
-        if correct_text is None:
+        if isinstance(student_answer, dict) or correct_text is None:
             return (0, 1)
         match = str(student_answer).strip().lower() == correct_text.strip().lower()
         return (1 if match else 0, 1)

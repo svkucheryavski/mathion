@@ -425,7 +425,7 @@ class AssetResponse(BaseModel):
 
 
 class QuizSubmitRequest(BaseModel):
-    answers: dict[str, list[int] | str]  # question_id -> [option_ids] or "value"
+    answers: dict[str, list[int] | str | dict[str, str]]  # question_id -> [option_ids], "value" or {item: zone}
 
 
 class QuizSubmitResponse(BaseModel):
@@ -445,7 +445,8 @@ class QuestionReveal(BaseModel):
     correct_option_ids: list[int]
     correct_numeric: Decimal | None
     correct_text: str | None
-    student_answer: list[int] | str | None
+    student_answer: list[int] | str | dict[str, str] | None
+    board_key: list[dict] | None = None              # drag_and_drop: each item's zones and messages
 
     @field_serializer("correct_numeric")
     @classmethod

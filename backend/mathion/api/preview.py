@@ -9,6 +9,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, Block, CourseAdmin, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
+from mathion.dnd.score import answer_key
 from mathion.quiz import evaluate_question
 from mathion.schemas import PreviewCheckResponse, PreviewRevealResponse, QuestionReveal, QuizSubmitRequest
 
@@ -81,6 +82,7 @@ def check_preview_quiz(item_id: int, data: QuizSubmitRequest, db: Session = Depe
             correct_numeric=q.correct_numeric,
             precision=q.precision,
             correct_text=q.correct_text,
+            board=q.board,
         )
         score_correct += picks
         score_total += total
@@ -103,6 +105,7 @@ def reveal_preview_quiz(item_id: int, db: Session = Depends(get_db), user: User 
             correct_option_ids=sorted(correct_ids),
             correct_numeric=q.correct_numeric,
             correct_text=q.correct_text,
+            board_key=answer_key(q.board) if q.type == "drag_and_drop" else None,
             student_answer=None,
         ))
     return PreviewRevealResponse(item_id=item_id, questions=reveals)
