@@ -73,12 +73,15 @@ class _Zone(_Strict):
     h: _Number
 
 
-class _Item(_Strict):
+class _ItemCore(_Strict):
     key: Annotated[StrictStr, Field(pattern=f"^{ITEM_KEY.pattern}$")]
     text: _text(500, 1)
     zones: list[StrictStr]
     right: _text(1000) = ""
     wrong: _text(1000) = ""
+
+
+class _Item(_ItemCore):
     text_html: StrictStr | None = None                 # a stored board's HTML is ignored
     right_html: StrictStr | None = None
     wrong_html: StrictStr | None = None
