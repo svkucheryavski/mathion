@@ -339,7 +339,7 @@ class MyCourseResponse(BaseModel):
 
 class QuestionCreate(BaseModel):
     text_md: str = Field(min_length=1)
-    type: Literal["single_choice", "multiple_choice", "numeric_answer", "text_answer"]
+    type: Literal["single_choice", "multiple_choice", "numeric_answer", "text_answer", "drag_and_drop"]
     explanation_md: str | None = None
     correct_numeric: Decimal | None = Field(default=None, max_digits=20, decimal_places=10)
     precision: int | None = Field(default=None, ge=0, le=10)
@@ -369,6 +369,7 @@ class QuestionResponse(BaseModel):
     correct_numeric: Decimal | None
     precision: int | None
     correct_text: str | None
+    board: dict | None = None
 
     model_config = {"from_attributes": True}
 

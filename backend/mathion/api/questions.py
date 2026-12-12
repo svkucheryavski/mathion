@@ -13,6 +13,7 @@ from mathion.api.lookups import INT4_MAX, get_or_404
 from mathion.api.authz import require_course_admin
 from mathion.api.asset_render import render_with_assets, sync_asset_references
 from mathion.database import get_db
+from mathion.dnd.board import new_board
 from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
@@ -137,6 +138,7 @@ def create_question(item_id: int, data: QuestionCreate, db: Session = Depends(ge
         correct_numeric=data.correct_numeric,
         precision=data.precision,
         correct_text=data.correct_text,
+        board=new_board() if data.type == "drag_and_drop" else None,
     )
     db.add(question)
     db.flush()
