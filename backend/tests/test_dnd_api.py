@@ -329,6 +329,40 @@ def test_frame_follows_replaced_picture(admin_client):
     assert r.json()["board"]["frame"] == {"width": 640, "height": 480}
 
 
+def _stored_frame(db, qid, frame):
+    from mathion.models import Question
+    db.expire_all()
+    question = db.get(Question, qid)
+    question.board = {**question.board, "frame": frame}
+    db.commit()
+
+
+def test_save_reads_frame_again_from_the_picture(admin_client, db):
+    ids, q = _dnd(admin_client)
+    _ready(admin_client, ids, q)
+    _stored_frame(db, q["id"], {"width": 7, "height": 7})
+    r = _w(admin_client, q["id"], {"part": "zones", "before": [_zone(ZA), _zone(ZB)],
+                                   "value": [_zone(ZA, label="x"), _zone(ZB)]})
+    assert r.status_code == 200, r.text
+    assert r.json()["board"]["frame"] == {"width": 424, "height": 445}
+
+
+def test_save_without_picture_keeps_the_frame(admin_client, db):
+    ids, q = _dnd(admin_client)
+    _stored_frame(db, q["id"], {"width": 640, "height": 278})
+    r = _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
+    assert r.status_code == 200, r.text
+    assert r.json()["board"]["frame"] == {"width": 640, "height": 278}
+
+
+def test_removing_the_picture_keeps_the_frame(admin_client):
+    ids, q = _dnd(admin_client)
+    _ready(admin_client, ids, q)
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["board"]["frame"] == {"width": 424, "height": 445}
+
+
 def test_archived_version_refused(admin_client):
     ids, q = _dnd(admin_client)
     _ready(admin_client, ids, q)
