@@ -378,7 +378,7 @@ describe('DragDropQuestion: rules pinned in review', () => {
     const stack = chip(IA)!.parentElement!;
     expect(stack.closest('.dnd-zone')).toBeNull();
     expect([stack.style.left, stack.style.top, stack.style.width, stack.style.minHeight]).toEqual(['50%', '0%', '50%', '100%']);
-    expect(chip(IA)!.innerHTML).toBe('A &amp; <code>b</code>');
+    expect(chip(IA)!.innerHTML.replace(/<!---->/g, '')).toBe('A &amp; <code>b</code>');
     expect(one('.dnd-board img')!.getAttribute('alt')).toBe('A made-up map');
     expect(one('.dnd-live')!.getAttribute('aria-live')).toBe('polite');
     const group = one('[role="group"]')!;
@@ -1288,4 +1288,276 @@ describe('DragDropQuestion: dragging', () => {
     expect(onanswer).not.toHaveBeenCalled();
     expect(ghost()).toBeNull();
   });
+});
+
+describe('DragDropQuestion: zone availability', () => {
+  it('zones are marked unavailable until an item is picked up', () => {
+    render();
+    expect(zoneEl(Z1).getAttribute('aria-disabled')).toBe('true');
+    click(item(IA)!);
+    expect(zoneEl(Z1).getAttribute('aria-disabled')).toBe('false');
+    click(item(IA)!);
+    expect(zoneEl(Z1).getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('DragDropQuestion: the reveal', () => {
+  const Z3 = 'zthird000';
+  const IC = 'icharl000';
+  const ID = 'idecoy000';
+  const IE = 'iecho0000';
+  const rb = (over: Partial<StudentBoard> = {}) => board({
+    zones: [
+      { key: Z1, number: 1, label: 'Left', description: '', x: 0, y: 0, w: 3000, h: 10000 },
+      { key: Z2, number: 2, label: '', description: '', x: 3000, y: 0, w: 3000, h: 10000 },
+      { key: Z3, number: 3, label: '', description: '', x: 6000, y: 0, w: 4000, h: 10000 },
+    ],
+    items: [
+      { key: IA, text_html: 'Alpha' },
+      { key: IB, text_html: 'Beta' },
+      { key: IC, text_html: 'Charlie' },
+      { key: ID, text_html: 'Delta' },
+      { key: IE, text_html: 'Echo' },
+    ],
+    ...over,
+  });
+  const keyRows: BoardKeyItem[] = [
+    { key: IA, zones: [Z1], right_html: 'Yes A', wrong_html: 'No A' },
+    { key: IB, zones: [Z3, Z2], right_html: '', wrong_html: 'No B' },
+    { key: IC, zones: [Z1], right_html: '', wrong_html: '' },
+    { key: ID, zones: [], right_html: '', wrong_html: 'Not this one' },
+    { key: IE, zones: [], right_html: '', wrong_html: '' },
+  ];
+  const value = { [IA]: Z1, [IB]: Z1, [ID]: Z2 };
+  const row = (k: string) => one(`.dnd-reveal [data-key="${k}"]`)!.textContent!.replace(/\s+/g, ' ');
+
+  it('the five reveal states read in words', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect(row(IA)).toContain('Right');
+    expect(row(IA)).toContain('Yes A');
+    expect(row(IA)).not.toContain('No A');
+    expect(row(IB)).toContain('Wrong');
+    expect(row(IB)).toContain('No B');
+    expect(row(IB)).toContain('Belongs in: Zone 2; Zone 3');
+    expect(row(IC)).toContain('Left out');
+    expect(row(IC)).toContain('Belongs in: Zone 1, Left');
+    expect(row(ID)).toContain('Wrong, decoy: costs one point');
+    expect(row(ID)).toContain('Not this one');
+    expect(row(IE)).toContain('Decoy: belongs nowhere');
+    expect(row(IE)).not.toContain('Belongs in');
+    expect(all('.dnd-reveal [data-key]').map((el) => el.dataset.key)).toEqual([IA, IB, IC, ID, IE]);
+    expect(one('.dnd-list')).toBeNull();
+  });
+
+  it('the reveal shows zone tags and borders whatever the settings', () => {
+    render({ question: question(rb({ show_labels: false, show_borders: false })), value, boardKey: keyRows });
+    for (const [k, name] of [[Z1, 'Zone 1, Left'], [Z2, 'Zone 2'], [Z3, 'Zone 3']]) {
+      expect(zoneEl(k).textContent).toContain(name);
+      expect(zoneEl(k).classList.contains('bordered')).toBe(true);
+    }
+  });
+
+  it('chips carry right and wrong marks', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect(chip(IA)!.querySelector('.vh')!.textContent).toBe('right');
+    expect(chip(IB)!.querySelector('.vh')!.textContent).toBe('wrong');
+    expect(chip(ID)!.querySelector('.vh')!.textContent).toBe('wrong');
+    expect(chip(IA)!.textContent).toContain('✓');
+    expect(chip(IB)!.textContent).toContain('✗');
+    for (const k of [IA, IB, ID]) expect(chip(k)!.disabled).toBe(true);
+  });
+
+  it('the key alone, with no placements, marks real items left out and decoys neutral', () => {
+    render({ question: question(rb()), value: undefined, boardKey: keyRows });
+    for (const k of [IA, IB, IC]) expect(row(k)).toContain('Left out');
+    for (const k of [ID, IE]) expect(row(k)).toContain('Decoy: belongs nowhere');
+    expect(all('.dnd-chip')).toHaveLength(0);
+  });
+
+  it('before the reveal there are no marks', () => {
+    render({ question: question(rb()), value, boardKey: null });
+    expect(one('.dnd-reveal')).toBeNull();
+    for (const k of [IA, IB, ID]) expect(chip(k)!.textContent).not.toMatch(/right|wrong|✓|✗/);
+    expect(host.textContent).not.toContain('Belongs in');
+  });
+
+  it('nothing can be picked up or dragged during the reveal', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    click(chip(IA)!);
+    expect(chip(IA)!.getAttribute('aria-pressed')).toBe('false');
+    pointer(chip(IA)!, 'pointerdown', 50, 50);
+    pointer(window, 'pointermove', 350, 100);
+    expect(one('.dnd-ghost')).toBeNull();
+    pointer(window, 'pointerup', 350, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('zones are marked unavailable on a locked board, also when the lock comes with an item picked up', () => {
+    render({ question: question(rb()), value });
+    click(chip(IA)!);
+    expect(zoneEl(Z1).getAttribute('aria-disabled')).toBe('false');
+    props.disabled = true;
+    flushSync();
+    for (const k of [Z1, Z2, Z3]) expect(zoneEl(k).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('the key arriving in the middle of a drag ends the drag', () => {
+    render({ question: question(rb()), value });
+    pointer(chip(IA)!, 'pointerdown', 50, 50);
+    pointer(window, 'pointermove', 350, 100);
+    expect(one('.dnd-ghost')).not.toBeNull();
+    expect(zoneEl(Z3).getAttribute('aria-disabled')).toBe('true');
+    props.boardKey = keyRows;
+    flushSync();
+    expect(one('.dnd-ghost')).toBeNull();
+    pointer(window, 'pointerup', 350, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('zones are marked unavailable during the reveal', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    for (const k of [Z1, Z2, Z3]) expect(zoneEl(k).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('"Belongs in" separates zones so a label cannot read as another zone', () => {
+    const rows = keyRows.map((k) => (k.key === IC ? { ...k, zones: [Z3, Z1] } : k));
+    render({ question: question(rb()), value, boardKey: rows });
+    expect(row(IC)).toContain('Belongs in: Zone 1, Left; Zone 3');
+  });
+
+  it('a mark is followed by a space on the chip and in the row', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect(chip(IA)!.textContent).toBe('✓right Alpha');
+    expect(rowEl(IA).querySelector('.dnd-verdict')!.textContent).toBe('✓ Right');
+  });
+
+  it('a row reads with a pause after its verdict', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect(row(IA).startsWith('✓ Right: Alpha')).toBe(true);
+    expect(rowEl(IA).querySelector('.dnd-head .vh')!.textContent).toBe(':');
+  });
+
+  it('a message of spaces only shows no message box', () => {
+    const rows = keyRows.map((k) => (k.key === IA ? { ...k, right_html: '   ' } : k));
+    render({ question: question(rb()), value, boardKey: rows });
+    expect(rowEl(IA).querySelector('.dnd-msg')).toBeNull();
+  });
+
+  const rowEl = (k: string) => one(`.dnd-reveal [data-key="${k}"]`)!;
+
+  it('every row has the spoken colon, and a message with spaces around it keeps its box', () => {
+    const rows = keyRows.map((k) => (k.key === IA ? { ...k, right_html: ' Yes A ' } : k));
+    render({ question: question(rb()), value, boardKey: rows });
+    for (const k of [IA, IB, IC, ID, IE]) {
+      const colon = rowEl(k).querySelector('.dnd-head .vh')!;
+      expect(colon.textContent).toBe(':');
+      expect(colon.hasAttribute('aria-hidden')).toBe(false);
+    }
+    expect(row(IC).startsWith('Left out: Charlie')).toBe(true);
+    expect(row(IE).startsWith('Decoy: belongs nowhere: Echo')).toBe(true);
+    expect(rowEl(IA).querySelector('.dnd-msg')!.textContent).toBe(' Yes A ');
+  });
+
+  it('a key row without message fields still draws its row', () => {
+    const bare = [{ key: IA, zones: [Z1] }, { key: IB, zones: [Z2] }] as unknown as BoardKeyItem[];
+    render({ question: question(rb()), value, boardKey: bare });
+    expect(row(IA)).toContain('Right');
+    expect(row(IB)).toContain('Wrong');
+    expect(rowEl(IA).querySelector('.dnd-msg')).toBeNull();
+  });
+  const STATES = ['right', 'wrong', 'left_out', 'decoy_out', 'decoy_placed'];
+  /** A row's state class, its icon and its words, each on its own. */
+  function verdict(k: string): string[] {
+    const el = rowEl(k).querySelector('.dnd-verdict')!;
+    const icon = el.querySelector('[aria-hidden="true"]')?.textContent ?? '';
+    return [STATES.filter((c) => rowEl(k).classList.contains(c)).join(' '), icon, el.textContent!.replace(icon, '').trim()];
+  }
+
+  it('each row has its own state class, icon and exact words', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect(verdict(IA)).toEqual(['right', '✓', 'Right']);
+    expect(verdict(IB)).toEqual(['wrong', '✗', 'Wrong']);
+    expect(verdict(IC)).toEqual(['left_out', '', 'Left out']);
+    expect(verdict(ID)).toEqual(['decoy_placed', '✗', 'Wrong, decoy: costs one point']);
+    expect(verdict(IE)).toEqual(['decoy_out', '', 'Decoy: belongs nowhere']);
+  });
+
+  it('a row shows only the details of its own state', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    for (const k of [IA, ID, IE]) expect(row(k)).not.toContain('Belongs in');
+    expect(rowEl(IC).querySelector('.dnd-msg')).toBeNull();
+    expect(rowEl(IE).querySelector('.dnd-msg')).toBeNull();
+    props.value = { [IA]: Z2 };
+    flushSync();
+    expect(row(IA)).toContain('No A');
+    expect(row(IA)).not.toContain('Yes A');
+    props.value = undefined;
+    flushSync();
+    expect(row(IA)).not.toMatch(/Yes A|No A/);
+    expect(row(ID)).not.toContain('Not this one');
+  });
+
+  it('chip marks carry the icon, hidden from speech, and the colour class', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    const mark = (k: string) => chip(k)!.querySelector('.dnd-mark')!;
+    expect([mark(IA).textContent, mark(IB).textContent, mark(ID).textContent]).toEqual(['✓', '✗', '✗']);
+    expect([IA, IB, ID].map((k) => mark(k).classList.contains('ok'))).toEqual([true, false, false]);
+    expect([IA, IB, ID].map((k) => mark(k).classList.contains('bad'))).toEqual([false, true, true]);
+    for (const k of [IA, IB, ID]) expect(mark(k).getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('"Belongs in" follows the zone numbers, not the board order', () => {
+    const b = rb();
+    render({ question: question({ ...b, zones: [b.zones[2]!, b.zones[0]!, b.zones[1]!] }), value, boardKey: keyRows });
+    expect(row(IB)).toContain('Belongs in: Zone 2; Zone 3');
+  });
+
+  it('a placement in a zone that is not on the board counts as left out', () => {
+    render({ question: question(rb()), value: { [IA]: 'znowhere0', ighost000: Z1 }, boardKey: keyRows });
+    expect(verdict(IA)).toEqual(['left_out', '', 'Left out']);
+    expect(row(IA)).toContain('Belongs in: Zone 1, Left');
+    expect(all('.dnd-chip')).toHaveLength(0);
+  });
+
+  it('odd keys: an item with no key row is a decoy, and unknown rows and zones are ignored', () => {
+    const odd: BoardKeyItem[] = [
+      { key: 'ighost000', zones: [Z1], right_html: 'Ghost', wrong_html: 'Ghost' },
+      { key: IB, zones: ['znowhere0', Z2], right_html: '', wrong_html: 'No B' },
+      { key: IC, zones: ['znowhere0'], right_html: '', wrong_html: '' },
+    ];
+    render({ question: question(rb()), value: { [IB]: Z1, [ID]: Z2 }, boardKey: odd });
+    expect(all('.dnd-reveal [data-key]').map((el) => el.dataset.key)).toEqual([IA, IB, IC, ID, IE]);
+    expect(verdict(IA)).toEqual(['decoy_out', '', 'Decoy: belongs nowhere']);
+    expect(row(IB)).toContain('Belongs in: Zone 2');
+    expect(row(IB)).not.toContain('Zone 2;');
+    expect(verdict(IC)).toEqual(['left_out', '', 'Left out']);
+    expect(row(IC)).not.toContain('Belongs in');
+    expect(verdict(ID)).toEqual(['decoy_placed', '✗', 'Wrong, decoy: costs one point']);
+    expect(rowEl(ID).querySelector('.dnd-msg')).toBeNull();
+    expect(host.textContent).not.toContain('Ghost');
+  });
+
+  it('the item text and the message are shown as HTML, and the list has its label', () => {
+    const b = rb();
+    const items = [{ key: IA, text_html: 'A &amp; <code>b</code>' }, ...b.items.slice(1)];
+    const rows = [{ key: IA, zones: [Z1], right_html: 'Yes <code>x</code> &lt; 2', wrong_html: '' }, ...keyRows.slice(1)];
+    render({ question: question({ ...b, items }), value, boardKey: rows });
+    expect(rowEl(IA).querySelector('.dnd-text')!.innerHTML.replace(/<!---->/g, '')).toBe('A &amp; <code>b</code>');
+    expect(rowEl(IA).querySelector('.dnd-msg')!.innerHTML.replace(/<!---->/g, '')).toBe('Yes <code>x</code> &lt; 2');
+    expect(one('.dnd-reveal')!.getAttribute('aria-label')).toBe('Answers');
+    expect(one('.dnd-reveal')!.tagName).toBe('UL');
+  });
+
+  it('a link to another site in a message opens in a new tab', () => {
+    const rows = [{ key: IA, zones: [Z1], right_html: 'See <a href="https://example.org/why">why</a>', wrong_html: '' }, ...keyRows.slice(1)];
+    render({ question: question(rb()), value, boardKey: rows });
+    const a = rowEl(IA).querySelector('.dnd-msg a')!;
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.hasAttribute('data-new-tab')).toBe(true);
+  });
+
+  function pointer(target: EventTarget, type: string, x: number, y: number): void {
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+    flushSync();
+  }
 });

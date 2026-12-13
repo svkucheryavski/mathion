@@ -6,7 +6,8 @@
   import { appZoom, rectScale } from '../../../lib/tipSpace';
   import { DRAG_THRESHOLD, edgeScroll } from '../../../lib/dnd/drag';
   import {
-    type Placements, knownPlacements, place, unplace, itemsIn, zoneAt, pointToBoard, zoneName, zoneSpoken,
+    type Placements, type RevealState, knownPlacements, place, unplace, itemsIn, zoneAt, pointToBoard, zoneName,
+    zoneSpoken, revealState,
   } from '../../../lib/dnd/board';
 
   let { question, value, onanswer, disabled = false, boardKey = null }: {
@@ -52,6 +53,26 @@
   $effect(() => endPress);
 
   const name = (key: string) => names.get(key) ?? '';
+
+  // The reveal: the answer key marks every item.
+  const WORDS: Record<RevealState, string> = {
+    right: 'Right', wrong: 'Wrong', left_out: 'Left out',
+    decoy_out: 'Decoy: belongs nowhere', decoy_placed: 'Wrong, decoy: costs one point',
+  };
+  const ICONS: Record<RevealState, string> = { right: '✓', wrong: '✗', decoy_placed: '✗', left_out: '', decoy_out: '' };
+  const keyRows = $derived(new Map((boardKey ?? []).map((k) => [k.key, k])));
+  const stateOf = (key: string) => revealState(key, placements, boardKey ?? []);
+  function messageOf(key: string, st: RevealState): string {
+    const k = keyRows.get(key);
+    if (!k) return '';
+    if (st === 'right') return k.right_html ?? '';
+    return st === 'wrong' || st === 'decoy_placed' ? k.wrong_html ?? '' : '';
+  }
+  function belongsIn(key: string, st: RevealState): string {
+    if (st !== 'wrong' && st !== 'left_out') return '';
+    const own = new Set(keyRows.get(key)?.zones ?? []);
+    return zones.filter((z) => own.has(z.key)).map(zoneName).join('; ');
+  }
   const pct = (n: number) => `${n / 100}%`;
   /** A stack covers its zone and grows into the board: down from a top-half zone, up from a bottom-half one. */
   function stackStyle(z: StudentZone): string {
@@ -307,15 +328,16 @@
     {/if}
     {#each zones as zone (zone.key)}
       <div
-        class={['dnd-zone', { bordered: board.show_borders }]}
+        class={['dnd-zone', { bordered: board.show_borders || boardKey !== null }]}
         data-key={zone.key}
         role="button"
         tabindex={picked !== null ? 0 : -1}
+        aria-disabled={picked === null}
         aria-label={zoneSpoken(zone, itemsIn(placements, board, zone.key).map((i) => name(i.key)))}
         style="left: {pct(zone.x)}; top: {pct(zone.y)}; width: {pct(zone.w)}; height: {pct(zone.h)}"
         onkeydown={(e) => onTargetKey(e, zone)}
       >
-        {#if board.show_labels}<span class="dnd-tag" aria-hidden="true">{zoneName(zone)}</span>{/if}
+        {#if board.show_labels || boardKey !== null}<span class="dnd-tag" aria-hidden="true">{zoneName(zone)}</span>{/if}
       </div>
     {/each}
     {#each zones as zone (zone.key)}
@@ -329,25 +351,43 @@
               data-key={it.key}
               aria-pressed={picked === it.key}
               disabled={locked}
-            >{@html it.text_html}</button>
+            >{#if boardKey !== null}{@const st = stateOf(it.key)}<span class={['dnd-mark', st === 'right' ? 'ok' : 'bad']} aria-hidden="true">{ICONS[st]}</span><span class="vh">{st === 'right' ? 'right' : 'wrong'}</span>{' '}{/if}{@html it.text_html}</button>
           {/each}
         </div>
       {/if}
     {/each}
   </div>
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="dnd-list" onclick={onListClick} onkeydown={onButtonKey} onpointerdown={onPointerDown}>
-    {#each unplaced as it (it.key)}
-      <button
-        type="button"
-        class={['dnd-item', { lifted: ghost?.key === it.key }]}
-        data-key={it.key}
-        aria-pressed={picked === it.key}
-        disabled={locked}
-      >{@html it.text_html}</button>
-    {/each}
-  </div>
+  {#if boardKey !== null}
+    <ul class="dnd-reveal" aria-label="Answers">
+      {#each board.items as it (it.key)}
+        {@const st = stateOf(it.key)}
+        {@const msg = messageOf(it.key, st)}
+        {@const home = belongsIn(it.key, st)}
+        <li class={['dnd-row', st]} data-key={it.key}>
+          <div class="dnd-head">
+            <span class="dnd-verdict">{#if ICONS[st]}<span aria-hidden="true">{ICONS[st]}</span>{' '}{/if}{WORDS[st]}</span><span class="vh">:</span>
+            <span class="dnd-text">{@html it.text_html}</span>
+          </div>
+          {#if msg.trim()}<div class="dnd-msg prose compact" {@attach externalLinks(msg)}>{@html msg}</div>{/if}
+          {#if home}<div class="dnd-home">Belongs in: {home}</div>{/if}
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="dnd-list" onclick={onListClick} onkeydown={onButtonKey} onpointerdown={onPointerDown}>
+      {#each unplaced as it (it.key)}
+        <button
+          type="button"
+          class={['dnd-item', { lifted: ghost?.key === it.key }]}
+          data-key={it.key}
+          aria-pressed={picked === it.key}
+          disabled={locked}
+        >{@html it.text_html}</button>
+      {/each}
+    </div>
+  {/if}
   {#if picked !== null}
     <button type="button" class="dnd-back" onclick={(e) => putBack(picked, e.detail === 0)} onkeydown={(e) => onTargetKey(e, null)}>
       Back to the list
@@ -477,6 +517,31 @@
     font-weight: 500;
   }
   .dnd-chip:disabled, .dnd-item:disabled { cursor: default; color: var(--text-2); }
+  .dnd-mark { font-weight: 600; }
+  .dnd-mark.ok { color: var(--status-accepted-fg); }
+  .dnd-mark.bad { color: var(--status-rejected-fg); }
+  .dnd-reveal { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .dnd-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow-wrap: anywhere;
+  }
+  .dnd-row.right { border-color: var(--status-accepted-fg); background: var(--status-accepted-bg); }
+  .dnd-row.wrong, .dnd-row.decoy_placed { border-color: var(--status-rejected-fg); background: var(--status-rejected-bg); }
+  .dnd-row.left_out { border-style: dashed; border-color: var(--border-strong); }
+  /* Verdict and item share a line and wrap at narrow widths. */
+  .dnd-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+  .dnd-verdict { font-weight: 600; }
+  .dnd-row.right .dnd-verdict { color: var(--status-accepted-fg); }
+  .dnd-row.wrong .dnd-verdict, .dnd-row.decoy_placed .dnd-verdict { color: var(--status-rejected-fg); }
+  /* Inline formulas scroll inside their box instead of widening the page. */
+  .dnd-text { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+  .dnd-msg, .dnd-home { min-width: 0; color: var(--text-2); }
+  .dnd-msg { overflow-x: auto; overflow-y: hidden; }
   .dnd-list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 32px; align-items: flex-start; }
   .dnd-back {
     align-self: flex-start;
