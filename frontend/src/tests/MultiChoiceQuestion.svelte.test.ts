@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { fakeWideAndFraction, realSizes, stopAttrs } from './support/fakeSizes';
 import { mount, unmount, flushSync } from 'svelte';
 import MultiChoice from '../components/items/quiz/MultiChoiceQuestion.svelte';
 import type { MultipleChoiceQuestion } from '../lib/types';
@@ -250,5 +251,40 @@ describe('MultiChoiceQuestion reveal (D2, T2)', () => {
     expect(rows()[0].querySelector('.sr-only')?.textContent).toBe('Correct answer');
     expect(revealOf(rows()[1])).toEqual(['reveal-neutral']);
     expect(revealOf(rows()[3])).toEqual(['reveal-neutral']);
+  });
+
+  it('a wide answer text is a bare Tab stop (the checkbox keeps its name); a short one or a fraction is not', () => {
+    fakeWideAndFraction();
+    try {
+      const q = question();
+      q.options = [{ id: 21, text: 'Two', text_html: 'Two' }, { id: 22, text: 'a long one', text_html: 'a long one' }, { id: 23, text: 'a frac', text_html: 'a frac' }];
+      render({ question: q });
+      expect(rows().map((r) => stopAttrs(r.querySelector('.opt-text')))).toEqual([
+        [null, null, null], ['0', null, null], [null, null, null],
+      ]);
+    } finally {
+      realSizes();
+    }
+  });
+
+  it('clicking a wide answer text still ticks the answer, once', () => {
+    fakeWideAndFraction();
+    try {
+      const q = question();
+      q.options = [{ id: 11, text: 'Four', text_html: 'Four' }, { id: 12, text: 'a long one', text_html: 'a long one' }];
+      render({ question: q });
+      const text = (n: number) => host.querySelectorAll<HTMLElement>('.opt-text')[n]!;
+      text(0).click();
+      flushSync();
+      expect(props.value).toEqual([11]);
+      text(1).click();
+      flushSync();
+      expect(props.value).toEqual([11, 12]);
+      text(1).click();
+      flushSync();
+      expect(props.value).toEqual([11]);
+    } finally {
+      realSizes();
+    }
   });
 });

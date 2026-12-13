@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { fakeWideAndFraction, realSizes, stopAttrs } from './support/fakeSizes';
 import { mount, unmount, flushSync } from 'svelte';
 import SingleChoice from '../components/items/quiz/SingleChoiceQuestion.svelte';
 import type { SingleChoiceQuestion } from '../lib/types';
@@ -256,5 +257,37 @@ describe('SingleChoiceQuestion reveal (D2, T2)', () => {
     expect(correct.classList.contains('reveal-missed')).toBe(false);
     // Every other row (CORRECT is index 2) recedes as neutral.
     [0, 1, 3].forEach((i) => expect(revealOf(rows()[i])).toEqual(['reveal-neutral']));
+  });
+
+  it('a wide answer text is a bare Tab stop (the radio keeps its name); a short one or a fraction is not', () => {
+    fakeWideAndFraction();
+    try {
+      const q = question();
+      q.options = [{ id: 11, text: 'Four', text_html: 'Four' }, { id: 12, text: 'a long one', text_html: 'a long one' }, { id: 13, text: 'a frac', text_html: 'a frac' }];
+      render({ question: q });
+      expect(rows().map((r) => stopAttrs(r.querySelector('.opt-text')))).toEqual([
+        [null, null, null], ['0', null, null], [null, null, null],
+      ]);
+    } finally {
+      realSizes();
+    }
+  });
+
+  it('clicking a wide answer text still picks the answer', () => {
+    fakeWideAndFraction();
+    try {
+      const q = question();
+      q.options = [{ id: 11, text: 'Four', text_html: 'Four' }, { id: 12, text: 'a long one', text_html: 'a long one' }];
+      render({ question: q });
+      const text = (n: number) => rows()[n]!.querySelector<HTMLElement>('.opt-text')!;
+      text(0).click();
+      flushSync();
+      expect(props.value).toEqual([11]);
+      text(1).click();
+      flushSync();
+      expect(props.value).toEqual([12]);
+    } finally {
+      realSizes();
+    }
   });
 });

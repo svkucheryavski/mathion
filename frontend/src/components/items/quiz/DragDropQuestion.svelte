@@ -3,6 +3,8 @@
   import type { Answer, BoardKeyItem, DragDropQuestion, StudentZone } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
   import { plainText } from '../../../lib/plainText';
+  import { scrollStop } from '../../../lib/scrollStop';
+  import { cutName } from '../../../lib/quizFormat';
   import { appZoom, rectScale } from '../../../lib/tipSpace';
   import { DRAG_THRESHOLD, edgeScroll } from '../../../lib/dnd/drag';
   import {
@@ -379,9 +381,10 @@
         <li class={['dnd-row', st]} data-key={it.key}>
           <div class="dnd-head">
             <span class="dnd-verdict">{#if ICONS[st]}<span aria-hidden="true">{ICONS[st]}</span>{' '}{/if}{WORDS[st]}</span><span class="vh">:</span>
-            <span class="dnd-text">{@html it.text_html}</span>
+            <span class="dnd-text" {@attach scrollStop(`Item "${cutName(name(it.key))}"`, it.text_html, 'x')}>{@html it.text_html}</span>
           </div>
-          {#if msg.trim()}<div class="dnd-msg prose compact" {@attach externalLinks(msg)}>{@html msg}</div>{/if}
+          {#if msg.trim()}<div class="dnd-msg prose compact" {@attach externalLinks(msg)}
+               {@attach scrollStop(`Message for "${cutName(name(it.key))}"`, msg, 'x')}>{@html msg}</div>{/if}
           {#if home}<div class="dnd-home">Belongs in: {home}</div>{/if}
         </li>
       {/each}
@@ -556,6 +559,8 @@
   .dnd-text { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
   .dnd-msg, .dnd-home { min-width: 0; color: var(--text-2); }
   .dnd-msg { overflow-x: auto; overflow-y: hidden; }
+  /* A wide text is a Tab stop; its ring goes inside the scrolling box. */
+  .dnd-text:focus-visible, .dnd-msg:focus-visible { outline-offset: -2px; }
   .dnd-list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 32px; align-items: flex-start; }
   .dnd-back {
     align-self: flex-start;

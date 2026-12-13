@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { fakeSizes, fakeWideAndFraction, realSizes, stopAttrs } from './support/fakeSizes';
 import {
   QuizServer, q, opt, mkVersion, renderQuiz, cleanup, settle, panel, cards, rows, byName, typeInto, press, said, toastTexts, text,
   refusal, CHANGED,
@@ -702,6 +703,34 @@ describe('Choice answers — version states (5d T5)', () => {
     expect(r1.querySelector('span.ans-mark')!.hasAttribute('aria-pressed')).toBe(false);
     expect(text(r1.querySelector('.ans-text'))).toBe('Eleven');
     expect(text(r1.querySelector('.ans-ok'))).toBe('correct');
+  });
+
+  it('archived: a wide answer text is a named Tab stop; a short one or a fraction is not', async () => {
+    fakeWideAndFraction();
+    try {
+      const s = single();
+      s.options.push(opt(14, 1, 'a long text with a < b and more than forty characters'), opt(15, 1, 'a frac'));
+      await renderQuiz(s, { version: { state: 'archived' } });
+      const spans = rows(cards()[0]).map((r) => r.querySelector<HTMLElement>('span.ans-text')!);
+      expect(spans.map(stopAttrs)).toEqual([
+        [null, null, null], [null, null, null], [null, null, null],
+        ['0', 'region', 'Answer "a long text with a < b and more than for…"'], [null, null, null],
+      ]);
+    } finally {
+      realSizes();
+    }
+  });
+
+  it('editable: a wide answer text stays a plain button, with no region role or name', async () => {
+    fakeSizes(() => 0, () => 0, () => 900, () => 200);
+    try {
+      await renderQuiz(single());
+      const btns = rows(cards()[0]).map(textBtn);
+      expect(btns.map(stopAttrs))
+        .toEqual([[null, null, null], [null, null, null], [null, null, null]]);
+    } finally {
+      realSizes();
+    }
   });
 });
 

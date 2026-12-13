@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { fakeSizes, fakeWideAndFraction, realSizes, stopAttrs } from './support/fakeSizes';
 import { mount, unmount, flushSync, tick } from 'svelte';
 import DragDrop from '../components/items/quiz/DragDropQuestion.svelte';
 import type { Answer, BoardKeyItem, DragDropQuestion, StudentBoard } from '../lib/types';
@@ -1431,6 +1432,42 @@ describe('DragDropQuestion: the reveal', () => {
     for (const k of [IA, IB, IC]) expect(row(k)).toContain('Left out');
     for (const k of [ID, IE]) expect(row(k)).toContain('Decoy: belongs nowhere');
     expect(all('.dnd-chip')).toHaveLength(0);
+  });
+
+  it('a wide item text or message in the reveal is a named Tab stop; a short one or a fraction is not', () => {
+    fakeWideAndFraction();
+    try {
+      const items = [
+        { key: IA, text_html: '<em>a long</em> text with a &lt; b and more than forty characters' }, { key: IB, text_html: 'Beta' }, { key: IC, text_html: 'a frac' },
+        { key: ID, text_html: 'Delta' }, { key: IE, text_html: 'Echo' },
+      ];
+      const rows = [
+        { ...keyRows[0]!, right_html: 'a long note' }, { ...keyRows[1]!, wrong_html: 'a frac note' }, ...keyRows.slice(2),
+      ];
+      render({ question: question(rb({ items })), value, boardKey: rows });
+      const at = (k: string, sel: string) => stopAttrs(one(`.dnd-reveal [data-key="${k}"] ${sel}`));
+      expect([at(IA, '.dnd-text'), at(IB, '.dnd-text'), at(IC, '.dnd-text')])
+        .toEqual([['0', 'region', 'Item "a long text with a < b and more than for…"'], [null, null, null], [null, null, null]]);
+      expect([at(IA, '.dnd-msg'), at(IB, '.dnd-msg')])
+        .toEqual([['0', 'region', 'Message for "a long text with a < b and more than for…"'], [null, null, null]]);
+    } finally {
+      realSizes();
+    }
+  });
+
+  it('nothing else becomes a Tab stop: chips, list buttons and "Belongs in" stay as they are', () => {
+    fakeSizes(() => 0, () => 0, () => 900, () => 200);   // every box is wide
+    try {
+      render({ question: question(rb()), value });
+      const others = () => all('.dnd-item, .dnd-chip, .dnd-home').map(stopAttrs);
+      expect(others()).toEqual(Array(5).fill([null, null, null]));   // 3 chips, 2 list buttons
+      props.boardKey = keyRows;
+      flushSync();
+      expect(others()).toEqual(Array(5).fill([null, null, null]));   // 3 chips, 2 "Belongs in" lines
+      expect(all('[role="region"]').every((e) => e.matches('.dnd-text, .dnd-msg'))).toBe(true);
+    } finally {
+      realSizes();
+    }
   });
 
   it('before the reveal there are no marks', () => {

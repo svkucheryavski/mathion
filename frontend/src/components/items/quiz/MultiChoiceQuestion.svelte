@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Answer, MultipleChoiceQuestion } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
+  import { scrollStop } from '../../../lib/scrollStop';
 
   let { question, value, onanswer, disabled = false, correctOptionIds = null }: {
     question: MultipleChoiceQuestion;
@@ -66,7 +67,7 @@
             </svg>
           {/if}
         </span>
-        <span class="opt-text">{@html opt.text_html}</span>
+        <span class="opt-text" {@attach scrollStop(null, opt.text_html, 'x')}>{@html opt.text_html}</span>
         {#if isRevealCorrect || isMissedCorrect}
           <svg class="mark" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -169,6 +170,8 @@
   /* A formula cannot wrap: it scrolls inside its own text box; the padding keeps tall signs unclipped
      and is the row's height (owner, Task 7: rows keep today's height). */
   .opt-text { overflow-x: auto; overflow-y: hidden; min-width: 0; padding-block: 0.35em; }
+  /* A wide text is a Tab stop; its ring goes inside the scrolling box. */
+  .opt-text:focus-visible { outline-offset: -2px; }
   /* mechanism: visually-hidden native input — the real focusable/checkable
      control, NOT a disabled treatment (Constraint 2 exemption). */
   .opt input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: -1px; }
