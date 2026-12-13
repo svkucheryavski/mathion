@@ -1506,6 +1506,15 @@ describe('DragDropQuestion: the reveal', () => {
     for (const k of [IA, IB, ID]) expect(mark(k).getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('chips in the reveal are tinted right or wrong; before it they are plain', () => {
+    render({ question: question(rb()), value, boardKey: keyRows });
+    expect([IA, IB, ID].map((k) => chip(k)!.classList.contains('ok'))).toEqual([true, false, false]);
+    expect([IA, IB, ID].map((k) => chip(k)!.classList.contains('bad'))).toEqual([false, true, true]);
+    props.boardKey = null;
+    flushSync();
+    expect(all('.dnd-chip').some((c) => c.classList.contains('ok') || c.classList.contains('bad'))).toBe(false);
+  });
+
   it('"Belongs in" follows the zone numbers, not the board order', () => {
     const b = rb();
     render({ question: question({ ...b, zones: [b.zones[2]!, b.zones[0]!, b.zones[1]!] }), value, boardKey: keyRows });

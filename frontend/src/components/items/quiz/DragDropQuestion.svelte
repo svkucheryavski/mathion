@@ -62,6 +62,8 @@
   const ICONS: Record<RevealState, string> = { right: '✓', wrong: '✗', decoy_placed: '✗', left_out: '', decoy_out: '' };
   const keyRows = $derived(new Map((boardKey ?? []).map((k) => [k.key, k])));
   const stateOf = (key: string) => revealState(key, placements, boardKey ?? []);
+  // A placed chip's colour in the reveal.
+  const tint = (key: string) => (boardKey === null ? null : stateOf(key) === 'right' ? 'ok' : 'bad');
   function messageOf(key: string, st: RevealState): string {
     const k = keyRows.get(key);
     if (!k) return '';
@@ -347,7 +349,7 @@
           {#each held as it (it.key)}
             <button
               type="button"
-              class={['dnd-chip', { lifted: ghost?.key === it.key }]}
+              class={['dnd-chip', tint(it.key), { lifted: ghost?.key === it.key }]}
               data-key={it.key}
               aria-pressed={picked === it.key}
               disabled={locked}
@@ -517,6 +519,8 @@
     font-weight: 500;
   }
   .dnd-chip:disabled, .dnd-item:disabled { cursor: default; color: var(--text-2); }
+  .dnd-chip.ok { border-color: var(--status-accepted-fg); background: var(--status-accepted-bg); }
+  .dnd-chip.bad { border-color: var(--status-rejected-fg); background: var(--status-rejected-bg); }
   .dnd-mark { font-weight: 600; }
   .dnd-mark.ok { color: var(--status-accepted-fg); }
   .dnd-mark.bad { color: var(--status-rejected-fg); }
