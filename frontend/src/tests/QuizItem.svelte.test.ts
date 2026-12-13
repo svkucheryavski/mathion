@@ -11,11 +11,12 @@ vi.mock('../stores/currentCourse.svelte', async (importOriginal) => {
 
 import { __test__setSlots, clearCourse, currentCourse, recordQuizAttempt, reloadCourse } from '../stores/currentCourse.svelte';
 import { session } from '../stores/session.svelte';
-import { getDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
+import { getDraft, setDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
 import { api, ApiError } from '../lib/api';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import QuizItem from '../components/items/QuizItem.svelte';
 import type {
+  Answer,
   ItemStateEntry,
   Question,
   QuizItem as QuizItemType,
@@ -2060,5 +2061,218 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     h.reject(new TypeError('Failed to fetch'));
     await settle();
     expect(toasts.list.map((t) => t.message)).toEqual(['Could not reach server. Check your connection.']);
+  });
+});
+
+describe('drag and drop', () => {
+  const Z1 = 'zleft0000';
+  const Z2 = 'zright000';
+  const IA = 'ialpha000';
+  const IB = 'ibeta0000';
+  const student = {
+    id: 7, email: 's@x.test', full_name: null, is_superuser: false, is_disabled: false,
+    photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
+  };
+
+  function dndQuiz(id: number): QuizItemType {
+    return {
+      id, sequence_id: 100, title: 'Board', slug: `quiz-${id}`, order: 1, type: 'quiz',
+      questions: [
+        { id: 301, order: 1, type: 'drag_and_drop', text_md: '', text_html: '<p>Place the words.</p>',
+          board: {
+            frame: { width: 400, height: 200 },
+            background: { url: '/assets/made-up-map.png', description: 'A made-up map' },
+            zones: [
+              { key: Z1, number: 1, label: 'Left', description: '', x: 0, y: 0, w: 5000, h: 10000 },
+              { key: Z2, number: 2, label: '', description: 'Right half', x: 5000, y: 0, w: 5000, h: 10000 },
+            ],
+            items: [{ key: IA, text_html: 'Alpha' }, { key: IB, text_html: 'Beta' }],
+            one_per_zone: false, show_labels: true, show_borders: true,
+          } },
+        { id: 302, order: 2, type: 'single_choice', text_md: '', text_html: '<p>Single</p>',
+          options: [{ id: 3021, text: 'First', text_html: 'First' }, { id: 3022, text: 'Second', text_html: 'Second' }] },
+      ],
+    };
+  }
+
+  /** Seed item 1's stored state, as a reload brings it (D89). */
+  function seedStored(attempts: number, answers: Record<string, Answer> | null): void {
+    seed({ 1: attempts });
+    const e = entry(attempts);
+    e.last_score = { correct: 0, total: 2 };
+    e.last_answers = answers;
+    __test__setSlots({
+      slug: 'algebra', versionId: 1,
+      course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
+      version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
+      blocks: [], state: { version_id: 1, items: { '1': e } },
+      miniProjectsByBlockId: {}, teachers: [],
+    });
+  }
+
+  const item = (key: string) => host.querySelector<HTMLButtonElement>(`button.dnd-item[data-key="${key}"]`);
+  const chips = () => [...host.querySelectorAll<HTMLButtonElement>('button.dnd-chip')];
+
+  function click(el: Element, x = 0, y = 0): void {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 }));
+    flushSync();
+  }
+  function stubBoard(): HTMLElement {
+    const el = host.querySelector<HTMLElement>('.dnd-board')!;
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return el;
+  }
+  /** Places IA on Z2 the way a student clicks it there. */
+  function placeAlphaRight(): void {
+    const board = stubBoard();
+    click(item(IA)!);
+    click(board, 300, 100);
+  }
+  function chooseFirst(): void {
+    host.querySelector<HTMLInputElement>('input[type="radio"][value="3021"]')!.click();
+    flushSync();
+  }
+  function dropFocus(): void {
+    const parked = document.createElement('input');
+    document.body.appendChild(parked);
+    parked.focus();
+    parked.remove();
+  }
+
+  it('Submit waits for a placement on the board', () => {
+    seed({ 1: 0 });
+    render(dndQuiz(1));
+    chooseFirst();
+    expect(submitButton().disabled).toBe(true);
+    placeAlphaRight();
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it('submit sends the placements', async () => {
+    seed({ 1: 0 });
+    render(dndQuiz(1));
+    chooseFirst();
+    placeAlphaRight();
+    submitButton().click();
+    await settle();
+    const [path, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
+    expect(path).toBe('/api/items/1/submit');
+    expect(body).toEqual({ answers: { '301': { [IA]: Z2 }, '302': [3021] } });
+  });
+
+  it('the stored result shows the placements locked (D89)', () => {
+    seedStored(1, { '301': { [IA]: Z1, izzzzzzzz: Z1 }, '302': [3022] });
+    render(dndQuiz(1));
+    expect(chips().map((c) => c.dataset.key)).toEqual([IA]);
+    expect(chips()[0].disabled).toBe(true);
+    expect(host.querySelector('button.dnd-chip[data-key="izzzzzzzz"]')).toBeNull();
+  });
+
+  it('Try again clears the placements and focuses the first item', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    render(dndQuiz(1));
+    chooseFirst();
+    placeAlphaRight();
+    submitButton().click();
+    await settle();
+    expect(chips()).toHaveLength(1);
+    buttonNamed('Try again').focus();
+    buttonNamed('Try again').click();
+    flushSync();
+    dropFocus();
+    await settle();
+    expect(chips()).toHaveLength(0);
+    expect(document.activeElement).toBe(host.querySelector('button.dnd-item'));
+  });
+
+  it('the reveal draws the board key', async () => {
+    seed({ 1: MAX });
+    getSpy.mockResolvedValue({
+      item_id: 1, attempt_count: MAX, score_correct: 0, score_total: 2,
+      questions: [
+        { id: 301, type: 'drag_and_drop', text_html: '<p>Place the words.</p>', explanation_html: null,
+          correct_option_ids: [], correct_numeric: null, correct_text: null, student_answer: { [IA]: Z2 },
+          board_key: [
+            { key: IA, zones: [Z1], right_html: '', wrong_html: '' },
+            { key: IB, zones: [Z2], right_html: '', wrong_html: '' },
+          ] },
+        { id: 302, type: 'single_choice', text_html: '<p>Single</p>', explanation_html: null,
+          correct_option_ids: [3021], correct_numeric: null, correct_text: null, student_answer: [3022] },
+      ],
+    });
+    render(dndQuiz(1));
+    await settle();
+    expect(host.querySelector('.dnd-reveal')).not.toBeNull();
+    expect(host.querySelector(`li.dnd-row[data-key="${IA}"]`)?.textContent).toContain('Wrong');
+  });
+
+  it('a stored answer of the wrong shape shows an empty board', () => {
+    seedStored(1, { '301': [5], '302': [3021] });
+    expect(() => render(dndQuiz(1))).not.toThrow();
+    expect(host.querySelector('.dnd-board')).not.toBeNull();
+    expect(chips()).toHaveLength(0);
+  });
+
+  it('a kept draft sends and counts only placements that fit the board', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    setDraft(1, { '301': { izzzzzzzz: Z1 }, '302': [3021] });
+    render(dndQuiz(1));
+    expect(submitButton().disabled).toBe(true);
+    placeAlphaRight();
+    submitButton().click();
+    await settle();
+    const [, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
+    expect(body.answers['301']).toEqual({ [IA]: Z2 });
+  });
+
+  it('a kept draft with a stale key sends only the placements that fit', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    setDraft(1, { '301': { [IA]: Z2, izzzzzzzz: Z1 }, '302': [3021] });
+    render(dndQuiz(1));
+    submitButton().click();
+    await settle();
+    const [, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
+    expect(body.answers).toEqual({ '301': { [IA]: Z2 }, '302': [3021] });
+  });
+
+  it('a kept draft with two items in one zone, on a board that takes one item per zone', async () => {
+    session.user = student;
+    seed({ 1: 0 });
+    const quiz = dndQuiz(1);
+    const q = quiz.questions[0];
+    if (q.type === 'drag_and_drop') q.board.one_per_zone = true;
+    setDraft(1, { '301': { [IA]: Z1, [IB]: Z1 }, '302': [3021] });
+    render(quiz);
+    expect(chips().map((c) => c.dataset.key)).toEqual([IA]);
+    expect(item(IB)).not.toBeNull();
+    submitButton().click();
+    await settle();
+    const [, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
+    expect(body.answers['301']).toEqual({ [IA]: Z1 });
+  });
+
+  it('the board is locked while the answer is sent', async () => {
+    seed({ 1: 0 });
+    let resolveSubmit: (r: QuizSubmitResponse) => void = () => {};
+    postSpy.mockImplementation(() => new Promise<QuizSubmitResponse>((res) => { resolveSubmit = res; }));
+    render(dndQuiz(1));
+    chooseFirst();
+    placeAlphaRight();
+    submitButton().click();
+    flushSync();
+    expect(chips()[0].disabled).toBe(true);
+    expect(item(IB)!.disabled).toBe(true);
+    resolveSubmit(submitResponse());
+    await settle();
+  });
+
+  it('a used-up quiz locks the board before its answers load', () => {
+    seed({ 1: MAX });
+    render(dndQuiz(1));
+    expect(host.querySelector('.dnd-reveal')).toBeNull();
+    expect(item(IA)!.disabled).toBe(true);
   });
 });

@@ -13,6 +13,8 @@
   import MultiChoice from './quiz/MultiChoiceQuestion.svelte';
   import Numeric from './quiz/NumericQuestion.svelte';
   import Text from './quiz/TextQuestion.svelte';
+  import DragDrop from './quiz/DragDropQuestion.svelte';
+  import { knownPlacements } from '../../lib/dnd/board';
   import Button from '../ui/Button.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
 
@@ -117,9 +119,19 @@
     }
   });
 
-  const allAnswered = $derived(
-    item.questions.every((q) => holdsAnswers(answers[String(q.id)]))
-  );
+  // A kept draft may hold placements the board no longer has.
+  function fitted(a: Record<string, Answer>): Record<string, Answer> {
+    const out = { ...a };
+    for (const q of item.questions) {
+      if (q.type === 'drag_and_drop' && String(q.id) in out) out[String(q.id)] = knownPlacements(out[String(q.id)], q.board);
+    }
+    return out;
+  }
+
+  const allAnswered = $derived.by(() => {
+    const a = fitted(answers);
+    return item.questions.every((q) => holdsAnswers(a[String(q.id)]));
+  });
 
   // VR-B: an untouched form takes up a draft a failed submit put back.
   $effect(() => {
@@ -162,7 +174,7 @@
     let failed = false;
     let gone = false;
     // VR-B: the draft goes on send and may come back on failure.
-    const sent = $state.snapshot(answers);
+    const sent = fitted($state.snapshot(answers));
     const id = item.id;
     const held = takeDraft(id);
     // VR-B: the student may open another course before the answer lands.
@@ -235,7 +247,7 @@
     autoRevealed = false;
     // VR-B: focus lost with the button goes to the first answer.
     const quizEl = e?.currentTarget instanceof HTMLElement ? e.currentTarget.closest('article.quiz') : null;
-    void tick().then(() => repairFocus(quizEl?.querySelector('input:not(:disabled), textarea:not(:disabled)')));
+    void tick().then(() => repairFocus(quizEl?.querySelector('input:not(:disabled), textarea:not(:disabled), button.dnd-item:not(:disabled)')));
   }
 
   async function revealAnswers(e?: MouseEvent): Promise<void> {
@@ -298,6 +310,9 @@
         {:else if q.type === 'text_answer'}
           <Text question={q} value={valueFor(q.id)} onanswer={(a) => setAnswer(q.id, a)}
             disabled={frozen} correctValue={r?.correct_text ?? null} />
+        {:else if q.type === 'drag_and_drop'}
+          <DragDrop question={q} value={valueFor(q.id)} onanswer={(a) => setAnswer(q.id, a)}
+            disabled={frozen} boardKey={r?.board_key ?? null} />
         {/if}
         {#if r?.explanation_html}
           <div class="exp prose compact" {@attach externalLinks(r.explanation_html)}>{@html r.explanation_html}</div>

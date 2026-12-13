@@ -103,6 +103,15 @@ describe('knownPlacements', () => {
     const odd = { [IA]: BIG, iz9999999: BIG, [IB]: 'zgone0000', [IC]: 5 } as unknown as Record<string, string>;
     expect(knownPlacements(odd, board)).toEqual({ [IA]: BIG });
   });
+  it('keeps the first item per zone when the board takes one per zone', () => {
+    const one = { ...board, one_per_zone: true };
+    expect(knownPlacements({ [IA]: BIG, [IB]: BIG, [IC]: SMALL }, one)).toEqual({ [IA]: BIG, [IC]: SMALL });
+    expect(knownPlacements({ [IA]: BIG, [IB]: BIG }, board)).toEqual({ [IA]: BIG, [IB]: BIG });
+  });
+  it('a stale item does not take a zone from a known one', () => {
+    const one = { ...board, one_per_zone: true };
+    expect(knownPlacements({ iz9999999: BIG, [IA]: BIG }, one)).toEqual({ [IA]: BIG });
+  });
 });
 
 describe('place and unplace', () => {

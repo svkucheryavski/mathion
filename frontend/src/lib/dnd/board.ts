@@ -26,14 +26,19 @@ export function zoneAt(zones: StudentZone[], fx: number, fy: number): string | n
   return best?.key ?? null;
 }
 
-/** The stored answer's placements that still fit the board. */
+/** The stored answer's placements that still fit the board and its one-per-zone rule. */
 export function knownPlacements(value: Answer | null | undefined, board: StudentBoard): Placements {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   const items = new Set(board.items.map((i) => i.key));
   const zones = new Set(board.zones.map((z) => z.key));
   const out: Placements = {};
+  const taken = new Set<string>();
   for (const [item, zone] of Object.entries(value)) {
-    if (items.has(item) && typeof zone === 'string' && zones.has(zone)) out[item] = zone;
+    if (!items.has(item) || typeof zone !== 'string' || !zones.has(zone)) continue;
+    // One item per zone: a later item in a taken zone goes back to the list.
+    if (board.one_per_zone && taken.has(zone)) continue;
+    taken.add(zone);
+    out[item] = zone;
   }
   return out;
 }
