@@ -63,7 +63,7 @@
   - `newKey(prefix: 'z' | 'i', taken: Iterable<string>): string`: the prefix and 8 characters from `[a-z0-9]`, made with `crypto.getRandomValues`, never one in `taken`.
   - `normaliseZone(z: AuthorZone): AuthorZone`: the server's rule (`normalise_zone`): each of x, y, w, h rounded with `Math.round`, then x and y clamped to 0…9900, w to 100…(10000 − x), h to 100…(10000 − y).
   - `newZone(taken: Iterable<string>): AuthorZone`: a 20 % × 15 % zone in the middle (`x 4000, y 4250, w 2000, h 1500`), empty label and description.
-  - `toPercent(n: number): string` ("12.5" for 1250, "7" for 700, at most two decimals); `fromPercent(text: string): number | null` (hundredths, rounded; null when not a finite number).
+  - `toPercent(n: number): string` ("12.5" for 1250, "7" for 700, at most two decimals); `fromPercent(text: string): number | null` (hundredths, rounded on the typed digits, a half away from zero; null unless a plain decimal with at most 7 whole digits: no exponent forms).
   - `itemCore(i: AuthorItem): ItemCore` and `zoneCore(z: AuthorZone): AuthorZone`: exactly the fields the server's models take, nothing else.
   - `zoneName(board: AuthorBoard, key: string): string`: "Zone 3" or "Zone 3, <label>", numbered by board order.
   - `itemLine(board: AuthorBoard, i: AuthorItem): string`: "<text> → 1, 3" (zone numbers in board order), or "<text> → decoy".
@@ -74,6 +74,7 @@
     - `No zones yet`; `No items yet`;
     - `Every item is a decoy` (items exist, none has a zone);
     - `Zone N is very small`, one per zone whose w or h is under 300 (3 %) *(my call: "under 3 %" read as a side)*;
+    - `Zone N has almost the same centre as Zone M`, one per zone, naming the first earlier zone whose centre is under 500 away on both axes (added in review: the owner's slice 2 rule);
     - `Items with the same text go to different zones` (two items whose trimmed text is equal and whose zone sets differ);
     - `With one item per zone, not every item can get its own zone` (`one_per_zone` and not `oneZoneEach`).
 - Produces (in `lib/quizAuthoring.ts`): `QuestionType` gains `'drag_and_drop'`; `AuthoringQuestion.board: AuthorBoard | null`.

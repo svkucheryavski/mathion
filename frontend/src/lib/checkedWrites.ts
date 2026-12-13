@@ -3,6 +3,7 @@ import { api } from './api';
 import { SETTINGS_BASE_HEADER, withBase } from './changeMarks';
 import type { ItemEcho } from './itemBody';
 import type { Version } from './types';
+import type { BoardWrite } from './dnd/authoring';
 import type {
   AuthoringOption, AuthoringQuestion, OptionCreateBody, OptionUpdateBody, QuestionUpdateBody,
 } from './quizAuthoring';
@@ -43,3 +44,6 @@ export const updateOption = (oid: number, body: OptionUpdateBody, base: number) 
   api.patch<AuthoringOption>(`/api/options/${oid}`, body, withBase(base));
 export const deleteOption = (oid: number, base: number) =>
   api.delete(`/api/options/${oid}`, withBase(base));
+// One part of a drag-and-drop board; the answer is the whole question.
+export const writeBoard = (qid: number, w: BoardWrite, base: number) =>
+  api.patch<AuthoringQuestion>(`/api/questions/${qid}/board`, w, withBase(base));

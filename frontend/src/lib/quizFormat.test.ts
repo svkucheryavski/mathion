@@ -8,8 +8,8 @@ const opt = (id: number, is_correct: boolean): AuthoringOption =>
   ({ id, question_id: 1, text: `A${id}`, text_html: `A${id}`, is_correct, order: id });
 
 describe('quizFormat', () => {
-  it('chip labels (and the picker) use the four sans names', () => {
-    expect(Object.values(TYPE_LABEL)).toEqual(['Single choice', 'Multiple choice', 'Number', 'Text']);
+  it('chip labels (and the picker) use the five sans names', () => {
+    expect(Object.values(TYPE_LABEL)).toEqual(['Single choice', 'Multiple choice', 'Number', 'Text', 'Drag and drop']);
   });
 
   it('formatNumber never uses exponent notation', () => {

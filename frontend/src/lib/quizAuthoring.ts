@@ -1,7 +1,8 @@
 import { api } from './api';
+import type { AuthorBoard } from './dnd/authoring';
 
 export type QuestionType =
-  | 'single_choice' | 'multiple_choice' | 'numeric_answer' | 'text_answer';
+  | 'single_choice' | 'multiple_choice' | 'numeric_answer' | 'text_answer' | 'drag_and_drop';
 
 export interface AuthoringOption {
   id: number; question_id: number; text: string; text_html: string; is_correct: boolean; order: number;
@@ -15,6 +16,7 @@ export interface AuthoringQuestion {
   explanation_md: string | null; explanation_html: string | null;
   correct_numeric: number | null;   // JSON number on the wire (float-safe subset)
   precision: number | null; correct_text: string | null;
+  board: AuthorBoard | null;       // drag_and_drop only
 }
 
 export interface QuestionCreateBody {

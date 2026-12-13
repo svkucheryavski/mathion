@@ -28,7 +28,7 @@ export { settle };
 export function q(over: Partial<AuthoringQuestion> & { id: number }): AuthoringQuestion {
   return {
     item_id: 7, text_md: `Q${over.id}`, text_html: `<p>Q${over.id}</p>`, type: 'single_choice', order: over.id,
-    explanation_md: null, explanation_html: null, correct_numeric: null, precision: null, correct_text: null,
+    explanation_md: null, explanation_html: null, correct_numeric: null, precision: null, correct_text: null, board: null,
     ...over,
   };
 }

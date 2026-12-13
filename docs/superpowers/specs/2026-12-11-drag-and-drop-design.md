@@ -326,6 +326,7 @@ version copy, an archive upload and an OLX build.
 - **Hints**, in the quiz editor's existing hint style, information only:
   - "No background picture yet", "No zones yet", "No items yet", "Every item is a decoy";
   - "Zone N is very small" (under 3 %);
+  - "Zone N has almost the same centre as Zone M" (centres under 5 % apart on both axes, so placed items would cover each other; one line per zone; owner's rule from the slice 2 pass);
   - "Items with the same text go to different zones" (a student who swaps them loses points);
   - "With one item per zone, not every item can get its own zone".
 - **Saving** *(my call)*:

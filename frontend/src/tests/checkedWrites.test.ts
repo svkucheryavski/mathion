@@ -21,6 +21,7 @@ const TABLE: Record<keyof typeof checked, Call> = {
   createOption: ['POST', '/api/questions/9/options', () => checked.createOption(9, { text: 'A', is_correct: true }, 6)],
   updateOption: ['PATCH', '/api/options/8', () => checked.updateOption(8, { text: 'A' }, 6)],
   deleteOption: ['DELETE', '/api/options/8', () => checked.deleteOption(8, 6)],
+  writeBoard: ['PATCH', '/api/questions/9/board', () => checked.writeBoard(9, { part: 'delete_item', key: 'iaaaaaaa1', before: { key: 'iaaaaaaa1', text: 'A', zones: [], right: '', wrong: '' } }, 6)],
 };
 
 describe('checkedWrites', () => {
@@ -38,6 +39,15 @@ describe('checkedWrites', () => {
     expect(init.method).toBe(method);
     expect(new Headers(init.headers).get('X-Mathion-Base')).toBe('6');
     expect(new Headers(init.headers).get('X-Requested-With')).toBe('mathion');
+  });
+
+  it('writeBoard sends the part as given', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const w = { part: 'zones' as const, before: [], value: [{ key: 'zaaaaaaa1', label: 'Sea', description: '', x: 1, y: 2, w: 300, h: 400 }] };
+    await checked.writeBoard(9, w, 6);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual(w);
   });
 
   it('publishBlock sends the settings number only when given', async () => {

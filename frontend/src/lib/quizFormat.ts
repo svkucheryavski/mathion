@@ -8,6 +8,7 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   multiple_choice: 'Multiple choice',
   numeric_answer: 'Number',
   text_answer: 'Text',
+  drag_and_drop: 'Drag and drop',
 };
 
 // The stored answer is a JSON float; this prints it as authors typed it and
