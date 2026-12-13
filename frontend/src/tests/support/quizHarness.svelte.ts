@@ -10,6 +10,7 @@ import { clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
+import type { AuthorBoard } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
 import { mark } from './mark';
@@ -30,6 +31,13 @@ export function q(over: Partial<AuthoringQuestion> & { id: number }): AuthoringQ
     item_id: 7, text_md: `Q${over.id}`, text_html: `<p>Q${over.id}</p>`, type: 'single_choice', order: over.id,
     explanation_md: null, explanation_html: null, correct_numeric: null, precision: null, correct_text: null, board: null,
     ...over,
+  };
+}
+/** A made-up board; the defaults are the server's new board. */
+export function board(over: Partial<AuthorBoard> = {}): AuthorBoard {
+  return {
+    frame: { width: 800, height: 600 }, background: null, zones: [], items: [],
+    one_per_zone: false, show_labels: true, show_borders: true, ...over,
   };
 }
 // Close to the server's option renderer: escaped text, $…$ as MathML with its LaTeX annotation (no <mrow>).
@@ -141,6 +149,7 @@ export class QuizServer {
       const created = q({
         id: this.#next++, ...body, order: Math.max(0, ...this.questions.map((x) => x.order)) + 1,
         text_html: html(body.text_md)!, explanation_html: html(body.explanation_md ?? null),
+        board: body.type === 'drag_and_drop' ? board() : null,
       });
       this.questions.push(created);
       return resp(structuredClone(created), 201);

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, zoneName, itemLine,
+  newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, zoneName, itemLine, itemZones,
   decoysIfDeleted, oneZoneEach, boardHints,
   type AuthorBoard, type AuthorItem, type AuthorZone,
 } from '../lib/dnd/authoring';
@@ -146,6 +146,7 @@ describe('names', () => {
   it('itemLine lists zone numbers in board order, or decoy', () => {
     expect(itemLine(b, b.items[0]!)).toBe('Fox → 1, 3');
     expect(itemLine(b, b.items[1]!)).toBe('Cloud → decoy');
+    expect([itemZones(b, b.items[0]!), itemZones(b, b.items[1]!)]).toEqual(['1, 3', 'decoy']);
   });
 });
 

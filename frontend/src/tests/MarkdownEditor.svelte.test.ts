@@ -32,6 +32,7 @@ function makeStubAssetContext(): AssetContext {
     upload: vi.fn<AssetContext['upload']>(),
     remove: vi.fn<AssetContext['remove']>().mockResolvedValue(undefined),
     imgSrc: (item: AssetItem) => `/assets/42/${item.filename}`,
+    fileSrc: (filename: string) => `/assets/42/${filename}`,
     renderPreview: vi.fn<AssetContext['renderPreview']>().mockResolvedValue({ html: '<p>x</p>' }),
   };
 }

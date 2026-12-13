@@ -2,6 +2,7 @@
 // §Answers): the type chips, the Number line and the light hints.
 import { validateNumericAnswer, type AuthoringOption, type QuestionType } from './quizAuthoring';
 import { graphemes } from './graphemes';
+import { boardHints, type AuthorBoard } from './dnd/authoring';
 
 export const TYPE_LABEL: Record<QuestionType, string> = {
   single_choice: 'Single choice',
@@ -35,8 +36,9 @@ export function cutName(text: string, max = 40): string {
 
 /** D9: light hints, in display order. `options` is null until they load. */
 export function questionHints(
-  type: QuestionType, options: AuthoringOption[] | null, precision: number | null,
+  type: QuestionType, options: AuthoringOption[] | null, precision: number | null, board: AuthorBoard | null = null,
 ): string[] {
+  if (type === 'drag_and_drop') return board === null ? [] : boardHints(board);
   if (type === 'numeric_answer') return precision == null ? ['Decimals not set'] : [];
   if (type === 'text_answer' || options === null) return [];
   if (options.length === 0) return ['No answers yet'];

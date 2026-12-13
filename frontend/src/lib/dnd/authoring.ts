@@ -88,10 +88,15 @@ export function zoneName(board: AuthorBoard, key: string): string {
   return label === '' ? `Zone ${n + 1}` : `Zone ${n + 1}, ${label}`;
 }
 
-/** "<text> → 1, 3", or "<text> → decoy". */
-export function itemLine(board: AuthorBoard, i: AuthorItem): string {
+/** An item's zone numbers in board order, "1, 3", or "decoy". */
+export function itemZones(board: AuthorBoard, i: ItemCore): string {
   const numbers = board.zones.flatMap((z, n) => (i.zones.includes(z.key) ? [n + 1] : []));
-  return `${i.text} → ${numbers.length === 0 ? 'decoy' : numbers.join(', ')}`;
+  return numbers.length === 0 ? 'decoy' : numbers.join(', ');
+}
+
+/** "<text> → 1, 3", or "<text> → decoy". */
+export function itemLine(board: AuthorBoard, i: ItemCore): string {
+  return `${i.text} → ${itemZones(board, i)}`;
 }
 
 /** Items whose only correct zone is this one: they become decoys when it goes. */

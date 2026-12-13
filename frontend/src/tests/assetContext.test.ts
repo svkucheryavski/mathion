@@ -53,6 +53,10 @@ describe('courseAssetContext', () => {
     };
     expect(ctx.imgSrc(item)).toBe('/assets/7/pic.png');
   });
+
+  it('fileSrc names a version file by its name', () => {
+    expect(ctx.fileSrc('map.png')).toBe('/assets/7/map.png');
+  });
 });
 
 describe('runAssetContext', () => {
@@ -88,6 +92,10 @@ describe('runAssetContext', () => {
       is_referenced: false,
     };
     expect(ctx.imgSrc(item)).toBe('/api/runs/42/assets/d.png');
+  });
+
+  it('fileSrc names a run file by its name', () => {
+    expect(ctx.fileSrc('map.png')).toBe('/api/runs/42/assets/map.png');
   });
 
   it('upload threads AbortSignal AND propagates abort as AbortError rejection', async () => {

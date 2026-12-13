@@ -10,6 +10,7 @@
   import type { InPlaceAsk } from '../../../lib/askInPlace.svelte';
   import ChoiceAnswers from './ChoiceAnswers.svelte';
   import KeyAnswer from './KeyAnswer.svelte';
+  import BoardAnswers from './board/BoardAnswers.svelte';
   import QuestionTextModal from './QuestionTextModal.svelte';
   import ExplanationModal from './ExplanationModal.svelte';
   import { externalLinks } from '../../../lib/externalLinks';
@@ -41,7 +42,7 @@
 
   const choice = $derived(q.type === 'single_choice' || q.type === 'multiple_choice');
   let options = $state<AuthoringOption[] | null>(null);
-  const hints = $derived(questionHints(q.type, choice ? options : null, q.precision));
+  const hints = $derived(questionHints(q.type, choice ? options : null, q.precision, q.board));
   const hasExpl = $derived((q.explanation_md ?? '').trim() !== '');
 
   // ---- Level 3 ----
@@ -108,6 +109,8 @@
   <div class="qanswers">
     {#if choice}
       <ChoiceAnswers {q} {n} bind:options {autoAdd} {onAutoAddDone} />
+    {:else if q.type === 'drag_and_drop'}
+      <BoardAnswers {q} {n} />
     {:else}
       <KeyAnswer {q} {n} />
     {/if}

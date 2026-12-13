@@ -4,9 +4,9 @@
   import type { QuestionType } from '../../lib/quizAuthoring';
   import { TYPE_LABEL } from '../../lib/quizFormat';
   let { value = $bindable(), disabled = false }: { value: QuestionType; disabled?: boolean } = $props();
-  // Slice-5d: the same four names as the card chips (lib/quizFormat TYPE_LABEL).
+  // The same names as the card chips (lib/quizFormat TYPE_LABEL).
   const TYPES: { value: QuestionType; label: string }[] =
-    (['single_choice', 'multiple_choice', 'numeric_answer', 'text_answer'] as const)
+    (['single_choice', 'multiple_choice', 'numeric_answer', 'text_answer', 'drag_and_drop'] as const)
       .map((value) => ({ value, label: TYPE_LABEL[value] }));
 </script>
 
