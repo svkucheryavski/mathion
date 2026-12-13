@@ -261,6 +261,13 @@ describe('preview source: drag and drop', () => {
     }, dndContent());
   });
 
+  it("key rows in the author's order, not the board's, still draw", async () => {
+    const key = [keyRow(IB, []), keyRow(IA, [Z1])];
+    vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+    const res = await createPreviewSource(VID).reveal(14);
+    expect(res.questions[0]).toMatchObject({ board_key: key });
+  });
+
   it('the preview reveal draws a board key that fits', async () => {
     const key = [keyRow(IA, [Z1]), keyRow(IB, [])];
     vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });

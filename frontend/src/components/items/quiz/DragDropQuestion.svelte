@@ -143,13 +143,23 @@
     return el?.dataset.key ?? null;
   }
 
+  /** The box inside the border, where the zones are drawn; scale is the rect's px per layout px. */
+  function innerBox(el: HTMLElement, scale: number): { left: number; top: number; width: number; height: number } {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const px = (v: string) => (parseFloat(v) || 0) * scale;
+    const l = px(cs.borderLeftWidth);
+    const t = px(cs.borderTopWidth);
+    return { left: r.left + l, top: r.top + t, width: r.width - l - px(cs.borderRightWidth), height: r.height - t - px(cs.borderBottomWidth) };
+  }
+
   /** The zone under a pointer position, if any. */
   function zoneUnder(clientX: number, clientY: number): StudentZone | undefined {
     if (!boardEl) return undefined;
     // Older Safari reports the box unzoomed: bring the pointer into the box's space.
     const zoom = appZoom();
     const k = rectScale(zoom) / zoom;
-    const at = pointToBoard(clientX * k, clientY * k, boardEl.getBoundingClientRect());
+    const at = pointToBoard(clientX * k, clientY * k, innerBox(boardEl, rectScale(zoom)));
     const zoneKey = at === null ? null : zoneAt(board.zones, at.fx, at.fy);
     return zones.find((x) => x.key === zoneKey);
   }

@@ -617,6 +617,65 @@ describe('DragDropQuestion: the 115 % zoom', () => {
   });
 });
 
+describe('DragDropQuestion: the board border', () => {
+  afterEach(() => { document.documentElement.style.removeProperty('--app-zoom'); });
+
+  it('measures the fractions inside the border, where the zones are drawn', () => {
+    render();
+    one('.dnd-board')!.style.cssText += ';border-style:solid;border-width:20px 60px 20px 20px';
+    // The inner box runs 20..420 across (middle 220) and 20..220 down.
+    stubRect({ left: 0, top: 0, width: 480, height: 240 });
+    click(item(IA)!);
+    click(one('.dnd-board')!, 215, 120);
+    expect(onanswer).toHaveBeenLastCalledWith({ [IA]: Z1 });
+    props.value = { [IA]: Z1 };
+    flushSync();
+    click(item(IB)!);
+    click(one('.dnd-board')!, 230, 120);
+    expect(onanswer).toHaveBeenLastCalledWith({ [IA]: Z1, [IB]: Z2 });
+    props.value = { [IA]: Z1, [IB]: Z2 };
+    flushSync();
+    // With Beta picked up, a click on the top or bottom border band is outside every zone.
+    click(chip(IB)!);
+    click(one('.dnd-board')!, 100, 10);
+    click(one('.dnd-board')!, 100, 230);
+    expect(onanswer).toHaveBeenCalledTimes(2);
+    expect(chip(IB)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('scales the border with the zoom where the box is reported zoomed', () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.25');
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.hasAttribute('data-zoom-probe')) return { width: 125, height: 0, left: 0, top: 0, right: 125, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      return real.call(this);
+    };
+    try {
+      render();
+      one('.dnd-board')!.style.cssText += ';border-style:solid;border-width:0 0 0 40px';
+      // 40 layout px of border are 50 px on screen: inner box 50..550, middle 300 (295 if unscaled).
+      stubRect({ left: 0, top: 0, width: 550, height: 250 });
+      click(item(IA)!);
+      click(one('.dnd-board')!, 297, 125);
+      expect(onanswer).toHaveBeenCalledWith({ [IA]: Z1 });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real;
+    }
+  });
+
+  it('leaves the border unscaled where the box is reported unzoomed (older Safari)', () => {
+    // jsdom measures no zoom on the probe, as Safari before 26.4 does.
+    document.documentElement.style.setProperty('--app-zoom', '1.15');
+    render();
+    one('.dnd-board')!.style.cssText += ';border-style:solid;border-width:0 0 0 40px';
+    // 278 on screen is 241.7 in the box's own px: inner box 40..440, middle 240 (243 if the border took the zoom).
+    stubRect({ left: 0, top: 0, width: 440, height: 200 });
+    click(item(IA)!);
+    click(one('.dnd-board')!, 278, 115);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+});
+
 describe('DragDropQuestion: dragging', () => {
   let frames: FrameRequestCallback[] = [];
   beforeEach(() => {
@@ -1513,6 +1572,17 @@ describe('DragDropQuestion: the reveal', () => {
     props.boardKey = null;
     flushSync();
     expect(all('.dnd-chip').some((c) => c.classList.contains('ok') || c.classList.contains('bad'))).toBe(false);
+  });
+
+  it("the key may come in the author's order, not the board's", () => {
+    render({ question: question(rb()), value, boardKey: [...keyRows].reverse() });
+    expect(row(IA)).toContain('Yes A');
+    expect(row(IB)).toContain('No B');
+    expect(row(IB)).toContain('Belongs in: Zone 2; Zone 3');
+    expect(row(IC)).toContain('Belongs in: Zone 1, Left');
+    expect(row(ID)).toContain('Not this one');
+    expect(row(IE)).not.toContain('Belongs in');
+    expect([IA, IB, ID].map((k) => chip(k)!.classList.contains('ok'))).toEqual([true, false, false]);
   });
 
   it('"Belongs in" follows the zone numbers, not the board order', () => {
