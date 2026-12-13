@@ -65,6 +65,13 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - CHECK: a grid cell reads "Anna Berg, anna@…, S1: 2/4". Is the email in every cell label too much?
 - CHECK: the item dialog opened from a cell is named "Anna Berg anna@…" (title and email line).
 
+## Drag and drop (student)
+
+- CHECK: zones are unavailable (`aria-disabled`) whenever nothing is picked up, also on a locked board and during a drag. How do these dimmed zones sound on first arrival?
+- CHECK: each move (placed, bumped from a full zone, back to the list) is announced once by the live region.
+- CHECK: a decoy row in the answers reads two colons ("Wrong, decoy: costs one point: …"). Is it natural?
+- CHECK: a placed card in the answers reads its hidden word ("right" or "wrong") before its name; the ✓/✗ glyphs are hidden from speech.
+
 ## Kept on purpose
 
 - The version heading link's purpose is in its `title` only: spec choice.

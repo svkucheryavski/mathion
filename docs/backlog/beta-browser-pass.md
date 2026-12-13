@@ -25,6 +25,7 @@ Chrome's emulation was read on every screen. Only a real theme settles the colou
 - **The open block or sequence panel:** the parent and the focused panel share one CanvasText ring. Is the focused one still clear?
 - **The student strip:** a done item is solid, a not-done item dashed, and the current item a three-sided Highlight tab.
 - **The header's current page** (Authoring or Teaching) shows by bold weight only, because the fill is dropped.
+- **Drag-and-drop board:** a picked-up card has a Highlight outline. In the answers the light green or red tint on placed cards is dropped and the cards are greyed (disabled buttons); the ✓/✗ marks on them and the words in the rows below stay (Chrome's emulation agrees). Are the greyed cards still easy to read?
 
 ## Real HTTP/1.1 proxy (on the deployed beta)
 
@@ -33,6 +34,15 @@ Chrome's emulation was read on every screen. Only a real theme settles the colou
 ## A real touch device (on the deployed beta)
 
 - The quiz editor's always-shown answer controls (D8) on a phone or tablet: ↑, ↓ and delete show on every answer row without a tap.
+
+## Drag-and-drop board on real devices (on the deployed beta)
+
+Desktop Safari with a trackpad passed on 2026-12-13 (drag, click then click, the 1.15 zoom, stacks, answers).
+
+- **iPad with a trackpad or mouse:** drag a card onto a zone; it lands where it is let go.
+- **iPad touch:** a second finger on the screen during a touch drag does not cancel it.
+- **Apple Pencil:** drag a card; it lands where it is let go.
+- **A mouse with a right button (Mac):** start dragging a card from the list, right-click so the menu opens, close it with Escape, then click once on an empty spot of a zone without moving. The card stays in the list and nothing is placed. Skipped on 2026-12-13 (trackpad only).
 
 ## A real video in Safari (on the deployed beta)
 
