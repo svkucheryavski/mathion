@@ -3,6 +3,7 @@ import { api, ApiError } from '../api';
 import { currentCourse } from '../../stores/currentCourse.svelte';
 import { previewKey, previewMeta, readSaved } from './previewState.svelte';
 import { quizIn } from './previewSource';
+import { knownPlacements } from '../dnd/board';
 import type { Answer, ItemStateEntry, PreviewCheckResponse, PreviewContent, QuizItem } from '../types';
 
 export type ColdLoad = { ok: true } | { ok: false; kind: 'disabled' | 'unavailable' | 'retry' };
@@ -15,13 +16,18 @@ function contentFailure(e: unknown): 'disabled' | 'unavailable' | 'retry' {
   return e.status === 403 || e.status === 404 || e.status === 422 ? 'unavailable' : 'retry';
 }
 
-// False when a saved answer no longer fits its question: a choice gone, or the wrong kind of answer.
+// False when a saved answer no longer fits its question: a choice or board key gone, or the wrong kind of answer.
 function answersStillFit(quiz: QuizItem, answers: Record<string, Answer>): boolean {
   return Object.entries(answers).every(([qid, ans]) => {
     const q = quiz.questions.find((x) => String(x.id) === qid);
     if (!q) return true;
     // By type: the server sends numeric and text questions with an empty options list.
-    if (q.type !== 'single_choice' && q.type !== 'multiple_choice') return !Array.isArray(ans);
+    if (q.type === 'numeric_answer' || q.type === 'text_answer') return typeof ans === 'string';
+    // A board answer fits when every placement still fits the board.
+    if (q.type === 'drag_and_drop') {
+      return typeof ans === 'object' && ans !== null && !Array.isArray(ans)
+        && Object.keys(knownPlacements(ans, q.board)).length === Object.keys(ans).length;
+    }
     const shown = q.options.map((o) => o.id);
     return Array.isArray(ans) && ans.every((id) => shown.includes(id));
   });

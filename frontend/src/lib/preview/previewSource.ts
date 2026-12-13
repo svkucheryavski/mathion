@@ -3,7 +3,7 @@ import { api, ApiError } from '../api';
 import { currentCourse } from '../../stores/currentCourse.svelte';
 import { generation, previewKey, previewMeta, readSaved } from './previewState.svelte';
 import type { StudentSource } from '../studentSource';
-import type { BlockContent, ItemStateEntry, PreviewCheckResponse, QuestionReveal, QuizItem } from '../types';
+import type { BlockContent, BoardKeyItem, ItemStateEntry, PreviewCheckResponse, QuestionReveal, QuizItem, StudentBoard } from '../types';
 
 export const PREVIEW_CHANGED = 'This quiz changed since the preview loaded. Reload this tab.';
 export const PREVIEW_GONE = 'This preview is no longer available. Reload this tab.';
@@ -28,12 +28,23 @@ function sentence(e: unknown): unknown {
   return e;
 }
 
-// True when the page can draw this answer key: same questions, same types, options it shows.
+// One key row per board item, naming only the board's zones; its messages are text or absent.
+function boardKeyFits(board: StudentBoard, key: BoardKeyItem[] | null | undefined): boolean {
+  const text = (v: unknown) => v == null || typeof v === 'string';
+  if (!Array.isArray(key) || !key.every((k) => Array.isArray(k?.zones) && text(k.right_html) && text(k.wrong_html))) return false;
+  const rows = new Set(key.map((k) => k.key));
+  const zones = new Set(board.zones.map((z) => z.key));
+  return rows.size === key.length && rows.size === board.items.length
+    && board.items.every((i) => rows.has(i.key)) && key.every((k) => k.zones.every((z) => zones.has(z)));
+}
+
+// True when the page can draw this answer key: same questions, same types, options and board keys it shows.
 function drawable(quiz: QuizItem, questions: QuestionReveal[]): boolean {
   if (questions.length !== quiz.questions.length) return false;
   return questions.every((r) => {
     const q = quiz.questions.find((x) => x.id === r.id);
     if (!q || q.type !== r.type) return false;
+    if (q.type === 'drag_and_drop') return boardKeyFits(q.board, r.board_key);
     const shown = optionIds(q);
     return r.correct_option_ids.every((id) => shown.includes(id));
   });

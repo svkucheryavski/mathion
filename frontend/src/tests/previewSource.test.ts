@@ -14,7 +14,7 @@ import { pushToast } from '../stores/toasts.svelte';
 import { currentCourse, recordQuizExhausted } from '../stores/currentCourse.svelte';
 import { createPreviewSource, PREVIEW_CHANGED, PREVIEW_GONE } from '../lib/preview/previewSource';
 import { startOver, previewKey, previewMeta } from '../lib/preview/previewState.svelte';
-import { VID, UID, snapshot, entry, deferred, fakeStorage, useStorage, stubAssign } from './previewFixture';
+import { VID, UID, snapshot, dndContent, entry, deferred, fakeStorage, useStorage, stubAssign, Z1, Z2, IA, IB } from './previewFixture';
 
 const item = (id: number) => currentCourse.value!.state.items[String(id)];
 const ANSWERS = { '101': [1001], '102': '3' };
@@ -246,5 +246,70 @@ describe('preview source', () => {
     expect(s.showBackToCourses).toBe(false);
     await expect(s.load('alg')).resolves.toBeUndefined();
     expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('preview source: drag and drop', () => {
+  const keyRow = (key: string, zones: string[]) => ({ key, zones, right_html: '', wrong_html: '' });
+  const reveal105 = (board_key: unknown) => ({
+    id: 105, type: 'drag_and_drop', text_html: 'd', explanation_html: null, correct_option_ids: [],
+    correct_numeric: null, correct_text: null, student_answer: null, board_key,
+  });
+  beforeEach(() => {
+    currentCourse.value = snapshot({
+      '14': entry({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: { '105': { [IA]: Z2 } } }),
+    }, dndContent());
+  });
+
+  it('the preview reveal draws a board key that fits', async () => {
+    const key = [keyRow(IA, [Z1]), keyRow(IB, [])];
+    vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+    const res = await createPreviewSource(VID).reveal(14);
+    expect(res.questions).toEqual([{ ...reveal105(key), student_answer: { [IA]: Z2 } }]);
+  });
+
+  it('a board key with another item set is a changed quiz', async () => {
+    const cases = [
+      [keyRow(IA, [Z1])],
+      [keyRow(IA, [Z1]), keyRow(IB, [Z2]), keyRow('igone0000', [Z1])],
+      [keyRow(IA, [Z1]), keyRow('igone0000', [Z2])],
+      [keyRow(IA, [Z1]), keyRow(IB, [Z2]), keyRow(IA, [Z2])],
+      null,
+    ];
+    for (const key of cases) {
+      vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+      const e = await rejection(createPreviewSource(VID).reveal(14));
+      expect([e.status, e.displayMessage]).toEqual([409, PREVIEW_CHANGED]);
+    }
+  });
+
+  it('a malformed board key is a changed quiz, not a crash', async () => {
+    const cases: unknown[] = [
+      {}, 'x', [{ key: IA, zones: null }, keyRow(IB, [])], [null, keyRow(IB, [])], [keyRow(IA, [Z1]), { key: IB }],
+      [{ key: IA, zones: 'zleft0000' }, keyRow(IB, [])],
+      [keyRow(IA, [Z1]), { key: IB, zones: { 0: Z2 } }],
+      [{ ...keyRow(IA, [Z1]), wrong_html: 5 }, keyRow(IB, [])],
+      [keyRow(IA, [Z1]), { ...keyRow(IB, []), right_html: ['x'] }],
+    ];
+    for (const key of cases) {
+      vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+      const e = await rejection(createPreviewSource(VID).reveal(14));
+      expect([e.status, e.displayMessage]).toEqual([409, PREVIEW_CHANGED]);
+    }
+  });
+
+  it('a key row without messages still draws', async () => {
+    const key = [{ key: IA, zones: [Z1] }, { key: IB, zones: [], right_html: null, wrong_html: null }];
+    vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+    const res = await createPreviewSource(VID).reveal(14);
+    expect(res.questions[0]).toMatchObject({ board_key: key });
+  });
+
+  it('a board key naming an unknown zone is a changed quiz', async () => {
+    for (const key of [[keyRow(IA, [Z1, 'zgone0000']), keyRow(IB, [])], [keyRow(IA, [Z1]), keyRow(IB, ['zgone0000'])]]) {
+      vi.mocked(api.get).mockResolvedValueOnce({ item_id: 14, questions: [reveal105(key)] });
+      const e = await rejection(createPreviewSource(VID).reveal(14));
+      expect([e.status, e.displayMessage]).toEqual([409, PREVIEW_CHANGED]);
+    }
   });
 });

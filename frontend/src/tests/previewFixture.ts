@@ -37,8 +37,32 @@ export function content(): PreviewContent {
   return c;
 }
 
-export function snapshot(items: Record<string, ItemStateEntry> = {}) {
+export const Z1 = 'zleft0000';
+export const Z2 = 'zright000';
+export const IA = 'ialpha000';
+export const IB = 'ibeta0000';
+
+/** content() plus quiz 14 holding drag-and-drop question 105 (made up). */
+export function dndContent(): PreviewContent {
   const c = content();
+  c.blocks[0]!.sequences[0]!.items.push({
+    id: 14, sequence_id: 2, title: 'D', slug: 'd', order: 3, type: 'quiz', questions: [{
+      id: 105, type: 'drag_and_drop', text_md: '', text_html: 'd', order: 0,
+      board: {
+        frame: { width: 400, height: 200 }, background: null,
+        zones: [
+          { key: Z1, number: 1, label: 'Left', description: '', x: 0, y: 0, w: 5000, h: 10000 },
+          { key: Z2, number: 2, label: '', description: '', x: 5000, y: 0, w: 5000, h: 10000 },
+        ],
+        items: [{ key: IA, text_html: 'Alpha' }, { key: IB, text_html: 'Beta' }],
+        one_per_zone: false, show_labels: true, show_borders: true,
+      },
+    }],
+  });
+  return c;
+}
+
+export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewContent = content()) {
   return {
     slug: `preview:${VID}`,
     versionId: VID,
