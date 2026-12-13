@@ -73,6 +73,11 @@ export function fromPercent(text: string): number | null {
   return m[1] === '-' && v !== 0 ? -v : v;
 }
 
+/** Only spaces, control and invisible format characters (a zero-width space): the server refuses it as text. */
+export function blankText(text: string): boolean {
+  return /^[\s\p{Cc}\p{Cf}]*$/u.test(text);
+}
+
 export function itemCore(i: ItemCore): ItemCore {
   return { key: i.key, text: i.text, zones: [...i.zones], right: i.right, wrong: i.wrong };
 }

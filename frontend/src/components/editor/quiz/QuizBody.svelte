@@ -76,6 +76,21 @@
   let rootEl = $state<HTMLElement>();
   let retryWrap = $state<HTMLElement>();
 
+  // Fields saved after a list read began win over that read (per question and field).
+  let patchSeq = 0;
+  const saved = new Map<number, Map<string, { seq: number; value: unknown }>>();
+  // When the list read last shown for each question began.
+  const lastRead = new Map<number, number>();
+  function record(qid: number, fields: Partial<AuthoringQuestion>, seq: number) {
+    const mine = saved.get(qid) ?? new Map();
+    for (const [k, value] of Object.entries(fields)) mine.set(k, { seq, value });
+    saved.set(qid, mine);
+  }
+  function keepSaved(x: AuthoringQuestion, since: number): AuthoringQuestion {
+    const late = [...(saved.get(x.id) ?? [])].filter(([, f]) => f.seq > since);
+    return late.length ? { ...x, ...Object.fromEntries(late.map(([k, f]) => [k, f.value])) } : x;
+  }
+
   const sorted = (list: AuthoringQuestion[]) => [...list].sort((a, b) => a.order - b.order);
   const isChoice = (x: AuthoringQuestion) => x.type === 'single_choice' || x.type === 'multiple_choice';
 
@@ -110,9 +125,13 @@
   // state, so open cards and their edits stay mounted.
   async function resync(calm: () => boolean = () => true) {
     const my = ++loadToken;
+    const since = patchSeq;
     try {
       const list = await listQuestions(itemId);
-      if (my === loadToken && live() && calm()) questions = sorted(list);
+      if (my === loadToken && live() && calm()) {
+        questions = sorted(list.map((x) => keepSaved(x, since)));
+        for (const x of list) lastRead.set(x.id, since);
+      }
     } catch {
       if (my === loadToken && live()) {
         // A secondary notice under the write's own error toast.
@@ -421,7 +440,18 @@
     say: (message) => edits.say(message),
     failed,
     patch(qid, fields) {
-      if (live()) questions = questions.map((x) => (x.id === qid ? { ...x, ...fields } : x));
+      if (!live()) return;
+      record(qid, fields, ++patchSeq);
+      questions = questions.map((x) => (x.id === qid ? { ...x, ...fields } : x));
+    },
+    readMark: () => ++patchSeq,
+    patchRead(qid, fields, mark) {
+      if (!live() || (lastRead.get(qid) ?? 0) >= mark) return;
+      const mine = saved.get(qid);
+      const fresh = Object.fromEntries(Object.entries(fields).filter(([k]) => (mine?.get(k)?.seq ?? 0) < mark));
+      if (Object.keys(fresh).length === 0) return;
+      record(qid, fresh, mark);
+      questions = questions.map((x) => (x.id === qid ? { ...x, ...fresh } : x));
     },
     hasQuestion: (qid) => questions.some((x) => x.id === qid),
     focusFallback: (qid) => { void focusFallback(qid); },

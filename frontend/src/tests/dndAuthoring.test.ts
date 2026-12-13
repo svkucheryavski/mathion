@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, zoneName, itemLine, itemZones,
-  decoysIfDeleted, oneZoneEach, boardHints,
+  decoysIfDeleted, oneZoneEach, boardHints, blankText,
   type AuthorBoard, type AuthorItem, type AuthorZone,
 } from '../lib/dnd/authoring';
 
@@ -271,5 +271,12 @@ describe('boardHints', () => {
     const apart = [item('iaaaaaaa1', 'A', [Z1]), item('iaaaaaaa2', 'B', [Z2])];
     expect(boardHints(board({ background: pic, zones: [zone(Z1), zone(Z2, { x: 5000 })], items: apart, one_per_zone: true })))
       .toEqual([]);
+  });
+});
+
+describe('blankText', () => {
+  it('only spaces, control and invisible format characters is blank, as on the server', () => {
+    expect(['', '  ', '\u200b', ' \u200b\u200d\t', '\u00ad', '\u0007'].map(blankText)).toEqual([true, true, true, true, true, true]);
+    expect(['a', ' a ', '\u200ba', '$x$'].map(blankText)).toEqual([false, false, false, false]);
   });
 });

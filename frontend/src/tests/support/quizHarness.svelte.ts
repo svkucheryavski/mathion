@@ -10,7 +10,7 @@ import { clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
-import type { AuthorBoard } from '../../lib/dnd/authoring';
+import type { AuthorBoard, AuthorItem, ItemCore } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
 import { mark } from './mark';
@@ -70,6 +70,45 @@ export function refusal(no = 8): object {
 export const CHANGED = 'Lars Holm changed this item 5 minutes ago.';
 
 type Call = { method: string; path: string; body: unknown; base: string | null };
+type BoardAnswer = { board: AuthorBoard | null } | { status: number; detail: string };
+
+// The core fields in the server's order, so two items compare as JSON.
+const core = (i: ItemCore | null | undefined) =>
+  (i ? JSON.stringify({ key: i.key, text: i.text, zones: i.zones, right: i.right, wrong: i.wrong }) : 'null');
+const withHtml = (i: ItemCore): AuthorItem => ({
+  ...i, text_html: optHtml(i.text), right_html: optHtml(i.right), wrong_html: optHtml(i.wrong),
+});
+
+/** As the server's apply_write for items: the same part is a no-op, a stale "before" is 409, else merge. */
+export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   // eslint-disable-line @typescript-eslint/no-explicit-any
+  const stale = { status: 409, detail: 'Someone else changed this meanwhile.' };
+  const b = structuredClone(stored);
+  // As apply_write: the stored board is checked first (check_board).
+  if (b.items.some((i) => i.zones.some((z) => !b.zones.some((x) => x.key === z)))) return { status: 422, detail: 'zone no longer exists' };
+  const at = (key: string) => b.items.find((i) => i.key === key);
+  if (w.part === 'item') {
+    const cur = at(w.value.key);
+    if (core(cur) === core(w.value)) return { board: null };
+    if (core(cur) !== core(w.before)) return stale;
+    // As check_board: only spaces, control or invisible format characters is no text.
+    if (/^[\s\p{Cc}\p{Cf}]*$/u.test(w.value.text)) return { status: 422, detail: "an item's text must not be empty" };
+    if ((w.value.zones as string[]).some((z) => !b.zones.some((x) => x.key === z))) {
+      return { status: 422, detail: 'zone no longer exists' };
+    }
+    b.items = cur ? b.items.map((i) => (i.key === w.value.key ? withHtml(w.value) : i)) : [...b.items, withHtml(w.value)];
+    // The server checks the merged board (check_board), so a 41st item is refused.
+    if (b.items.length > 40) return { status: 422, detail: `items: List should have at most 40 items after validation, not ${b.items.length}` };
+    return { board: b };
+  }
+  if (w.part === 'delete_item') {
+    const cur = at(w.key);
+    if (!cur) return { board: null };
+    if (core(cur) !== core(w.before)) return stale;
+    b.items = b.items.filter((i) => i.key !== w.key);
+    return { board: b };
+  }
+  return { status: 422, detail: 'unknown board part' };
+}
 type Handler = (path: string, method: string) => Promise<Response> | undefined;
 const html = (md: string | null) => (md == null ? null : `<p>${md}</p>`);
 
@@ -91,7 +130,9 @@ export class QuizServer {
   /** The next matching request waits until release(), or answers fail(status, detail). */
   hold(method: string, re: RegExp) {
     let open!: (r: Response | null) => void;
-    const gate = new Promise<Response | null>((r) => { open = r; });
+    let drop!: (e: Error) => void;
+    const gate = new Promise<Response | null>((r, j) => { open = r; drop = j; });
+    gate.catch(() => {});   // an offline gate set before its request is no unhandled rejection
     let used = false;
     this.#holds.push((path, m) => {
       if (used || m !== method || !re.test(path)) return undefined;
@@ -102,6 +143,8 @@ export class QuizServer {
       release: () => open(null),
       // A string is the detail; an object is the whole body (a 412's changed_elsewhere).
       fail: (status: number, detail: string | object) => open(resp(typeof detail === 'string' ? { detail } : detail, status)),
+      // As fetch does when the server cannot be reached.
+      offline: () => drop(new TypeError('Failed to fetch')),
     };
   }
   /** The next matching request fails at once. */
@@ -169,6 +212,15 @@ export class QuizServer {
       Object.assign(qq, body);
       if ('text_md' in body) qq.text_html = html(body.text_md)!;
       if ('explanation_md' in body) qq.explanation_html = html(body.explanation_md);
+      return resp(structuredClone(qq));
+    }
+    if ((m = /^\/api\/questions\/(\d+)\/board$/.exec(path)) && method === 'PATCH') {
+      const qq = this.#q(Number(m[1]));
+      if (!qq) return resp({ detail: 'Question not found' }, 404);
+      if (!qq.board) return resp({ detail: 'Only drag-and-drop questions have a board' }, 409);
+      const r = applyBoardWrite(qq.board, body);
+      if ('status' in r) return resp({ detail: r.detail }, r.status);
+      if (r.board) qq.board = r.board;
       return resp(structuredClone(qq));
     }
     if ((m = /^\/api\/questions\/(\d+)\/options$/.exec(path))) {

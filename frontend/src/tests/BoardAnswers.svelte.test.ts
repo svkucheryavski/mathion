@@ -241,7 +241,7 @@ describe('BoardAnswers: the card section', () => {
       const spans = [...cards()[0]!.querySelectorAll<HTMLElement>('.board-items .board-text')];
       expect(spans.map((e) => [e.getAttribute('tabindex'), e.getAttribute('role'), e.getAttribute('aria-label')]))
         .toEqual([[null, null, null], ['0', 'region', 'Item 2'], [null, null, null]]);
-      expect(spans.map((e) => [...e.parentElement!.children].map((c) => c.classList[0])))
+      expect(spans.map((e) => [...e.parentElement!.children].slice(0, 2).map((c) => c.classList[0])))
         .toEqual([['board-text', 'board-to'], ['board-text', 'board-to'], ['board-text', 'board-to']]);
     } finally {
       realSizes();

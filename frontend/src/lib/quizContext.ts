@@ -42,6 +42,10 @@ export type QuizCtx = {
   failed(e: unknown, qid?: number | null): string;
   // Write echo fields back into the question list (only the fields a request carried).
   patch(qid: number, fields: Partial<AuthoringQuestion>): void;
+  // A read's start, for patchRead.
+  readMark(): number;
+  // Fields from a read begun at `mark`: each kept unless a save or a list read began after it.
+  patchRead(qid: number, fields: Partial<AuthoringQuestion>, mark: number): void;
   hasQuestion(qid: number): boolean;
   // Focus the card's ✎, else "+ Add question", else × (spec §Focus, Fallback).
   focusFallback(qid: number | null): void;
