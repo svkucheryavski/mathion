@@ -1,0 +1,336 @@
+<script lang="ts">
+  // The board's zones on the large picture, with fields for the selected zone; Save sends the zone list.
+  import { getContext, untrack } from 'svelte';
+  import Modal, { isTopModal } from '../../../ui/Modal.svelte';
+  import Button from '../../../ui/Button.svelte';
+  import AskSlot from '../../../ui/AskSlot.svelte';
+  import BoardPicture from './BoardPicture.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
+  import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
+  import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
+  import { MAX_ZONES, fromPercent, normaliseZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
+  import { STALE_BOARD, type BoardSave } from '../../../../lib/dnd/boardSave';
+  import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
+  import { pushToast } from '../../../../stores/toasts.svelte';
+  import { scrollIntoSight } from '../../../../lib/panelForms/scrollIntoSight';
+
+  let { q, n, board, select, added, busy, save, onClose }: {
+    q: AuthoringQuestion; n: number; board: AuthorBoard;
+    select: string | null;       // the zone selected on open
+    added: AuthorZone | null;    // a new zone from "+ Add zone", selected
+    busy: boolean;               // the card is saving something
+    save: BoardSave; onClose: (refocus: boolean, saved: boolean) => void;
+  } = $props();
+  const ctx = getContext<QuizCtx>(QUIZ_CTX);
+  const uid = $props.id();
+  const labelId = `${uid}-title`;
+  const qid = untrack(() => q.id);
+
+  type Side = 'x' | 'y' | 'w' | 'h';
+  const FIELDS: { name: string; label: string; side: Side }[] = [
+    { name: 'left', label: 'Left', side: 'x' }, { name: 'top', label: 'Top', side: 'y' },
+    { name: 'width', label: 'Width', side: 'w' }, { name: 'height', label: 'Height', side: 'h' },
+  ];
+
+  // Whole numbers inside the picture, texts trimmed: the form a Save sends.
+  const tidy = (z: AuthorZone): AuthorZone => zoneCore(normaliseZone({ ...z, label: z.label.trim(), description: z.description.trim() }));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  // The zones as last loaded: the "before" of the next Save.
+  let loaded = $state<AuthorZone[]>(untrack(() => board.zones.map(zoneCore)));
+  let zones = $state<AuthorZone[]>(untrack(() => [...board.zones.map(zoneCore), ...(added ? [zoneCore(added)] : [])]));
+  let selected = $state<string | null>(untrack(() => added?.key ?? select));
+  // An untouched new zone is no unsaved work: closing does not ask.
+  const addedAtOpen = untrack(() => (added ? tidy(zoneCore(added)) : null));
+  let saving = $state(false);
+  let error = $state<string | null>(null);
+  let note = $state<string | null>(null);
+  // A percent field whose typed text is not applied yet.
+  let typing = $state<string | null>(null);
+  // The percent field whose entry was refused or adjusted since the last key or pointer press.
+  let flagged: string | null = null;
+  let mounted = true;
+  const alive = () => mounted && ctx.live();
+
+  const stored = (key: string | null) => loaded.some((z) => z.key === key);
+  // A new zone leaves the list and the Save when the block was published or the board filled up meanwhile.
+  const list = $derived.by(() => {
+    let room = ctx.canStruct ? MAX_ZONES - loaded.length : 0;
+    return zones.filter((z) => stored(z.key) || room-- > 0);
+  });
+  const listed = (key: string | null) => list.some((z) => z.key === key);
+  const leftOut = $derived(list.length < zones.length);
+  const value = $derived(list.map(tidy));
+  // Stored texts may carry spaces: both sides compare tidy.
+  const changed = $derived(!same(value, loaded.map(tidy)));
+  // What closing would lose: anything but the stored zones and an untouched new one.
+  const baseline = $derived([...loaded.map(tidy), ...(addedAtOpen && !stored(addedAtOpen.key) && listed(addedAtOpen.key) ? [addedAtOpen] : [])]);
+  const dirty = $derived(typing !== null || !same(value, baseline));
+  const at = $derived(list.findIndex((z) => z.key === selected));
+  const sel = $derived(at >= 0 ? list[at]! : null);
+  // The selected zone's place in the full list, for edits.
+  const zi = $derived(zones.findIndex((z) => z.key === selected));
+  const shown = $derived({ ...board, zones: value });
+  const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : null);
+  const zoneText = (z: AuthorZone, i: number) => (z.label.trim() === '' ? `Zone ${i + 1}` : `Zone ${i + 1}, ${z.label.trim()}`);
+
+  const handle: EditHandle = {
+    id: `qzones-${qid}`,
+    get dirty() { return dirty; },
+    get saving() { return saving; },
+    get waiting() { return saving && footAsk.open && !footAsk.busy; },
+    close: (refocus) => onClose(refocus, false),
+  };
+  $effect(() => {
+    untrack(() => ctx.edits.open(handle));
+    return () => { mounted = false; ctx.edits.release(handle); };
+  });
+
+  const { own: footAsk, page, here } = useModalAsk(labelId);
+  const asking = $derived(footAsk.open || here());
+  let cancelEl = $state<HTMLButtonElement>();
+  const FIRST = '.zones-panel input[name="label"], input[name="zone"]:checked, input[name="zone"]';
+  const firstEl = () => {
+    const p = modalPanel(labelId);
+    for (const s of FIRST.split(', ')) { const el = p?.querySelector<HTMLElement>(s); if (el) return el; }
+    return null;
+  };
+
+  // R10: before a lost right disables Save or takes a new zone away, focus moves to a field that stays.
+  $effect.pre(() => {
+    const fresh = (key: string | null) => key !== null && !listed(key);
+    const zoneGoes = zones.some((z) => fresh(z.key));
+    if (ctx.canText && !zoneGoes) return;
+    const a = document.activeElement;
+    const p = modalPanel(labelId);
+    if (!(a instanceof HTMLElement) || asking || !p?.contains(a)) return;
+    const onGone = zoneGoes && ((a instanceof HTMLInputElement && a.name === 'zone' && fresh(a.value)) || (!!a.closest('.zones-panel') && fresh(selected)));
+    const onSave = !ctx.canText && a !== cancelEl && !!a.closest('footer.modal-foot');
+    if (!onGone && !onSave) return;
+    const radios = [...p.querySelectorAll<HTMLInputElement>('input[name="zone"]')].filter((r) => !fresh(r.value));
+    const stays = onGone ? radios.find((r) => r.checked) ?? radios[0] : (fresh(selected) ? null : firstEl()) ?? radios[0];
+    // A zone or field that stays holds focus even while saving; else Cancel, else the panel itself.
+    (stays ?? firstUsable(cancelEl) ?? p).focus();
+  });
+
+  // A typed percent applies on Enter or blur; the field then shows what the zone took.
+  function apply(side: Side, label: string, el: HTMLInputElement) {
+    typing = null;
+    flagged = null;
+    if (zi < 0) return;
+    const cur = zones[zi]!;
+    const raw = el.value.trim();
+    const v = fromPercent(raw);
+    if (v === null) {
+      if (raw !== toPercent(cur[side])) {
+        note = raw === '' ? `Type a percent such as 12.5. ${label} stays ${toPercent(cur[side])}.`
+          : `"${raw}" is not a number: type a percent such as 12.5, with a point. ${label} stays ${toPercent(cur[side])}.`;
+        flagged = el.name;
+      }
+      el.value = toPercent(cur[side]);
+      return;
+    }
+    // Nothing changed: an earlier note stays.
+    if (v === cur[side]) { el.value = toPercent(v); return; }
+    const wanted = { ...cur, [side]: v };
+    const next = normaliseZone(wanted);
+    zones[zi] = next;
+    const adjusted = (['x', 'y', 'w', 'h'] as const).some((s) => next[s] !== wanted[s]);
+    note = adjusted ? 'A zone stays inside the picture, each side at least 1 %: the numbers were adjusted.' : null;
+    if (adjusted) flagged = el.name;
+    el.value = toPercent(next[side]);
+  }
+  // A field still being typed in when Save is pressed.
+  function applyActive() {
+    const a = document.activeElement;
+    const f = a instanceof HTMLInputElement ? FIELDS.find((x) => x.name === a.name && a.closest('.zones-panel')) : undefined;
+    if (f && modalPanel(labelId)?.contains(a)) apply(f.side, f.label, a as HTMLInputElement);
+  }
+
+  async function requestClose(from: 'x' | 'cancel') {
+    if (saving) return;
+    if (footAsk.open) { footAsk.focusCancel(); return; }
+    if (here()) { page!.ask.focusCancel(); return; }
+    // A value still being typed counts as a change.
+    applyActive();
+    if (!dirty) { onClose(true, false); return; }
+    const a = await footAsk.ask(DISCARD_ASK);
+    if (a === 'confirm') {
+      footAsk.settle();
+      if (mounted) onClose(true, false);
+      return;
+    }
+    if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
+  }
+
+  // After a stale Save: the latest zones, with this dialog's own edits and new zones kept.
+  function reloadZones() {
+    const before = loaded;
+    const fresh = board.zones.map(zoneCore);
+    const mine = zones.filter((z) => { const b = before.find((x) => x.key === z.key); return !b || !same(tidy(z), tidy(b)); });
+    const own = (key: string) => mine.find((z) => z.key === key);
+    zones = [
+      ...fresh.map((z) => own(z.key) ?? z),
+      // New here and not stored; a zone deleted elsewhere drops out.
+      ...mine.filter((z) => !before.some((b) => b.key === z.key) && !fresh.some((f) => f.key === z.key)),
+    ];
+    loaded = fresh;
+    if (!zones.some((z) => z.key === selected)) selected = null;
+  }
+
+  async function submit() {
+    if (saving || saveReason !== null || asking) return;
+    applyActive();
+    // An entry this Save got refused or adjusted is shown first: Save again sends.
+    if (flagged !== null) {
+      const el = modalPanel(labelId)?.querySelector<HTMLElement>(`.zones-panel [name="${flagged}"]`);
+      flagged = null;
+      el?.focus();
+      return;
+    }
+    if (!changed) { onClose(true, false); return; }
+    error = null;
+    // Cancel and × are disabled while saving: focus leaves them first (never <body>).
+    const a = document.activeElement;
+    if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
+    saving = true;
+    const r = await save({ part: 'zones', before: loaded, value }, { ask: footAsk, still: () => mounted });
+    saving = false;
+    if (!mounted) {
+      // The dialog went: the author must still learn it was not saved.
+      if (r.kind === 'failed') pushToast(r.message, 'error');
+      if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
+      return;
+    }
+    if (r.kind === 'saved') { if (alive()) onClose(true, true); return; }
+    if (r.kind === 'reloaded') {
+      reloadZones();
+      error = STALE_BOARD;
+    } else if (r.kind === 'failed') {
+      error = r.message;
+    }
+    void focusAfter(() => firstUsable(firstEl(), cancelEl, modalClose(labelId)));
+  }
+
+  // Not disabled while saving: a disabled field would drop its focus.
+  const hold = (e: Event) => { if (saving) e.preventDefault(); };
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key.toLowerCase() !== 's' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    if (!(e.target instanceof Element)) return;
+    const loose = (e.target === document.body || e.target === document.documentElement) && isTopModal(modalPanel(labelId));
+    if (!loose && e.target.closest('section.modal-panel')?.getAttribute('aria-labelledby') !== labelId) return;
+    e.preventDefault();
+    void submit();
+  }
+</script>
+
+<svelte:window onkeydown={onWindowKeydown} onkeydowncapture={() => { flagged = null; }} onpointerdowncapture={() => { flagged = null; }} />
+
+{#snippet head()}
+  <h2 id={labelId} class="zones-title">Zones · question {n}</h2>
+{/snippet}
+
+{#snippet foot()}
+  <span class="zones-gap"></span>
+  {#if footAsk.open}
+    <AskSlot ask={footAsk} />
+  {:else if here()}
+    <AskSlot ask={page!.ask} />
+  {:else}
+    <Button variant="ghost" disabled={saving} bind:element={cancelEl} onclick={() => void requestClose('cancel')}>Cancel</Button>
+    <Button variant="primary" loading={saving} disabled={saveReason !== null} title={saveReason ?? undefined}
+            onclick={() => void submit()}>Save</Button>
+  {/if}
+{/snippet}
+
+<Modal
+  labelledby={labelId}
+  width={1100}
+  onRequestClose={() => void requestClose('x')}
+  bodyInert={asking}
+  closeDisabled={saving}
+  autofocusSelector={FIRST}
+  header={head}
+  footer={foot}
+>
+  <div class="zones-dialog">
+    <div class="zones-pic" style="max-width: calc(60vh * {board.frame.width} / {board.frame.height})">
+      <BoardPicture board={shown} src={ctx.assetContext.fileSrc} {selected} />
+    </div>
+    <div class="zones-side">
+      {#if error}<p class="zones-err" role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
+      {#if leftOut}
+        <p class="zones-note zones-left-out" role="status" {@attach scrollIntoSight(leftOut)}>{ctx.canStruct
+          ? `Zones were added elsewhere meanwhile and a board takes at most ${MAX_ZONES} zones, so the new zone was left out.`
+          : 'This block was published meanwhile, so the new zone was left out: zones can be added only in a draft block.'}</p>
+      {/if}
+      <fieldset class="zones-list">
+        <legend class="zones-label">Zones</legend>
+        {#each list as z, i (z.key)}
+          <label class="zones-choice">
+            <input type="radio" name="zone" value={z.key} checked={z.key === selected} aria-disabled={saving ? 'true' : undefined}
+                   onclick={hold} onchange={() => { selected = z.key; note = null; }} />
+            {zoneText(z, i)}
+          </label>
+        {:else}
+          <p class="zones-hint">No zones yet.</p>
+        {/each}
+      </fieldset>
+      <div class="zones-panel">
+        {#if sel}
+          <p class="zones-name">Zone {at + 1}</p>
+          <label class="zones-field">
+            <span class="zones-label">Label</span>
+            <input class="zones-input" type="text" name="label" maxlength="200" readonly={saving}
+                   value={sel.label} oninput={(e) => { zones[zi]!.label = e.currentTarget.value; }} />
+          </label>
+          <label class="zones-field">
+            <span class="zones-label">Description</span>
+            <textarea class="zones-input" name="description" rows="2" maxlength="500" readonly={saving}
+                      value={sel.description} oninput={(e) => { zones[zi]!.description = e.currentTarget.value; }}></textarea>
+          </label>
+          <div class="zones-nums">
+            {#each FIELDS as f (f.name)}
+              <label class="zones-field">
+                <span class="zones-label">{f.label} %</span>
+                <input class="zones-input" type="text" inputmode="decimal" name={f.name} maxlength="12" readonly={saving}
+                       value={toPercent(sel[f.side])} onblur={(e) => apply(f.side, f.label, e.currentTarget)}
+                       oninput={(e) => { typing = e.currentTarget.value.trim() !== toPercent(sel[f.side]) ? f.name : null; }}
+                       onkeydown={(e) => {
+                         if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); apply(f.side, f.label, e.currentTarget); }
+                       }} />
+              </label>
+            {/each}
+          </div>
+          <p class="zones-note zones-said" role="status" {@attach note ? scrollIntoSight(note) : null}>{note}</p>
+        {:else if list.length > 0}
+          <p class="zones-hint">Choose a zone in the list to change it.</p>
+        {/if}
+      </div>
+    </div>
+  </div>
+</Modal>
+
+<style>
+  .zones-title { margin: 0; margin-right: auto; font-size: 15px; font-weight: 600; color: var(--text); }
+  .zones-gap { flex: 1; }
+  .zones-dialog { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+  .zones-pic { width: 100%; min-width: 0; position: sticky; top: 0; }
+  .zones-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .zones-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .zones-list legend { padding: 0; }
+  .zones-choice { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
+  .zones-panel { display: flex; flex-direction: column; gap: 8px; }
+  .zones-name { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .zones-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .zones-label { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+  .zones-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+                 background: var(--surface); font: inherit; font-size: 13.5px; color: var(--text); }
+  textarea.zones-input { resize: vertical; }
+  .zones-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .zones-hint, .zones-note { margin: 0; font-size: 12px; color: var(--muted); }
+  /* Room for two lines. */
+  .zones-said { min-height: 36px; }
+  .zones-err { margin: 0; font-size: 12px; color: var(--danger); scroll-margin-top: 100px; }
+</style>

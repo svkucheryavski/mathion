@@ -5,10 +5,11 @@
   import ItemModal from './ItemModal.svelte';
   import BoardSettingsModal from './BoardSettingsModal.svelte';
   import BackgroundModal from './BackgroundModal.svelte';
+  import ZonesModal from './ZonesModal.svelte';
   import IconButton from '../../../ui/IconButton.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
-  import { itemCore, itemZones, zoneName, type BoardWrite } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, itemCore, itemZones, newZone, zoneName, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
   import { BOARD_UNLOADED, STALE_BOARD, STALE_CLOSED, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import { scrollStop } from '../../../../lib/scrollStop';
   import { cutName } from '../../../../lib/quizFormat';
@@ -90,19 +91,24 @@
   }
 
   // ---- The dialogs: one at a time ----
-  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background' };
+  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background' }
+    | { kind: 'zones'; select: string | null; added: AuthorZone | null };
   let dialog = $state<Dialog | null>(null);
   // A delete being sent keeps dialogs shut, so its "Delete anyway?" never hides behind one.
   const openReason = $derived(ctx.edits.lockReason ?? (saving && !deleteWaits ? WAIT_TITLE : null));
   const addReason = $derived(openReason ?? ((board?.items.length ?? 0) >= MAX_ITEMS ? `At most ${MAX_ITEMS} items` : null));
+  const addZoneReason = $derived(openReason ?? ((board?.zones.length ?? 0) >= MAX_ZONES ? `At most ${MAX_ZONES} zones` : null));
   const rowOf = (key: string) => listEl?.querySelector<HTMLElement>(`li[data-key="${key}"]`) ?? null;
-  const addBtn = () => partsEl?.querySelector<HTMLButtonElement>('button.board-add') ?? null;
+  const addBtn = () => partsEl?.querySelector<HTMLButtonElement>('button.board-add-item') ?? null;
 
   const settingsBtn = () => partsEl?.querySelector<HTMLElement>('.board-settings button') ?? null;
   const bgBtn = () => partsEl?.querySelector<HTMLElement>('button.board-bg-btn') ?? null;
+  const arrangeBtn = () => partsEl?.querySelector<HTMLElement>('button.board-arrange') ?? null;
+  const addZoneBtn = () => partsEl?.querySelector<HTMLElement>('button.board-add-zone') ?? null;
+  const zoneEdit = (key: string) => partsEl?.querySelector<HTMLElement>(`li[data-zone="${key}"] button[data-glyph="pencil"]`) ?? null;
 
   async function openDialog(d: Dialog) {
-    const reason = d.kind === 'item' && d.key === null ? addReason : openReason;
+    const reason = d.kind === 'item' && d.key === null ? addReason : d.kind === 'zones' && d.added ? addZoneReason : openReason;
     if (dialog !== null || reason !== null) return;
     // An open delete question is answered first.
     if (deleteWaits) { rowAsk.focusCancel(); return; }
@@ -112,14 +118,15 @@
     if (deleteWaits) { rowAsk.focusCancel(); return; }
     dialog = d;
   }
-  async function closeDialog(refocus: boolean, d: Dialog) {
+  async function closeDialog(refocus: boolean, d: Dialog, saved = false) {
     dialog = null;
     if (!refocus) return;
     await tick();
     if (!alive()) return;
     const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? bgBtn()
+      : d.kind === 'zones' ? (d.select ? zoneEdit(d.select) : d.added && saved ? zoneEdit(d.added.key) : d.added ? addZoneBtn() : arrangeBtn())
       : d.key ? rowOf(d.key)?.querySelector<HTMLElement>('button[data-glyph="pencil"]') : null;
-    const target = firstUsable(own, d.kind === 'item' ? addBtn() : null);
+    const target = firstUsable(own, d.kind === 'item' ? addBtn() : d.kind === 'zones' ? arrangeBtn() : null);
     if (target) target.focus();
     else ctx.focusFallback(q.id);
   }
@@ -186,15 +193,36 @@
       </p>
       {#if board.background?.description.trim()}<p class="board-bg-desc">{board.background.description}</p>{/if}
 
-      <div class="board-head">Zones</div>
+      <div class="board-head">
+        Zones
+        {#if ctx.canText}
+          · <button type="button" class="board-link board-arrange" title={openReason ?? undefined} disabled={openReason !== null}
+                    aria-label={`Arrange zones of question ${n}`}
+                    onclick={() => void openDialog({ kind: 'zones', select: null, added: null })}>Arrange zones…</button>
+        {/if}
+      </div>
       {#if board.zones.length > 0}
         <ol class="board-zones">
-          {#each board.zones as z (z.key)}
-            <li><span class="board-name">{zoneName(board, z.key)}</span> <span class="board-desc">{z.description}</span></li>
+          {#each board.zones as z, i (z.key)}
+            <li data-zone={z.key}>
+              <span class="board-name">{zoneName(board, z.key)}</span> <span class="board-desc">{z.description}</span>
+              {#if ctx.canText}
+                <span class="board-acts">
+                  <IconButton glyph="pencil" size="sm" borderless title={openReason ?? 'Edit zone'}
+                              aria-label={`Edit zone ${i + 1}`} disabled={openReason !== null}
+                              onclick={() => void openDialog({ kind: 'zones', select: z.key, added: null })} />
+                </span>
+              {/if}
+            </li>
           {/each}
         </ol>
       {:else}
         <p class="board-none">None yet</p>
+      {/if}
+      {#if ctx.canStruct}
+        <button type="button" class="board-add board-add-zone" aria-label={`Add zone to question ${n}`}
+                title={addZoneReason ?? 'Add zone'} disabled={addZoneReason !== null}
+                onclick={() => void openDialog({ kind: 'zones', select: null, added: newZone(board.zones.map((z) => z.key)) })}><span aria-hidden="true">+</span> Add zone</button>
       {/if}
 
       <div class="board-head">Items</div>
@@ -225,7 +253,7 @@
       {/if}
       {#if rowAsk.open}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
-        <button type="button" class="board-add" aria-label={`Add item to question ${n}`}
+        <button type="button" class="board-add board-add-item" aria-label={`Add item to question ${n}`}
                 title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> Add item</button>
       {/if}
 
@@ -254,6 +282,10 @@
   {:else if dialog?.kind === 'background'}
     {@const d = dialog}
     <BackgroundModal {q} {n} {board} busy={saving} {save} onClose={(r) => void closeDialog(r, d)} />
+  {:else if dialog?.kind === 'zones'}
+    {@const d = dialog}
+    <ZonesModal {q} {n} {board} select={d.select} added={d.added} busy={saving} {save}
+                onClose={(r, saved) => void closeDialog(r, d, saved)} />
   {/if}
 {/if}
 
@@ -266,11 +298,14 @@
   .board-settings { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
   .board-link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--primary); cursor: pointer; }
   .board-link:disabled { color: var(--faint); cursor: default; }
+  /* A link in the heading reads as the other links. */
+  .board-head .board-link { font-size: 13px; font-weight: 400; }
   .board-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .board-none { color: var(--muted); }
   .board-head { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .board-zones, .board-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
   .board-zones li, .board-items li { overflow-wrap: anywhere; }
+  .board-zones li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
   /* A wide formula scrolls in its text, never widens the page. */
   .board-items li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
   .board-text { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; color: var(--text); }

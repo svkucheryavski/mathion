@@ -10,7 +10,8 @@ import { clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
-import type { AuthorBoard, AuthorItem, ItemCore } from '../../lib/dnd/authoring';
+import type { AuthorBoard, AuthorItem, AuthorZone, ItemCore } from '../../lib/dnd/authoring';
+import { normaliseZone, zoneCore } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
 import { mark } from './mark';
@@ -70,7 +71,7 @@ export function refusal(no = 8): object {
 export const CHANGED = 'Lars Holm changed this item 5 minutes ago.';
 
 type Call = { method: string; path: string; body: unknown; base: string | null };
-type BoardAnswer = { board: AuthorBoard | null } | { status: number; detail: string };
+type BoardAnswer = { board: AuthorBoard | null } | { status: number; detail: unknown };
 
 // The core fields in the server's order, so two items compare as JSON.
 const core = (i: ItemCore | null | undefined) =>
@@ -112,6 +113,27 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
     b.items = cur ? b.items.map((i) => (i.key === w.value.key ? withHtml(w.value) : i)) : [...b.items, withHtml(w.value)];
     // The server checks the merged board (check_board), so a 41st item is refused.
     if (b.items.length > 40) return { status: 422, detail: `items: List should have at most 40 items after validation, not ${b.items.length}` };
+    return { board: b };
+  }
+  if (w.part === 'zones') {
+    // As ZonesWrite: more than 30 in before or value is a request validation error (a list).
+    for (const f of ['before', 'value'] as const) {
+      const n = (w[f] as AuthorZone[]).length;
+      if (n > 30) return { status: 422, detail: [{ loc: ['body', f], msg: `List should have at most 30 items after validation, not ${n}`, type: 'too_long' }] };
+    }
+    // As _zones: Python round (half to even), then normalise_zone; fields in one order, so compares are by value.
+    const even = (v: number) => (Math.abs(v % 1) === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
+    const asServer = (z: AuthorZone) => zoneCore(normaliseZone({ ...z, x: even(z.x), y: even(z.y), w: even(z.w), h: even(z.h) }));
+    // As _merge_zones: stored order kept, a listed key updates, an unknown key is added last; a repeated key is refused.
+    const sent = (w.value as AuthorZone[]).map(asServer);
+    if (new Set(sent.map((z) => z.key)).size !== sent.length) return { status: 422, detail: 'a key appears twice in the board' };
+    const have = b.zones.map(asServer);
+    const merged = [...have.map((z) => sent.find((x) => x.key === z.key) ?? z),
+      ...sent.filter((x) => !have.some((z) => z.key === x.key))];
+    if (same(merged, have)) return { board: null };
+    if (!same(have, (w.before as AuthorZone[]).map(asServer))) return stale;
+    if (merged.length > 30) return { status: 422, detail: `zones: List should have at most 30 items after validation, not ${merged.length}` };
+    b.zones = merged;
     return { board: b };
   }
   if (w.part === 'delete_item') {

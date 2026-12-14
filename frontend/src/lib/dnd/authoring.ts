@@ -33,6 +33,8 @@ export type BoardWrite =
   | { part: 'delete_item'; key: string; before: ItemCore }
   | { part: 'delete_zone'; key: string; before: AuthorZone; decoys: string[] };
 
+export const MAX_ZONES = 30;
+
 const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const FULL = 10000;
 const MIN_SIDE = 100;

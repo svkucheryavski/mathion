@@ -77,7 +77,8 @@
     background: color-mix(in srgb, var(--surface) 35%, transparent);
     pointer-events: none;
   }
-  .board-zone.selected { border: 2px solid var(--primary); }
+  /* The selected zone shows above the others. */
+  .board-zone.selected { z-index: 1; border: 2px solid var(--primary); }
   .board-num {
     position: absolute;
     top: 2px;

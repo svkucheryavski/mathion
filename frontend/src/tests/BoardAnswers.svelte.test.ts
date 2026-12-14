@@ -76,7 +76,7 @@ describe('BoardAnswers: the card section', () => {
     expect(text(sec.querySelector('.board-settings'))).toBe('Any number per zone · labels shown · borders hidden');
     expect(text(sec.querySelector('.board-bg'))).toBe('Background: none · Choose');
     expect(sec.querySelector('.board-bg-desc')).toBeNull();
-    expect([...sec.querySelectorAll('.board-head, .board-none')].map((e) => text(e))).toEqual(['Zones', 'None yet', 'Items', 'None yet']);
+    expect([...sec.querySelectorAll('.board-head, .board-none')].map((e) => text(e))).toEqual(['Zones · Arrange zones…', 'None yet', 'Items', 'None yet']);
     expect(sec.querySelector('.board-zones, .board-items')).toBeNull();
   });
 
