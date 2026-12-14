@@ -20,6 +20,8 @@ export type AuthorBoard = {
 
 export type ItemCore = Pick<AuthorItem, 'key' | 'text' | 'zones' | 'right' | 'wrong'>;
 export type BoardSettings = Pick<AuthorBoard, 'one_per_zone' | 'show_labels' | 'show_borders'>;
+export const settingsOf = (b: AuthorBoard): BoardSettings =>
+  ({ one_per_zone: b.one_per_zone, show_labels: b.show_labels, show_borders: b.show_borders });
 export type Background = { file: string; description: string };
 
 // One part of the board per save, with the part as the dialog loaded it (server: dnd/write.py).

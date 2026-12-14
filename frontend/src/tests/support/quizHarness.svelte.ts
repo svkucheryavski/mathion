@@ -86,6 +86,20 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
   // As apply_write: the stored board is checked first (check_board).
   if (b.items.some((i) => i.zones.some((z) => !b.zones.some((x) => x.key === z)))) return { status: 422, detail: 'zone no longer exists' };
   const at = (key: string) => b.items.find((i) => i.key === key);
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  if (w.part === 'background') {
+    if (same(b.background, w.value)) return { board: null };
+    if (!same(b.background, w.before)) return stale;
+    b.background = w.value;
+    return { board: b };
+  }
+  if (w.part === 'settings') {
+    const cur = { one_per_zone: b.one_per_zone, show_labels: b.show_labels, show_borders: b.show_borders };
+    if (same(cur, w.value)) return { board: null };
+    if (!same(cur, w.before)) return stale;
+    Object.assign(b, w.value);
+    return { board: b };
+  }
   if (w.part === 'item') {
     const cur = at(w.value.key);
     if (core(cur) === core(w.value)) return { board: null };
@@ -110,12 +124,27 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
   return { status: 422, detail: 'unknown board part' };
 }
 type Handler = (path: string, method: string) => Promise<Response> | undefined;
+// As sanitize_filename (backend/mathion/assets.py).
+function tidyName(name: string): string {
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+  const base = (dot >= 0 ? name.slice(0, dot) : name).normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase()
+    .replace(/[\s\x1c-\x1f_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'file';
+  const tail = ext ? `.${ext}` : '';
+  return (base.slice(0, 255 - tail.length).replace(/-+$/, '') || 'file') + tail;
+}
+const asset = (a: { id: number; filename: string }) => ({
+  id: a.id, version_id: 1, filename: a.filename, file_size: 10, mime_type: 'image/png',
+  uploaded_at: '2026-01-01T00:00:00Z', uploaded_by: 1, is_referenced: false,
+});
 const html = (md: string | null) => (md == null ? null : `<p>${md}</p>`);
 
 export class QuizServer {
   questions: AuthoringQuestion[];
   options: AuthoringOption[];
   calls: Call[] = [];
+  // The version's course files (made-up names).
+  assets: { id: number; filename: string }[] = [];
   #next = 1000;
   #holds: Handler[] = [];
 
@@ -181,6 +210,16 @@ export class QuizServer {
       return resp({ course: { id: 1, name: 'C', slug: 'c', is_main_admin: true }, version: mkVersion(), blocks: [] });
     }
     if (path.endsWith('/render')) return resp({ html: '<p>rendered</p>' });
+    if (path === '/api/versions/1/assets' && method === 'POST') {
+      const f = (body as FormData).get('file') as File;
+      // As upload_asset: the name is tidied, and a taken name is refused.
+      const filename = tidyName(f.name);
+      if (this.assets.some((x) => x.filename === filename)) return resp({ detail: `Asset '${filename}' already exists in this version` }, 409);
+      const a = { id: this.#next++, filename };
+      this.assets = [...this.assets, a];
+      return resp(asset(a), 201);
+    }
+    if (path === '/api/versions/1/assets') return resp(this.assets.map(asset));
     if (/\/assets/.test(path)) return resp([]);
     if (path === '/api/items/7' && method === 'PATCH') {
       return resp({ ...quizItem(), ...body, title: String(body.title).trim() });
@@ -220,6 +259,12 @@ export class QuizServer {
       if (!qq.board) return resp({ detail: 'Only drag-and-drop questions have a board' }, 409);
       const r = applyBoardWrite(qq.board, body);
       if ('status' in r) return resp({ detail: r.detail }, r.status);
+      // As _new_picture: a newly picked file must be a picture among the course files.
+      const file = r.board?.background?.file;
+      if (file && file !== qq.board.background?.file) {
+        if (!/\.(png|jpe?g|gif)$/i.test(file)) return resp({ detail: 'The background must be a png, jpg, jpeg or gif course file.' }, 422);
+        if (!this.assets.some((a) => a.filename === file)) return resp({ detail: `There is no course file named '${file}' in this version.` }, 422);
+      }
       if (r.board) qq.board = r.board;
       return resp(structuredClone(qq));
     }

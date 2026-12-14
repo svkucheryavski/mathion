@@ -3,6 +3,8 @@
   import { getContext, onDestroy, tick } from 'svelte';
   import BoardPicture from './BoardPicture.svelte';
   import ItemModal from './ItemModal.svelte';
+  import BoardSettingsModal from './BoardSettingsModal.svelte';
+  import BackgroundModal from './BackgroundModal.svelte';
   import IconButton from '../../../ui/IconButton.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
@@ -87,30 +89,37 @@
     }
   }
 
-  // ---- The item dialog ----
-  let dialog = $state<{ key: string | null } | null>(null);
+  // ---- The dialogs: one at a time ----
+  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background' };
+  let dialog = $state<Dialog | null>(null);
   // A delete being sent keeps dialogs shut, so its "Delete anyway?" never hides behind one.
   const openReason = $derived(ctx.edits.lockReason ?? (saving && !deleteWaits ? WAIT_TITLE : null));
   const addReason = $derived(openReason ?? ((board?.items.length ?? 0) >= MAX_ITEMS ? `At most ${MAX_ITEMS} items` : null));
   const rowOf = (key: string) => listEl?.querySelector<HTMLElement>(`li[data-key="${key}"]`) ?? null;
   const addBtn = () => partsEl?.querySelector<HTMLButtonElement>('button.board-add') ?? null;
 
-  async function openItem(key: string | null) {
-    if (dialog !== null || (key === null ? addReason : openReason) !== null) return;
+  const settingsBtn = () => partsEl?.querySelector<HTMLElement>('.board-settings button') ?? null;
+  const bgBtn = () => partsEl?.querySelector<HTMLElement>('button.board-bg-btn') ?? null;
+
+  async function openDialog(d: Dialog) {
+    const reason = d.kind === 'item' && d.key === null ? addReason : openReason;
+    if (dialog !== null || reason !== null) return;
     // An open delete question is answered first.
     if (deleteWaits) { rowAsk.focusCancel(); return; }
     if (!(await ctx.edits.request())) return;
     // R49: re-checked after the D10 question.
     if (dialog !== null || openReason !== null || !alive()) return;
     if (deleteWaits) { rowAsk.focusCancel(); return; }
-    dialog = { key };
+    dialog = d;
   }
-  async function closeItem(refocus: boolean, key: string | null) {
+  async function closeDialog(refocus: boolean, d: Dialog) {
     dialog = null;
     if (!refocus) return;
     await tick();
     if (!alive()) return;
-    const target = firstUsable(key ? rowOf(key)?.querySelector('button[data-glyph="pencil"]') : null, addBtn());
+    const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? bgBtn()
+      : d.key ? rowOf(d.key)?.querySelector<HTMLElement>('button[data-glyph="pencil"]') : null;
+    const target = firstUsable(own, d.kind === 'item' ? addBtn() : null);
     if (target) target.focus();
     else ctx.focusFallback(q.id);
   }
@@ -167,7 +176,15 @@
       <BoardPicture {board} src={ctx.assetContext.fileSrc} />
     </div>
     <div class="board-parts" bind:this={partsEl}>
-      <p class="board-bg">Background: {board.background?.file ?? 'none'}</p>
+      <p class="board-bg">
+        Background: {board.background?.file ?? 'none'}
+        {#if ctx.canText}
+          · <button type="button" class="board-link board-bg-btn" title={openReason ?? undefined} disabled={openReason !== null}
+                    aria-label={board.background ? `Change background of question ${n}` : `Choose background for question ${n}`}
+                    onclick={() => void openDialog({ kind: 'background' })}>{board.background ? 'Change' : 'Choose'}</button>
+        {/if}
+      </p>
+      {#if board.background?.description.trim()}<p class="board-bg-desc">{board.background.description}</p>{/if}
 
       <div class="board-head">Zones</div>
       {#if board.zones.length > 0}
@@ -192,7 +209,7 @@
                 <span class="board-acts">
                   {#if ctx.canText}
                     <IconButton glyph="pencil" size="sm" borderless title={openReason ?? 'Edit item'}
-                                aria-label={`Edit item "${name}"`} disabled={openReason !== null} onclick={() => void openItem(it.key)} />
+                                aria-label={`Edit item "${name}"`} disabled={openReason !== null} onclick={() => void openDialog({ kind: 'item', key: it.key })} />
                   {/if}
                   {#if ctx.canStruct}
                     <IconButton glyph="trash" size="sm" borderless danger title={(it.key !== deletingKey && waitReason) || 'Delete item'}
@@ -209,19 +226,34 @@
       {#if rowAsk.open}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
         <button type="button" class="board-add" aria-label={`Add item to question ${n}`}
-                title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openItem(null)}><span aria-hidden="true">+</span> Add item</button>
+                title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> Add item</button>
       {/if}
 
       <p class="board-settings">
-        {board.one_per_zone ? 'One item per zone' : 'Any number per zone'}
-        · labels {board.show_labels ? 'shown' : 'hidden'}
-        · borders {board.show_borders ? 'shown' : 'hidden'}
+        <span>
+          {board.one_per_zone ? 'One item per zone' : 'Any number per zone'}
+          · labels {board.show_labels ? 'shown' : 'hidden'}
+          · borders {board.show_borders ? 'shown' : 'hidden'}
+        </span>
+        {#if ctx.canText}
+          <IconButton glyph="pencil" size="sm" borderless title={openReason ?? 'Edit board settings'}
+                      aria-label={`Edit board settings of question ${n}`} disabled={openReason !== null}
+                      onclick={() => void openDialog({ kind: 'settings' })} />
+        {/if}
       </p>
     </div>
   </div>
-  {#if dialog}
-    <ItemModal {q} {n} {board} item={dialog.key ? board.items.find((i) => i.key === dialog!.key) ?? null : null}
-               busy={saving} {save} onClose={(r, k) => void closeItem(r, k)} />
+  {#if dialog?.kind === 'item'}
+    {@const d = dialog}
+    <!-- A new item hands back its key, so focus goes to its ✎. -->
+    <ItemModal {q} {n} {board} item={d.key ? board.items.find((i) => i.key === d.key) ?? null : null}
+               busy={saving} {save} onClose={(r, key) => void closeDialog(r, { kind: 'item', key })} />
+  {:else if dialog?.kind === 'settings'}
+    {@const d = dialog}
+    <BoardSettingsModal {q} {n} {board} busy={saving} {save} onClose={(r) => void closeDialog(r, d)} />
+  {:else if dialog?.kind === 'background'}
+    {@const d = dialog}
+    <BackgroundModal {q} {n} {board} busy={saving} {save} onClose={(r) => void closeDialog(r, d)} />
   {/if}
 {/if}
 
@@ -229,7 +261,12 @@
   .board-answers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--text-2); }
   .board-preview { flex: 0 1 320px; min-width: 0; }
   .board-parts { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .board-bg, .board-settings, .board-none { margin: 0; overflow-wrap: anywhere; }
+  .board-bg, .board-settings, .board-none, .board-bg-desc { margin: 0; overflow-wrap: anywhere; }
+  .board-bg-desc { color: var(--muted); }
+  .board-settings { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
+  .board-link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--primary); cursor: pointer; }
+  .board-link:disabled { color: var(--faint); cursor: default; }
+  .board-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .board-none { color: var(--muted); }
   .board-head { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .board-zones, .board-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }

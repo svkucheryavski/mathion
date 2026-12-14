@@ -51,7 +51,8 @@ describe('BoardAnswers: the card section', () => {
     });
     await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: b })]));
     const sec = section(cards()[0]!);
-    expect(text(sec.querySelector('.board-bg'))).toBe('Background: map.png');
+    expect(text(sec.querySelector('.board-bg'))).toBe('Background: map.png · Change');
+    expect(text(sec.querySelector('.board-bg-desc'))).toBe('A map');
     expect([...sec.querySelectorAll('.board-zones li')].map((li) => text(li))).toEqual(['Zone 1 Left side', 'Zone 2, Sea']);
     expect([...sec.querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → 1, 2', 'Cloud → decoy']);
     expect(text(sec.querySelector('.board-settings'))).toBe('One item per zone · labels hidden · borders shown');
@@ -73,7 +74,8 @@ describe('BoardAnswers: the card section', () => {
     await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: b })]));
     const sec = section(cards()[0]!);
     expect(text(sec.querySelector('.board-settings'))).toBe('Any number per zone · labels shown · borders hidden');
-    expect(text(sec.querySelector('.board-bg'))).toBe('Background: none');
+    expect(text(sec.querySelector('.board-bg'))).toBe('Background: none · Choose');
+    expect(sec.querySelector('.board-bg-desc')).toBeNull();
     expect([...sec.querySelectorAll('.board-head, .board-none')].map((e) => text(e))).toEqual(['Zones', 'None yet', 'Items', 'None yet']);
     expect(sec.querySelector('.board-zones, .board-items')).toBeNull();
   });
@@ -169,6 +171,9 @@ describe('BoardAnswers: the card section', () => {
         .toEqual(['0', 'region', 'Picture description']);
       sizes.scroll = 100;
       props.board = board({ background: { file: 'a.png', description: 'Short' } });
+      flushSync();
+      // A new background is tried again; it fails again here.
+      target.querySelector('img')!.dispatchEvent(new Event('error'));
       flushSync();
       const short = target.querySelector<HTMLElement>('.board-fallback')!;
       expect([short.getAttribute('tabindex'), short.getAttribute('role'), short.getAttribute('aria-label')]).toEqual([null, null, null]);

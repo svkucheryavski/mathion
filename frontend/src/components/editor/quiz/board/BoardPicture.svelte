@@ -9,9 +9,10 @@
     selected?: string | null;
   } = $props();
 
-  let failedUrl = $state<string | null>(null);
+  // The background that failed to load; a saved or reloaded one is tried again.
+  let failed = $state.raw<AuthorBoard['background']>(null);
   const url = $derived(board.background ? src(board.background.file) : null);
-  const showPicture = $derived(url !== null && failedUrl !== url);
+  const showPicture = $derived(url !== null && failed !== board.background);
   const fallback = $derived(
     board.background === null ? 'No background picture yet'
       : board.background.description.trim() || `The picture ${board.background.file} cannot be shown`,
@@ -21,7 +22,7 @@
 
 <div class="board-pic" style="aspect-ratio: {board.frame.width} / {board.frame.height}">
   {#if showPicture}
-    <img src={url} alt={board.background?.description ?? ''} onerror={() => { failedUrl = url; }} />
+    <img src={url} alt={board.background?.description ?? ''} onerror={() => { failed = board.background; }} />
   {:else}
     <p class="board-fallback" {@attach scrollStop('Picture description', fallback)}><span>{fallback}</span></p>
   {/if}
