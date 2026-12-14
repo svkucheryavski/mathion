@@ -304,7 +304,7 @@
   /* A focused radio brings its whole row into view. */
   .bd-pic input { scroll-margin-block: 16px; }
   .bd-pic { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 13.5px; color: var(--text-2); }
-  .bd-thumb { flex: none; width: 48px; height: 36px; object-fit: contain; background: var(--surface-2); border-radius: 3px; }
+  .bd-thumb { flex: none; width: 48px; height: 36px; object-fit: contain; image-orientation: none; background: var(--surface-2); border-radius: 3px; }
   .bd-name { min-width: 0; overflow-wrap: anywhere; }
   .bd-upload { align-self: flex-start; }
   .bd-file { display: none; }

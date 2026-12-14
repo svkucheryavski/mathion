@@ -84,7 +84,8 @@
         if (!alive()) return { kind: 'failed', message: STALE_CLOSED };
         return shown ? { kind: 'reloaded' } : { kind: 'failed', message: STALE_UNLOADED };
       }
-      return { kind: 'failed', message: ctx.failed(e, q.id) };
+      // A 422 can mean the block was published meanwhile: the tree reloads, so the dialogs learn it.
+      return { kind: 'failed', message: ctx.failed(e, q.id, true) };
     } finally {
       saving = false;
     }

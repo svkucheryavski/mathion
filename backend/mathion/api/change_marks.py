@@ -11,6 +11,7 @@ from mathion.models_auth import User
 
 BASE_HEADER = "X-Mathion-Base"
 SETTINGS_BASE_HEADER = "X-Mathion-Settings-Base"
+# frontend/src/lib/dnd/boardSave.ts matches this text; change both together.
 CHANGED_ELSEWHERE = "Someone else changed this meanwhile."
 TREE = "tree_"
 Unit = Literal["item", "block", "sequence", "settings", "version"]

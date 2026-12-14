@@ -18,6 +18,7 @@ ZONE_KEY = re.compile(r"z[a-z0-9]{8}")
 ITEM_KEY = re.compile(r"i[a-z0-9]{8}")
 NEW_FRAME = {"width": 800, "height": 600}
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif"}
+# frontend/src/lib/dnd/boardSave.ts matches this text; change both together.
 ZONE_GONE = "zone no longer exists"
 
 _FULL = 10000                                          # hundredths of a percent

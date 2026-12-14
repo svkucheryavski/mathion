@@ -23,6 +23,9 @@ export function scrollStop(label: string | null, content?: unknown, axis: 'x' | 
     const pass = (e: MouseEvent) => {
       const control = el.closest('label')?.control;
       if (!control || !el.hasAttribute('tabindex')) return;
+      // A link inside the text is followed, as on a plain label.
+      const link = e.target instanceof Element ? e.target.closest('a') : null;
+      if (link && el.contains(link)) return;
       // A drag that selected text is no click on the answer, as on a plain label.
       if (e.detail === 1 && getSelection()?.type === 'Range') return;
       e.preventDefault();

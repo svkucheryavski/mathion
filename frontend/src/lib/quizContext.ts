@@ -38,8 +38,8 @@ export type QuizCtx = {
   say(message: string): void;     // the polite live region
   // The message for a failed request. On 403/409 it also reloads the tree, so
   // permissions re-derive; if that removed the focused control, focus falls back
-  // to question `qid`'s ✎, else "+ Add question", else × (R6).
-  failed(e: unknown, qid?: number | null): string;
+  // to question `qid`'s ✎, else "+ Add question", else × (R6). With `stale422` a 422 reloads it too.
+  failed(e: unknown, qid?: number | null, stale422?: boolean): string;
   // Write echo fields back into the question list (only the fields a request carried).
   patch(qid: number, fields: Partial<AuthoringQuestion>): void;
   // A read's start, for patchRead.

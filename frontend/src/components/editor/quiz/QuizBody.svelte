@@ -189,9 +189,9 @@
 
   // On 403/409 the tree reloads so permissions re-derive; when that removed the
   // focused control, focus falls back (R6).
-  function failed(e: unknown, qid: number | null = null): string {
+  function failed(e: unknown, qid: number | null = null, stale422 = false): string {
     if (e instanceof ApiError && e.status === 404) onGone();   // the item may be gone: the tree loads on close
-    if (e instanceof ApiError && (e.status === 403 || e.status === 409) && stillOnVid(savedVid)) {
+    if (e instanceof ApiError && (e.status === 403 || e.status === 409 || (stale422 && e.status === 422)) && stillOnVid(savedVid)) {
       void loadAdminTree(savedVid, { force: true }).then(async () => {
         await tick();
         if (!live()) return;

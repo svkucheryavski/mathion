@@ -1545,7 +1545,7 @@ describe('ZonesModal: review t6 Fable r1, a slip is no drawing', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ ...ZONE1, key: `zaaaaaa${String(i).padStart(2, '0')}`, x: 0, y: 0, w: 100, h: 100 }));
     await renderQuiz(server({ zones: many }));
     await click(byName(card(), 'Arrange zones of question 1'));
-    expect(text(topPanel().querySelector('.zones-picture .zones-hint'))).toBe('Drag a zone to move it, and its corner to resize it.');
+    expect(text(topPanel().querySelector('.zones-picture .zones-hint'))).toBe('A board takes at most 30 zones, so no more can be drawn. Drag a zone to move it, and its corner to resize it.');
   });
 });
 
@@ -1636,5 +1636,110 @@ describe('ZonesModal: review t6 Codex r1', () => {
     await pointer(window, 'pointermove', 300, 150);
     await pointer(window, 'pointerup', 300, 150);
     expect(nums()).toEqual(['40', '40', '20', '20']);
+  });
+});
+
+describe('ZonesModal: gate Safari, a drag selects no text', () => {
+  const selectStart = () => document.body.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+
+  it('while a press is held a text selection cannot start; after it ends it can', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    expect(selectStart()).toBe(true);
+    await pointer(pic(), 'pointerdown', 80, 40);
+    expect(selectStart()).toBe(false);
+    await pointer(window, 'pointermove', 380, 40);
+    expect(selectStart()).toBe(false);
+    await pointer(window, 'pointerup', 380, 40);
+    expect(selectStart()).toBe(true);
+    // Escape ends a press too.
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await escape();
+    expect(selectStart()).toBe(true);
+  });
+
+  it('closing the dialog during a press leaves selection working', async () => {
+    const s = server();
+    const r = await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    expect(selectStart()).toBe(false);
+    r.closeModal();
+    expect(selectStart()).toBe(true);
+  });
+});
+
+describe('ZonesModal: gate Codex, a block published elsewhere', () => {
+  it('a zone Save refused because the block is now published reloads the tree, so the dialog can learn it', async () => {
+    const s = publishable();
+    await renderQuiz(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    typeInto(field('label'), 'New one');
+    // Another tab publishes the block.
+    s.published = true;
+    const trees = () => s.calls.filter((c) => c.method === 'GET' && c.path.endsWith('/admin-tree')).length;
+    const before = trees();
+    await save();
+    expect(alertText()).toBe('Zones can be added, deleted or reordered only in a draft block.');
+    expect(trees()).toBe(before + 1);
+    expect(dialogOpen()).toBe(true);
+  });
+
+  it('a plain refusal of a board write reloads no tree', async () => {
+    const s = publishable();
+    await renderQuiz(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    typeInto(field('label'), 'New one');
+    const trees = () => s.calls.filter((c) => c.method === 'GET' && c.path.endsWith('/admin-tree')).length;
+    const before = trees();
+    s.failNext('PATCH', /\/board$/, 500, 'down');
+    await save();
+    expect(trees()).toBe(before);
+  });
+});
+
+describe('ZonesModal: gate Codex, the release point counts', () => {
+  it('a draw, a move and a resize end where the pointer is released', async () => {
+    const s = server({ zones: [] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 40, 20);
+    await pointer(window, 'pointermove', 80, 40);
+    await pointer(window, 'pointerup', 120, 80);
+    expect(nums()).toEqual(['10', '10', '20', '30']);
+    // Move from the middle: 10 px more at the release.
+    await pointer(pic(), 'pointerdown', 80, 50);
+    await pointer(window, 'pointermove', 100, 50);
+    await pointer(window, 'pointerup', 120, 50);
+    expect(nums()).toEqual(['20', '10', '20', '30']);
+    // Resize from the corner (160, 80).
+    await pointer(pic(), 'pointerdown', 158, 78);
+    await pointer(window, 'pointermove', 178, 78);
+    await pointer(window, 'pointerup', 198, 98);
+    expect(nums()).toEqual(['20', '10', '30', '40']);
+  });
+});
+
+describe('ZonesModal: gate Fable, another pointer', () => {
+  const selectStart = () => document.body.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+
+  it('another pointer letting go neither ends nor moves the press', async () => {
+    await renderQuiz(server({ zones: [ZONE1] }));
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40, { pointerId: 1 });
+    await pointer(window, 'pointermove', 120, 40, { pointerId: 1 });
+    expect(nums()).toEqual(['20', '10', '20', '20']);
+    await pointer(window, 'pointerup', 300, 150, { pointerId: 7 });
+    expect(nums()).toEqual(['20', '10', '20', '20']);
+    expect(selectStart()).toBe(false);   // the press is still held
+    await pointer(window, 'pointermove', 160, 40, { pointerId: 1 });
+    expect(nums()).toEqual(['30', '10', '20', '20']);
+    await pointer(window, 'pointerup', 160, 40, { pointerId: 1 });
+    expect(selectStart()).toBe(true);
   });
 });

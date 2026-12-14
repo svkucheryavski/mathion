@@ -134,3 +134,36 @@ describe('scrollStop', () => {
     getSelection()!.removeAllRanges();
   });
 });
+
+describe('scrollStop: gate review', () => {
+  it('a click on a link inside the Tab stop follows the link, as on a plain label', () => {
+    const label = document.body.appendChild(document.createElement('label'));
+    const input = label.appendChild(document.createElement('input'));
+    input.type = 'radio';
+    const el = label.appendChild(box({ sh: 20, ch: 20, sw: 900, cw: 200 }));
+    const a = el.appendChild(document.createElement('a'));
+    a.href = '#made-up';
+    const inner = a.appendChild(document.createElement('span'));
+    scrollStop(null, undefined, 'x')(el);
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    inner.dispatchEvent(e);
+    expect([e.defaultPrevented, input.checked]).toEqual([false, false]);
+    // The text beside the link still picks the answer.
+    const beside = el.appendChild(document.createElement('span'));
+    const e2 = new MouseEvent('click', { bubbles: true, cancelable: true });
+    beside.dispatchEvent(e2);
+    expect([e2.defaultPrevented, input.checked]).toEqual([true, true]);
+  });
+
+  it('a link around the whole answer, outside the box, does not stop the hand-off', () => {
+    const outer = document.body.appendChild(document.createElement('a'));
+    const label = outer.appendChild(document.createElement('label'));
+    const input = label.appendChild(document.createElement('input'));
+    input.type = 'radio';
+    const el = label.appendChild(box({ sh: 20, ch: 20, sw: 900, cw: 200 }));
+    scrollStop(null, undefined, 'x')(el);
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    expect([e.defaultPrevented, input.checked]).toEqual([true, true]);
+  });
+});

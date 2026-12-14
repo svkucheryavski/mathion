@@ -285,6 +285,7 @@
     window.addEventListener('blur', onBlur);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointerdown', onStray, true);
+    window.addEventListener('selectstart', noSelect, true);
   }
 
   function onDrag(e: PointerEvent) {
@@ -292,6 +293,11 @@
     if (p === null || e.pointerId !== p.id) return;
     // A lost pointerup: a mouse or pen moves with the main button up.
     if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && (e.buttons & 1) === 0) { endPress(true); return; }
+    follow(p, e);
+  }
+
+  // The zone follows the pointer from the press point.
+  function follow(p: Press, e: PointerEvent) {
     if (!p.going) {
       if (p.mode === 'clear' || Math.hypot(e.clientX - p.x, e.clientY - p.y) < TRAVEL) return;
       p.going = true;
@@ -317,7 +323,10 @@
   }
 
   function onRelease(e: PointerEvent) {
-    if (press !== null && e.pointerId === press.id) endPress(true);
+    if (press === null || e.pointerId !== press.id) return;
+    // The release point counts, even with no move reported there.
+    follow(press, e);
+    endPress(true);
   }
   function onCancel(e: PointerEvent) {
     if (press !== null && e.pointerId === press.id) endPress(false);
@@ -334,6 +343,9 @@
     if (press !== null && (e.pointerId === press.id || (e.isPrimary === true && e.pointerType === press.type))) endPress(true);
   }
 
+  // During a press, Safari still selects the text beside the picture.
+  const noSelect = (e: Event) => e.preventDefault();
+
   function unlisten() {
     window.removeEventListener('pointermove', onDrag);
     window.removeEventListener('pointerup', onRelease);
@@ -341,6 +353,7 @@
     window.removeEventListener('blur', onBlur);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onStray, true);
+    window.removeEventListener('selectstart', noSelect, true);
   }
 
   // Ends a press: keep what it did, or put everything back as before it.
@@ -420,7 +433,9 @@
       </div>
       <p class="zones-hint">{canDraw
         ? 'Drag on an empty spot to draw a zone. Drag a zone to move it, and its corner to resize it.'
-        : 'Drag a zone to move it, and its corner to resize it.'}</p>
+        : ctx.canStruct
+          ? `A board takes at most ${MAX_ZONES} zones, so no more can be drawn. Drag a zone to move it, and its corner to resize it.`
+          : 'Drag a zone to move it, and its corner to resize it.'}</p>
     </div>
     <div class="zones-side">
       {#if error}<p class="zones-err" role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
