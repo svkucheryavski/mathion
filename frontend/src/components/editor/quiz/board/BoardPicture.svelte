@@ -1,12 +1,13 @@
 <script lang="ts">
-  // The board picture with every zone outlined and numbered; no pointer handlers.
+  // The board picture with every zone outlined and numbered; no pointer handlers of its own.
   import type { AuthorBoard } from '../../../../lib/dnd/authoring';
   import { scrollStop } from '../../../../lib/scrollStop';
 
-  let { board, src, selected = null }: {
+  let { board, src, selected = null, handle = false }: {
     board: AuthorBoard;
     src: (file: string) => string;
     selected?: string | null;
+    handle?: boolean;            // the selected zone shows its resize corner
   } = $props();
 
   // The background that failed to load; a saved or reloaded one is tried again.
@@ -30,6 +31,7 @@
     <div class={['board-zone', { selected: zone.key === selected }]} aria-hidden="true"
          style="left: {pct(zone.x)}; top: {pct(zone.y)}; width: {pct(zone.w)}; height: {pct(zone.h)}">
       <span class="board-num">{n + 1}</span>
+      {#if handle && zone.key === selected}<span class="board-handle"></span>{/if}
     </div>
   {/each}
 </div>
@@ -90,8 +92,18 @@
     line-height: 1.5;
     color: var(--text-2);
   }
+  /* Flush with the zone's outer corner, over its 2 px border. */
+  .board-handle {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 12px;
+    height: 12px;
+    background: var(--primary);
+  }
   @media (forced-colors: active) {
     .board-zone { border-color: CanvasText; }
     .board-zone.selected { border-color: Highlight; }
+    .board-handle { background: Highlight; }
   }
 </style>

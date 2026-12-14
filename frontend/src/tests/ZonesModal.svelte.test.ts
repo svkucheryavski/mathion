@@ -1056,3 +1056,585 @@ describe('ZonesModal: review t5 Fable r6, the harness zones route as the server'
       .toEqual({ status: 422, detail: 'zones: List should have at most 30 items after validation, not 31' });
   });
 });
+
+// ---- Pointer helpers ----
+const pic = () => topPanel().querySelector<HTMLElement>('.zones-pic .board-pic')!;
+function stub(rect = { left: 0, top: 0, width: 400, height: 200 }) {
+  pic().getBoundingClientRect = () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height, x: rect.left, y: rect.top, toJSON: () => ({}) }) as DOMRect;
+}
+// jsdom has no PointerEvent: a MouseEvent with the pointer event's name.
+type Extra = { pointerId?: number; buttons?: number; isPrimary?: boolean; pointerType?: string };
+async function pointer(target: EventTarget, type: string, x: number, y: number, o: Extra = {}) {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: o.buttons ?? (type === 'pointerup' ? 0 : 1) });
+  for (const k of ['pointerId', 'isPrimary', 'pointerType'] as const) {
+    if (o[k] !== undefined) Object.defineProperty(e, k, { value: o[k] });
+  }
+  target.dispatchEvent(e);
+  await settle();
+}
+async function drag(from: [number, number], to: [number, number]) {
+  await pointer(pic(), 'pointerdown', ...from);
+  await pointer(window, 'pointermove', ...to);
+  await pointer(window, 'pointerup', ...to);
+}
+const zonesSent = (s: QuizServer) => (boardWrites(s)[0]!.body as { value: AuthorZone[] }).value;
+const escape = async () => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await settle();
+};
+
+describe('ZonesModal: draw, move and resize with the pointer', () => {
+  afterEach(() => { document.documentElement.style.removeProperty('--app-zoom'); });
+
+  it('drawing on empty space adds a zone, selected; a second one too', async () => {
+    const s = server({ zones: [] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([40, 20], [120, 80]);
+    expect(radios().map((r) => r.checked)).toEqual([true]);
+    expect(nums()).toEqual(['10', '10', '20', '30']);
+    expect(field('label').value).toBe('');
+    // Drawn from the bottom right to the top left.
+    await drag([360, 180], [280, 120]);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    expect(nums()).toEqual(['70', '60', '20', '30']);
+    await save();
+    const sent = zonesSent(s);
+    expect(sent.map(({ x, y, w, h, label }) => ({ x, y, w, h, label }))).toEqual([
+      { x: 1000, y: 1000, w: 2000, h: 3000, label: '' }, { x: 7000, y: 6000, w: 2000, h: 3000, label: '' }]);
+    expect(sent[0]!.key).toMatch(/^z[a-z0-9]{8}$/);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+  });
+
+  it('a short press draws nothing and clears the selection', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await drag([200, 180], [202, 181]);
+    expect(radios()).toHaveLength(2);
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    expect(topPanel().querySelector('.zones-panel [name="left"]')).toBeNull();
+  });
+
+  it('a press on a zone selects it; moving it keeps it inside the picture', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 300, 120);
+    await pointer(window, 'pointerup', 300, 120);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    expect(nums()).toEqual(['60', '50', '30', '25']);
+    // Zone 1 dragged 300 px to the right stops at the right edge, its size kept.
+    await drag([80, 40], [380, 40]);
+    expect(radios().map((r) => r.checked)).toEqual([true, false]);
+    expect(nums()).toEqual(['80', '10', '20', '20']);
+    await drag([360, 40], [160, 0]);
+    expect(nums()).toEqual(['30', '0', '20', '20']);
+    await save();
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 3000, y: 0 }, ZONE2]);
+  });
+
+  it('the corner resizes, not below 1 % and not past the picture', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    expect(pic().querySelectorAll('.board-handle')).toHaveLength(1);
+    // The handle is 12 x 12 px inside the corner at (120, 60).
+    await drag([118, 58], [-100, -100]);
+    expect(nums()).toEqual(['10', '10', '1', '1']);
+    await drag([43, 21], [500, 300]);
+    expect(nums()).toEqual(['10', '10', '90', '90']);
+    await save();
+    expect(zonesSent(s)[0]).toEqual({ ...ZONE1, w: 9000, h: 9000 });
+  });
+
+  it('the corner of a zone that is not selected moves it', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await drag([118, 58], [128, 68]);
+    expect(radios().map((r) => r.checked)).toEqual([true, false]);
+    expect(nums()).toEqual(['12.5', '15', '20', '20']);
+  });
+
+  it('Escape puts the zone back as it was before the press, and keeps the dialog', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    expect(nums()).toEqual(['40', '40', '20', '20']);
+    await escape();
+    expect(dialogOpen()).toBe(true);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    await pointer(window, 'pointermove', 300, 150);
+    await pointer(window, 'pointerup', 300, 150);
+    await click(radios()[0]);
+    expect(nums()).toEqual(['10', '10', '20', '20']);
+    // A zone being drawn goes.
+    await pointer(pic(), 'pointerdown', 200, 180);
+    await pointer(window, 'pointermove', 220, 195);
+    expect(radios()).toHaveLength(3);
+    await escape();
+    expect(radios()).toHaveLength(2);
+    expect(radios().map((r) => r.checked)).toEqual([true, false]);
+    await save();
+    expect(dialogOpen()).toBe(false);
+    expect(boardWrites(s)).toHaveLength(0);
+  });
+
+  it('drawing is off in a published block; moving still works', async () => {
+    const s = publishable();
+    await renderQuiz(s, { version: { state: 'published' } });
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await drag([200, 180], [260, 195]);
+    expect(radios()).toHaveLength(2);
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    await drag([80, 40], [100, 50]);
+    expect(nums()).toEqual(['15', '15', '20', '20']);
+    await save();
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 1500, y: 1500 }, ZONE2]);
+  });
+
+  it('30 zones stop drawing; a press then only clears the selection', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...ZONE1, key: `zaaaaaa${String(i).padStart(2, '0')}`, x: 0, y: 0, w: 100, h: 100 }));
+    await renderQuiz(server({ zones: many }));
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await drag([200, 100], [300, 150]);
+    expect(radios()).toHaveLength(30);
+    expect(radios().some((r) => r.checked)).toBe(false);
+    // No zone was drawn and left out: nothing to lose.
+    expect(topPanel().querySelector('.zones-left-out')).toBeNull();
+    await click(byName(topPanel(), 'Cancel'));
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('the 115 % zoom maps the press to the inner box', async () => {
+    // jsdom measures no zoom on the probe, as Safari before 26.4 does: the box is reported unzoomed.
+    document.documentElement.style.setProperty('--app-zoom', '1.15');
+    const s = server({ zones: [] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([46, 23], [138, 92]);
+    expect(nums()).toEqual(['10', '10', '20', '30']);
+  });
+
+  it('a picture that fails still lets zones be drawn', async () => {
+    const s = server({ zones: [], background: { file: 'map.png', description: 'A map of the body' } });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    pic().querySelector('img')!.dispatchEvent(new Event('error'));
+    await settle();
+    expect(text(pic().querySelector('.board-fallback'))).toBe('A map of the body');
+    stub();
+    await drag([40, 20], [120, 80]);
+    expect(nums()).toEqual(['10', '10', '20', '30']);
+  });
+});
+
+describe('ZonesModal: review t6 Opus r1', () => {
+  afterEach(() => { document.documentElement.style.removeProperty('--app-zoom'); });
+
+  it.each([1000, 6000])('a press on another zone applies a typed percent to the zone it was typed for (zone 2 at %i)', async (x2) => {
+    const s = server({ zones: [ZONE1, { ...ZONE2, x: x2 }] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    const left = field('left');
+    left.focus();
+    typeInto(left, '30');
+    // Zone 2 only, below zone 1; the panel's focus stands in for the browser's mousedown.
+    const px = x2 / 25 + 20;
+    await pointer(pic(), 'pointerdown', px, 125);
+    topPanel().focus();
+    await settle();
+    await pointer(window, 'pointerup', px, 125);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    await save();
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 3000 }, { ...ZONE2, x: x2 }]);
+  });
+
+  it('pointercancel and a window blur put the zone back', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    await pointer(window, 'pointercancel', 200, 100);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    window.dispatchEvent(new Event('blur'));
+    await settle();
+    await pointer(window, 'pointermove', 300, 150);
+    await save();
+    expect(dialogOpen()).toBe(false);
+    expect(boardWrites(s)).toHaveLength(0);
+  });
+
+  it('a lost release or a stray press keeps the zone where it is', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    const mouse = { pointerType: 'mouse', pointerId: 1 };
+    await pointer(pic(), 'pointerdown', 80, 40, mouse);
+    await pointer(window, 'pointermove', 200, 100, mouse);
+    // The main button is up: the release was lost.
+    await pointer(window, 'pointermove', 300, 150, { ...mouse, buttons: 0 });
+    await pointer(window, 'pointermove', 380, 190, mouse);
+    expect(nums()).toEqual(['40', '40', '20', '20']);
+    await pointer(pic(), 'pointerdown', 200, 100, mouse);
+    await pointer(window, 'pointermove', 240, 120, mouse);
+    await pointer(document.body, 'pointerdown', 700, 700, { ...mouse, isPrimary: true });
+    await pointer(window, 'pointermove', 380, 190, mouse);
+    expect(nums()).toEqual(['50', '50', '20', '20']);
+  });
+
+  it('Ctrl+S during a drag saves the zone where it is', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    topPanel().dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(dialogOpen()).toBe(false);
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 4000, y: 4000 }, ZONE2]);
+  });
+
+  it('closing the dialog mid-press removes the window listeners', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    // Kept apart from the spies: cleanup restores every mock.
+    const added: unknown[] = [];
+    const removed: unknown[] = [];
+    const add = window.addEventListener.bind(window);
+    const rem = window.removeEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => { if (t === 'pointermove') added.push(h); add(t, h, o); });
+    vi.spyOn(window, 'removeEventListener').mockImplementation((t: string, h: EventListenerOrEventListenerObject, o?: boolean | EventListenerOptions) => { if (t === 'pointermove') removed.push(h); rem(t, h, o); });
+    await pointer(pic(), 'pointerdown', 80, 40);
+    expect(added).toHaveLength(1);
+    cleanup();
+    expect(removed).toContain(added[0]);
+  });
+
+  it('where the box is reported zoomed, the border and the corner scale with it', async () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.13');
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.hasAttribute('data-zoom-probe')) return { width: 113, height: 0, left: 0, top: 0, right: 113, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      return real.call(this);
+    };
+    try {
+      await renderQuiz(server({ zones: [] }));
+      await click(byName(card(), 'Arrange zones of question 1'));
+      // 40 layout px of border are 45.2 px on screen; the inner box is 452 x 226.
+      pic().style.cssText += ';border-style:solid;border-width:0 0 0 40px';
+      stub({ left: 0, top: 0, width: 497.2, height: 226 });
+      await drag([45.2 + 45.2, 22.6], [45.2 + 135.6, 90.4]);
+      expect(nums()).toEqual(['10', '10', '20', '30']);
+      // The corner is 12 x 1.13 = 13.56 px: 13 px in from it still resizes.
+      await drag([180.8 - 13, 90.4 - 13], [180.8 - 13 + 45.2, 90.4 - 13 + 22.6]);
+      expect(nums()).toEqual(['10', '10', '30', '40']);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real;
+    }
+  });
+});
+
+describe('ZonesModal: review t6 Fable r1', () => {
+  const picBox = () => topPanel().querySelector<HTMLElement>('.zones-pic')!;
+  const over = async (x: number, y: number) => { await pointer(pic(), 'pointermove', x, y, { buttons: 0 }); return picBox().style.cursor; };
+  const hint = () => text(topPanel().querySelector('.zones-picture .zones-hint'));
+
+  it('a press on a zone moves it only after 4 px of travel', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await drag([80, 40], [83, 40]);
+    expect(nums()).toEqual(['10', '10', '20', '20']);
+    // 4 px of 400 are 1 %.
+    await drag([80, 40], [84, 40]);
+    expect(nums()).toEqual(['11', '10', '20', '20']);
+  });
+
+  it('the corner is 12 px: a press 13 px in from it moves the zone, 11 px in resizes it', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    // The corner is at (120, 60).
+    await drag([107, 47], [147, 67]);
+    expect(nums()).toEqual(['20', '20', '20', '20']);
+    // Now at (160, 80).
+    await drag([149, 69], [189, 89]);
+    expect(nums()).toEqual(['20', '20', '30', '30']);
+  });
+
+  it('only the main button of the primary pointer presses', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    const right = (target: EventTarget, type: string, x: number, y: number) =>
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2, buttons: 2 }));
+    // On zone 2, then away.
+    right(pic(), 'pointerdown', 300, 120);
+    right(window, 'pointermove', 200, 60);
+    right(window, 'pointerup', 200, 60);
+    await settle();
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    await pointer(pic(), 'pointerdown', 300, 120, { isPrimary: false });
+    await pointer(window, 'pointermove', 200, 60, { isPrimary: false });
+    await pointer(window, 'pointerup', 200, 60, { isPrimary: false });
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    // Nothing was drawn or moved: nothing to save.
+    await save();
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a press does nothing while saving', async () => {
+    const s = server();
+    const gate = s.hold('PATCH', BOARD);
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    typeInto(field('label'), 'Mine');
+    await save();
+    await drag([300, 120], [200, 60]);
+    expect(radios().map((r) => r.checked)).toEqual([true, false]);
+    await drag([200, 180], [300, 195]);
+    expect(radios()).toHaveLength(2);
+    gate.release();
+    await settle();
+    expect(values(s)).toEqual([[{ ...ZONE1, label: 'Mine' }, ZONE2]]);
+  });
+
+  it('the cursor shows what a press would do', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    expect(await over(200, 180)).toBe('crosshair');
+    expect(await over(300, 120)).toBe('move');
+    expect(await over(80, 40)).toBe('move');
+    expect(await over(118, 58)).toBe('nwse-resize');
+    // A press with no move before it still sets the cursor, and a drag keeps it outside the zone.
+    await over(200, 180);
+    await pointer(pic(), 'pointerdown', 300, 120);
+    expect(picBox().style.cursor).toBe('move');
+    await pointer(window, 'pointermove', 200, 180);
+    await pointer(pic(), 'pointermove', 200, 180);
+    expect(picBox().style.cursor).toBe('move');
+    await pointer(window, 'pointerup', 200, 180);
+  });
+
+  it('the hint and the cursor offer drawing only in a draft block', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Arrange zones of question 1'));
+    expect(hint()).toBe('Drag on an empty spot to draw a zone. Drag a zone to move it, and its corner to resize it.');
+    cleanup();
+    await renderQuiz(publishable(), { version: { state: 'published' } });
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    expect(hint()).toBe('Drag a zone to move it, and its corner to resize it.');
+    expect(await over(200, 180)).toBe('default');
+    expect(await over(80, 40)).toBe('move');
+  });
+
+  it('a press on another zone, and a drawn zone, clear the note', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    enter('top', 'abc');
+    await settle();
+    expect(note()).toContain('"abc" is not a number');
+    await pointer(pic(), 'pointerdown', 300, 120);
+    await pointer(window, 'pointerup', 300, 120);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    expect(note()).toBeNull();
+    enter('top', 'abc');
+    await settle();
+    expect(note()).toContain('"abc" is not a number');
+    await drag([200, 180], [260, 195]);
+    expect(radios().map((r) => r.checked)).toEqual([false, false, true]);
+    expect(note()).toBeNull();
+  });
+
+  it('a short press on empty space takes focus from a field that goes to the dialog, never to the page', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    field('label').focus();
+    await drag([200, 180], [202, 181]);
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    expect(document.activeElement).toBe(topPanel());
+  });
+
+  it('Escape before the press travels puts the selection back', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    expect(radios().map((r) => r.checked)).toEqual([true, false]);
+    await escape();
+    expect(dialogOpen()).toBe(true);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    // The press is over: a move and a release change nothing.
+    await pointer(window, 'pointermove', 200, 100);
+    await pointer(window, 'pointerup', 200, 100);
+    expect(nums()).toEqual(['60', '50', '30', '25']);
+  });
+
+  it('a zone drawn past the top left edge ends at the edge', async () => {
+    await renderQuiz(server({ zones: [] }));
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([120, 80], [-50, -50]);
+    expect(nums()).toEqual(['0', '0', '30', '40']);
+  });
+});
+
+describe('ZonesModal: review t6 Fable r1, the picture narrower mid-press', () => {
+  it('a zone drawn while the picture gets narrower stays between the press and the pointer', async () => {
+    await renderQuiz(server({ zones: [] }));
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 200, 100);
+    // The fields came with a scrollbar: the picture is 380 x 190 now.
+    stub({ left: 0, top: 0, width: 380, height: 190 });
+    await pointer(window, 'pointermove', 285, 152);
+    await pointer(window, 'pointerup', 285, 152);
+    // The press stays at 50 %, 50 % of the picture; the pointer is at 285 / 380, 152 / 190.
+    expect(nums()).toEqual(['50', '50', '25', '30']);
+  });
+});
+
+describe('ZonesModal: review t6 Fable r1, a slip is no drawing', () => {
+  it('a drawn zone under 2 % on both sides goes at the release, and the selection clears', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    // 5 px of 400 and 2 px of 200: a hand that slipped in a click.
+    await pointer(pic(), 'pointerdown', 200, 180);
+    await pointer(window, 'pointermove', 205, 182);
+    expect(radios()).toHaveLength(3);
+    await pointer(window, 'pointerup', 205, 182);
+    expect(radios()).toHaveLength(2);
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    // 2 % on one side is a drawing.
+    await drag([200, 180], [208, 182]);
+    expect(radios().map((r) => r.checked)).toEqual([false, false, true]);
+    expect(nums()).toEqual(['50', '90', '2', '1']);
+    await save();
+    expect(zonesSent(s)).toHaveLength(3);
+  });
+
+  it('with 30 zones the hint no longer offers drawing', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...ZONE1, key: `zaaaaaa${String(i).padStart(2, '0')}`, x: 0, y: 0, w: 100, h: 100 }));
+    await renderQuiz(server({ zones: many }));
+    await click(byName(card(), 'Arrange zones of question 1'));
+    expect(text(topPanel().querySelector('.zones-picture .zones-hint'))).toBe('Drag a zone to move it, and its corner to resize it.');
+  });
+});
+
+describe('ZonesModal: review t6 Opus r2', () => {
+  it('a zone moved while the picture gets narrower keeps the grabbed point under the pointer', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    // The middle of zone 1, 20 % across and down.
+    await pointer(pic(), 'pointerdown', 80, 40);
+    stub({ left: 0, top: 0, width: 380, height: 190 });
+    // 118 / 380 and 59 / 190 are 31.05 %: the middle goes there.
+    await pointer(window, 'pointermove', 118, 59);
+    await pointer(window, 'pointerup', 118, 59);
+    expect(nums()).toEqual(['21.05', '21.05', '20', '20']);
+  });
+
+  it('Ctrl+S ends the drag: later moves wait, and the zone saves where it was', async () => {
+    const s = server();
+    const gate = s.hold('PATCH', BOARD);
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    topPanel().dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    await pointer(window, 'pointermove', 300, 150);
+    expect(nums()).toEqual(['40', '40', '20', '20']);
+    gate.release();
+    await settle();
+    expect(dialogOpen()).toBe(false);
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 4000, y: 4000 }, ZONE2]);
+  });
+});
+
+describe('ZonesModal: review t6 Fable r2', () => {
+  it('after a press on another zone the fields show that zone, not the entry typed for the first', async () => {
+    // Both zones start 10 % from the left.
+    const s = server({ zones: [ZONE1, { ...ZONE2, x: 1000 }] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    const left = field('left');
+    left.focus();
+    typeInto(left, '30');
+    // Zone 2 only, below zone 1.
+    await pointer(pic(), 'pointerdown', 60, 125);
+    await pointer(window, 'pointerup', 60, 125);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
+    expect(nums()).toEqual(['10', '50', '30', '25']);
+    // Tabbing through the field changes nothing.
+    field('left').focus();
+    field('left').blur();
+    await settle();
+    expect(nums()).toEqual(['10', '50', '30', '25']);
+    await save();
+    expect(zonesSent(s)).toEqual([{ ...ZONE1, x: 3000 }, { ...ZONE2, x: 1000 }]);
+  });
+
+  it('a refused entry goes back before the fields show another zone', async () => {
+    const s = server({ zones: [ZONE1, { ...ZONE2, x: 1000 }] });
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    const left = field('left');
+    left.focus();
+    typeInto(left, 'abc');
+    await pointer(pic(), 'pointerdown', 60, 125);
+    await pointer(window, 'pointerup', 60, 125);
+    expect(nums()).toEqual(['10', '50', '30', '25']);
+    await ctrlS(topPanel());
+    expect(dialogOpen()).toBe(false);
+    expect(boardWrites(s)).toHaveLength(0);
+  });
+});
+
+describe('ZonesModal: review t6 Codex r1', () => {
+  it('closing by keyboard during a drag ends it: the zone stays and later moves wait', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 200, 100);
+    // The mouse is still down; Cancel is reached by Tab and Enter.
+    await click(byName(topPanel(), 'Cancel'));
+    expect(text(topPanel().querySelector('.modal-foot'))).toContain('Discard');
+    await pointer(window, 'pointermove', 300, 150);
+    await pointer(window, 'pointerup', 300, 150);
+    expect(nums()).toEqual(['40', '40', '20', '20']);
+  });
+});

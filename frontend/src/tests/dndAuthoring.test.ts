@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, zoneName, itemLine, itemZones,
-  decoysIfDeleted, oneZoneEach, boardHints, blankText,
+  decoysIfDeleted, oneZoneEach, boardHints, blankText, movedZone, resizedZone, drawnZone,
   type AuthorBoard, type AuthorItem, type AuthorZone,
 } from '../lib/dnd/authoring';
 
@@ -278,5 +278,31 @@ describe('blankText', () => {
   it('only spaces, control and invisible format characters is blank, as on the server', () => {
     expect(['', '  ', '\u200b', ' \u200b\u200d\t', '\u00ad', '\u0007'].map(blankText)).toEqual([true, true, true, true, true, true]);
     expect(['a', ' a ', '\u200ba', '$x$'].map(blankText)).toEqual([false, false, false, false]);
+  });
+});
+
+describe('review t6 Fable r1: zones changed with the pointer', () => {
+  const z = zone(Z1, { label: 'A', x: 1000, y: 2000, w: 3000, h: 4000 });
+
+  it('movedZone keeps the size and stops at every edge', () => {
+    expect(movedZone(z, 500.4, -300.6)).toEqual({ ...z, x: 1500, y: 1699 });
+    expect(movedZone(z, 9000, 9000)).toEqual({ ...z, x: 7000, y: 6000 });
+    expect(movedZone(z, -9000, -9000)).toEqual({ ...z, x: 0, y: 0 });
+  });
+
+  it('resizedZone grows from the bottom right corner, at least 1 % and inside the picture', () => {
+    expect(resizedZone(z, 500, -1000)).toEqual({ ...z, w: 3500, h: 3000 });
+    expect(resizedZone(z, -9000, -9000)).toEqual({ ...z, w: 100, h: 100 });
+    expect(resizedZone(z, 9000, 9000)).toEqual({ ...z, w: 9000, h: 8000 });
+  });
+
+  it('drawnZone spans the two corners in any direction, the far one kept inside the picture', () => {
+    expect(drawnZone(z, 1000, 1000, 3000, 4000)).toEqual({ ...z, x: 1000, y: 1000, w: 2000, h: 3000 });
+    expect(drawnZone(z, 3000, 4000, 1000, 1000)).toEqual({ ...z, x: 1000, y: 1000, w: 2000, h: 3000 });
+    // Past the top left and the bottom right edges.
+    expect(drawnZone(z, 3000, 4000, -2000, -500)).toEqual({ ...z, x: 0, y: 0, w: 3000, h: 4000 });
+    expect(drawnZone(z, 3000, 4000, 12000, 15000)).toEqual({ ...z, x: 3000, y: 4000, w: 7000, h: 6000 });
+    // A line is a 1 % zone.
+    expect(drawnZone(z, 3000, 4000, 3000, 4000)).toEqual({ ...z, x: 3000, y: 4000, w: 100, h: 100 });
   });
 });

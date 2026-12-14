@@ -49,6 +49,25 @@ export function newKey(prefix: 'z' | 'i', taken: Iterable<string>): string {
   }
 }
 
+/** A zone moved by dx, dy, its size kept, inside the picture. */
+export function movedZone(z: AuthorZone, dx: number, dy: number): AuthorZone {
+  const n = normaliseZone(z);
+  const clamp = (v: number, size: number) => Math.min(Math.max(v, 0), FULL - size);
+  return normaliseZone({ ...n, x: clamp(n.x + dx, n.w), y: clamp(n.y + dy, n.h) });
+}
+
+/** A zone grown by dx, dy from its bottom right corner. */
+export function resizedZone(z: AuthorZone, dx: number, dy: number): AuthorZone {
+  return normaliseZone({ ...z, w: z.w + dx, h: z.h + dy });
+}
+
+/** A zone drawn from (ax, ay) to (bx, by), the far corner kept inside the picture. */
+export function drawnZone(z: AuthorZone, ax: number, ay: number, bx: number, by: number): AuthorZone {
+  const cx = Math.min(Math.max(bx, 0), FULL);
+  const cy = Math.min(Math.max(by, 0), FULL);
+  return normaliseZone({ ...z, x: Math.min(ax, cx), y: Math.min(ay, cy), w: Math.abs(cx - ax), h: Math.abs(cy - ay) });
+}
+
 /** The server's rule: whole numbers, inside the picture, each side at least 1 %. */
 export function normaliseZone(z: AuthorZone): AuthorZone {
   const x = Math.min(Math.max(Math.round(z.x), 0), FULL - MIN_SIDE);

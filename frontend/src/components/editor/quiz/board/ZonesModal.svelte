@@ -1,6 +1,6 @@
 <script lang="ts">
   // The board's zones on the large picture, with fields for the selected zone; Save sends the zone list.
-  import { getContext, untrack } from 'svelte';
+  import { flushSync, getContext, untrack } from 'svelte';
   import Modal, { isTopModal } from '../../../ui/Modal.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
@@ -8,7 +8,10 @@
   import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
-  import { MAX_ZONES, fromPercent, normaliseZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, drawnZone, fromPercent, movedZone, newZone, normaliseZone, resizedZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
+  import { innerBox } from '../../../../lib/dnd/drag';
+  import { pointToBoard, zoneAt } from '../../../../lib/dnd/board';
+  import { appZoom, rectScale } from '../../../../lib/tipSpace';
   import { STALE_BOARD, type BoardSave } from '../../../../lib/dnd/boardSave';
   import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
   import { pushToast } from '../../../../stores/toasts.svelte';
@@ -83,7 +86,7 @@
   };
   $effect(() => {
     untrack(() => ctx.edits.open(handle));
-    return () => { mounted = false; ctx.edits.release(handle); };
+    return () => { mounted = false; unlisten(); ctx.edits.release(handle); };
   });
 
   const { own: footAsk, page, here } = useModalAsk(labelId);
@@ -149,6 +152,8 @@
 
   async function requestClose(from: 'x' | 'cancel') {
     if (saving) return;
+    // Closing by keyboard during a drag keeps the zone where it is.
+    endPress(true);
     if (footAsk.open) { footAsk.focusCancel(); return; }
     if (here()) { page!.ask.focusCancel(); return; }
     // A value still being typed counts as a change.
@@ -180,6 +185,8 @@
 
   async function submit() {
     if (saving || saveReason !== null || asking) return;
+    // Ctrl+S during a drag keeps the zone where it is.
+    endPress(true);
     applyActive();
     // An entry this Save got refused or adjusted is shown first: Save again sends.
     if (flagged !== null) {
@@ -210,6 +217,156 @@
       error = r.message;
     }
     void focusAfter(() => firstUsable(firstEl(), cancelEl, modalClose(labelId)));
+  }
+
+  // A press on the large picture draws on empty space, moves a zone, or resizes the selected one by its corner.
+  type Mode = 'draw' | 'move' | 'resize' | 'clear';
+  type Press = { id: number; type: string; mode: Mode; key: string | null; x: number; y: number; fx: number; fy: number;
+                 going: boolean; start: AuthorZone | null; had: string | null };
+  const TRAVEL = 4;   // px before a press draws or moves
+  const HANDLE = 12;  // the corner handle, layout px
+  const SLIP = 200;   // a drawn zone under 2 % on both sides was a slip
+  const CURSOR: Record<Mode, string> = { draw: 'crosshair', move: 'move', resize: 'nwse-resize', clear: 'default' };
+  let press: Press | null = null;
+  let picEl = $state<HTMLElement>();
+  let cursor = $state('default');
+  const canDraw = $derived(ctx.canStruct && list.length < MAX_ZONES);
+
+  // The picture's inner box as it is now, and the pointer's scale into its space.
+  function measure() {
+    const el = picEl?.querySelector<HTMLElement>('.board-pic');
+    if (!el) return null;
+    // Older Safari reports the box unzoomed: bring the pointer into the box's space.
+    const zoom = appZoom();
+    const s = rectScale(zoom);
+    return { s, k: s / zoom, box: innerBox(el, s) };
+  }
+
+  // What a press at this pointer position would do.
+  function aim(clientX: number, clientY: number) {
+    const m = measure();
+    if (m === null) return null;
+    const { s, k, box } = m;
+    const at = pointToBoard(clientX * k, clientY * k, box);
+    if (at === null) return null;
+    const cur = value.find((z) => z.key === selected);
+    const cx = cur ? box.left + ((cur.x + cur.w) / 10000) * box.width : 0;
+    const cy = cur ? box.top + ((cur.y + cur.h) / 10000) * box.height : 0;
+    const px = clientX * k;
+    const py = clientY * k;
+    const corner = !!cur && px >= cx - HANDLE * s && px <= cx && py >= cy - HANDLE * s && py <= cy;
+    const key = corner ? cur!.key : zoneAt(value, at.fx, at.fy);
+    const mode: Mode = corner ? 'resize' : key !== null ? 'move' : canDraw ? 'draw' : 'clear';
+    return { at, key, mode };
+  }
+
+  function onHover(e: PointerEvent) {
+    if (press === null) cursor = CURSOR[aim(e.clientX, e.clientY)?.mode ?? 'clear'];
+  }
+
+  function onPress(e: PointerEvent) {
+    if (press !== null || saving || e.button !== 0 || e.isPrimary === false) return;
+    const a = aim(e.clientX, e.clientY);
+    if (a === null) return;
+    // A percent being typed goes to its own zone before the press selects another.
+    const f = document.activeElement;
+    if (f instanceof HTMLElement && f.closest('.zones-panel')) {
+      modalPanel(labelId)?.focus();
+      // The fields take the applied entry now, so they then show the pressed zone's numbers.
+      flushSync();
+    }
+    press = { id: e.pointerId, type: e.pointerType, mode: a.mode, key: a.key, x: e.clientX, y: e.clientY, fx: a.at.fx, fy: a.at.fy,
+              going: false, start: null, had: selected };
+    cursor = CURSOR[a.mode];
+    if (a.key !== null && a.key !== selected) { selected = a.key; note = null; }
+    window.addEventListener('pointermove', onDrag);
+    window.addEventListener('pointerup', onRelease);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onStray, true);
+  }
+
+  function onDrag(e: PointerEvent) {
+    const p = press;
+    if (p === null || e.pointerId !== p.id) return;
+    // A lost pointerup: a mouse or pen moves with the main button up.
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && (e.buttons & 1) === 0) { endPress(true); return; }
+    if (!p.going) {
+      if (p.mode === 'clear' || Math.hypot(e.clientX - p.x, e.clientY - p.y) < TRAVEL) return;
+      p.going = true;
+      if (p.mode === 'draw') {
+        const z = newZone(zones.map((x) => x.key));
+        zones.push(z);
+        p.key = z.key;
+        selected = z.key;
+        note = null;
+      }
+      // Taken now, after a field's blur applied its entry.
+      const i = zones.findIndex((x) => x.key === p.key);
+      p.start = i < 0 ? null : zoneCore(zones[i]!);
+    }
+    const i = zones.findIndex((x) => x.key === p.key);
+    // The pointer is measured now (a scrollbar can narrow the picture mid-press); the pressed point stays on the picture.
+    const m = measure();
+    if (i < 0 || p.start === null || m === null || m.box.width <= 0 || m.box.height <= 0) { endPress(true); return; }
+    const fx = ((e.clientX * m.k - m.box.left) / m.box.width) * 10000;
+    const fy = ((e.clientY * m.k - m.box.top) / m.box.height) * 10000;
+    zones[i] = p.mode === 'draw' ? drawnZone(p.start, p.fx, p.fy, fx, fy)
+      : p.mode === 'move' ? movedZone(p.start, fx - p.fx, fy - p.fy) : resizedZone(p.start, fx - p.fx, fy - p.fy);
+  }
+
+  function onRelease(e: PointerEvent) {
+    if (press !== null && e.pointerId === press.id) endPress(true);
+  }
+  function onCancel(e: PointerEvent) {
+    if (press !== null && e.pointerId === press.id) endPress(false);
+  }
+  const onBlur = () => endPress(false);
+  // Escape during a press puts the zone back; the dialog stays.
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || press === null) return;
+    e.preventDefault();
+    endPress(false);
+  }
+  // A new press of the same pointer, or a new primary one of its type, means the release was lost.
+  function onStray(e: PointerEvent) {
+    if (press !== null && (e.pointerId === press.id || (e.isPrimary === true && e.pointerType === press.type))) endPress(true);
+  }
+
+  function unlisten() {
+    window.removeEventListener('pointermove', onDrag);
+    window.removeEventListener('pointerup', onRelease);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('pointerdown', onStray, true);
+  }
+
+  // Ends a press: keep what it did, or put everything back as before it.
+  function endPress(keep: boolean) {
+    const p = press;
+    if (p === null) return;
+    press = null;
+    unlisten();
+    if (!keep) {
+      if (p.going && p.mode === 'draw') zones = zones.filter((z) => z.key !== p.key);
+      else if (p.going && p.start) { const i = zones.findIndex((z) => z.key === p.key); if (i >= 0) zones[i] = p.start; }
+      choose(p.had);
+      return;
+    }
+    // A zone drawn by a slip of the hand goes: the press counts as a short one.
+    const drawn = p.going && p.mode === 'draw' ? zones.find((z) => z.key === p.key) : undefined;
+    const slip = !!drawn && drawn.w < SLIP && drawn.h < SLIP;
+    if (slip) zones = zones.filter((z) => z.key !== p.key);
+    // A short press on empty space, or any press where nothing can be drawn, only clears the selection.
+    if (slip || (!p.going && (p.mode === 'draw' || p.mode === 'clear'))) { choose(null); note = null; }
+  }
+  // With no zone selected the fields go: focus leaves them first (never <body>).
+  function choose(key: string | null) {
+    const a = document.activeElement;
+    if (key === null && a instanceof HTMLElement && a.closest('.zones-panel')) modalPanel(labelId)?.focus();
+    selected = key;
   }
 
   // Not disabled while saving: a disabled field would drop its focus.
@@ -255,8 +412,15 @@
   footer={foot}
 >
   <div class="zones-dialog">
-    <div class="zones-pic" style="max-width: calc(60vh * {board.frame.width} / {board.frame.height})">
-      <BoardPicture board={shown} src={ctx.assetContext.fileSrc} {selected} />
+    <div class="zones-picture" style="max-width: calc(60vh * {board.frame.width} / {board.frame.height})">
+      <!-- The pointer way; the list and the fields are the keyboard way. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="zones-pic" style:cursor={cursor} bind:this={picEl} onpointerdown={onPress} onpointermove={onHover}>
+        <BoardPicture board={shown} src={ctx.assetContext.fileSrc} {selected} handle />
+      </div>
+      <p class="zones-hint">{canDraw
+        ? 'Drag on an empty spot to draw a zone. Drag a zone to move it, and its corner to resize it.'
+        : 'Drag a zone to move it, and its corner to resize it.'}</p>
     </div>
     <div class="zones-side">
       {#if error}<p class="zones-err" role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
@@ -316,7 +480,8 @@
   .zones-title { margin: 0; margin-right: auto; font-size: 15px; font-weight: 600; color: var(--text); }
   .zones-gap { flex: 1; }
   .zones-dialog { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
-  .zones-pic { width: 100%; min-width: 0; position: sticky; top: 0; }
+  .zones-picture { width: 100%; min-width: 0; position: sticky; top: 0; display: flex; flex-direction: column; gap: 6px; }
+  .zones-pic { touch-action: none; user-select: none; -webkit-user-select: none; }
   .zones-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .zones-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .zones-list legend { padding: 0; }

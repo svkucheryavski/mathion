@@ -6,6 +6,7 @@ export type Placements = Record<string, string>;
 export type RevealState = 'right' | 'wrong' | 'left_out' | 'decoy_out' | 'decoy_placed';
 
 type Rect = { left: number; top: number; width: number; height: number };
+type ZoneBox = Pick<StudentZone, 'key' | 'x' | 'y' | 'w' | 'h'>;
 
 /** A point in hundredths of a percent of the rect, or null outside it. */
 export function pointToBoard(clientX: number, clientY: number, rect: Rect): { fx: number; fy: number } | null {
@@ -17,8 +18,8 @@ export function pointToBoard(clientX: number, clientY: number, rect: Rect): { fx
 }
 
 /** The smallest zone holding the point; a tie goes to the later zone. */
-export function zoneAt(zones: StudentZone[], fx: number, fy: number): string | null {
-  let best: StudentZone | null = null;
+export function zoneAt(zones: ZoneBox[], fx: number, fy: number): string | null {
+  let best: ZoneBox | null = null;
   for (const z of zones) {
     if (!(fx >= z.x && fx <= z.x + z.w && fy >= z.y && fy <= z.y + z.h)) continue;
     if (best === null || z.w * z.h <= best.w * best.h) best = z;

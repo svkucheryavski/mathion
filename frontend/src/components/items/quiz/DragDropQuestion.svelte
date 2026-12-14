@@ -6,7 +6,7 @@
   import { scrollStop } from '../../../lib/scrollStop';
   import { cutName } from '../../../lib/quizFormat';
   import { appZoom, rectScale } from '../../../lib/tipSpace';
-  import { DRAG_THRESHOLD, edgeScroll } from '../../../lib/dnd/drag';
+  import { DRAG_THRESHOLD, edgeScroll, innerBox } from '../../../lib/dnd/drag';
   import {
     type Placements, type RevealState, knownPlacements, place, unplace, itemsIn, zoneAt, pointToBoard, zoneName,
     zoneSpoken, revealState,
@@ -143,16 +143,6 @@
   function keyOf(target: EventTarget | null, sel: string): string | null {
     const el = target instanceof Element ? target.closest<HTMLElement>(sel) : null;
     return el?.dataset.key ?? null;
-  }
-
-  /** The box inside the border, where the zones are drawn; scale is the rect's px per layout px. */
-  function innerBox(el: HTMLElement, scale: number): { left: number; top: number; width: number; height: number } {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    const px = (v: string) => (parseFloat(v) || 0) * scale;
-    const l = px(cs.borderLeftWidth);
-    const t = px(cs.borderTopWidth);
-    return { left: r.left + l, top: r.top + t, width: r.width - l - px(cs.borderRightWidth), height: r.height - t - px(cs.borderBottomWidth) };
   }
 
   /** The zone under a pointer position, if any. */
