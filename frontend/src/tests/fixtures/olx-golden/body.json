@@ -44,12 +44,18 @@
     {
       "path": "img/fig 1.png",
       "size": 67,
-      "skipped": null
+      "skipped": null,
+      "picture": {
+        "width": 1,
+        "height": 1,
+        "rotated": false
+      }
     },
     {
       "path": "notes.pdf",
       "size": 586,
-      "skipped": null
+      "skipped": null,
+      "picture": null
     }
   ],
   "apps": [

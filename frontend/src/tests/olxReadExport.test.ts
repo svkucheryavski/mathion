@@ -46,8 +46,8 @@ describe('readExport', () => {
     expect(keys).toHaveLength(39);
     expect(res.body.files['course.xml']).toBe(fs().readFileSync('../backend/tests/fixtures/olx/course/course.xml', 'utf8'));
     expect(res.body.static).toEqual([
-      { path: 'img/fig 1.png', size: 67, skipped: null },
-      { path: 'notes.pdf', size: 586, skipped: null },
+      { path: 'img/fig 1.png', size: 67, skipped: null, picture: { width: 1, height: 1, rotated: false } },
+      { path: 'notes.pdf', size: 586, skipped: null, picture: null },
     ]);
     expect(res.body.apps).toEqual([{ name: 'sine-demo.js', size: 409 }]);
     expect([...res.blobs.keys()].sort()).toEqual(['app:sine-demo.js', 'static:img/fig 1.png', 'static:notes.pdf']);
@@ -70,8 +70,8 @@ describe('readExport', () => {
     expect(res.body.files['html/h.html']).toBe('<p>prefix</p>');
     expect(res.body.files[`vertical/${long}`]).toBe('<vertical/>');
     expect(res.body.static).toEqual([
-      { path: 'b.pdf', size: 6, skipped: null },
-      { path: 'pax ü.png', size: 5, skipped: null },
+      { path: 'b.pdf', size: 6, skipped: null, picture: null },
+      { path: 'pax ü.png', size: 5, skipped: null, picture: null },
     ]);
   });
 
@@ -99,7 +99,7 @@ describe('readExport', () => {
       { path: 'c/static\\img\\p.png', data: 'png' },
     ]);
     expect(Object.keys(res.body.files).sort()).toEqual(['course.xml', 'html/a.html', 'html/b.html']);
-    expect(res.body.static).toEqual([{ path: 'img/p.png', size: 3, skipped: null }]);
+    expect(res.body.static).toEqual([{ path: 'img/p.png', size: 3, skipped: null, picture: null }]);
     expect(res.report.filter((l) => l.text.includes('..'))).toHaveLength(1);
     expect(res.report[0].text).toContain('2 entries');
     const one = await read(course([{ path: 'x', pax: { path: 'c/html/n\0.html' }, data: 'n' }]));
@@ -109,7 +109,7 @@ describe('readExport', () => {
 
   it('readExport keeps a notebook', async () => {
     const res = await read(course([{ path: 'c/static/lab.ipynb', data: '{"cells": []}' }]));
-    expect(res.body.static).toEqual([{ path: 'lab.ipynb', size: 13, skipped: null }]);
+    expect(res.body.static).toEqual([{ path: 'lab.ipynb', size: 13, skipped: null, picture: null }]);
   });
 
   it('flags type, size and empty (0 bytes, whitespace-only < 1 MB) static files', async () => {
@@ -127,17 +127,17 @@ describe('readExport', () => {
       { path: 'c/static/.png', data: 'png' },
     ]), { limits: { maxFileBytes: 100, maxTotalBytes: 10_000 } });
     expect(res.body.static).toEqual([
-      { path: '.png', size: 3, skipped: null },
-      { path: 'UPPER.PNG', size: 3, skipped: null },
-      { path: 'a.exe', size: 2, skipped: 'type' },
-      { path: 'big.png', size: 101, skipped: 'size' },
-      { path: 'blank.csv', size: 4, skipped: 'empty' },
-      { path: 'dir.png/inner', size: 1, skipped: 'type' },
-      { path: 'edge.png', size: 100, skipped: null },
-      { path: 'huge.exe', size: 101, skipped: 'type' },
-      { path: 'noext', size: 1, skipped: 'type' },
-      { path: 'ok.pdf', size: 4, skipped: null },
-      { path: 'zero.pdf', size: 0, skipped: 'empty' },
+      { path: '.png', size: 3, skipped: null, picture: null },
+      { path: 'UPPER.PNG', size: 3, skipped: null, picture: null },
+      { path: 'a.exe', size: 2, skipped: 'type', picture: null },
+      { path: 'big.png', size: 101, skipped: 'size', picture: null },
+      { path: 'blank.csv', size: 4, skipped: 'empty', picture: null },
+      { path: 'dir.png/inner', size: 1, skipped: 'type', picture: null },
+      { path: 'edge.png', size: 100, skipped: null, picture: null },
+      { path: 'huge.exe', size: 101, skipped: 'type', picture: null },
+      { path: 'noext', size: 1, skipped: 'type', picture: null },
+      { path: 'ok.pdf', size: 4, skipped: null, picture: null },
+      { path: 'zero.pdf', size: 0, skipped: 'empty', picture: null },
     ]);
     expect([...res.blobs.keys()].sort()).toEqual(['static:.png', 'static:UPPER.PNG', 'static:edge.png', 'static:ok.pdf']);
     const texts = res.report.map((l) => l.text);
@@ -202,8 +202,8 @@ describe('readExport', () => {
       { path: 'c/static/under.pdf', data: ' '.repeat(MB - 1) },
     ]));
     expect(res.body.static).toEqual([
-      { path: 'one.pdf', size: MB, skipped: null },
-      { path: 'under.pdf', size: MB - 1, skipped: 'empty' },
+      { path: 'one.pdf', size: MB, skipped: null, picture: null },
+      { path: 'under.pdf', size: MB - 1, skipped: 'empty', picture: null },
     ]);
     expect(res.blobs.get(blobKey('static', 'one.pdf'))!.size).toBe(MB);
   });
@@ -265,7 +265,7 @@ describe('readExport', () => {
       { path: 'outside/html/o.html', data: 'x' },
     ]));
     expect(Object.keys(res.body.files).sort()).toEqual(['course.xml', 'policies/2026/grading_policy.json', 'statics/s.html']);
-    expect(res.body.static).toEqual([{ path: 'page.html', size: 13, skipped: 'type' }]);
+    expect(res.body.static).toEqual([{ path: 'page.html', size: 13, skipped: 'type', picture: null }]);
   });
 
   it('keeps the first of repeated entries and app files', async () => {
@@ -277,7 +277,7 @@ describe('readExport', () => {
       { path: 'c/static/s.pdf', data: 'two!' },
     ]), { apps });
     expect(res.body.files['html/a.html']).toBe('first');
-    expect(res.body.static).toEqual([{ path: 's.pdf', size: 3, skipped: null }]);
+    expect(res.body.static).toEqual([{ path: 's.pdf', size: 3, skipped: null, picture: null }]);
     expect(res.body.apps).toEqual([{ name: 'a.js', size: 5 }]);
     expect(res.blobs.get(blobKey('app', 'a.js'))!.size).toBe(5);
   });
@@ -337,9 +337,9 @@ describe('readExport', () => {
     ]);
     expect(res.body.files).toEqual({ 'course.xml': '<c/>' });
     expect(res.body.static).toEqual([
-      { path: '._dir/x.png', size: 3, skipped: null },
-      { path: 'img/b.pdf', size: 4, skipped: null },
-      { path: 'x__MACOSX/y.png', size: 3, skipped: null },
+      { path: '._dir/x.png', size: 3, skipped: null, picture: null },
+      { path: 'img/b.pdf', size: 4, skipped: null, picture: null },
+      { path: 'x__MACOSX/y.png', size: 3, skipped: null, picture: null },
     ]);
     expect(res.report).toEqual([]);
   });
@@ -385,7 +385,7 @@ describe('readExport', () => {
 
   it('checks every chunk of a file for whitespace', async () => {
     const res = await read(course([{ path: 'c/static/late.pdf', data: ' '.repeat(900_000) + 'x' }]));
-    expect(res.body.static).toEqual([{ path: 'late.pdf', size: 900_001, skipped: null }]);
+    expect(res.body.static).toEqual([{ path: 'late.pdf', size: 900_001, skipped: null, picture: null }]);
   });
 
   it('uses the spec caps by default', () => {
@@ -434,3 +434,52 @@ describe('readExport', () => {
 
 // ArchiveSource is structural: a Node File satisfies it.
 export const _typeCheck: (f: File) => ArchiveSource = (f) => f;
+
+describe('readExport: static pictures', () => {
+  const PICS = '../backend/tests/fixtures/pictures';
+  const pic = (name: string) => new Uint8Array(fs().readFileSync(`${PICS}/${name}`));
+  const entry = async (extra: TarSpec[], limits?: ImportLimits) =>
+    Object.fromEntries((await read(course(extra), { limits })).body.static.map((e) => [e.path, e]));
+
+  it('a picture in static carries its size', async () => {
+    const got = await entry([{ path: 'c/static/map.png', data: pic('plain.png') }]);
+    expect(got['map.png'].picture).toEqual({ width: 424, height: 445, rotated: false });
+  });
+
+  it('a rotated jpeg says so', async () => {
+    const got = await entry([
+      { path: 'c/static/turned.jpg', data: pic('exif-6-mm.jpg') },
+      { path: 'c/static/PHOTO.JPG', data: pic('exif-6-mm.jpg') },
+      { path: 'c/static/old.gif', data: pic('plain.gif') },
+    ]);
+    expect(got['turned.jpg'].picture).toEqual({ width: 1656, height: 451, rotated: true });
+    expect(got['PHOTO.JPG'].picture).toEqual({ width: 1656, height: 451, rotated: true });
+    expect(got['old.gif'].picture).toEqual({ width: 640, height: 278, rotated: false });
+  });
+
+  it('reads the whole file, past segments over 1 MB before the frame', async () => {
+    const app2 = new Uint8Array(60_004);
+    app2.set([0xff, 0xe2, 0xea, 0x62]); // APP2 of 60 002 bytes
+    const rest = pic('exif-6-mm.jpg').subarray(2);
+    const big = new Uint8Array(2 + 18 * app2.length + rest.length);
+    big.set([0xff, 0xd8]);
+    for (let n = 0; n < 18; n++) big.set(app2, 2 + n * app2.length);
+    big.set(rest, 2 + 18 * app2.length);
+    const got = await entry([{ path: 'c/static/big.jpeg', data: big }]);
+    expect(big.length).toBeGreaterThan(MB);
+    expect(got['big.jpeg'].picture).toEqual({ width: 1656, height: 451, rotated: true });
+  });
+
+  it('other files and unreadable pictures carry null', async () => {
+    const got = await entry([
+      { path: 'c/static/notes.pdf', data: '%PDF' },
+      { path: 'c/static/bad.png', data: pic('text.png') },
+      { path: 'c/static/big.png', data: pic('plain.png') },
+      { path: 'c/static/plain.txt', data: pic('plain.gif') },
+    ], { maxFileBytes: 44, maxTotalBytes: 10_000 });
+    expect(got['notes.pdf'].picture).toBeNull();
+    expect(got['bad.png'].picture).toBeNull();
+    expect(got['big.png']).toMatchObject({ skipped: 'size', picture: null });
+    expect(got['plain.txt']).toMatchObject({ skipped: null, picture: null });
+  });
+});

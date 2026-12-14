@@ -108,6 +108,31 @@ def test_auth_config_has_max_total_mb(client):
 # --- check
 
 
+def _with_picture(picture):
+    entry = {"path": "img/fig 1.png", "size": 67, "skipped": None}
+    if picture != "absent":
+        entry["picture"] = picture
+    return {**CHECK, "static": [entry, CHECK["static"][1]]}
+
+
+def test_static_picture_must_be_positive(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    for bad in ({"width": 0, "height": 5, "rotated": False}, {"width": 5, "height": -1, "rotated": False},
+                {"width": 2**31, "height": 5, "rotated": False}, {"width": 5, "height": 5},
+                {"width": 5, "height": 5, "rotated": False, "extra": 1}, {"width": "5", "height": 5, "rotated": False},
+                {"width": 5, "height": 0, "rotated": False}, {"width": 5, "height": 2**31, "rotated": False},
+                {"width": 5, "height": "5", "rotated": False}, {"width": 5, "height": 5, "rotated": 1},
+                {"width": 5.0, "height": 5, "rotated": False}):
+        r = auth_client.post(f"/api/courses/{course.id}/olx-import/check", json=_with_picture(bad))
+        assert r.status_code == 422, (bad, r.text)
+
+
+def test_static_picture_is_optional(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    for ok in ("absent", None, {"width": 1, "height": 1, "rotated": False}, {"width": 2**31 - 1, "height": 2**31 - 1, "rotated": True}):
+        assert auth_client.post(f"/api/courses/{course.id}/olx-import/check", json=_with_picture(ok)).status_code == 200
+
+
 def test_check_returns_plan_and_writes_nothing(auth_client, db, test_user):
     course, version = _admin_course(db, test_user)
     before = [_count(db, m) for m in (Block, Item, Asset, AssetReference)]

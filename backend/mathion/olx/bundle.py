@@ -2,7 +2,7 @@
 import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 MAX_FILES = 20000
 MAX_TEXT_BYTES = 20 * 1024 * 1024
@@ -18,11 +18,20 @@ def _safe_path(path: str) -> str:
     return path
 
 
+class PictureEntry(BaseModel):
+    """A picture's size and JPEG rotation, as the browser read them from its header."""
+    model_config = ConfigDict(extra="forbid")
+    width: StrictInt = Field(gt=0, le=2**31 - 1)
+    height: StrictInt = Field(gt=0, le=2**31 - 1)
+    rotated: StrictBool
+
+
 class StaticEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str
     size: int = Field(ge=0)
     skipped: Literal["empty", "type", "size"] | None = None
+    picture: PictureEntry | None = None
 
     @field_validator("path")
     @classmethod

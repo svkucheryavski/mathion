@@ -1,7 +1,9 @@
 // Shared types of the Open edX import: the bundle sent to the server, its plan and report lines.
+import type { Picture } from '../imageSize';
 
 export type Skipped = 'empty' | 'type' | 'size' | null;
-export type StaticEntry = { path: string; size: number; skipped: Skipped };
+/** picture: the size and rotation of a readable PNG, JPEG or GIF; null for anything else. */
+export type StaticEntry = { path: string; size: number; skipped: Skipped; picture: Picture | null };
 export type ReportLine = { level: 'skipped' | 'changed' | 'note'; where: string; text: string };
 export type CheckBody = { files: Record<string, string>; static: StaticEntry[]; apps: { name: string; size: number }[] };
 export type BuildBody = CheckBody & { report: ReportLine[]; date: string };

@@ -1,4 +1,5 @@
 // Read an Open edX export (.tar.gz or .tar) in the browser: the text bundle, the static files and the app files.
+import { pictureInfo } from '../imageSize';
 import { readTar, TarError, type TarEntry } from './tar';
 import { blobKey, type ArchiveSource, type CheckBody, type ImportLimits, type ReportLine, type Skipped, type StaticEntry } from './types';
 
@@ -48,6 +49,7 @@ const TOO_LARGE_JSON = 'The course text is too large to send (over 40 MB), so it
 
 export const WHITESPACE = new Set([9, 10, 11, 12, 13, 32]); // what Python's bytes.strip() removes
 const NO_GZIP = 'This browser cannot open .tar.gz files. Update it, or unpack the export and pick the .tar file.';
+const PICTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif']);
 const NOT_TEXT_DIRS = new Set(['static', 'drafts', 'about', 'info', 'assets', 'tabs']);
 
 const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
@@ -270,7 +272,9 @@ async function extract(file: ArchiveSource, root: string, apps: (ArchiveSource &
       if (entry.size < MB && chunks.every((c) => c.every((b) => WHITESPACE.has(b)))) skipped = 'empty';
       else if (overTotal()) throw tooMuch();
     }
-    statics.push({ path, size: entry.size, skipped });
+    // the whole file, so a JPEG frame after a big segment is found as the server finds it
+    const picture = skipped === null && PICTURE_EXTENSIONS.has(ext!) ? pictureInfo(joined(chunks)) : null;
+    statics.push({ path, size: entry.size, skipped, picture });
     if (skipped) {
       report.push(line(`The file “${path}” ${SKIP_TEXT[skipped]}`));
       return;

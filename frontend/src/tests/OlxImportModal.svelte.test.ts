@@ -122,7 +122,7 @@ const askBtn = (which: 'confirm' | 'cancel') => panel().querySelector<HTMLButton
 const READ_LINES: ReportLine[] = [{ level: 'skipped', where: '', text: 'reader line' }];
 function readResult() {
   return {
-    body: { files: { 'course.xml': '<course/>' }, static: [{ path: 'a.pdf', size: 3, skipped: null }, { path: 'b.pdf', size: 3, skipped: null }], apps: [] },
+    body: { files: { 'course.xml': '<course/>' }, static: [{ path: 'a.pdf', size: 3, skipped: null, picture: null }, { path: 'b.pdf', size: 3, skipped: null, picture: null }], apps: [] },
     blobs: new Map<string, Blob>([[blobKey('static', 'a.pdf'), new Blob(['abc'])], [blobKey('static', 'b.pdf'), new Blob(['def'])]]),
     report: READ_LINES.map((l) => ({ ...l })),
     jsonBytes: 100,
