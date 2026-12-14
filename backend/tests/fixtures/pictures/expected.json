@@ -1,0 +1,225 @@
+{
+  "plain.png": [
+    424,
+    445,
+    false
+  ],
+  "plain.gif": [
+    640,
+    278,
+    false
+  ],
+  "baseline.jpg": [
+    1656,
+    451,
+    false
+  ],
+  "progressive.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-1.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-6-mm.jpg": [
+    1656,
+    451,
+    true
+  ],
+  "exif-3-ii.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-cut.jpg": [
+    300,
+    200,
+    false
+  ],
+  "big-app.jpg": [
+    300,
+    200,
+    true
+  ],
+  "fill-bytes.jpg": [
+    300,
+    200,
+    false
+  ],
+  "bad-crc.png": null,
+  "huge-side.png": null,
+  "cut.jpg": null,
+  "no-frame.jpg": null,
+  "dht-then-frame.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-third.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-padded-ifd.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-2.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-0.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-9.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-long-type.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-long-then-short.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-no-ifd.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-cut-entry.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-ifd-past-end.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-bad-order.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-bad-magic.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-count-0.jpg": [
+    300,
+    200,
+    false
+  ],
+  "exif-count-2-then-1.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-past-window.jpg": [
+    300,
+    200,
+    false
+  ],
+  "two-exif.jpg": [
+    300,
+    200,
+    false
+  ],
+  "bare-markers.jpg": [
+    300,
+    200,
+    false
+  ],
+  "xmp-then-exif.jpg": [
+    300,
+    200,
+    true
+  ],
+  "short-app1-then-exif.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-window-edge-in.jpg": [
+    300,
+    200,
+    true
+  ],
+  "exif-window-edge-out.jpg": [
+    300,
+    200,
+    false
+  ],
+  "sof-c1.jpg": [
+    300,
+    200,
+    false
+  ],
+  "sof-cf.jpg": [
+    300,
+    200,
+    false
+  ],
+  "c8-then-frame.jpg": [
+    300,
+    200,
+    false
+  ],
+  "cc-then-frame.jpg": [
+    300,
+    200,
+    false
+  ],
+  "length-0.jpg": null,
+  "length-1.jpg": null,
+  "gif-13.gif": [
+    12,
+    34,
+    false
+  ],
+  "gif-12.gif": null,
+  "gif-loose.gif": null,
+  "png-33.png": [
+    424,
+    445,
+    false
+  ],
+  "fill-998.jpg": [
+    300,
+    200,
+    false
+  ],
+  "fill-999.jpg": null,
+  "ff00-first.jpg": null,
+  "eoi-first.jpg": null,
+  "sos-first.jpg": null,
+  "short-frame.jpg": null,
+  "zero-height.jpg": null,
+  "plain87.gif": [
+    12,
+    34,
+    false
+  ],
+  "zero-height.gif": null,
+  "no-ihdr.png": null,
+  "max-side.png": [
+    2147483647,
+    3,
+    false
+  ],
+  "zero-width.gif": null,
+  "text.png": null
+}

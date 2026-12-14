@@ -112,6 +112,14 @@ class _Counting(io.BytesIO):
         return out
 
 
+def test_only_the_first_exif_segment_is_read():
+    exif = b"Exif\x00\x00MM\x00*\x00\x00\x00\x08" + b"\x00" * 1086
+    app1 = b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif
+    stream = _Counting(b"\xff\xd8" + app1 * 500 + _jpeg(3, 3, app_len=16)[2:])
+    assert _read(stream) == (3, 3)
+    assert stream.read_bytes < 20_000
+
+
 def test_many_small_segments_still_read():
     app2 = b"\xff\xe2" + struct.pack(">H", 4) + b"\x00\x00"
     assert image_size(b"\xff\xd8" + app2 * 300 + _jpeg(3, 3)[2:]) == (3, 3)
