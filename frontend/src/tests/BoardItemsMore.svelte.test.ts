@@ -313,6 +313,7 @@ describe('BoardItems: more of the dialog', () => {
     // Publishable, as the server checks it on every published board write: a picture, a zone, a real item.
     const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({
       background: { file: 'map.png', description: 'A map' }, zones: [zone(Z1, 1000), zone(Z2, 6000)], items: [FOX] }) })]);
+    s.assets = [{ id: 1, filename: 'map.png' }];
     await renderQuiz(s, { version: { state: 'published' } });
     expect(card().querySelectorAll('.board-items button[data-glyph="trash"]')).toHaveLength(0);
     expect(byName(card(), 'Add item to question 1')).toBeUndefined();

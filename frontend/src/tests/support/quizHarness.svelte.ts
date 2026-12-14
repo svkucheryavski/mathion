@@ -11,7 +11,7 @@ import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
 import type { AuthorBoard, AuthorItem, AuthorZone, ItemCore } from '../../lib/dnd/authoring';
-import { normaliseZone, zoneCore } from '../../lib/dnd/authoring';
+import { normaliseZone, oneZoneEach, zoneCore } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
 import { mark } from './mark';
@@ -81,6 +81,10 @@ const withHtml = (i: ItemCore): AuthorItem => ({
 });
 
 /** As the server's apply_write for items: the same part is a no-op, a stale "before" is 409, else merge. */
+// As _zones: Python round (half to even), then normalise_zone; fields in one order, so compares are by value.
+const even = (v: number) => (Math.abs(v % 1) === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
+const asServer = (z: AuthorZone) => zoneCore(normaliseZone({ ...z, x: even(z.x), y: even(z.y), w: even(z.w), h: even(z.h) }));
+
 export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   // eslint-disable-line @typescript-eslint/no-explicit-any
   const stale = { status: 409, detail: 'Someone else changed this meanwhile.' };
   const b = structuredClone(stored);
@@ -121,9 +125,6 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
       const n = (w[f] as AuthorZone[]).length;
       if (n > 30) return { status: 422, detail: [{ loc: ['body', f], msg: `List should have at most 30 items after validation, not ${n}`, type: 'too_long' }] };
     }
-    // As _zones: Python round (half to even), then normalise_zone; fields in one order, so compares are by value.
-    const even = (v: number) => (Math.abs(v % 1) === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
-    const asServer = (z: AuthorZone) => zoneCore(normaliseZone({ ...z, x: even(z.x), y: even(z.y), w: even(z.w), h: even(z.h) }));
     // As _merge_zones: stored order kept, a listed key updates, an unknown key is added last; a repeated key is refused.
     const sent = (w.value as AuthorZone[]).map(asServer);
     if (new Set(sent.map((z) => z.key)).size !== sent.length) return { status: 422, detail: 'a key appears twice in the board' };
@@ -143,7 +144,37 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
     b.items = b.items.filter((i) => i.key !== w.key);
     return { board: b };
   }
+  if (w.part === 'delete_zone') {
+    const cur = b.zones.find((z) => z.key === w.key);
+    if (!cur) return { board: null };
+    // As the server: the zone as sent (normalised) and the items that become decoys, as a set.
+    const decoys = new Set(b.items.filter((i) => i.zones.length === 1 && i.zones[0] === w.key).map((i) => i.key));
+    const sent = new Set(w.decoys as string[]);
+    if (!same(zoneCore(cur), asServer(w.before)) || decoys.size !== sent.size || [...decoys].some((k) => !sent.has(k))) return stale;
+    b.zones = b.zones.filter((z) => z.key !== w.key);
+    b.items = b.items.map((i) => ({ ...i, zones: i.zones.filter((k) => k !== w.key) }));
+    return { board: b };
+  }
   return { status: 422, detail: 'unknown board part' };
+}
+/** As published_problem (dnd/write.py): why a published block cannot take this change, or null. */
+export function publishedProblem(old: AuthorBoard, next: AuthorBoard): string | null {
+  const keys = (l: { key: string }[]) => l.map((x) => x.key).join(' ');
+  if (keys(next.zones) !== keys(old.zones)) return 'Zones can be added, deleted or reordered only in a draft block.';
+  if (keys(next.items) !== keys(old.items)) return 'Items can be added, deleted or reordered only in a draft block.';
+  if (next.one_per_zone !== old.one_per_zone) return 'Items per zone can be changed only in a draft block.';
+  if (old.background !== null && next.background === null) return 'The background picture of a published question cannot be removed, only replaced.';
+  return null;
+}
+/** As publish_problem (dnd/score.py), in the route's sentence: the first publish rule the board breaks, or null. */
+export function publishProblem(b: AuthorBoard, fileExists: boolean): string | null {
+  const phrase = b.background === null ? 'needs a background picture'
+    : !fileExists ? `needs its picture '${b.background.file}', which is not among the course files`
+      : b.zones.length === 0 ? 'needs at least one zone'
+        : !b.items.some((i) => i.zones.length > 0) ? 'needs at least one item that belongs in a zone'
+          : b.one_per_zone && !oneZoneEach(b) ? 'needs a correct zone of its own for every item, because one item per zone is on'
+            : null;
+  return phrase === null ? null : `This question ${phrase}.`;
 }
 type Handler = (path: string, method: string) => Promise<Response> | undefined;
 // As sanitize_filename (backend/mathion/assets.py).
@@ -167,6 +198,9 @@ export class QuizServer {
   calls: Call[] = [];
   // The version's course files (made-up names).
   assets: { id: number; filename: string }[] = [];
+  // Board writes get the route's published checks, or its archived 409; renderQuiz sets both once (a test changing the version mid-way sets them itself).
+  published = false;
+  archived = false;
   #next = 1000;
   #holds: Handler[] = [];
 
@@ -278,6 +312,7 @@ export class QuizServer {
     if ((m = /^\/api\/questions\/(\d+)\/board$/.exec(path)) && method === 'PATCH') {
       const qq = this.#q(Number(m[1]));
       if (!qq) return resp({ detail: 'Question not found' }, 404);
+      if (this.archived) return resp({ detail: 'Cannot edit questions in archived versions' }, 409);
       if (!qq.board) return resp({ detail: 'Only drag-and-drop questions have a board' }, 409);
       const r = applyBoardWrite(qq.board, body);
       if ('status' in r) return resp({ detail: r.detail }, r.status);
@@ -286,6 +321,12 @@ export class QuizServer {
       if (file && file !== qq.board.background?.file) {
         if (!/\.(png|jpe?g|gif)$/i.test(file)) return resp({ detail: 'The background must be a png, jpg, jpeg or gif course file.' }, 422);
         if (!this.assets.some((a) => a.filename === file)) return resp({ detail: `There is no course file named '${file}' in this version.` }, 422);
+      }
+      // As the route in a published block: published_problem, then publish_problem.
+      if (r.board && this.published) {
+        const pic = r.board.background;
+        const problem = publishedProblem(qq.board, r.board) ?? publishProblem(r.board, !!pic && this.assets.some((a) => a.filename === pic.file));
+        if (problem) return resp({ detail: problem }, 422);
       }
       if (r.board) qq.board = r.board;
       return resp(structuredClone(qq));
@@ -339,6 +380,8 @@ export async function renderQuiz(
   const version = mkVersion(over.version);
   // A published or archived version's block is published unless the test says otherwise.
   const block = over.block ?? { published_at: version.state === 'created' ? null : '2026-12-03T10:00:00Z' };
+  server.published = block.published_at !== null;
+  server.archived = version.state === 'archived';
   let registry: DirtyRegistry | null = null;
   const onRequestClose = vi.fn();
   const onDeleteItem = vi.fn();

@@ -9,7 +9,7 @@
   import IconButton from '../../../ui/IconButton.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
-  import { MAX_ZONES, itemCore, itemZones, newZone, zoneName, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, decoysIfDeleted, itemCore, itemZones, newZone, zoneCore, zoneName, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
   import { BOARD_UNLOADED, STALE_BOARD, STALE_CLOSED, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import { scrollStop } from '../../../../lib/scrollStop';
   import { cutName } from '../../../../lib/quizFormat';
@@ -35,7 +35,7 @@
 
   // ---- The one save path (spec "Saving"): one save at a time per card ----
   let saving = $state(false);
-  // The item being deleted: its 🗑 stays enabled, so focus can go back to it (never <body>).
+  // The item or zone being deleted (keys differ by prefix): its 🗑 stays enabled, so focus can go back to it (never <body>).
   let deletingKey = $state<string | null>(null);
   // A delete waiting on its "Delete anyway?" question asks to be answered first.
   const deleteWaits = $derived(rowAsk.open && !rowAsk.busy);
@@ -105,7 +105,10 @@
   const bgBtn = () => partsEl?.querySelector<HTMLElement>('button.board-bg-btn') ?? null;
   const arrangeBtn = () => partsEl?.querySelector<HTMLElement>('button.board-arrange') ?? null;
   const addZoneBtn = () => partsEl?.querySelector<HTMLElement>('button.board-add-zone') ?? null;
-  const zoneEdit = (key: string) => partsEl?.querySelector<HTMLElement>(`li[data-zone="${key}"] button[data-glyph="pencil"]`) ?? null;
+  const zoneRow = (key: string) => partsEl?.querySelector<HTMLElement>(`li[data-zone="${key}"]`) ?? null;
+  const zoneEdit = (key: string) => zoneRow(key)?.querySelector<HTMLElement>('button[data-glyph="pencil"]') ?? null;
+  // The list the delete question shows under.
+  let askAt = $state<'zones' | 'items'>('items');
 
   async function openDialog(d: Dialog) {
     const reason = d.kind === 'item' && d.key === null ? addReason : d.kind === 'zones' && d.added ? addZoneReason : openReason;
@@ -131,21 +134,41 @@
     else ctx.focusFallback(q.id);
   }
 
-  // ---- Delete: asks under the list, then sends the item as shown ----
-  async function removeItem(key: string) {
+  // ---- Delete: asks under its list, then sends the item or zone as shown ----
+  // The question and the write for an item or zone as shown now, or null when it is gone.
+  function deletion(kind: 'item' | 'zone', key: string): { warning: string; w: BoardWrite; keys: string[] } | null {
+    if (!board) return null;
+    if (kind === 'item') {
+      const shown = board.items.find((i) => i.key === key);
+      return shown ? { warning: `Delete the item "${cutName(shown.text)}"?`, w: { part: 'delete_item', key, before: itemCore(shown) }, keys: board.items.map((i) => i.key) } : null;
+    }
+    const n = board.zones.findIndex((z) => z.key === key);
+    if (n < 0) return null;
+    const decoys = decoysIfDeleted(board, key);
+    const names = decoys.map((k) => cutName(board!.items.find((i) => i.key === k)!.text));
+    return {
+      warning: `Delete Zone ${n + 1}?` + (names.length > 0 ? ` These items then become decoys: ${names.join(', ')}.` : ''),
+      w: { part: 'delete_zone', key, before: zoneCore(board.zones[n]!), decoys }, keys: board.zones.map((z) => z.key),
+    };
+  }
+
+  async function remove(kind: 'item' | 'zone', key: string) {
     // A waiting "Delete anyway?" is answered first (its own 🗑 stays enabled).
     if (deleteWaits) { rowAsk.focusCancel(); return; }
     if (saving || !ctx.canStruct || !board) return;
     if (rowAsk.open) { rowAsk.focusCancel(); return; }
     if (!(await ctx.edits.requestStructure())) return;
-    const shown = board?.items.find((i) => i.key === key);
-    if (!shown || saving || !alive()) return;
-    const items = board!.items.map((i) => i.key);
-    const back = () => firstUsable(rowOf(key)?.querySelector('button[data-glyph="trash"]'), addBtn(), ctx.fallbackTarget(q.id));
+    const d = deletion(kind, key);
+    if (!d || saving || !alive()) return;
+    const row = (k: string) => (kind === 'item' ? rowOf(k) : zoneRow(k));
+    const add = () => (kind === 'item' ? addBtn() : addZoneBtn());
+    const back = () => firstUsable(row(key)?.querySelector('button[data-glyph="trash"]'), add(), ctx.fallbackTarget(q.id));
     const rq: Ask = {
-      warning: `Delete the item "${cutName(shown.text)}"?`,
-      confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-item',
+      warning: d.warning, confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: `confirm-delete-${kind}`,
     };
+    // A question opened meanwhile keeps its place.
+    if (rowAsk.open) { rowAsk.focusCancel(); return; }
+    askAt = kind === 'item' ? 'items' : 'zones';
     const a = await ctx.counted(rowAsk.ask(rq));
     if (a === 'cancel') { void focusAfter(back); return; }
     if (a !== 'confirm') return;
@@ -156,7 +179,7 @@
     let free = false;
     deletingKey = key;
     try {
-      r = await save({ part: 'delete_item', key, before: itemCore(shown) }, { ask: rowAsk, own: rq, kind: 'delete', still: alive, back });
+      r = await save(d.w, { ask: rowAsk, own: rq, kind: 'delete', still: alive, back });
     } finally {
       free = rowAsk.focusFree || !!partsEl?.contains(document.activeElement);
       deletingKey = null;
@@ -169,9 +192,9 @@
     if (r.kind !== 'saved') { void focusAfter(back); return; }
     if (!free) return;
     await tick();
-    const i = items.indexOf(key);
-    const next = items[i + 1] ?? items[i - 1];
-    const target = firstUsable(next ? rowOf(next)?.querySelector('button[data-glyph="pencil"]') : null, addBtn());
+    const i = d.keys.indexOf(key);
+    const next = d.keys[i + 1] ?? d.keys[i - 1];
+    const target = firstUsable(next ? row(next)?.querySelector('button[data-glyph="pencil"]') : null, add());
     if (target) target.focus();
     else ctx.focusFallback(q.id);
   }
@@ -206,11 +229,17 @@
           {#each board.zones as z, i (z.key)}
             <li data-zone={z.key}>
               <span class="board-name">{zoneName(board, z.key)}</span> <span class="board-desc">{z.description}</span>
-              {#if ctx.canText}
+              {#if ctx.canText || ctx.canStruct}
                 <span class="board-acts">
-                  <IconButton glyph="pencil" size="sm" borderless title={openReason ?? 'Edit zone'}
-                              aria-label={`Edit zone ${i + 1}`} disabled={openReason !== null}
-                              onclick={() => void openDialog({ kind: 'zones', select: z.key, added: null })} />
+                  {#if ctx.canText}
+                    <IconButton glyph="pencil" size="sm" borderless title={openReason ?? 'Edit zone'}
+                                aria-label={`Edit zone ${i + 1}`} disabled={openReason !== null}
+                                onclick={() => void openDialog({ kind: 'zones', select: z.key, added: null })} />
+                  {/if}
+                  {#if ctx.canStruct}
+                    <IconButton glyph="trash" size="sm" borderless danger title={(z.key !== deletingKey && waitReason) || 'Delete zone'}
+                                aria-label={`Delete zone ${i + 1}`} disabled={waitReason !== null && z.key !== deletingKey} onclick={() => void remove('zone', z.key)} />
+                  {/if}
                 </span>
               {/if}
             </li>
@@ -219,6 +248,7 @@
       {:else}
         <p class="board-none">None yet</p>
       {/if}
+      {#if rowAsk.open && askAt === 'zones'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
         <button type="button" class="board-add board-add-zone" aria-label={`Add zone to question ${n}`}
                 title={addZoneReason ?? 'Add zone'} disabled={addZoneReason !== null}
@@ -241,7 +271,7 @@
                   {/if}
                   {#if ctx.canStruct}
                     <IconButton glyph="trash" size="sm" borderless danger title={(it.key !== deletingKey && waitReason) || 'Delete item'}
-                                aria-label={`Delete item "${name}"`} disabled={waitReason !== null && it.key !== deletingKey} onclick={() => void removeItem(it.key)} />
+                                aria-label={`Delete item "${name}"`} disabled={waitReason !== null && it.key !== deletingKey} onclick={() => void remove('item', it.key)} />
                   {/if}
                 </span>
               {/if}
@@ -251,7 +281,7 @@
       {:else}
         <p class="board-none">None yet</p>
       {/if}
-      {#if rowAsk.open}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
+      {#if rowAsk.open && askAt === 'items'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
         <button type="button" class="board-add board-add-item" aria-label={`Add item to question ${n}`}
                 title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> Add item</button>

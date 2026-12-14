@@ -4,11 +4,12 @@
   import Modal, { isTopModal } from '../../../ui/Modal.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
+  import { keyAsk } from '../KeyQuestion.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { blankText, itemCore, newKey, zoneName, type AuthorBoard, type AuthorItem, type ItemCore } from '../../../../lib/dnd/authoring';
-  import { STALE_BOARD, type BoardSave } from '../../../../lib/dnd/boardSave';
+  import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
   import { pushToast } from '../../../../stores/toasts.svelte';
   import { scrollIntoSight } from '../../../../lib/panelForms/scrollIntoSight';
@@ -46,6 +47,8 @@
   const empty: ItemCore = { key, text: '', zones: [], right: '', wrong: '' };
   // A stored item that only differs from its tidy form is unchanged.
   const dirty = $derived(JSON.stringify(value) !== JSON.stringify(tidy(loaded ?? empty)));
+  // A published item's zones are its answer key.
+  const keyChanged = $derived(loaded !== null && JSON.stringify(value.zones) !== JSON.stringify(tidy(loaded).zones));
   const waitReason = $derived(busy && !saving ? WAIT_TITLE : null);
   const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : waitReason);
 
@@ -64,6 +67,7 @@
   const { own: footAsk, page, here } = useModalAsk(labelId);
   const asking = $derived(footAsk.open || here());
   let cancelEl = $state<HTMLButtonElement>();
+  let saveEl = $state<HTMLButtonElement>();
   const textEl = () => modalPanel(labelId)?.querySelector<HTMLInputElement>('input[name="text"]');
 
   // R10: before a lost right disables Save, focus moves to the text.
@@ -92,14 +96,35 @@
   async function submit() {
     if (saving || saveReason !== null || blankText(value.text) || asking) return;
     if (!dirty) { onClose(true, isNew ? null : key); return; }
+    // A published key change asks first, as a multiple-choice mark does.
+    let kq: Ask | undefined;
+    if (ctx.published && keyChanged) {
+      kq = keyAsk();
+      // Back to where Save came from: Save, the text field or a zone box.
+      const opener = document.activeElement;
+      const panel = modalPanel(labelId);
+      // The panel itself is no opener: Safari leaves focus there after a click on Save.
+      const from = opener && opener !== panel && panel?.contains(opener) ? opener : null;
+      const back = () => firstUsable(from, saveEl, textEl(), cancelEl, modalClose(labelId));
+      const ans = await ctx.counted(footAsk.ask(kq));
+      if (ans === 'cancel') { void focusAfter(back); return; }
+      if (ans !== 'confirm') return;
+      // R49: the right to save, or the dialog, may have gone while it asked.
+      if (!alive() || saving || saveReason !== null) { withdraw(footAsk, kq, back); return; }
+    }
     error = null;
     // Cancel and × are disabled while saving: focus leaves them first (never <body>).
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) textEl()?.focus();
     saving = true;
     const sent = value;
-    const r = await save({ part: 'item', before: loaded, value: sent }, { ask: footAsk, still: () => mounted });
-    saving = false;
+    let r: BoardSaveResult;
+    try {
+      r = await save({ part: 'item', before: loaded, value: sent }, { ask: footAsk, own: kq, still: () => mounted });
+    } finally {
+      saving = false;
+      if (kq && footAsk.current === kq) footAsk.settle();
+    }
     if (!mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
@@ -144,7 +169,7 @@
     <AskSlot ask={page!.ask} />
   {:else}
     <Button variant="ghost" disabled={saving} bind:element={cancelEl} onclick={() => void requestClose('cancel')}>Cancel</Button>
-    <Button variant="primary" loading={saving} disabled={saveReason !== null || blankText(value.text)}
+    <Button variant="primary" loading={saving} disabled={saveReason !== null || blankText(value.text)} bind:element={saveEl}
             title={saveReason ?? undefined} onclick={() => void submit()}>Save</Button>
   {/if}
 {/snippet}
