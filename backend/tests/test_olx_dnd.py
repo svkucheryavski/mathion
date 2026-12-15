@@ -4,9 +4,9 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from mathion.dnd.board import ITEM_KEY, MAX_ITEMS, MAX_ZONES, ZONE_KEY, check_board, new_key
+from mathion.dnd.board import ITEM_KEY, BoardError, MAX_ITEMS, MAX_ZONES, ZONE_KEY, check_board, new_key
 from mathion.image_size import Picture
-from mathion.olx.dnd import convert_board
+from mathion.olx.dnd import DEFAULT_FINISH, NO_TEXT, convert_board
 from mathion.olx.links import LinkTargets
 from mathion.olx.report import Report
 
@@ -43,7 +43,7 @@ def _run(zones=None, items=None, img="/static/map.png", pictures=PICS, attrs=Non
     data = {"zones": zones, "items": items, "targetImg": img, "targetImgDescription": "", **extra}
     report = Report()
     q = convert_board(_node(data, **(attrs or {})), _targets(), pictures, report, "Unit 1")
-    return q, [(ln.level, ln.text) for ln in report.lines()]
+    return q, [(ln.level, ln.text) for ln in report.lines() if ln.where]   # once-lines have no place
 
 
 def _convert(**kw):
@@ -321,10 +321,13 @@ def test_wrong_shapes_skip(change):
     _skipped("its data could not be read", **kw)
 
 
-def test_board_refusal_skips_with_its_reason():
-    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("", ["a"])])
+def test_board_refusal_skips_with_its_reason(monkeypatch):
+    def refuse(board):
+        raise BoardError("items.0.text: too long")
+    monkeypatch.setattr("mathion.olx.dnd.check_board", refuse)   # the checks before it catch every known case
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])])
     assert q is None
-    assert lines == [("skipped", SKIP.format("it could not be converted (items.0.text: String should have at least 1 character)"))]
+    assert lines == [("skipped", SKIP.format("it could not be converted (items.0.text: too long)"))]
 
 
 def test_new_keys_are_unique():
@@ -412,7 +415,7 @@ def test_picture_skipped_for_any_reason_was_not_uploaded(path, reason):
     report = Report()
     q = convert_board(_node(data), targets, PICS, report, "Unit 1")
     assert q.board["background"] is None
-    assert [ln.text for ln in report.lines()] == [MISSING.format(f"“{path}” was not uploaded")]
+    assert [ln.text for ln in report.lines() if ln.where] == [MISSING.format(f"“{path}” was not uploaded")]
 
 
 @pytest.mark.parametrize("img", ["\u0001", chr(0x200B), " " + chr(0x202E) + " ", "\x00"])
@@ -443,7 +446,7 @@ def test_unreadable_picture_size_is_unreadable():
     report = Report()
     q = convert_board(_node(data), _targets(), {"map.png": Picture(0, 5, False)}, report, "Unit 1")
     assert q.board["background"] is None
-    assert [ln.text for ln in report.lines()] == [MISSING.format("“map.png” could not be read as a picture")]
+    assert [ln.text for ln in report.lines() if ln.where] == [MISSING.format("“map.png” could not be read as a picture")]
 
 
 @pytest.mark.parametrize("uid", ["", 5, None])
@@ -578,7 +581,7 @@ def test_edge_line_matches_the_visible_change(zone, side, line):
     report = Report()
     q = convert_board(_node(data), _targets(), {"map.png": Picture(*side, False)}, report, "Unit 1")
     assert q is not None
-    assert [ln.text for ln in report.lines()] == ([EDGE] if line else [])
+    assert [ln.text for ln in report.lines() if ln.where] == ([EDGE] if line else [])
 
 
 def test_zone_size_comes_from_its_rounded_edges():
@@ -635,3 +638,450 @@ def test_huge_items_per_zone_keeps_its_explanation():
     _, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], attrs={"max_items_per_zone": "9" * 5000})
     assert lines == [("changed", "It allowed 999999999… items per zone; Mathion allows one or any number, "
                                  "so it now allows any number")]
+
+
+# --- Task 4: texts, messages, item pictures and once-lines
+
+
+def _texts(**kw):
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=kw.pop("items", [_item("A", ["a"])]), **kw)
+    return q, [t for lv, t in lines]
+
+
+def test_question_text_from_html():
+    q, _ = _texts(attrs={"question_text": "<p>Put <b>each</b> city</p>"})
+    assert q.text_md == "Put **each** city"
+
+
+def test_empty_question_text_gets_default():
+    q, _ = _texts(attrs={"question_text": "  <p> </p> "})
+    assert q.text_md == NO_TEXT
+    q, _ = _texts()
+    assert q.text_md == NO_TEXT
+
+
+def test_explanation_then_finish():
+    q, lines = _texts(explanation="<p>Why</p>", feedback={"start": "", "finish": "<p>Well done</p>"})
+    assert q.explanation_md == "Why\n\nWell done"
+    assert "Its finish message was added to the explanation" in lines
+
+
+def test_default_finish_dropped():
+    q, lines = _texts(feedback={"finish": f"<p>{DEFAULT_FINISH}</p>"})
+    assert q.explanation_md is None
+    assert not any("finish message" in t for t in lines)
+
+
+def test_explanation_alone():
+    q, lines = _texts(explanation="<p>Why</p>", feedback={"finish": DEFAULT_FINISH})
+    assert q.explanation_md == "Why"
+
+
+def test_item_text_scripts():
+    q, _ = _texts(items=[_item("H<sub>2</sub>O", ["a"]), _item("x<sup>n+1</sup>", ["a"])])
+    assert [i["text"] for i in q.board["items"]] == ["H$_{2}$O", "x$^{\\text{n+1}}$"]
+
+
+def test_item_text_math_and_dollar():
+    q, _ = _texts(items=[_item("a*b \\(x^2\\)", ["a"]), _item("cost $5", ["a"])])
+    assert [i["text"] for i in q.board["items"]] == ["a*b $x^2$", "cost \\$5"]
+
+
+def test_item_script_kept_as_text_when_it_cannot_be_a_formula():
+    q, lines = _texts(items=[_item("x<sup>a\\b</sup>", ["a"])])
+    assert q.board["items"][0]["text"].startswith("x")
+    assert any("kept as plain text" in t for t in lines)
+
+
+def test_messages():
+    item = {**_item("A", ["a"]), "feedback": {"correct": "<p>Yes</p>", "incorrect": "<p>No</p>"}}
+    q, _ = _texts(items=[item])
+    assert (q.board["items"][0]["right"], q.board["items"][0]["wrong"]) == ("Yes", "No")
+
+
+@pytest.mark.parametrize("item, reason", [
+    (_item("x" * 501, ["a"]), "an item text is longer than 500 characters"),
+    ({**_item("A", ["a"]), "feedback": {"correct": "y" * 1001}}, "an item message is longer than 1000 characters"),
+    ({**_item("A", ["a"]), "feedback": {"incorrect": "n" * 1001}}, "an item message is longer than 1000 characters"),
+])
+def test_long_texts_skip(item, reason):
+    _skipped(reason, zones=[_zone("a", 0, 0, 10, 10)], items=[item])
+
+
+def test_limits_are_inclusive():
+    item = {**_item("x" * 500, ["a"]), "feedback": {"correct": "y" * 1000, "incorrect": "n" * 1000}}
+    q, _ = _texts(items=[item])
+    assert len(q.board["items"][0]["text"]) == 500
+
+
+def test_labels_cut_once():
+    zone = {**_zone("a", 0, 0, 10, 10, title="L" * 250), "description": "D" * 600}
+    q, lines = _run(zones=[zone], items=[_item("A", ["a"])], targetImgDescription="P" * 1200)
+    z = q.board["zones"][0]
+    assert (len(z["label"]), len(z["description"]), len(q.board["background"]["description"])) == (200, 500, 1000)
+    assert [t for _, t in lines].count("Some labels or descriptions were longer than Mathion allows and were cut") == 1
+
+
+def test_item_picture():
+    item = {**_item("", ["a"]), "imageURL": "/static/fox.png", "imageDescription": "A fox"}
+    q, lines = _texts(items=[item])
+    assert q.board["items"][0]["text"] == "A fox"
+    item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": "A fox"}
+    q, _ = _texts(items=[item])
+    assert q.board["items"][0]["text"] == "A fox"                # what Open edX showed: the picture's description
+    for blank in ("", "&#8203;", " "):
+        item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": blank}
+        assert _texts(items=[item])[0].board["items"][0]["text"] == "Fox"
+    _skipped("an item has neither text nor a picture description", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[{**_item("", ["a"]), "imageURL": "/static/fox.png", "imageDescription": ""}])
+    _skipped("an item has neither text nor a picture description", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[_item(" ", ["a"])])
+
+
+def _once(report):
+    return {ln.text.rsplit(": ", 1)[0]: ln.text.rsplit(": ", 1)[1] for ln in report.lines() if ln.where == ""}
+
+
+SUBMIT = "Drag-and-drop exercises now check on Submit, with the course's attempts; in Open edX each drop was checked"
+SCORE = ("Drag-and-drop scoring follows Mathion's rule: a placed decoy costs a point, and the maximum counts only "
+         "items that belong in a zone")
+
+
+def test_once_lines_count_exercises():
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    for _ in range(2):
+        convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert _once(report) == {SUBMIT: "2 exercises", SCORE: "2 exercises"}
+
+
+def test_once_lines_not_counted_for_a_skipped_exercise():
+    report = Report()
+    convert_board(_node(None), _targets(), PICS, report, "Unit 1")
+    assert _once(report) == {}
+
+
+LOOKS = "Start messages, item colours and item widths of drag-and-drop exercises were not imported"
+LABELS = "Hidden zone labels are still read aloud to screen reader users"
+ONE = "With one item per zone, not every item can get its own zone; publishing will ask for a fix"
+TWINS = "Some items have the same text but belong in different zones"
+ROTATED = ("A JPEG background carries a rotation and shows unrotated; Open edX showed it rotated, so check the "
+           "zone positions")
+ITEM_PICTURE = "Item pictures were dropped; their description became the item text, or their name when there was no description"
+ASSESSMENT = "Drag-and-drop exercises in assessment mode now use the course's attempts instead of their own"
+WEIGHT = "Exercise weights were not used"
+
+
+@pytest.mark.parametrize("change, attrs, pictures, key", [
+    ({"feedback": {"start": "<p>Go!</p>"}}, {}, PICS, LOOKS),
+    ({}, {"item_background_color": "#fff"}, PICS, LOOKS),
+    ({}, {"item_text_color": "red"}, PICS, LOOKS),
+    ({"items": [{**_item("A", ["a"]), "widthPercent": "30"}]}, {}, PICS, LOOKS),
+    ({"displayLabels": False}, {}, PICS, LABELS),
+    ({"items": [_item("A", ["a"]), _item("B", ["a"])]}, {"max_items_per_zone": "1"}, PICS, ONE),
+    ({"items": [_item("A", ["a"]), _item("A", ["b"])]}, {}, PICS, TWINS),
+    ({}, {}, {**PICS, "map.png": Picture(400, 200, True)}, ROTATED),
+    ({"items": [{**_item("A", ["a"]), "imageURL": "/static/fox.png"}]}, {}, PICS, ITEM_PICTURE),
+    ({}, {"weight": "2.0"}, PICS, WEIGHT),
+    ({}, {"weight": "x"}, PICS, WEIGHT),
+])
+def test_each_once_line_appears_only_when_it_applies(change, attrs, pictures, key):
+    base = {"zones": [_zone("a", 0, 0, 10, 10), _zone("b", 50, 50, 10, 10)], "items": [_item("A", ["a"])],
+            "targetImg": "/static/map.png", "displayLabels": True, "feedback": {"start": "Drag the items onto the image above."}}
+    report = Report()
+    assert convert_board(_node(base), _targets(), PICS, report, "Unit 1") is not None
+    assert set(_once(report)) == {SUBMIT, SCORE}
+    report = Report()
+    assert convert_board(_node({**base, **change}, **attrs), _targets(), pictures, report, "Unit 1") is not None
+    assert set(_once(report)) == {SUBMIT, SCORE, key}
+
+
+@pytest.mark.parametrize("weight", ["1", "1.0", " 1.00 ", "", "+1"])
+def test_weight_of_one_is_silent(weight):
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    report = Report()
+    assert convert_board(_node(data, weight=weight), _targets(), PICS, report, "Unit 1") is not None
+    assert set(_once(report)) == {SUBMIT, SCORE}
+
+
+def test_once_lines_with_inner_page_once_lines_stay_once():
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "displayLabels": True,
+            "targetImg": "/static/map.png"}
+    for _ in range(2):
+        convert_board(_node(data, question_text="<p>H<sub>2</sub>O</p>"), _targets(), PICS, report, "Unit 1")
+    texts = [ln.text for ln in report.lines()]
+    assert sum(t.startswith("Superscripts and subscripts were turned into formula scripts") for t in texts) == 1
+
+
+# --- Task 4 review round 1
+
+
+@pytest.mark.parametrize("field", ["question_text", "explanation", "finish"])
+def test_blocked_link_in_exercise_texts_blocks(field):
+    html = '<p>See <a href="/static/big.png">it</a></p>'
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png"}
+    attrs = {}
+    if field == "question_text":
+        attrs["question_text"] = html
+    elif field == "explanation":
+        data["explanation"] = html
+    else:
+        data["feedback"] = {"finish": html}
+    report = Report()
+    assert convert_board(_node(data, **attrs), _targets(), PICS, report, "Unit 1") is not None
+    assert len(report.blockers) == 1 and "big.png" in report.blockers[0].text
+
+
+def test_skipped_exercise_adds_no_blocker():
+    # the link makes a blocker before the unreadable start message skips the exercise
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "feedback": {"start": 5}}
+    report = Report()
+    assert convert_board(_node(data, question_text='<a href="/static/big.png">x</a>'), _targets(), PICS, report,
+                         "Unit 1") is None
+    assert report.blockers == []
+    assert [(ln.level, ln.text) for ln in report.lines()] == [("skipped", SKIP.format("its data could not be read"))]
+
+
+@pytest.mark.parametrize("bad", ["\x00", "\ud800", "\x01", "\ufffe"])
+def test_json_texts_lose_characters_a_page_cannot_hold(bad):
+    q = _convert(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])],
+                 explanation=f"<p>A{bad}B</p>", feedback={"finish": f"<p>C{bad}D</p>"})
+    assert q.explanation_md == "AB\n\nCD"
+
+
+def test_dropped_picture_description_is_not_reported_as_cut():
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], img="", targetImgDescription="P" * 1200)
+    assert q.board["background"] is None
+    assert not any("were cut" in t for _, t in lines)
+
+
+@pytest.mark.parametrize("name", ["&#8203;", "\ufeff", "&shy;", "\u200e", "&nbsp;", "<br>", ""])
+def test_invisible_item_name_uses_the_picture_description(name):
+    item = {**_item(name, ["a"]), "imageURL": "/static/fox.png", "imageDescription": "A fox"}
+    assert _texts(items=[item])[0].board["items"][0]["text"] == "A fox"
+
+
+def test_invisible_item_name_without_picture_skips():
+    _skipped("an item has neither text nor a picture description", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[_item("&#8203;", ["a"])])
+
+
+@pytest.mark.parametrize("html, text", [
+    ("a\\<sub>2</sub>", "a\\\\$_{2}$"),
+    ("\\(x<sup>2</sup>\\)", "$x2$"),
+    ("<b>H<sub>2</sub>O</b>", "H$_{2}$O"),
+    ("<sub></sub>A", "A"),
+    ("x<sup>a\\b</sup>", "xa\\b"),
+    ("x<sup>a$b</sup>", "xa\\$b"),
+    ("A\ufffc0\ufffcB", "A0B"),
+    ("<sub>a\u202eb</sub>A", "$_{\\text{ab}}$A"),
+])
+def test_item_text_scripts_like_pages(html, text):
+    assert _texts(items=[_item(html, ["a"])])[0].board["items"][0]["text"] == text
+
+
+def test_hidden_script_is_not_reported():
+    q, lines = _texts(items=[_item("<template><sub>a_b</sub></template>z", ["a"])])
+    assert q.board["items"][0]["text"] == "z"
+    assert not any("kept as plain text" in t for t in lines)
+
+
+def test_kept_script_is_reported_once_with_its_text():
+    q, lines = _texts(items=[_item("x<sup>a_b</sup>", ["a"])])
+    assert lines == ["A superscript was kept as plain text: “a_b”"]
+
+
+def test_messages_and_description_use_item_text():
+    item = {**_item("", ["a"]), "imageURL": "/static/fox.png", "imageDescription": "CO<sub>2</sub> $",
+            "feedback": {"correct": "H<sub>2</sub>", "incorrect": "cost $5"}}
+    i = _texts(items=[item])[0].board["items"][0]
+    assert (i["text"], i["right"], i["wrong"]) == ("CO$_{2}$ \\$", "H$_{2}$", "cost \\$5")
+
+
+def test_texts_match_open_edx_defaults():
+    assert DEFAULT_FINISH == "Good work! You have completed this drag and drop problem."
+    assert NO_TEXT == "Place the items on the picture."
+
+
+@pytest.mark.parametrize("finish", [f"<p>{DEFAULT_FINISH}</p>", f" {DEFAULT_FINISH} "])
+def test_default_finish_in_html_is_dropped(finish):
+    q, lines = _texts(feedback={"finish": finish})
+    assert q.explanation_md is None
+
+
+def test_finish_differing_by_case_is_kept():
+    q, lines = _texts(feedback={"finish": DEFAULT_FINISH.lower()})
+    assert q.explanation_md == DEFAULT_FINISH.lower()
+    assert "Its finish message was added to the explanation" in lines
+
+
+def test_line_levels():
+    zone = {**_zone("a", 0, 0, 10, 10, title="L" * 201)}
+    q, lines = _run(zones=[zone], items=[_item("A", ["a"])], feedback={"finish": "Bye"})
+    assert ("changed", "Its finish message was added to the explanation") in lines
+    assert ("changed", "Some labels or descriptions were longer than Mathion allows and were cut") in lines
+
+
+def test_once_line_levels_and_singular_unit():
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "displayLabels": False}
+    convert_board(_node(data, weight="2"), _targets(), PICS, report, "Unit 1")
+    once = {ln.text: ln.level for ln in report.lines() if not ln.where}
+    assert once == {f"{SUBMIT}: 1 exercise": "changed", f"{SCORE}: 1 exercise": "changed",
+                    f"{LABELS}: 1 exercise": "note", f"{WEIGHT}: 1 exercise": "note"}
+
+
+def test_limits_exactly_are_not_cut():
+    zone = {**_zone("a", 0, 0, 10, 10, title="L" * 200), "description": "D" * 500}
+    q, lines = _run(zones=[zone], items=[_item("A", ["a"])], targetImgDescription="P" * 1000)
+    assert not any("were cut" in t for _, t in lines)
+
+
+def test_cut_drops_trailing_space_and_counts_plain_text():
+    zone = {**_zone("a", 0, 0, 10, 10, title="<b>" + "L" * 199 + " M</b>")}
+    q, lines = _run(zones=[zone], items=[_item("A", ["a"])])
+    assert q.board["zones"][0]["label"] == "L" * 199
+    zone = {**_zone("a", 0, 0, 10, 10, title="<b>" + "L" * 200 + "</b>")}
+    q, lines = _run(zones=[zone], items=[_item("A", ["a"])])
+    assert not any("were cut" in t for _, t in lines)
+
+
+@pytest.mark.parametrize("item, change", [
+    ({"imageURL": 5}, {}),
+    ({"feedback": "x"}, {}),
+    ({}, {"feedback": []}),
+    ({}, {"feedback": {"start": 5}}),
+    ({}, {"explanation": 5}),
+])
+def test_wrong_text_types_skip(item, change):
+    _skipped("its data could not be read", zones=[_zone("a", 0, 0, 10, 10)], items=[{**_item("A", ["a"]), **item}],
+             **change)
+
+
+@pytest.mark.parametrize("value", ["", "  ", 0, 0.0, None, False])
+def test_unset_item_width_is_silent(value):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [{**_item("A", ["a"]), "widthPercent": value}],
+            "targetImg": "/static/map.png", "displayLabels": True}
+    convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert set(_once(report)) == {SUBMIT, SCORE}
+
+
+@pytest.mark.parametrize("items, twins", [
+    ([_item("A", ["a"]), _item("A", ["a"])], False),
+    ([_item("A", ["a", "b"]), _item("A", ["b", "a"])], False),
+    ([_item("A", ["a"]), _item("B", ["b"])], False),
+    ([_item("A", ["a"]), _item("a", ["b"])], False),
+    ([_item("A", ["a"]), _item("A", ["b"])], True),
+])
+def test_twins_need_equal_text_and_different_zones(items, twins):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10), _zone("b", 50, 50, 10, 10)], "items": items,
+            "targetImg": "/static/map.png", "displayLabels": True}
+    convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert (TWINS in _once(report)) is twins
+
+
+@pytest.mark.parametrize("one, items, line", [
+    ("1", [_item("A", ["a"]), _item("B", ["b"])], False),
+    ("", [_item("A", ["a"]), _item("B", ["a"])], False),
+    ("1", [_item("A", ["a"]), _item("B", ["a"])], True),
+])
+def test_one_per_zone_line_only_when_unsolvable(one, items, line):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10), _zone("b", 50, 50, 10, 10)], "items": items,
+            "targetImg": "/static/map.png", "displayLabels": True}
+    convert_board(_node(data, max_items_per_zone=one), _targets(), PICS, report, "Unit 1")
+    assert (ONE in _once(report)) is line
+
+
+def test_default_start_in_html_is_silent():
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "displayLabels": True, "feedback": {"start": "<p>Drag the items onto the image above.</p>"}}
+    convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert set(_once(report)) == {SUBMIT, SCORE}
+
+
+def test_merge_sums_counts_and_dropped():
+    inner, outer = Report(), Report()
+    inner.once("k", "note", "Thing", "page|pages")
+    inner.once("k", "note", "Thing", "page|pages")
+    outer.once("k", "note", "Thing", "page|pages")
+    inner._dropped = 2
+    outer.merge(inner)
+    texts = [ln.text for ln in outer.lines()]
+    assert "Thing: 3 pages" in texts
+    assert sum("2 more report lines" in t for t in texts) == 1
+
+
+@pytest.mark.parametrize("mode, once", [
+    ("assessment", {ASSESSMENT, SCORE}),
+    ("standard", {SUBMIT, SCORE}),
+    ("", {SUBMIT, SCORE}),
+    ("Assessment", {SUBMIT, SCORE}),
+])
+def test_assessment_mode_has_its_own_line(mode, once):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [_item("A", ["a"])], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    assert convert_board(_node(data, mode=mode), _targets(), PICS, report, "Unit 1") is not None
+    assert set(_once(report)) == once
+    assert all(ln.level == "changed" for ln in report.lines() if not ln.where)
+
+
+# --- Task 4 review round 2
+
+
+@pytest.mark.parametrize("html, text", [
+    ("T<sub>\\(\\alpha\\)</sub>", "T$\\alpha$"),
+    ("<sub>a_\ufffc0\ufffc</sub>", "a_0"),
+    ("<sub>\ufffc1\ufffc</sub>B", "$_{1}$B"),
+    ("a<sub>1</sub>b<sup>2</sup>", "a$_{1}$b$^{2}$"),
+    ("\\(a<sub>1</sub>b<sup>2</sup>\\)", "$a1b2$"),
+])
+def test_item_script_shapes(html, text):
+    assert _texts(items=[_item(html, ["a"])])[0].board["items"][0]["text"] == text
+
+
+@pytest.mark.parametrize("img", ["", "https://other.site/map.png", "/static/map.png"])
+def test_picture_description_type_is_checked_always(img):
+    _skipped("its data could not be read", zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], img=img,
+             targetImgDescription=5)
+
+
+def test_explanation_whitespace_stays_a_space():
+    q, _ = _texts(explanation="<p>A\tB\nC</p>")
+    assert q.explanation_md == "A B C"
+
+
+def test_finish_starting_with_the_default_is_kept():
+    q, _ = _texts(feedback={"finish": DEFAULT_FINISH + " See you."})
+    assert q.explanation_md == DEFAULT_FINISH + " See you."
+
+
+def test_picture_description_wrong_type_skips():
+    _skipped("its data could not be read", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[{**_item("A", ["a"]), "imageURL": "/static/fox.png", "imageDescription": 5}])
+
+
+def test_description_without_picture_is_not_used():
+    _skipped("an item has neither text nor a picture description", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[{**_item("", ["a"]), "imageDescription": "A fox"}])
+
+
+@pytest.mark.parametrize("html, text", [("<sup>￼ 2</sup>", "$^{2}$"), ("x<sub>￼ ￼</sub>", "x")])
+def test_placeholder_character_in_a_script_leaves_no_space(html, text):
+    assert _texts(items=[_item(html, ["a"])])[0].board["items"][0]["text"] == text
+
+
+@pytest.mark.parametrize("bad", ["\x00", "\ud800", "\x01"])
+def test_default_finish_is_compared_after_cleaning(bad):
+    q, lines = _texts(feedback={"finish": DEFAULT_FINISH + bad})
+    assert q.explanation_md is None
+    assert "Its finish message was added to the explanation" not in lines

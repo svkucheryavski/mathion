@@ -158,6 +158,21 @@ def _walk_text(root: Node, br: str, boundary: object | None) -> str:
 _EDGE = object()
 
 
+def script_math(text: str, sup: bool) -> str | None:
+    """The formula script for sup/sub text, or None to keep it as plain text."""
+    if _SCRIPT_DIGITS.fullmatch(text):
+        body = text.replace("−", "-")
+    elif script_text_ok(text):
+        body = "\\text{" + text + "}"
+    else:
+        return None
+    return ("^{" if sup else "_{") + body + "}"
+
+
+def script_kept_line(text: str, sup: bool) -> str:
+    return f"A {'superscript' if sup else 'subscript'} was kept as plain text: “{text}”"
+
+
 def text_only(root: Node) -> str:
     """Visible text, for titles of links and choices."""
     return _WS.sub(" ", _walk_text(root, " ", _EDGE)).strip()
@@ -570,17 +585,14 @@ class _Converter:
         text = text_only(n)
         if not text:
             return []
-        if _SCRIPT_DIGITS.fullmatch(text):
-            body = text.replace("−", "-")
-        elif script_text_ok(text):
-            body = "\\text{" + text + "}"
-        else:
-            self.report.add("changed", self.where, f"A {'superscript' if sup else 'subscript'} was kept as plain text: “{text}”")
+        math = script_math(text, sup)
+        if math is None:
+            self.report.add("changed", self.where, script_kept_line(text, sup))
             return [text]
         if ("script",) not in self.told:
             self.told.add(("script",))
             self.report.once("supsub", "changed", "Superscripts and subscripts were turned into formula scripts", "page|pages")
-        return [_Raw(("^{" if sup else "_{") + body + "}", text, "script")]
+        return [_Raw(math, text, "script")]
 
     # one paragraph
 

@@ -448,8 +448,8 @@ the unit's order like a `problem`.
 - **Build:** backgrounds join `linked_assets`. A linked background missing from the draft at build refuses
   the build, exactly as a page's missing picture does today (`olx/apply.py`).
 - **Reported once per import** (each line only when it applies):
-  - the exercises now check on Submit, with the course's attempts; in Open edX they had a check per drop,
-    or unlimited attempts;
+  - the exercises now check on Submit, with the course's attempts; in Open edX they had a check per drop;
+  - exercises in assessment mode now use the course's attempts instead of their own (owner, 2026-12-15);
   - scoring follows Mathion's rule: a placed decoy costs a point, and the maximum counts only items that
     have a zone (in Open edX a decoy left out earned a point);
   - the start message, item colours and widths were not imported;
@@ -458,8 +458,9 @@ the unit's order like a `problem`.
   - items with the same text go to different zones;
   - a JPEG background carries a rotation and shows unrotated; check the zone positions, since Open edX
     showed it rotated;
-  - an item picture was dropped and its text kept. If there is no text, the picture's description is used;
-    if that is empty too, the component is skipped and reported;
+  - an item picture was dropped and the picture's description became the item text, since Open edX showed
+    it as the picture's alt text; if it is empty the item's name is used, and if that is empty too, the
+    component is skipped and reported (owner, 2026-12-15);
   - `weight` is not used (only when it is not 1).
 - **Attempts:** `max_attempts` is handled as for problems today: one attempts value per course version, and
   differences are reported.

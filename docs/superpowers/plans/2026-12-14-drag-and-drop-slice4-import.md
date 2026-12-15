@@ -327,11 +327,14 @@
 
 **Files:**
 - Modify: `backend/mathion/olx/dnd.py`
-- Modify: `backend/mathion/olx/html_md.py`: move the body rules of `script()` into the module function `script_math(text: str, sup: bool) -> str | None`. It returns `"^{…}"`/`"_{…}"`, or `None` for "keep as plain text"; `script()` calls it.
+- Modify: `backend/mathion/olx/html_md.py`: move the body rules of `script()` into the module function `script_math(text: str, sup: bool) -> str | None`. It returns `"^{…}"`/`"_{…}"`, or `None` for "keep as plain text"; `script()` calls it. Also `script_kept_line(text, sup)`, the "kept as plain text" line.
+- Modify: `backend/mathion/olx/report.py`: `Report.merge(other)` adds another report's lines and blockers, and sums its once-counts.
+- Modify: `backend/mathion/olx/quiz.py`: `option_segments(segs, report, where)`, the body of `option_text`.
+- Modify: `backend/mathion/dnd/board.py`: the blank-text rule becomes public as `blank_text`.
 - Test: `backend/tests/test_olx_dnd.py`
 
 **Interfaces:**
-- Consumes: `convert_board` (Task 3), `option_text` (Task 3), `html_to_markdown`, `split_math`, `normalize_segments`, `formula_errors`, `render_segments(…, choice=True)`, `one_per_zone_solvable` (`dnd/score.py`).
+- Consumes: `convert_board` (Task 3), `option_segments` (from `option_text`, Task 3), `html_to_markdown`, `split_math`, `normalize_segments`, `formula_errors`, `render_segments(…, choice=True)`, `one_per_zone_solvable` (`dnd/score.py`).
 - Produces:
   - `DEFAULT_FINISH = "Good work! You have completed this drag and drop problem."`
   - `NO_TEXT = "Place the items on the picture."`
@@ -340,6 +343,7 @@
 **Rules:**
 - **Question text:** `question_text` (attribute, HTML) goes through `html_to_markdown`; when empty, use `NO_TEXT`.
 - **Explanation:** `data.explanation` (HTML), then `data.feedback.finish` (HTML), each through `html_to_markdown`, joined with a blank line.
+  - Both first lose the characters an XML page cannot hold (NUL and other controls except tab and line breaks, lone surrogate halves, U+FFFE/U+FFFF), since JSON strings can carry them.
   - `finish` is dropped when its `text_only` equals `DEFAULT_FINISH`.
   - Any other non-empty `finish` adds the `changed` line `"Its finish message was added to the explanation"`.
 - **Item text and messages:**
@@ -348,22 +352,24 @@
   - a message over 1000 skips with `an item message is longer than 1000 characters`.
 - **Item picture:**
   - when `imageURL` is non-empty, the picture is dropped;
-  - the text is the converted `displayName`, or else `item_text(imageDescription)`;
+  - the text is `item_text(imageDescription)`, which Open edX showed as the picture's alt text, or else the converted `displayName` (owner, 2026-12-15);
+  - "empty" is the board's `blank_text` (spaces, controls and invisible format characters);
   - if both are empty, the exercise is skipped with `an item has neither text nor a picture description`;
   - an item with no picture and empty text skips with the same reason.
-- **Plain-text fields:** zone label (200), zone description (500) and picture description (`targetImgDescription`, 1000) are `text_only`, then cut to the limit. When anything was cut, add one `changed` line per exercise: `"Some labels or descriptions were longer than Mathion allows and were cut"`.
+- **Plain-text fields:** zone label (200), zone description (500) and picture description (`targetImgDescription`, 1000) are `text_only`, then cut to the limit; the picture description is dropped, uncut, when the background is. When anything was cut, add one `changed` line per exercise: `"Some labels or descriptions were longer than Mathion allows and were cut"`.
 - **Once-per-import lines:** these use `report.once(key, level, text, "exercise|exercises")`, counted per imported exercise. Each is added only when its condition holds:
 
   | key | level | text | when |
   |---|---|---|---|
-  | `dnd-submit` | changed | `Drag-and-drop exercises now check on Submit, with the course's attempts; in Open edX each drop was checked` | every imported exercise |
+  | `dnd-submit` | changed | `Drag-and-drop exercises now check on Submit, with the course's attempts; in Open edX each drop was checked` | every imported exercise whose `mode` is not `assessment` |
+  | `dnd-assessment` | changed | `Drag-and-drop exercises in assessment mode now use the course's attempts instead of their own` | `mode="assessment"` (owner, 2026-12-15) |
   | `dnd-score` | changed | `Drag-and-drop scoring follows Mathion's rule: a placed decoy costs a point, and the maximum counts only items that belong in a zone` | every imported exercise |
-  | `dnd-looks` | note | `Start messages, item colours and item widths of drag-and-drop exercises were not imported` | `feedback.start` is non-empty and not `Drag the items onto the image above.`, or `item_background_color` / `item_text_color` is non-empty, or an item has a non-empty `widthPercent` |
+  | `dnd-looks` | note | `Start messages, item colours and item widths of drag-and-drop exercises were not imported` | `feedback.start` is non-empty and not `Drag the items onto the image above.`, or `item_background_color` / `item_text_color` is non-empty, or an item's `widthPercent` is set as Open edX's JavaScript reads it (blank text, `0`, `false` and null are unset) |
   | `dnd-labels` | note | `Hidden zone labels are still read aloud to screen reader users` | `show_labels` is false |
   | `dnd-one` | changed | `With one item per zone, not every item can get its own zone; publishing will ask for a fix` | `one_per_zone` is set and `one_per_zone_solvable(board)` is false |
   | `dnd-twins` | note | `Some items have the same text but belong in different zones` | two items have equal text and different zone sets |
   | `dnd-rotated` | changed | `A JPEG background carries a rotation and shows unrotated; Open edX showed it rotated, so check the zone positions` | the background's `Picture.rotated` |
-  | `dnd-item-picture` | changed | `Item pictures were dropped and their text kept, or their description when there was no text` | some item had a picture |
+  | `dnd-item-picture` | changed | `Item pictures were dropped; their description became the item text, or their name when there was no description` | some item had a picture |
   | `dnd-weight` | note | `Exercise weights were not used` | `weight` is present and does not read as 1 |
 
 - [ ] **Step 1: Write the failing tests.**
@@ -380,7 +386,7 @@
   | `test_long_texts_skip` | 501-character item text and a 1001-character message skip with their reasons |
   | `test_labels_cut_once` | a 250-character title, a 600-character zone description and a 1200-character picture description are cut to 200 / 500 / 1000, with exactly one cut line |
   | `test_item_picture` | `imageURL` set, `displayName` `""` and `imageDescription` `"A fox"` give text `"A fox"`; both empty skip |
-  | `test_once_lines_count_exercises` | two exercises give `"…: 2 exercises"` for `dnd-submit` and `dnd-score`. Each of the other seven appears only when its condition holds (one test per key, parametrised) |
+  | `test_once_lines_count_exercises` | two exercises give `"…: 2 exercises"` for `dnd-submit` and `dnd-score`. Each of the other eight appears only when its condition holds (one test per key, parametrised) |
 
 - [ ] **Step 2: Run them to watch them fail.**
   - Run: `cd backend && .venv/bin/pytest tests/test_olx_dnd.py -q`.

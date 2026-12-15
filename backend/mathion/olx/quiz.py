@@ -11,7 +11,9 @@ from typing import Literal
 
 from mathion.olx.html_md import html_to_markdown, parse_html, text_only
 from mathion.olx.links import LinkTargets
-from mathion.olx.mdtext import escape_line_starts, formula_errors, normalize_segments, render_segments, split_math
+from mathion.olx.mdtext import (
+    Seg, escape_line_starts, formula_errors, normalize_segments, render_segments, split_math,
+)
 from mathion.olx.report import Report
 
 SUPPORTED = {"multiplechoiceresponse", "optionresponse", "choiceresponse", "numericalresponse", "stringresponse"}
@@ -52,7 +54,12 @@ class PlanQuestion:
 
 def option_text(source: str, report: Report, where: str) -> str:
     """Plain text with math, escaped for an option input."""
-    segs = normalize_segments(split_math(source))
+    return option_segments(split_math(source), report, where)
+
+
+def option_segments(segs: list[Seg], report: Report, where: str) -> str:
+    """Text and formula segments, escaped for an option input."""
+    segs = normalize_segments(segs)
     for src, reason in formula_errors(segs):
         report.add("changed", where, f"Formula could not be typeset: {reason} (“{src}”)")
     return render_segments(segs, choice=True).strip()

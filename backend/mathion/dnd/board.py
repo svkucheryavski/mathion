@@ -156,7 +156,7 @@ def check_board(board: dict) -> dict:
         raise BoardError("a key appears twice in the board")
     zone_keys = set(keys[:len(out["zones"])])
     for item in out["items"]:
-        if _blank(item["text"]):
+        if blank_text(item["text"]):
             raise BoardError("an item's text must not be empty")
         if len(set(item["zones"])) != len(item["zones"]):
             raise BoardError("an item names a zone twice")
@@ -165,7 +165,7 @@ def check_board(board: dict) -> dict:
     return out
 
 
-def _blank(text: str) -> bool:
+def blank_text(text: str) -> bool:
     """Only spaces, control characters and invisible format characters, such as a zero-width space."""
     return all(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf") for ch in text)
 

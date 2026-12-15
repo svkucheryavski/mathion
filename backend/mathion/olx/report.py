@@ -59,6 +59,17 @@ class Report:
     def once(self, key: str, level: Level, text: str, unit: str) -> None:
         self._once.setdefault(key, [level, text, unit, 0])[3] += 1
 
+    def merge(self, other: "Report") -> None:
+        """Add another report's lines and blockers, its once-counts summed into this one's."""
+        for line in other._lines:
+            self.add(line.level, line.where, line.text)
+        for key, (level, text, unit, n) in other._once.items():
+            self._once.setdefault(key, [level, text, unit, 0])[3] += n
+        self._dropped += other._dropped
+        for line in other._blockers:
+            self.block(line.where, line.text)
+        self._blocks_dropped += other._blocks_dropped
+
     def place(self, where: str) -> None:
         self._order.setdefault(_line(where, MAX_WHERE), len(self._order))
 
