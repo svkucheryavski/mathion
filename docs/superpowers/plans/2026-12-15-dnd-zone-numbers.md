@@ -13,7 +13,7 @@ Task 2: the card's zone and item rows look like quiz answer rows, each list in a
 
 ## Global Constraints
 
-- Exact text: labelled "`{n}. {label}`" (label trimmed); unlabelled "`{n}.`" followed by "`no label`" in a muted span.
+- Exact text: labelled "`{n}. {label}`" (label trimmed); unlabelled "`{n}.`" followed by "`no label`" in a muted span. As built: the space after the dot is a no-break space, and a label loses spaces and invisible characters at its ends (rulings; see the spec).
 - Unchanged: the student view (`lib/dnd/board.ts` `zoneName`), the zones dialog heading "Zone 2", the hints, "Delete Zone 1?", "Edit zone 1", the board tags and the item lines.
 - No new dependencies. Svelte 5 runes only. Code comments are one short line.
 - Frontend tests run with `npm test -- --run` from `frontend/` (bare `npx vitest` fails the TZ pin).
@@ -42,7 +42,7 @@ Items 1–4 are pinned in Task 1's tests (raw `textContent` for the trim cases, 
 - Test (update): `frontend/src/tests/dndAuthoring.test.ts:130-133,142-144`, `BoardAnswers.svelte.test.ts:61`, `BoardItemsMore.svelte.test.ts:55`, `ZonesModal.svelte.test.ts:119,126,401,636,654,682`
 
 **Interfaces:**
-- Produces: `ZoneName.svelte` with props `{ number: number; label: string }`. Renders ONE outer `<span class="zone-name">` (so the flex labels in the dialogs treat it as one item) holding `{number}.`, one literal space, then the trimmed label, or `<span class="zone-none">no label</span>` (color `var(--muted)`) when the trimmed label is empty. "no label" is ordinary visible text (no `aria-hidden`).
+- Produces: `ZoneName.svelte` with props `{ number: number; label: string }`. Renders ONE outer `<span class="zone-name">` (so the flex labels in the dialogs treat it as one item) holding `{number}.`, a no-break space (ruling after the browser pass), then the trimmed label, or `<span class="zone-none">no label</span>` (color `var(--muted)`) when the trimmed label is empty. "no label" is ordinary visible text (no `aria-hidden`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -126,7 +126,8 @@ jsdom loads no component CSS, so pin the rules from the source (`BoardAnswers.sv
 - `'a row under the mouse gets the answer tint'`: `rule('.board-zones li:hover, .board-items li:hover')` contains `background: var(--focus-row);`.
 - `'row buttons show only on hover or keyboard focus, always on touch'`: `rule('.board-acts')` contains `opacity: 0;` and `flex: 0 0 auto;` (as `ChoiceRow.svelte` `.row-acts`); `rule('li:hover > .board-acts, li:focus-within > .board-acts')` contains `opacity: 1;`; the source has an `@media (hover: none)` block whose `.board-acts` rule contains `opacity: 1;`, and that block comes after the top-level `.board-acts` rule (so it wins).
 - `'names and item texts take the answer text colour'`: `rule('.board-answers')` contains `color: var(--text-2);`; neither `rule('.board-name')` nor `rule('.board-text')` sets a `color:` (they inherit it); `rule('.board-desc')` still contains `color: var(--muted);`.
-- `'add links and None yet line up with the row text'`: `rule('.board-add, .board-none')` contains `margin-left: 12px;` (1px frame + 3px padding + 8px row padding).
+- `'add links, None yet and the delete question line up with the row text'`: `rule('.board-add, .board-none, .board-ask')` contains `margin-left: 12px;` (1px frame + 3px padding + 8px row padding; the ask was added by a ruling in the browser pass).
+- Added during the build (rulings and review minors): the card test checks each row is exactly `board-main` + `board-acts`; the row rule has `display: flex;` and `gap: 8px;` and no `flex-wrap: wrap`; `rule('.board-main')` as in Step 3; `.board-text` has the padding/negative margin pair; `.board-items .board-main` has `row-gap: 0.35em;`; the colour test checks every top-level rule naming `.board-main`, `.board-name` or `.board-text` (`rulesNaming`).
 
 - [ ] **Step 2: Run them and watch them fail**
 
@@ -135,7 +136,7 @@ Expected: the six new tests fail (rules missing); the rest pass.
 
 - [ ] **Step 3: Implement the styles in `BoardAnswers.svelte`**
 
-Write the rules with exactly those selectors. Fold the two `display: flex; flex-wrap: wrap; …` rules into `.board-zones li, .board-items li` (keep `display: flex; flex-wrap: wrap; column-gap: 0.3em; overflow-wrap: anywhere;`; `align-items` becomes `center`); keep the formula comment. `.board-add, .board-none` comes after the existing `.board-none` and `margin: 0` rules so its margin wins. Drop the `color: var(--text)` from `.board-text` and the `.board-name { color: var(--text); }` rule; the card's `var(--text-2)` applies. Nothing changes in the markup.
+Write the rules with exactly those selectors, as built: the row `.board-zones li, .board-items li` is `display: flex; align-items: center; gap: 8px;` plus the answer box and `overflow-wrap: anywhere;`, with no `flex-wrap`; each row's text goes in one `span.board-main` (`flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; padding-block: 0.35em;`), so the buttons stay beside it (ruling after the Opus review). `.board-text` gets `padding-block: 0.35em; margin-block: -0.35em;` and `.board-items .board-main` `row-gap: 0.35em;` (Codex and Opus minors). `.board-add, .board-none, .board-ask` comes after the existing `.board-none` and `margin: 0` rules so its margin wins. Drop the `color: var(--text)` from `.board-text` and the `.board-name { color: var(--text); }` rule; the card's `var(--text-2)` applies. Keep the formula comment.
 
 - [ ] **Step 4: Run the tests, the whole frontend suite and the check**
 
