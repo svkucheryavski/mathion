@@ -106,6 +106,17 @@ describe('DragDropQuestion: the board', () => {
     expect(one('.dnd-board')!.getAttribute('style')).toContain('aspect-ratio: 400 / 200');
   });
 
+  it('names a zone with an invisible-only label as no label, in its tag and its spoken name', () => {
+    const zones = [
+      { key: Z1, number: 1, label: '\u200b', description: '\u2060', x: 0, y: 0, w: 5000, h: 10000 },
+      { key: Z2, number: 2, label: '\u200bRight\u200b', description: '', x: 5000, y: 0, w: 5000, h: 10000 },
+    ];
+    render({ question: question(board({ zones })) });
+    expect(zoneEl(Z1).querySelector('.dnd-tag')!.textContent).toBe('Zone 1');
+    expect(zoneEl(Z2).querySelector('.dnd-tag')!.textContent).toBe('Zone 2, Right');
+    expect(zoneEl(Z1).getAttribute('aria-label')).toBe('Zone 1, holds nothing');
+  });
+
   it('labels show only with show_labels, but are always spoken', () => {
     render({ question: question(board({ show_labels: false })) });
     expect(one('.dnd-board')!.textContent).not.toContain('Left');
@@ -1407,6 +1418,16 @@ describe('DragDropQuestion: the reveal', () => {
     expect(row(IE)).not.toContain('Belongs in');
     expect(all('.dnd-reveal [data-key]').map((el) => el.dataset.key)).toEqual([IA, IB, IC, ID, IE]);
     expect(one('.dnd-list')).toBeNull();
+  });
+
+  it('the Belongs in line names a zone with an invisible-only label as no label', () => {
+    const zones = [
+      { key: Z1, number: 1, label: 'Left', description: '', x: 0, y: 0, w: 3000, h: 10000 },
+      { key: Z2, number: 2, label: '\u200b', description: '', x: 3000, y: 0, w: 3000, h: 10000 },
+      { key: Z3, number: 3, label: '\u200bFar\u200b', description: '', x: 6000, y: 0, w: 4000, h: 10000 },
+    ];
+    render({ question: question(rb({ zones })), value, boardKey: keyRows });
+    expect(one(`.dnd-reveal [data-key="${IB}"] .dnd-home`)!.textContent).toBe('Belongs in: Zone 2; Zone 3, Far');
   });
 
   it('the reveal shows zone tags and borders whatever the settings', () => {

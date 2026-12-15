@@ -160,6 +160,21 @@ describe('zone names', () => {
     expect(zoneSpoken(zBig, [])).toBe('Zone 1, holds nothing');
     expect(zoneSpoken({ ...zBig, description: '  ' }, [])).toBe('Zone 1, holds nothing');
   });
+  it('treats a label of only invisible characters as no label, as the editor does', () => {
+    expect(zoneName({ ...zBig, label: '\u200b' })).toBe('Zone 1');
+    expect(zoneName({ ...zBig, label: ' \u2060\u00ad\u200f ' })).toBe('Zone 1');
+    expect(zoneName({ ...zSmall, label: '\u200bParis\u200b' })).toBe('Zone 2, Paris');
+  });
+  it('leaves out a description of only invisible characters and trims one with text', () => {
+    expect(zoneSpoken({ ...zBig, description: '\u200b' }, [])).toBe('Zone 1, holds nothing');
+    expect(zoneSpoken({ ...zSmall, description: '\u200bCapital\u2060' }, [])).toBe('Zone 2, Paris, Capital, holds nothing');
+    expect(zoneSpoken({ ...zBig, description: '\u200f' }, [])).toBe('Zone 1, holds nothing');
+    expect(zoneSpoken({ ...zBig, label: '\u200b', description: 'Capital' }, [])).toBe('Zone 1, Capital, holds nothing');
+  });
+  it('keeps invisible characters outside the format class as text (owner ruling)', () => {
+    expect(zoneName({ ...zBig, label: '\ufe0f' })).toBe('Zone 1, \ufe0f');
+    expect(zoneName({ ...zBig, label: '\u3164' })).toBe('Zone 1, \u3164');
+  });
 });
 
 describe('revealState', () => {

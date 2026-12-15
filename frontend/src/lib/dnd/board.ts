@@ -1,4 +1,5 @@
 import type { Answer, BoardKeyItem, StudentBoard, StudentBoardItem, StudentZone } from '../types';
+import { blankText, shownText } from './text';
 
 /** Item key to zone key. */
 export type Placements = Record<string, string>;
@@ -70,16 +71,15 @@ export function itemsIn(p: Placements, board: StudentBoard, zone: string): Stude
   return board.items.filter((i) => p[i.key] === zone);
 }
 
+/** A label of only invisible characters counts as no label, as in the editor. */
 export function zoneName(z: StudentZone): string {
-  const label = z.label.trim();
-  return label === '' ? `Zone ${z.number}` : `Zone ${z.number}, ${label}`;
+  return blankText(z.label) ? `Zone ${z.number}` : `Zone ${z.number}, ${shownText(z.label)}`;
 }
 
 /** What a screen reader hears for a zone. */
 export function zoneSpoken(z: StudentZone, holds: string[]): string {
   const parts = [zoneName(z)];
-  const description = z.description.trim();
-  if (description !== '') parts.push(description);
+  if (!blankText(z.description)) parts.push(shownText(z.description));
   parts.push(holds.length === 0 ? 'holds nothing' : `holds: ${holds.join(', ')}`);
   return parts.join(', ');
 }
