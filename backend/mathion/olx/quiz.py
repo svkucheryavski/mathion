@@ -40,13 +40,22 @@ class PlanOption:
 
 @dataclass
 class PlanQuestion:
-    type: Literal["single_choice", "multiple_choice", "numeric_answer", "text_answer"]
+    type: Literal["single_choice", "multiple_choice", "numeric_answer", "text_answer", "drag_and_drop"]
     text_md: str
     explanation_md: str | None
     options: list[PlanOption] = field(default_factory=list)
     correct_numeric: Decimal | None = None
     precision: int | None = None
     correct_text: str | None = None
+    board: dict | None = None
+
+
+def option_text(source: str, report: Report, where: str) -> str:
+    """Plain text with math, escaped for an option input."""
+    segs = normalize_segments(split_math(source))
+    for src, reason in formula_errors(segs):
+        report.add("changed", where, f"Formula could not be typeset: {reason} (“{src}”)")
+    return render_segments(segs, choice=True).strip()
 
 
 class _Skip(Exception):
@@ -237,11 +246,7 @@ class _Quiz:
         return html_to_markdown(parse_html(html), self.targets, self.report, self.where).markdown.strip()
 
     def text(self, source: str) -> str:
-        # plain text with math, escaped for an option input
-        segs = normalize_segments(split_math(source))
-        for src, reason in formula_errors(segs):
-            self.report.add("changed", self.where, f"Formula could not be typeset: {reason} (“{src}”)")
-        return render_segments(segs, choice=True).strip()
+        return option_text(source, self.report, self.where)
 
     def choice_text(self, choice: ET.Element) -> str:
         c = copy.deepcopy(choice)

@@ -2,8 +2,10 @@
 import copy
 import math
 import re
+import secrets
+import string
 import unicodedata
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, ValidationError,
@@ -101,6 +103,15 @@ class BoardShape(_Strict):
 
 class _Board(BoardShape):
     items: Annotated[list[_Item], Field(max_length=MAX_ITEMS)]
+
+
+def new_key(prefix: Literal["z", "i"], taken: set[str]) -> str:
+    """A random zone or item key not in taken, added to it."""
+    while True:
+        key = prefix + "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(8))
+        if key not in taken:
+            taken.add(key)
+            return key
 
 
 def new_board() -> dict:

@@ -10,7 +10,7 @@ MAX_LINES = 20000
 MAX_BLOCKERS = 200
 MAX_WHERE, MAX_TEXT = 600, 2000
 _SPACES = re.compile(r"\s+")
-_HIDDEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\u202a-\u202e\u2066-\u2069]")
+_HIDDEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 def _more(n: int, what: str) -> str:

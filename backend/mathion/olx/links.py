@@ -33,6 +33,8 @@ class Link:
     url: str | None
     blocked: bool = False
     note: str | None = None
+    # ("export", address) when the file is not in the export, ("skipped", path) when it was not uploaded
+    missing: tuple[str, str] | None = field(default=None, compare=False)
 
 
 _C0 = "".join(map(chr, range(0x21)))
@@ -127,12 +129,15 @@ def classify_link(url: str, targets: LinkTargets, *, image: bool) -> Link:
         return Link("text", None, note=f"{what} to “{u}” was removed (only web addresses and course files can be linked); its text was kept")
     found = _lookup(form, targets)
     if found is None:
-        return Link("text", None, note=f"{what} to “{u}” was removed because the file is not in the export; upload the file and re-link it")
+        return Link("text", None, note=f"{what} to “{u}” was removed because the file is not in the export; upload the file and re-link it",
+                    missing=("export", u))
     kind, path = found
     if kind == "asset":
         return Link("asset", targets.static[path])
     reason = targets.skipped[path]
     if reason == "size":
         return Link("text", None, blocked=True,
-                    note=f"The file “{path}” is linked from this page but is over the per-file limit; make it smaller in Studio and export the course again")
-    return Link("text", None, note=f"{what} to “{path}” was removed because the file was not uploaded ({_WHY[reason]}); upload the file and re-link it")
+                    note=f"The file “{path}” is linked from this page but is over the per-file limit; make it smaller in Studio and export the course again",
+                    missing=("skipped", path))
+    return Link("text", None, note=f"{what} to “{path}” was removed because the file was not uploaded ({_WHY[reason]}); upload the file and re-link it",
+                missing=("skipped", path))

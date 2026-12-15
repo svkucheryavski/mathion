@@ -42,7 +42,7 @@
 2. **Duplicate entries in an item's `zones`:** keep each one once. The board refuses duplicates.
 3. **A board that `check_board` refuses:** skip that component, with the refusal in its report line. One bad exercise never blocks the import.
 4. **A missing picture and no zones:** the frame is 800 × 600 (`NEW_FRAME`).
-5. **Numbers:** a zone number is an int, a finite float, or a string matching `^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$`. Anything else, including `true`, `"inf"` and `"1e3"`, is unreadable.
+5. **Numbers:** a zone number is an int, a finite float, or a string matching `[ \t\n\r]*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)[ \t\n\r]*` (ASCII only, so `float()` always reads it). Anything else, including `true`, `"inf"`, `"1e3"`, non-ASCII digits and other spaces, is unreadable. Ints beyond 2⁶³ read as ±1e18, and hundredths are capped at ±1e9 before rounding.
 6. **Older `zone` references:** the older item `zone` names a zone title. A title that matches no zone, or several zones, cannot be resolved.
 7. **Wrong JSON types** (`zones` not a list, an item not an object, a text not a string) skip the component as "its data could not be read".
 
@@ -236,17 +236,17 @@
 - **Zone ids:** a zone's id is its `uid` when that is a non-empty string, otherwise its `title`.
 - **Item zones:**
   - `zones` (a list, not null) wins;
-  - otherwise the older `zone`: absent or `"none"` makes a decoy, and any other value is a title;
+  - otherwise the older `zone`: absent or exactly `"none"` makes a decoy, any other text is a title, and null or any non-text value skips the exercise (`its data could not be read`);
   - an empty `zones` list makes a decoy.
 - **Geometry:**
-  - a pixel value becomes `round(v * 10000 / side)`, where `side` is the frame's width (for x and w) or height (for y and h);
+  - each edge is rounded on its own: left `round(x * 10000 / W)`, right `round((x + w) * 10000 / W)`, and top and bottom likewise with H; the size is right − left (bottom − top), so zones that touch in pixels still touch;
   - then `normalise_zone` runs;
-  - when it changed any rounded value, add one `changed` line per exercise: `"Zone 2 reached past the picture's edge and was moved inside it; check its position"`. With several zones: `"Zones 2, 5 reached past the picture's edge and were moved inside them; check their positions"`.
+  - when `normalise_zone` moved a zone's start or cut its end short (in hundredths), add one `changed` line per exercise: `"Zone 2 reached past the picture's edge and was moved inside it; check its position"`. With several zones: `"Zones 2, 5 reached past the picture's edge and were moved inside it; check their positions"`. A small, zero or negative size that only grows to 1 % gets no line.
 - **Background:**
   - `classify_link(targetImg, targets, image=True)` decides the address. Its `blocked` flag and `note` are ignored here: a too-big picture is a missing picture, not a blocker, and the line is worded for exercises;
   - kind `asset` with a png/jpg/jpeg/gif target that is in `pictures` with a value: the background is that target and the frame is that size;
   - target not in `pictures` at all: the background is kept and the frame is the zones' extent (Task 5's apply refuses the build);
-  - every other case is a **missing picture**: `background: null`, and the frame is the zones' outer pixel extent, rounded and at least 1 × 1, or `NEW_FRAME` without zones.
+  - every other case is a **missing picture**: `background: null`, and the frame is the zones' outer pixel extent, rounded up and at least 1 × 1 (at most 2³¹ − 1), or `NEW_FRAME` without zones.
 - **The missing-picture line** is one `changed` line: `f"{The} was imported without its background picture ({why}); add a PNG, JPEG or GIF picture in the editor and check the zone positions. Publishing asks for a picture"`. `why` is one of:
   - `it has none`;
   - `it is on another website: {url}`;
@@ -260,6 +260,7 @@
   - a value above 1 gives false with the `changed` line `f"It allowed {n} items per zone; Mathion allows one or any number, so it now allows any number"`;
   - `displayLabels` and `displayBorders` default to false.
 - **Item text in this task:** `option_text(text_only(parse_html(displayName)), …)`. Task 4 adds scripts and item pictures.
+- **Plain texts** (zone label and description, item text, picture description): after `text_only`, controls, DEL, direction overrides and lone surrogates are removed (also when written as HTML character references); line breaks and tabs are spaces.
 
 - [ ] **Step 1: Write the failing tests.**
   - Helpers in `test_olx_dnd.py`:
@@ -290,6 +291,7 @@
     | `test_unresolvable_reference_skips` | `zones: ["nope"]`, or an older `zone` title matching two zones, gives `an item names a zone that does not exist` |
     | `test_older_zone_title_resolves` | for zones without `uid`, `zone: "Lake"` gives the Lake zone's new key |
     | `test_older_none_and_empty_zones_are_decoys` | `zone: "none"`, `zones: []` and neither field all give an item with `zones == []` |
+    | `test_older_null_zone_skips` | `zone: null` gives `its data could not be read` |
     | `test_zones_wins_over_zone` | `zones` is used |
     | `test_null_zones_falls_back_to_zone` | `zone` is used |
     | `test_duplicate_item_zone_kept_once` | the zone appears once in the item |
