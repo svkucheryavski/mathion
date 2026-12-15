@@ -69,7 +69,7 @@ def test_load_course_fixture_structure():
     assert [[u.display_name for u in s.units] for s in seqs] == [
         ["Welcome", "Intro video", "Sine demo", "Reading and video"],
         ["Single choice", "Checkboxes", "Dropdowns", "Numbers"],
-        ["Text answers", "Discussion and notes", "Embedded video"],
+        ["Text answers", "Discussion and notes", "Embedded video", "Drag and drop"],
     ]
     two = seqs[0].units[3]
     assert [(c.tag, c.display_name) for c in two.components] == [("html", "Reading"), ("video", "Vimeo clip")]

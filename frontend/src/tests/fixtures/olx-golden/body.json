@@ -24,9 +24,10 @@
     "problem/p_numeric.xml": "<problem display_name=\"Numbers\">\n  <p>What is \\(0.5 \\times 160\\)?</p>\n  <numericalresponse answer=\"80\">\n    <formulaequationinput/>\n  </numericalresponse>\n  <numericalresponse answer=\"9.81\">\n    <label>Give the acceleration of gravity in m/s<sup>2</sup>.</label>\n    <responseparam type=\"tolerance\" default=\"1%\"/>\n    <formulaequationinput/>\n  </numericalresponse>\n</problem>\n",
     "problem/p_string.xml": "<problem display_name=\"Text answers\">\n  <p>Name the capital of Denmark.</p>\n  <stringresponse answer=\"Copenhagen\" type=\"ci\">\n    <additional_answer answer=\"København\"/>\n    <textline size=\"20\"/>\n  </stringresponse>\n  <stringresponse answer=\"mean\" type=\"\">\n    <label>Which statistic is the sum divided by the count?</label>\n    <textline size=\"20\"/>\n  </stringresponse>\n</problem>\n",
     "sequential/seq_intro.xml": "<sequential display_name=\"Getting started\">\n  <vertical url_name=\"u_welcome\"/>\n  <vertical url_name=\"u_video\"/>\n  <vertical url_name=\"u_sine\"/>\n  <vertical url_name=\"u_two_parts\"/>\n</sequential>\n",
-    "sequential/seq_practice.xml": "<sequential display_name=\"Practice\">\n  <vertical url_name=\"u_text_answer\"/>\n  <vertical url_name=\"u_mixed\"/>\n  <vertical url_name=\"u_staff\"/>\n  <vertical url_name=\"u_embed\"/>\n</sequential>\n",
+    "sequential/seq_practice.xml": "<sequential display_name=\"Practice\">\n  <vertical url_name=\"u_text_answer\"/>\n  <vertical url_name=\"u_mixed\"/>\n  <vertical url_name=\"u_staff\"/>\n  <vertical url_name=\"u_embed\"/>\n  <vertical url_name=\"u_dnd\"/>\n</sequential>\n",
     "sequential/seq_quizzes.xml": "<sequential display_name=\"Choice questions\" format=\"Homework\" graded=\"true\">\n  <vertical url_name=\"u_mc\"/>\n  <vertical url_name=\"u_checkbox\"/>\n  <vertical url_name=\"u_dropdown\"/>\n  <vertical display_name=\"Numbers\">\n    <problem url_name=\"p_numeric\"/>\n  </vertical>\n</sequential>\n",
     "vertical/u_checkbox.xml": "<vertical display_name=\"Checkboxes\">\n  <problem url_name=\"p_checkbox\"/>\n</vertical>\n",
+    "vertical/u_dnd.xml": "<vertical display_name=\"Drag and drop\">\n  <drag-and-drop-v2 url_name=\"dnd_rivers\" display_name=\"Rivers\" data='{\"targetImg\": \"/static/dnd-map.png\", \"targetImgDescription\": \"Sky, fields and a beach\", \"displayLabels\": true, \"zones\": [{\"uid\": \"sky\", \"title\": \"Sky\", \"x\": 20, \"y\": 10, \"width\": 150, \"height\": 70}, {\"uid\": \"field\", \"title\": \"Field\", \"x\": 120, \"y\": 120, \"width\": 160, \"height\": 60}, {\"uid\": \"beach\", \"title\": \"Beach\", \"x\": 300, \"y\": 220, \"width\": 150, \"height\": 60}], \"items\": [{\"displayName\": \"Cloud\", \"zones\": [\"sky\"], \"feedback\": {\"correct\": \"Yes, clouds are in the sky.\", \"incorrect\": \"Look up.\"}}, {\"displayName\": \"Cow\", \"zone\": \"Field\"}, {\"displayName\": \"Shell\", \"imageURL\": \"/static/img/fig 1.png\", \"imageDescription\": \"A shell\", \"zones\": [\"beach\"]}, {\"displayName\": \"Rock\", \"zone\": \"none\"}, {\"displayName\": \"Moon\", \"zones\": []}], \"feedback\": {\"start\": \"Drag the items onto the image above.\", \"finish\": \"Good work! You have completed this drag and drop problem.\"}}'/>\n  <drag-and-drop-v2 url_name=\"dnd_lost\" display_name=\"Lost map\" data='{\"targetImg\": \"/static/not-there.png\", \"displayLabels\": true, \"zones\": [{\"uid\": \"a\", \"title\": \"North\", \"x\": 10, \"y\": 10, \"width\": 200, \"height\": 100}], \"items\": [{\"displayName\": \"Compass\", \"zones\": [\"a\"]}], \"feedback\": {\"start\": \"Drag the items onto the image above.\", \"finish\": \"Good work! You have completed this drag and drop problem.\"}}'/>\n</vertical>\n",
     "vertical/u_dropdown.xml": "<vertical display_name=\"Dropdowns\">\n  <problem url_name=\"p_dropdown\"/>\n</vertical>\n",
     "vertical/u_embed.xml": "<vertical display_name=\"Embedded video\">\n  <html url_name=\"h_embed\"/>\n</vertical>\n",
     "vertical/u_mc.xml": "<vertical display_name=\"Single choice\">\n  <problem url_name=\"p_mc\"/>\n</vertical>\n",
@@ -41,6 +42,16 @@
     "video/v_vimeo.xml": "<video display_name=\"Vimeo clip\" youtube_id_1_0=\"\" html5_sources=\"[&quot;https://vimeo.com/123456789&quot;]\"/>\n"
   },
   "static": [
+    {
+      "path": "dnd-map.png",
+      "size": 835,
+      "skipped": null,
+      "picture": {
+        "width": 400,
+        "height": 300,
+        "rotated": false
+      }
+    },
     {
       "path": "img/fig 1.png",
       "size": 67,

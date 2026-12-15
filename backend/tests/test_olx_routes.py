@@ -29,9 +29,10 @@ from tests.test_olx_tree import fixture_files
 
 FIX = Path(__file__).parent / "fixtures" / "olx"
 FILES = {"fig-1.png": FIX / "course/static/img/fig 1.png", "notes.pdf": FIX / "course/static/notes.pdf",
-         "sine-demo.js": FIX / "apps/sine-demo.js"}
+         "dnd-map.png": FIX / "course/static/dnd-map.png", "sine-demo.js": FIX / "apps/sine-demo.js"}
 CHECK = {"files": fixture_files(),
-         "static": [{"path": "img/fig 1.png", "size": 67, "skipped": None}, {"path": "notes.pdf", "size": 586, "skipped": None}],
+         "static": [{"path": "img/fig 1.png", "size": 67, "skipped": None}, {"path": "notes.pdf", "size": 586, "skipped": None},
+                    {"path": "dnd-map.png", "size": 835, "skipped": None, "picture": {"width": 400, "height": 300, "rotated": False}}],
          "apps": [{"name": "sine-demo.js", "size": 409}]}
 BUILD = {**CHECK, "report": [], "date": "2026-11-18"}
 UNFINISHED = "Open edX (unfinished): Synthetic Demo Course"
@@ -139,13 +140,14 @@ def test_check_returns_plan_and_writes_nothing(auth_client, db, test_user):
     r = auth_client.post(f"/api/courses/{course.id}/olx-import/check", json=CHECK)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["summary"] == {"blocks": 2, "sequences": 3, "items": 12, "videos": 3, "pages": 3, "apps": 1,
-                               "quizzes": 5, "files": 3, "bytes": 1062}
+    assert body["summary"] == {"blocks": 2, "sequences": 3, "items": 14, "videos": 3, "pages": 3, "apps": 1,
+                               "quizzes": 7, "files": 4, "bytes": 1897}
     assert body["label"] == UNFINISHED and body["blocking"] is False and body["blockers"] == []
     assert body["max_quiz_attempts"] == 2
-    assert body["linked"] == ["fig-1.png", "notes.pdf", "sine-demo.js"]
+    assert body["linked"] == ["dnd-map.png", "fig-1.png", "notes.pdf", "sine-demo.js"]
     assert sorted((u["source"], u["target"], u["kind"]) for u in body["uploads"]) == [
-        ("img/fig 1.png", "fig-1.png", "static"), ("notes.pdf", "notes.pdf", "static"), ("sine-demo.js", "sine-demo.js", "app")]
+        ("dnd-map.png", "dnd-map.png", "static"), ("img/fig 1.png", "fig-1.png", "static"), ("notes.pdf", "notes.pdf", "static"),
+        ("sine-demo.js", "sine-demo.js", "app")]
     assert all(set(line) == {"level", "where", "text"} for line in body["report"])
     assert [_count(db, m) for m in (Block, Item, Asset, AssetReference)] == before
 
@@ -668,10 +670,10 @@ def test_import_twice_into_one_course(auth_client, db, test_user, asset_tmpdir):
     assert auth_client.delete(f"/api/versions/{first.id}").status_code == 204
     db.expire_all()
     assert db.get(CourseVersion, first.id) is None
-    assert _blocks(db, second.id) == 2 and _count(db, Asset, version_id=second.id) == 3
-    assert sorted(os.listdir(asset_tmpdir / "courses" / str(second.id))) == ["fig-1.png", "notes.pdf", "sine-demo.js"]
+    assert _blocks(db, second.id) == 2 and _count(db, Asset, version_id=second.id) == 4
+    assert sorted(os.listdir(asset_tmpdir / "courses" / str(second.id))) == ["dnd-map.png", "fig-1.png", "notes.pdf", "sine-demo.js"]
     second_items = db.scalars(select(Item).join(Sequence).join(Block).where(Block.version_id == second.id)).all()
-    assert len(second_items) == 12
+    assert len(second_items) == 14
 
 
 def test_build_does_not_repeat_a_file_the_browser_reported(auth_client, db, test_user):
@@ -759,6 +761,47 @@ def test_build_reports_an_unlinked_file_of_another_size(auth_client, db, test_us
     assert any("kept.pdf" in ln["text"] and "another file under its name" in ln["text"] for ln in report)
 
 
+def _board_contents(db, version_id):
+    """Each imported board by item title: picture description, zones, items (zone labels for keys), settings."""
+    out = {}
+    for title, board in db.execute(select(Item.title, Question.board).join(Question).join(Sequence).join(Block)
+                                   .where(Block.version_id == version_id, Question.board.is_not(None))):
+        label = {z["key"]: z["label"] for z in board["zones"]}
+        out[title] = ((board["background"] or {}).get("description"),
+                      [(z["label"], z["x"], z["y"], z["w"], z["h"]) for z in board["zones"]],
+                      [(it["text"], [label[k] for k in it["zones"]], it["right"], it["wrong"]) for it in board["items"]],
+                      (board["show_labels"], board["show_borders"], board["one_per_zone"]))
+    return out
+
+
+def _comparable(board):
+    """The board, without the frame when it has no picture: only the import sizes that frame from its zones."""
+    if board is None or board["background"] is not None:
+        return board
+    return {k: v for k, v in board.items() if k != "frame"}
+
+
+def _editor_board(c, db, qid, item_id, board):
+    """Write an imported board through the editor's board route, one part at a time."""
+    zone_keys, item_keys = ("key", "label", "description", "x", "y", "w", "h"), ("key", "text", "zones", "right", "wrong")
+    settings = lambda b: {k: b[k] for k in ("one_per_zone", "show_labels", "show_borders")}  # noqa: E731
+
+    def write(body):
+        db.expire_all()
+        r = c.patch(f"/api/questions/{qid}/board", json=body, headers={"X-Mathion-Base": str(db.get(Item, item_id).change_no)})
+        assert r.status_code == 200, r.text
+        db.expire_all()
+        return db.get(Question, qid).board
+    db.expire_all()
+    now = db.get(Question, qid).board
+    now = write({"part": "background", "before": now["background"], "value": board["background"]})
+    now = write({"part": "settings", "before": settings(now), "value": settings(board)})
+    now = write({"part": "zones", "before": [{k: z[k] for k in zone_keys} for z in now["zones"]],
+                 "value": [{k: z[k] for k in zone_keys} for z in board["zones"]]})
+    for item in board["items"]:
+        write({"part": "item", "before": None, "value": {k: item[k] for k in item_keys}})
+
+
 def _editor_twin(c, db, v1, v2):
     """Rebuild v1's imported content in v2 through the editor routes; return the differences."""
     diffs, bmap, smap = [], {}, {}
@@ -802,11 +845,13 @@ def _editor_twin(c, db, v1, v2):
                   "correct_text": q.correct_text, "correct_numeric": None if q.correct_numeric is None else str(q.correct_numeric)}
             r = c.post(f"/api/items/{nid}/questions", json=qb)
             assert r.status_code == 201, r.text
+            if q.board is not None:
+                _editor_board(c, db, r.json()["id"], nid, q.board)
             db.expire_all()
             nq = db.get(Question, r.json()["id"])
             qrow = lambda x, v: (x.type, x.order, x.text_md, strip(x.text_html, v), x.explanation_md,  # noqa: E731
                                  strip(x.explanation_html, v), x.correct_numeric, x.precision, x.correct_text,
-                                 refs(question_id=x.id))
+                                 _comparable(x.board), refs(question_id=x.id))
             if qrow(q, v1) != qrow(nq, v2):
                 diffs.append(("question", i.title, q.order))
             for o in db.scalars(select(AnswerOption).where(AnswerOption.question_id == q.id).order_by(AnswerOption.order)):
@@ -829,8 +874,19 @@ def test_build_equals_editor_made_twin(auth_client, db, test_user):
     diffs, n = _editor_twin(auth_client, db, v1.id, v2.id)
     plan = convert(CheckBody.model_validate(CHECK), LIMITS)
     questions = [q for b in plan.blocks for s in b.sequences for i in s.items for q in i.questions]
-    assert n == 12 and diffs == []
-    assert _count(db, Question) == 2 * len(questions) == 20
+    assert n == 14 and diffs == []
+    assert sum(q.board is not None for q in questions) == 2   # the drag-and-drop exercises are compared too
+    frames = [q.board["frame"] for q in db.scalars(select(Question).join(Item).join(Sequence).join(Block)
+                                                   .where(Block.version_id == v1.id, Question.board.is_not(None)))]
+    assert sorted(frames, key=str) == [{"width": 210, "height": 110}, {"width": 400, "height": 300}]
+    assert _board_contents(db, v1.id) == {
+        "Rivers": ("Sky, fields and a beach",
+                   [("Sky", 500, 333, 3750, 2334), ("Field", 3000, 4000, 4000, 2000), ("Beach", 7500, 7333, 2500, 2000)],
+                   [("Cloud", ["Sky"], "Yes, clouds are in the sky.", "Look up."), ("Cow", ["Field"], "", ""),
+                    ("A shell", ["Beach"], "", ""), ("Rock", [], "", ""), ("Moon", [], "", "")],
+                   (True, False, False)),
+        "Lost map": (None, [("North", 476, 909, 9524, 9091)], [("Compass", ["North"], "", "")], (True, False, False))}
+    assert _count(db, Question) == 2 * len(questions) == 24
     assert _count(db, AnswerOption) == 2 * sum(len(q.options) for q in questions)
 
 

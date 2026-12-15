@@ -76,15 +76,17 @@ def items(plan):
 
 def fixture_body():
     return CheckBody(files=fixture_files(),
-                     static=[StaticEntry(path="img/fig 1.png", size=67), StaticEntry(path="notes.pdf", size=586)],
+                     static=[StaticEntry(path="img/fig 1.png", size=67), StaticEntry(path="notes.pdf", size=586),
+                             StaticEntry.model_validate({"path": "dnd-map.png", "size": 835,
+                                                         "picture": {"width": 400, "height": 300, "rotated": False}})],
                      apps=[AppEntry(name="sine-demo.js", size=409)])
 
 
 def test_convert_fixture_summary():
     plan = convert(fixture_body(), LIMITS)
     assert blockers(plan) == []
-    assert plan.summary == {"blocks": 2, "sequences": 3, "items": 12, "videos": 3, "pages": 3, "apps": 1,
-                            "quizzes": 5, "files": 3, "bytes": 1062}
+    assert plan.summary == {"blocks": 2, "sequences": 3, "items": 14, "videos": 3, "pages": 3, "apps": 1,
+                            "quizzes": 7, "files": 4, "bytes": 1897}
     assert plan.course_name == "Synthetic Demo Course"
     assert plan.label == "Open edX (unfinished): Synthetic Demo Course"
     assert plan.max_quiz_attempts == 2
@@ -95,11 +97,12 @@ def test_convert_fixture_summary():
     assert first[2].app_target == "sine-demo.js"
     assert not any("sine-demo" in t and ("not linked" in t or "not used" in t) for t in texts(plan))
     assert any(t.endswith(": 1 video") for t in texts(plan))            # the start/end time note
-    assert plan.linked_assets == {"fig-1.png", "notes.pdf"}
+    assert plan.linked_assets == {"dnd-map.png", "fig-1.png", "notes.pdf"}
     assert plan.used_app_targets == {"sine-demo.js"}
     assert sorted((u.source, u.target, u.kind) for u in plan.uploads) == [
-        ("img/fig 1.png", "fig-1.png", "static"), ("notes.pdf", "notes.pdf", "static"), ("sine-demo.js", "sine-demo.js", "app")]
-    assert not any("attempts" in t for t in texts(plan))
+        ("dnd-map.png", "dnd-map.png", "static"), ("img/fig 1.png", "fig-1.png", "static"), ("notes.pdf", "notes.pdf", "static"),
+        ("sine-demo.js", "sine-demo.js", "app")]
+    assert not any("attempts" in t and not t.startswith("Drag-and-drop") for t in texts(plan))   # no attempts-difference line
 
 
 def test_item_titles_single_and_multi_component():

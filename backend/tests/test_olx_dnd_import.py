@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 import pytest
@@ -240,7 +241,7 @@ def test_picture_arriving_during_the_build_refuses_it(auth_client, db, test_user
     assert _questions(db, version.id) == []
 
 
-def test_draft_pictures_are_read_only_when_a_board_asks(auth_client, db, test_user, monkeypatch):
+def test_only_the_pictures_boards_ask_for_are_read(auth_client, db, test_user, monkeypatch):
     import mathion.api.dnd_files as dnd_files
     from tests.test_olx_routes import BUILD, _upload_all
     _, version = _admin_course(db, test_user)
@@ -250,7 +251,7 @@ def test_draft_pictures_are_read_only_when_a_board_asks(auth_client, db, test_us
     monkeypatch.setattr(dnd_files, "file_picture_info", lambda path: reads.append(path) or real(path))
     r = auth_client.post(f"/api/versions/{version.id}/olx-import/build", json=BUILD)
     assert r.status_code == 200, r.text
-    assert reads == []
+    assert reads and {Path(path).name for path in reads} == {"dnd-map.png"}   # never the page's picture or the PDF
 
 
 def test_exercise_lines_carry_the_unit_place(auth_client, db, test_user):

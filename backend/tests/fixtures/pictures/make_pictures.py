@@ -1,11 +1,13 @@
 """The made-up pictures both header readers are tested on; run from backend/ with PYTHONPATH=."""
 import json
 import struct
+import zlib
 from pathlib import Path
 
 from tests.test_image_size import _chunk, _gif, _jpeg, _png
 
 HERE = Path(__file__).resolve().parent
+OLX_STATIC = HERE.parent / "olx" / "course" / "static"
 
 
 def _entry(e: str, tag: int, kind: int, value: int) -> bytes:
@@ -122,7 +124,16 @@ def pictures() -> dict[str, tuple[bytes, list | None]]:
     }
 
 
+def viewable_png(width: int, height: int) -> bytes:
+    """A PNG a browser shows: three solid colour bands, top to bottom."""
+    bands = [(186, 220, 240), (120, 190, 120), (230, 210, 160)]
+    rows = b"".join(b"\x00" + bytes(bands[min(y * 3 // height, 2)]) * width for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(rows, 9)) + _chunk(b"IEND", b"")
+
+
 def main() -> None:
+    (OLX_STATIC / "dnd-map.png").write_bytes(viewable_png(400, 300))   # the golden course's drag-and-drop picture
     expected = {}
     for name, (data, want) in pictures().items():
         (HERE / name).write_bytes(data)

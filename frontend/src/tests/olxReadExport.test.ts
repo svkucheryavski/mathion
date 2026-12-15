@@ -43,14 +43,16 @@ describe('readExport', () => {
     expect(keys).toContain('policies/2026_T1/policy.json');
     expect(keys).toContain('html/h_welcome.html');
     expect(keys.some((k) => k.startsWith('about/') || k.startsWith('static/'))).toBe(false);
-    expect(keys).toHaveLength(39);
+    expect(keys).toContain('vertical/u_dnd.xml');
+    expect(keys).toHaveLength(40);
     expect(res.body.files['course.xml']).toBe(fs().readFileSync('../backend/tests/fixtures/olx/course/course.xml', 'utf8'));
     expect(res.body.static).toEqual([
+      { path: 'dnd-map.png', size: 835, skipped: null, picture: { width: 400, height: 300, rotated: false } },
       { path: 'img/fig 1.png', size: 67, skipped: null, picture: { width: 1, height: 1, rotated: false } },
       { path: 'notes.pdf', size: 586, skipped: null, picture: null },
     ]);
     expect(res.body.apps).toEqual([{ name: 'sine-demo.js', size: 409 }]);
-    expect([...res.blobs.keys()].sort()).toEqual(['app:sine-demo.js', 'static:img/fig 1.png', 'static:notes.pdf']);
+    expect([...res.blobs.keys()].sort()).toEqual(['app:sine-demo.js', 'static:dnd-map.png', 'static:img/fig 1.png', 'static:notes.pdf']);
     expect(res.blobs.get(blobKey('static', 'img/fig 1.png'))!.size).toBe(67);
     expect(new Uint8Array(await res.blobs.get(blobKey('static', 'notes.pdf'))!.arrayBuffer())).toEqual(
       new Uint8Array(fs().readFileSync('../backend/tests/fixtures/olx/course/static/notes.pdf')),

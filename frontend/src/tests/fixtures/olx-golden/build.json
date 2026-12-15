@@ -47,6 +47,21 @@
     },
     {
       "level": "changed",
+      "where": "",
+      "text": "Drag-and-drop exercises now check on Submit, with the course's attempts; in Open edX each drop was checked: 2 exercises"
+    },
+    {
+      "level": "changed",
+      "where": "",
+      "text": "Drag-and-drop scoring follows Mathion's rule: a placed decoy costs a point, and the maximum counts only items that belong in a zone: 2 exercises"
+    },
+    {
+      "level": "changed",
+      "where": "",
+      "text": "Item pictures were dropped; their description became the item text, or their name when there was no description: 1 exercise"
+    },
+    {
+      "level": "changed",
       "where": "Week 1: Basics › Choice questions › Single choice",
       "text": "Hints and feedback were dropped"
     },
@@ -59,6 +74,16 @@
       "level": "changed",
       "where": "Week 2: Practice › Practice › Text answers",
       "text": "Question 1: other accepted answers were dropped: “København”"
+    },
+    {
+      "level": "changed",
+      "where": "Week 2: Practice › Practice › Drag and drop",
+      "text": "Zone 3 reached past the picture's edge and was moved inside it; check its position"
+    },
+    {
+      "level": "changed",
+      "where": "Week 2: Practice › Practice › Drag and drop",
+      "text": "The drag-and-drop exercise “Lost map” was imported without its background picture (“/static/not-there.png” is not in the export); add a PNG, JPEG or GIF picture in the editor and check the zone positions. Publishing asks for a picture"
     },
     {
       "level": "note",
