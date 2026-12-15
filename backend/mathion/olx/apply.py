@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from mathion.api import advisory
 from mathion.api.change_marks import TREE, check_base, raise_numbers, record_creation
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
+from mathion.api.dnd_files import draft_picture, refresh_frame, sync_question_references
 from mathion.api.text_utils import bump_content_updated_at
+from mathion.dnd.board import render_board
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
 from mathion.olx.convert import Plan, PlanItem, final_label
 
@@ -58,7 +60,8 @@ def _files(plan: Plan, version_id: int, db: Session) -> None:
     planned = {u.target: u.size for u in plan.uploads}
     # a file of another size is not the one the check planned
     present = {name for name, size in stored.items() if planned.get(name, size) == size}
-    missing = sorted((plan.linked_assets | plan.used_app_targets) - present)
+    # a background that arrived after the conversion read the draft was converted without its size
+    missing = sorted(((plan.linked_assets | plan.used_app_targets) - present) | plan.unread_backgrounds)
     if missing:
         raise ApplyRefused(409, "These files are linked from the course but are not in the draft as checked: " + ", ".join(missing))
     for upload in plan.uploads:
@@ -66,6 +69,19 @@ def _files(plan: Plan, version_id: int, db: Session) -> None:
             plan.not_uploaded.add(upload.source)
             why = NOT_IN_DRAFT if upload.target not in stored else OTHER_IN_DRAFT
             plan.report.add("skipped", "", f"The file “{upload.source}” {why}")
+
+
+def _pictures(plan: Plan, version_id: int, db: Session) -> None:
+    """Refuse when a picture the boards were made from changed in the draft since it was read."""
+    if not plan.pictures_read:
+        return
+    names = set(db.scalars(select(Asset.filename).where(Asset.version_id == version_id,
+                                                        Asset.filename.in_(plan.pictures_read))))
+    changed = sorted(name for name, seen in plan.pictures_read.items()
+                     if name not in names or draft_picture(version_id, name) != seen)
+    if changed:
+        raise ApplyRefused(409, "These pictures changed in the draft while the import was being built: "
+                                + ", ".join(changed) + "; delete the unfinished draft and import again")
 
 
 def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanItem, user_id: int, now: datetime) -> list[str]:
@@ -82,10 +98,12 @@ def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanIte
         question = Question(item_id=item.id, text_md=q.text_md, text_html=render_with_assets(db, version_id, q.text_md),
                             type=q.type, order=qn, explanation_md=q.explanation_md,
                             explanation_html=render_with_assets(db, version_id, q.explanation_md),
-                            correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text)
+                            correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text,
+                            board=render_board(q.board) if q.board is not None else None)
         db.add(question)
         db.flush()
-        sync_asset_references(db, version_id, [q.text_md, q.explanation_md], {"question_id": question.id})
+        refresh_frame(db, version_id, question)
+        sync_question_references(db, version_id, question)
         for on, o in enumerate(q.options, 1):
             db.add(AnswerOption(question_id=question.id, text=o.text, is_correct=o.is_correct, order=on))
     return removed
@@ -99,6 +117,7 @@ def apply(plan: Plan, version_id: int, db: Session, day: date, user_id: int) -> 
     check_importer(db, version, user_id)
     refuse_unless_empty(db, version)
     _files(plan, version_id, db)
+    _pictures(plan, version_id, db)
     removed: list[str] = []
     now = datetime.now(timezone.utc)
     for bn, pb in enumerate(plan.blocks, 1):

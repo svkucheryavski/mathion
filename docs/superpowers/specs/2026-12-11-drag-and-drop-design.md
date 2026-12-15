@@ -446,7 +446,9 @@ the unit's order like a `problem`.
   - publishing then asks for a picture;
   - the report lines are worded for drag-and-drop pictures, not pages.
 - **Build:** backgrounds join `linked_assets`. A linked background missing from the draft at build refuses
-  the build, exactly as a page's missing picture does today (`olx/apply.py`).
+  the build, exactly as a page's missing picture does today (`olx/apply.py`). A background that changes in the
+  draft while the build runs (added, replaced, deleted) also refuses it, so zones are never placed on a picture
+  they were not made for (2026-12-15).
 - **Reported once per import** (each line only when it applies):
   - the exercises now check on Submit, with the course's attempts; in Open edX they had a check per drop;
   - exercises in assessment mode now use the course's attempts instead of their own (owner, 2026-12-15);
@@ -462,8 +464,8 @@ the unit's order like a `problem`.
     it as the picture's alt text; if it is empty the item's name is used, and if that is empty too, the
     component is skipped and reported (owner, 2026-12-15);
   - `weight` is not used (only when it is not 1).
-- **Attempts:** `max_attempts` is handled as for problems today: one attempts value per course version, and
-  differences are reported.
+- **Attempts:** one attempts value per course version, as for problems. An exercise's own `max_attempts` gets
+  no line of its own: Open edX used it only in assessment mode, which has its own line (2026-12-15).
 - **Odd data:** a component whose `data` cannot be read is skipped and reported, as an unknown problem type
   is today.
 

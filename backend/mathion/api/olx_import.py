@@ -10,6 +10,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from mathion.api.dnd_files import draft_pictures
 from mathion.api.draft_lock import lock_draft
 from mathion.archive.format import ARCHIVE_UNFINISHED
 from mathion.assets import commit_delete
@@ -150,8 +151,9 @@ def build(admin_body: tuple[int, bytes] = Depends(version_body), user: User = De
     user_id = user.id                                    # read before the rollback below
     body = _parse(BuildBody, raw)
     limits = site_limits(db)
+    draft = draft_pictures(db, version_id)             # apply checks the files again under the lock
     db.rollback()
-    plan = convert(body, limits)
+    plan = convert(body, limits, draft)
     check_importer(db, get_or_404(db, CourseVersion, version_id), user_id)   # after the conversion, before its 409
     db.rollback()
     if plan.report.blockers:

@@ -407,12 +407,12 @@
 **Files:**
 - Modify: `backend/mathion/olx/convert.py`:
   - add a `drag-and-drop-v2` branch to `_Converter.component`;
-  - share the attempts check between problems and exercises;
-  - add the `convert` parameter `draft`;
+  - keep the attempts check for problems only;
+  - add the `convert` parameter `draft`, and record the draft pictures the boards read;
   - in `_check`, add each board's background to `linked`.
-- Modify: `backend/mathion/api/dnd_files.py`: add `draft_pictures`.
+- Modify: `backend/mathion/api/dnd_files.py`: add `draft_picture`, `DraftPictures` and `draft_pictures`.
 - Modify: `backend/mathion/api/olx_import.py`: `build` passes `draft`.
-- Modify: `backend/mathion/olx/apply.py`: write the board, refresh its frame, sync the references.
+- Modify: `backend/mathion/olx/apply.py`: refuse changed pictures, write the board, refresh its frame, sync the references.
 - Create: `backend/tests/test_olx_dnd_import.py`
 
 **Interfaces:**
@@ -420,17 +420,24 @@
 - Produces:
   - `convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None] | None = None) -> Plan`.
     - Without `draft` (check), pictures come from `body.static`: `{targets.static[e.path]: e.picture}` for every uploaded entry.
-    - With `draft` (build), pictures are `draft`.
-  - `draft_pictures(db: Session, version_id: int) -> dict[str, Picture | None]`: every asset of the version. png/jpg/jpeg/gif files are read with `file_picture_info`; the rest map to `None`.
+    - With `draft` (build), pictures are `draft`; the plan also gets:
+      - `Plan.unread_backgrounds: set[str]`: backgrounds a board kept that were not in the draft;
+      - `Plan.pictures_read: dict[str, Picture | None]`: each draft picture read by a board that was not skipped, with what was read.
+  - `draft_picture(version_id: int, filename: str) -> Picture | None`: a png/jpg/jpeg/gif file read with `file_picture_info`; other names give `None`.
+  - `DraftPictures`, a `Mapping[str, Picture | None]` over the version's file names from one query; a file is read with `draft_picture` on first use and kept.
+  - `draft_pictures(db: Session, version_id: int) -> DraftPictures`: read in build before its rollback.
 
 **Rules:**
 - The exercise becomes `PlanItem("quiz", display_name, …, questions=[q])`.
 - The title, slug and summary follow problems.
-- The `max_attempts` difference line is the same as for problems.
+- Only problems get the `max_attempts` difference line. Open edX used an exercise's `max_attempts` only in assessment mode, which counts in `dnd-assessment` (ruling, 2026-12-15).
 - In apply, a drag-and-drop question:
   - is stored with `board=render_board(q.board)`;
   - after the flush, `refresh_frame(db, version_id, question)` runs;
   - every question, of any type, then syncs with `sync_question_references(db, version_id, question)`, which replaces `sync_asset_references` there.
+- Under apply's draft lock, which uploads and deletes also take, before anything is written:
+  - `unread_backgrounds` join the missing-files 409;
+  - `_pictures` reads each name in `pictures_read` again with `draft_picture`; a deleted file or any other result (size, rotation, readable or not) refuses with 409 "These pictures changed in the draft while the import was being built: <names>; delete the unfinished draft and import again" (Codex, 2026-12-15).
 
 - [ ] **Step 1: Write the failing tests.**
   - They are route-level and use the made-up course helpers of `tests/test_olx_routes.py`; one unit holds an inline `drag-and-drop-v2` with background `/static/map.png`.
@@ -443,7 +450,7 @@
     | `test_build_refused_when_background_not_in_draft` | without the upload, the build returns 409 and its detail lists `map.png` |
     | `test_unreadable_draft_picture_imports_without_background` | `map.png` is uploaded with garbage bytes of the planned size; the build returns 200, `board["background"] is None`, and the report has `could not be read as a picture` |
     | `test_skipped_exercise_does_not_stop_the_unit` | a unit with a bad exercise (`data="{"`) and a problem imports the problem, and the report has the skip line |
-    | `test_unit_order_titles_and_attempts` | a unit holding page, exercise, problem keeps that item order and the unit's title rules; an exercise with `max_attempts="3"` against the course's 2 gives the attempts-difference line |
+    | `test_unit_order_titles_and_attempts` | a unit holding page, exercise, problem keeps that item order and the unit's title rules; a problem with `max_attempts="3"` against the course's 2 gives the attempts-difference line; exercises get none (`test_exercise_attempts_get_no_per_exercise_line`) |
 
 - [ ] **Step 2: Run them to watch them fail.**
   - Run: `cd backend && .venv/bin/pytest tests/test_olx_dnd_import.py -q`.

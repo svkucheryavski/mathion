@@ -415,7 +415,7 @@ def test_a_change_during_the_conversion_is_named_too(co_admin_course, db, monkey
     vid = _olx_draft_only(w)
     real, main_id = olx_import.convert, w.main.id
 
-    def convert_while_main_saves(body, limits):
+    def convert_while_main_saves(body, limits, *draft):
         other = SessionLocal()
         try:
             v = other.get(CourseVersion, vid)
@@ -423,7 +423,7 @@ def test_a_change_during_the_conversion_is_named_too(co_admin_course, db, monkey
             other.commit()
         finally:
             other.close()
-        return real(body, limits)
+        return real(body, limits, *draft)
 
     monkeypatch.setattr(olx_import, "convert", convert_while_main_saves)
     r = w.co_client.post(f"/api/versions/{vid}/olx-import/build", json=BLOCKED_OLX)

@@ -1,5 +1,6 @@
 """Where a drag-and-drop board meets its picture file."""
 import os
+from collections.abc import Iterator, Mapping
 from urllib.parse import quote
 
 from sqlalchemy import delete, exists, select
@@ -7,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from mathion.api.asset_refs import background_names, referenced_names
 from mathion.api.assets import _asset_dir
-from mathion.dnd.board import frame_of
-from mathion.image_size import file_image_size
+from mathion.dnd.board import IMAGE_EXTENSIONS, frame_of
+from mathion.image_size import Picture, file_image_size, file_picture_info
 from mathion.models import Asset, AssetReference, Block, Item, Question, Sequence
 
 
@@ -39,6 +40,42 @@ def sync_question_references(db: Session, version_id: int, q: Question) -> None:
     ids = db.scalars(select(Asset.id).where(Asset.version_id == version_id, Asset.filename.in_(names))).all()
     for asset_id in ids:
         db.add(AssetReference(asset_id=asset_id, question_id=q.id))
+
+
+def draft_picture(version_id: int, filename: str) -> Picture | None:
+    """A course file's picture when it is a readable PNG, JPEG or GIF, else None."""
+    if "." not in filename or filename.rsplit(".", 1)[1].lower() not in IMAGE_EXTENSIONS:
+        return None
+    return file_picture_info(asset_path(version_id, filename))
+
+
+class DraftPictures(Mapping[str, Picture | None]):
+    """A version's files: the picture of a readable PNG, JPEG or GIF, else None; each read on first use."""
+
+    def __init__(self, version_id: int, names: list[str]) -> None:
+        self._version_id, self._names = version_id, frozenset(names)
+        self._read: dict[str, Picture | None] = {}
+
+    def __getitem__(self, name: str) -> Picture | None:
+        if name not in self._names:
+            raise KeyError(name)
+        if name not in self._read:
+            self._read[name] = draft_picture(self._version_id, name)
+        return self._read[name]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._names
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
+
+
+def draft_pictures(db: Session, version_id: int) -> DraftPictures:
+    """The version's files as they are now, for the build's conversion."""
+    return DraftPictures(version_id, list(db.scalars(select(Asset.filename).where(Asset.version_id == version_id))))
 
 
 def picture_size(db: Session, version_id: int, filename: str) -> tuple[int, int] | None:

@@ -358,8 +358,8 @@ def test_render_error_after_partial_inserts_rolls_back(auth_client, db, test_use
     _upload_all(auth_client, version.id)
     real = olx_import.convert
 
-    def bad_plan(body, limits):
-        plan = real(body, limits)
+    def bad_plan(body, limits, *draft):
+        plan = real(body, limits, *draft)
         last = [i for b in plan.blocks for s in b.sequences for i in s.items if i.type == "static_page"][-1]
         last.content_md += "\n\n![x](missing.png)"
         return plan
@@ -849,9 +849,9 @@ def test_build_holds_no_connection_while_streaming_or_converting(auth_client, db
     baseline = engine.pool.checkedout()
     real, during = olx_import.convert, []
 
-    def spy(body, limits):
+    def spy(body, limits, *draft):
         during.append(engine.pool.checkedout())
-        return real(body, limits)
+        return real(body, limits, *draft)
     monkeypatch.setattr(olx_import, "convert", spy)
     data = json.dumps(BUILD).encode()
     seen = []
@@ -868,9 +868,9 @@ def test_check_holds_no_connection_while_converting(auth_client, db, test_user, 
     baseline = engine.pool.checkedout()
     real, during = olx_import.convert, []
 
-    def spy(body, limits):
+    def spy(body, limits, *draft):
         during.append(engine.pool.checkedout())
-        return real(body, limits)
+        return real(body, limits, *draft)
     monkeypatch.setattr(olx_import, "convert", spy)
     data = json.dumps(CHECK).encode()
     status, body, _ = _asgi_post(f"/api/courses/{course.id}/olx-import/check", [data], _headers(auth_client))
@@ -1019,8 +1019,8 @@ def test_question_asset_references_cover_text_and_explanation(auth_client, db, t
     _upload_all(auth_client, version.id)
     real = olx_import.convert
 
-    def with_links(body, limits):
-        plan = real(body, limits)
+    def with_links(body, limits, *draft):
+        plan = real(body, limits, *draft)
         q = [q for b in plan.blocks for s in b.sequences for i in s.items for q in i.questions][0]
         q.text_md += "\n\n![a](fig-1.png)"
         q.explanation_md = (q.explanation_md or "") + "\n\n[notes](notes.pdf)"

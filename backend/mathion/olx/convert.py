@@ -1,13 +1,16 @@
 """The pure converter: an export bundle becomes a plan of blocks, sequences and items, with its report."""
 import re
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
 from mathion.api.blocks import MAX_BLOCKS, MAX_SEQUENCES
 from mathion.api.text_utils import slugify
+from mathion.image_size import Picture
 from mathion.markdown import extract_asset_filenames, render_markdown
 from mathion.olx.bundle import CheckBody
+from mathion.olx.dnd import convert_board
 from mathion.olx.files import Counters, Limits, Upload, next_free, plan_files
 from mathion.olx.html_md import Node, html_to_markdown, parse_html
 from mathion.olx.quiz import OPTION_MAX, TEXT_MAX, PlanQuestion, convert_problem
@@ -63,6 +66,8 @@ class Plan:
     report: Report
     summary: dict[str, int]
     not_uploaded: set[str] = field(default_factory=set)   # filled by apply: sources missing from the draft
+    unread_backgrounds: set[str] = field(default_factory=set)   # linked, but not in the draft when it was read
+    pictures_read: dict[str, Picture | None] = field(default_factory=dict)   # draft pictures the boards were made from
 
 
 def make_slug(title: str, fallback: str, taken: set[str], counters: Counters | None = None) -> str:
@@ -123,7 +128,8 @@ def _version_attempts(raw: str | None) -> tuple[int, str | None]:
 
 
 class _Converter:
-    def __init__(self, body: CheckBody, limits: Limits, tree: CourseTree, report: Report) -> None:
+    def __init__(self, body: CheckBody, limits: Limits, tree: CourseTree, report: Report,
+                 draft: Mapping[str, Picture | None] | None) -> None:
         self.report = report
         self.tree = tree
         self.pages: dict[int, tuple[Node, PageKind]] = {}
@@ -138,6 +144,8 @@ class _Converter:
         self.files = plan_files(body.static, body.apps, names, limits, report)
         self.attempts, self.attempts_note = _version_attempts(tree.max_attempts)
         self.used_apps: set[str] = set()
+        self.pictures = draft if draft is not None else _browser_pictures(body, self.files.targets.static)
+        self.board_reads: dict[int, dict[str, Picture | None]] = {}   # per kept board: the draft pictures it read
 
     def _components(self):
         for ch in self.tree.chapters:
@@ -176,11 +184,19 @@ class _Converter:
                 self.report.add("skipped", where, f"{the('page')} is empty after conversion, so it was not imported")
                 return None
             return PlanItem("static_page", name, "", where, content_md=md)
-        if comp.tag == "problem":
-            questions = convert_problem(comp.node, self.files.targets, self.report, where)
-            if not questions:                            # convert_problem already said why
+        if comp.tag in ("problem", "drag-and-drop-v2"):
+            if comp.tag == "problem":
+                questions = convert_problem(comp.node, self.files.targets, self.report, where)
+            else:
+                board = convert_board(comp.node, self.files.targets, self.pictures, self.report, where)
+                if isinstance(self.pictures, _Recorded):
+                    reads = self.pictures.take()
+                    if board:
+                        self.board_reads[id(board)] = reads
+                questions = [board] if board else []
+            if not questions:                            # the converter already said why
                 return None
-            own = _attempts(comp.node.get("max_attempts"))
+            own = _attempts(comp.node.get("max_attempts")) if comp.tag == "problem" else None   # exercises: dnd-assessment
             if own is not None and _clamp(own) != self.attempts:
                 self.report.add("changed", where, f"This quiz's own attempts setting ({own}) differs from the course's; "
                                                   f"Mathion uses one value per course version ({self.attempts})")
@@ -288,6 +304,9 @@ def _check(blocks: list[PlanBlock], planned: set[str], report: Report) -> set[st
                     if q.type == "numeric_answer" and (not _numeric_fits(q.correct_numeric) or q.precision is None
                                                        or not 0 <= q.precision <= 10):
                         bad(where, f"Question {n} has a number Mathion cannot store")
+                for q in it.questions:
+                    if q.board and q.board["background"]:
+                        linked.add(q.board["background"]["file"])
                 for md in _markdown(it):
                     names = extract_asset_filenames(md)
                     linked |= names
@@ -309,13 +328,49 @@ def _summary(blocks: list[PlanBlock], uploads: list[Upload]) -> dict[str, int]:
     return out
 
 
-def convert(body: CheckBody, limits: Limits) -> Plan:
-    """Convert without touching the database; blockers are in plan.report.blockers."""
+def _browser_pictures(body: CheckBody, static: Mapping[str, str]) -> dict[str, Picture | None]:
+    """Picture sizes the browser read, by the name each kept file gets in the draft."""
+    out: dict[str, Picture | None] = {}
+    for entry in body.static:
+        if entry.path in static:
+            p = entry.picture
+            out[static[entry.path]] = Picture(p.width, p.height, p.rotated) if p else None
+    return out
+
+
+class _Recorded(Mapping[str, Picture | None]):
+    """The draft's pictures, remembering each one a board read."""
+
+    def __init__(self, inner: Mapping[str, Picture | None]) -> None:
+        self.inner, self.read = inner, {}
+
+    def __getitem__(self, name: str) -> Picture | None:
+        self.read[name] = self.inner[name]
+        return self.read[name]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.inner
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.inner)
+
+    def __len__(self) -> int:
+        return len(self.inner)
+
+    def take(self) -> dict[str, Picture | None]:
+        """The pictures read since the last take."""
+        read, self.read = self.read, {}
+        return read
+
+
+def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None] | None = None) -> Plan:
+    """Convert without touching the database; a build passes draft, the draft's pictures."""
     report = Report()
     tree = load_course(body.files, report)
     if tree is None:
         return Plan("", unfinished_label("Untitled course"), ATTEMPTS_MAX, [], [], set(), set(), report, _summary([], []))
-    conv = _Converter(body, limits, tree, report)
+    recorded = _Recorded(draft) if draft is not None else None
+    conv = _Converter(body, limits, tree, report, recorded)
     blocks = conv.blocks()
     if conv.attempts_note and any(it.type == "quiz" for b in blocks for s in b.sequences for it in s.items):
         report.add("changed", "", conv.attempts_note)
@@ -327,5 +382,11 @@ def convert(body: CheckBody, limits: Limits) -> Plan:
             report.add("note", "", f"The file “{u.source}” was uploaded as “{u.target}” but is not linked from any page")
     if not blocks:
         report.block("", "Nothing in the course could be imported")
-    return Plan(tree.display_name, unfinished_label(tree.display_name), conv.attempts, blocks, uploads, linked,
+    plan = Plan(tree.display_name, unfinished_label(tree.display_name), conv.attempts, blocks, uploads, linked,
                 conv.used_apps, report, _summary(blocks, uploads))
+    if draft is not None:
+        boards = [q for b in blocks for s in b.sequences for it in s.items for q in it.questions if q.board]
+        plan.unread_backgrounds = {q.board["background"]["file"] for q in boards
+                                   if q.board["background"] and q.board["background"]["file"] not in draft}
+        plan.pictures_read = {name: pic for q in boards for name, pic in conv.board_reads.get(id(q), {}).items()}
+    return plan
