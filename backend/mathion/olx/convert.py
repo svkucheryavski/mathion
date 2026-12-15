@@ -69,6 +69,7 @@ class Plan:
     unread_backgrounds: set[str] = field(default_factory=set)   # linked, but not in the draft when it was read
     pictures_read: dict[str, Picture | None] = field(default_factory=dict)   # draft pictures the boards were made from
     pictures_absent: set[str] = field(default_factory=set)   # pictures the boards found missing from the draft
+    picture_ids: dict[str, int] = field(default_factory=dict)   # the file row each read picture came from
 
 
 def make_slug(title: str, fallback: str, taken: set[str], counters: Counters | None = None) -> str:
@@ -397,4 +398,6 @@ def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None]
         reads = [conv.board_reads.get(id(q), ({}, set())) for q in boards]
         plan.pictures_read = {name: pic for read, _ in reads for name, pic in read.items()}
         plan.pictures_absent = {name for _, absent in reads for name in absent}
+        asset_id = getattr(draft, "asset_id", lambda name: None)   # a dict draft (tests) skips the row check
+        plan.picture_ids = {name: i for name in plan.pictures_read if (i := asset_id(name)) is not None}
     return plan

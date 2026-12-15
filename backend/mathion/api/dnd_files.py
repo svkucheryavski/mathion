@@ -52,9 +52,13 @@ def draft_picture(version_id: int, filename: str) -> Picture | None:
 class DraftPictures(Mapping[str, Picture | None]):
     """A version's files: the picture of a readable PNG, JPEG or GIF, else None; each read on first use."""
 
-    def __init__(self, version_id: int, names: list[str]) -> None:
-        self._version_id, self._names = version_id, frozenset(names)
+    def __init__(self, version_id: int, names: list[str], ids: dict[str, int] | None = None) -> None:
+        self._version_id, self._names, self._ids = version_id, frozenset(names), ids or {}
         self._read: dict[str, Picture | None] = {}
+
+    def asset_id(self, name: str) -> int | None:
+        """The file's row when the names were listed; a file replaced since has a new one."""
+        return self._ids.get(name)
 
     def __getitem__(self, name: str) -> Picture | None:
         if name not in self._names:
@@ -75,7 +79,8 @@ class DraftPictures(Mapping[str, Picture | None]):
 
 def draft_pictures(db: Session, version_id: int) -> DraftPictures:
     """The version's files as they are now, for the build's conversion."""
-    return DraftPictures(version_id, list(db.scalars(select(Asset.filename).where(Asset.version_id == version_id))))
+    ids = dict(db.execute(select(Asset.filename, Asset.id).where(Asset.version_id == version_id)).all())
+    return DraftPictures(version_id, list(ids), ids)
 
 
 def picture_size(db: Session, version_id: int, filename: str) -> tuple[int, int] | None:

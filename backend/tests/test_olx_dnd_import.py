@@ -334,6 +334,19 @@ def test_picture_replaced_before_the_lock_refuses_the_build(real_client, db, tes
     assert _questions(db, version.id) == []
 
 
+@pytest.mark.parametrize("where", ["read", "lock"])
+def test_picture_replaced_by_a_same_size_file_refuses_the_build(real_client, db, test_user, monkeypatch, where):
+    import struct
+    from tests.test_image_size import _chunk
+    _, version = _admin_course(db, test_user)
+    _upload(real_client, version.id, "map.png", MAP)
+    twin = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", 400, 300, 8, 6, 0, 0, 0)) + _chunk(b"IEND", b"")
+    assert len(twin) == len(MAP) and twin != MAP       # same length, size and rotation; another file
+    r = _race(real_client, version.id, _bundle(_with()), monkeypatch, where,
+              lambda: _replace(real_client, version.id, "map.png", twin))
+    assert r.status_code == 409 and r.json()["detail"] == CHANGED + "map.png; delete the unfinished draft and import again"
+
+
 def test_picture_deleted_before_it_is_read_refuses_the_build(real_client, db, test_user, monkeypatch):
     course, version = _admin_course(db, test_user)
     from tests.test_olx_routes import _new_version

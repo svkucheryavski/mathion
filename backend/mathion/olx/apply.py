@@ -76,9 +76,11 @@ def _pictures(plan: Plan, version_id: int, db: Session) -> None:
     asked = set(plan.pictures_read) | plan.pictures_absent
     if not asked:
         return
-    names = set(db.scalars(select(Asset.filename).where(Asset.version_id == version_id, Asset.filename.in_(asked))))
+    ids = dict(db.execute(select(Asset.filename, Asset.id).where(Asset.version_id == version_id,
+                                                               Asset.filename.in_(asked))).all())
     changed = sorted({name for name, seen in plan.pictures_read.items()
-                      if name not in names or draft_picture(version_id, name) != seen} | (plan.pictures_absent & names))
+                      if name not in ids or plan.picture_ids.get(name, ids[name]) != ids[name]   # replaced by another file
+                      or draft_picture(version_id, name) != seen} | (plan.pictures_absent & set(ids)))
     if changed:
         raise ApplyRefused(409, "These pictures changed in the draft while the import was being built: "
                                 + ", ".join(changed) + "; delete the unfinished draft and import again")

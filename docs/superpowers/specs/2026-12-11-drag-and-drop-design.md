@@ -404,9 +404,11 @@ the unit's order like a `problem`.
 - **At check:** the browser reads width and height from each png/jpg/gif header when it reads the export
   (as `lib/pngCheck.ts` reads PNGs). It sends them on that file's `StaticEntry`, and the converter turns
   pixel zones into percentages of that size.
-- **At build:** before calling the converter, the server reads the header of every png/jpg/jpeg/gif in the
-  draft. It passes the sizes keyed by draft file name, and the converter looks them up by its target names.
-  So the build never trusts the browser's numbers and never refuses over a difference. The build's report
+- **At build:** before calling the converter, the server lists the draft's files (name and file row). The
+  converter asks for a picture by its target name, and only then is that file's png/jpg/jpeg/gif header read
+  (once, then kept); a file no board asks for is never read. So the build never trusts the browser's numbers
+  and never refuses over a difference. Under the draft lock, apply checks each picture a board read (same
+  file row, same size and rotation) and each picture a board found missing (still missing). The build's report
   lines may differ from the check's only if a file changed in between. The frame is read again at apply
   anyway.
 - A file that is in the draft but whose header cannot be read counts as a missing picture (below). A linked
