@@ -67,10 +67,10 @@ def test_zone_pixels_become_hundredths_of_the_picture():
     assert check_board(q.board) == q.board
 
 
-def test_zone_texts_are_plain():
-    zone = {**_zone("a", 40, 20, 100, 50, title="<b>Lake</b> one"), "description": "<p>Deep &amp; cold</p>"}
-    z = _convert(zones=[zone], items=[_item("<i>A</i>", ["a"])]).board["zones"][0]
-    assert (z["label"], z["description"]) == ("Lake one", "Deep & cold")
+def test_zone_label_is_read_as_html_and_its_description_as_written():
+    zone = {**_zone("a", 40, 20, 100, 50, title="<b>Lake</b> one"), "description": "depth a<b and c>d &amp; \n more"}
+    z = _convert(zones=[zone], items=[_item("A", ["a"])]).board["zones"][0]
+    assert (z["label"], z["description"]) == ("Lake one", "depth a<b and c>d &amp; more")   # Open edX showed it as text
 
 
 def test_numbers_may_be_strings():
@@ -285,9 +285,10 @@ def test_uppercase_picture_extension_is_a_picture():
     assert q.board["background"]["file"] == "MAP.PNG"
 
 
-def test_picture_description_is_plain():
-    q = _convert(zones=[], items=[], targetImgDescription="<p>A <b>map</b></p>")
-    assert q.board["background"]["description"] == "A map"
+@pytest.mark.parametrize("written", ["f(x) for 0<x<5", "<p>A <b>map</b></p>", "fish &amp; chips"])
+def test_picture_description_is_kept_as_written(written):
+    q = _convert(zones=[], items=[], targetImgDescription=written)      # Open edX used it as alt text
+    assert q.board["background"]["description"] == written
 
 
 def test_absent_data_skips():
@@ -729,7 +730,7 @@ def test_item_picture():
     item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": "A fox"}
     q, _ = _texts(items=[item])
     assert q.board["items"][0]["text"] == "A fox"                # what Open edX showed: the picture's description
-    for blank in ("", "&#8203;", " "):
+    for blank in ("", "\u200b", " \n "):
         item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": blank}
         assert _texts(items=[item])[0].board["items"][0]["text"] == "Fox"
     _skipped("an item has neither text nor a picture description", zones=[_zone("a", 0, 0, 10, 10)],
@@ -899,7 +900,8 @@ def test_messages_and_description_use_item_text():
     item = {**_item("", ["a"]), "imageURL": "/static/fox.png", "imageDescription": "CO<sub>2</sub> $",
             "feedback": {"correct": "H<sub>2</sub>", "incorrect": "cost $5"}}
     i = _texts(items=[item])[0].board["items"][0]
-    assert (i["text"], i["right"], i["wrong"]) == ("CO$_{2}$ \\$", "H$_{2}$", "cost \\$5")
+    # the description was alt text: tags kept as text; messages were HTML
+    assert (i["text"], i["right"], i["wrong"]) == ("CO<sub>2</sub> \\$", "H$_{2}$", "cost \\$5")
 
 
 def test_texts_match_open_edx_defaults():
@@ -1085,3 +1087,140 @@ def test_default_finish_is_compared_after_cleaning(bad):
     q, lines = _texts(feedback={"finish": DEFAULT_FINISH + bad})
     assert q.explanation_md is None
     assert "Its finish message was added to the explanation" not in lines
+
+
+@pytest.mark.parametrize("written, text", [("p<q and r", "p<q and r"), ("<b>Fox</b>", "<b>Fox</b>"),
+                                           ("Fish &amp; chips", "Fish & chips"), ("A &copycat", "A &copycat"),
+                                           ("A &copy cat", "A © cat"), ("&copy=1", "&copy=1"), ("&notit;", "&notit;"),
+                                           ("&notin; x", "∉ x"), ("&lt;b&gt;", "<b>"), ("&#60;b", "<b"),
+                                           ("a &amp;lt; b", "a &lt; b"), ("x &unknown; y", "x &unknown; y"),
+                                           ("a &#" + "9" * 5000 + "; b", "a \ufffd b"), ("&#" + "0" * 5000 + "65;", "A"),
+                                           ("&#x" + "f" * 5000 + ";", "\ufffd")])
+def test_item_picture_description_reads_as_open_edx_showed_it(written, text):
+    # Open edX put it in an alt attribute through innerHTML: references decoded, tags kept as text
+    item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": written}
+    q = _convert(zones=[_zone("a", 0, 0, 10, 10)], items=[item])
+    assert q.board["items"][0]["text"] == text
+
+
+def test_older_background_image_field_is_an_item_picture():
+    report = Report()
+    item = {**_item("", ["a"]), "backgroundImage": "/static/fox.png", "imageDescription": "A fox"}
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [item], "targetImg": "/static/map.png", "displayLabels": True}
+    q = convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert q.board["items"][0]["text"] == "A fox"
+    assert any(t.startswith("Item pictures were dropped") for t in _once(report))
+
+
+LOOKS = "Start messages, item colours and item widths of drag-and-drop exercises were not imported"
+
+
+@pytest.mark.parametrize("item, looks", [
+    ({"size": {"width": "50%", "height": "auto"}}, True), ({"size": {"width": "auto", "height": "auto"}}, False),
+    ({"widthPercent": 30}, True), ({"widthPercent": "30"}, True), ({"size": {"height": "50px"}}, False),
+    ({"widthPercent": None, "size": {"width": "50px"}}, False), ({"widthPercent": "", "size": {"width": "50px"}}, False)]
+    + [({"size": {"width": w}}, looks) for w, looks in [
+        ("50%", True), ("120px", True), (" 7", True), ("+7", True), ("010", True), ("0x10", True), ("9" * 5000, True),
+        ("0px", False), ("00", False), ("AUTO", False), ("x", False), ("w50", False), ("\u0665\u0660", False),
+        (30, True), (1e21, True), (0, False), (0.5, False), (True, False), (float("inf"), False), (float("nan"), False),
+        (10 ** 400, False), (2 ** 1024 - 1, False), (2 ** 1024 - 2 ** 970 - 1, True), (-(10 ** 400), False), (1e-7, True), (-1e-7, False), ("\ufeff50px", True),
+        ("\u00a0\u3000 5", True), ("\x1c5", False), ("\x855", False), (1, True), (1.0, True), (1e-6, False),
+        (5e-6, False), ("-5px", False), ("0x0f", True), ("0xf", True), ("\v5", True), ("\f5", True), ("\u2028 5", True),
+        ([50], True), (["50px"], True), ([[50]], True), ([50, 60], True), (["5", "x"], True), ([], False), ([0.5], False),
+        ([None, 5], False), (["", 5], False), ([True], False), ([{}], False)]])
+def test_item_widths_count_as_open_edx_reads_them(item, looks):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [{**_item("A", ["a"]), **item}], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert (LOOKS in _once(report)) is looks
+
+
+FORMATTING = "Formatting, links and pictures in drag-and-drop zone labels, item texts and messages were dropped"
+
+
+@pytest.mark.parametrize("item, dropped", [
+    ({"displayName": "Cat <img src='/static/cat.png' alt='tabby'>"}, True), ({"displayName": "<i>Cat</i>"}, True),
+    ({"feedback": {"correct": "Read <a href='/static/n.pdf'>the notes</a>"}}, True),
+    ({"displayName": "H<sub>2</sub>O <p>water</p><br>"}, False), ({"feedback": {"incorrect": "<span>No</span>"}}, False),
+    ({"displayName": '<span style="font-weight:bold">Cat</span>'}, True), ({"feedback": {"correct": '<p style="color:red">Yes</p>'}}, True),
+    ({"displayName": '<span class="x" style="">Cat</span>'}, False), ({"displayName": '<span style=" ">Cat</span>'}, False),
+    ({"displayName": 'H<sub style="color:red">2</sub>O'}, True), ({"displayName": "x<sup>2<sup>3</sup></sup>"}, True),
+    ({"feedback": {"correct": "a<sub>i<sup>2</sup></sub>"}}, True), ({"displayName": "x<sup>2</sup><sub>3</sub>"}, False)])
+def test_dropped_formatting_in_item_texts_is_reported(item, dropped):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [{**_item("Cat", ["a"]), **item}], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    assert convert_board(_node(data), _targets(), PICS, report, "Unit 1") is not None
+    assert (_once(report).get(FORMATTING) == "1 exercise") is dropped
+
+
+def test_legacy_empty_zone_name_skips_the_exercise():
+    _skipped("an item names a zone that does not exist", zones=[_zone("a", 0, 0, 10, 10)],
+             items=[{"displayName": "A", "zone": ""}])
+
+
+@pytest.mark.parametrize("img, why", [
+    ("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3C%2Fsvg%3E",
+     "Open edX drew it from the zones; Mathion needs a picture file"),
+    ("DATA:image/png;base64,iVBORw0KGgo=", "it was stored inside the exercise, not as a course file"),
+    ("https://old.example.org/asset-v1:o+c+r+type@asset+block@big.png", "“big.png” was not uploaded")])
+def test_background_reasons_for_odd_addresses(img, why):
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], img=img)
+    assert q.board["background"] is None
+    assert ("changed", MISSING.format(why)) in lines
+
+
+@pytest.mark.parametrize("written, kept", [("a\nb", "a b"), ("a\tb", "a b"), ("a\r\nb", "a b"), (" a \x01b ", "a b"),
+                                           ("a \x01 b", "a b")])
+def test_descriptions_turn_line_breaks_into_spaces(written, kept):
+    zone = {**_zone("a", 0, 0, 10, 10), "description": written}
+    item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": written}
+    q = _convert(zones=[zone], items=[item], targetImgDescription=written)
+    assert (q.board["zones"][0]["description"], q.board["items"][0]["text"], q.board["background"]["description"]) == (kept, kept, kept)
+
+
+@pytest.mark.parametrize("item", [{"size": "auto"}, {"size": ""}, {"size": []}, {"size": 5},
+                                  {"backgroundImage": False}, {"backgroundImage": 5}, {"backgroundImage": {}}])
+def test_odd_older_fields_are_ignored(item):
+    report = Report()
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [{**_item("A", ["a"]), **item}], "targetImg": "/static/map.png",
+            "displayLabels": True}
+    q = convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert q is not None and q.board["items"][0]["text"] == "A"
+    assert not any(t.startswith("Item pictures were dropped") for t in _once(report))
+
+
+def test_picture_field_with_a_blank_older_field_stays_a_picture():
+    report = Report()
+    item = {**_item("A", ["a"]), "imageURL": "/static/a.png", "backgroundImage": "", "imageDescription": "An apple"}
+    data = {"zones": [_zone("a", 0, 0, 10, 10)], "items": [item], "targetImg": "/static/map.png", "displayLabels": True}
+    q = convert_board(_node(data), _targets(), PICS, report, "Unit 1")
+    assert q.board["items"][0]["text"] == "An apple"
+    assert any(t.startswith("Item pictures were dropped") for t in _once(report))
+
+
+@pytest.mark.parametrize("zone_title, item, dropped", [
+    ("Lake", {"feedback": {"incorrect": "No, <b>see</b> the map"}}, True),
+    ("Lake", {"displayName": "<p><b>Cat</b></p>"}, True),
+    ("Lake", {"displayName": "<div>x<sup>2</sup></div>"}, False),
+    ("Lake", {"displayName": "<b>Cat</b>", "imageURL": "/static/c.png", "imageDescription": "A cat"}, False),
+    ("Lake", {"displayName": "<b>Cat</b>", "imageURL": "/static/c.png", "imageDescription": ""}, True),
+    ("x<sup>2</sup>", {}, True), ("CO<sub>2</sub>", {}, True), ("<span>Lake</span><br>", {}, False),
+    ("<b>Lake</b>", {}, True), ('<span style="color:red">Lake</span>', {}, True)])
+def test_dropped_formatting_names_zone_labels_too(zone_title, item, dropped):
+    report = Report()
+    zones = [_zone("b", 0, 0, 10, 10, title="Sea"), _zone("a", 20, 0, 10, 10, title=zone_title)]   # second label counts
+    data = {"zones": zones, "items": [{**_item("Cat", ["a"]), **item}],
+            "targetImg": "/static/map.png", "displayLabels": True}
+    assert convert_board(_node(data), _targets(), PICS, report, "Unit 1") is not None
+    lines = [(ln.level, ln.text) for ln in report.lines() if ln.where == "" and ln.text.startswith(FORMATTING)]
+    assert lines == ([("changed", FORMATTING + ": 1 exercise")] if dropped else [])
+
+
+@pytest.mark.parametrize("img", ["  DATA:image/SVG+xml,x", "da\tta:image/svg+xml,x", "\x01data:image/svg+xml,x",
+                                 'data:image/svg+xml;producer="dndv2";utf8,x'])
+def test_generated_picture_recognised_in_any_spelling(img):
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], img=img)
+    assert q.board["background"] is None
+    assert ("changed", MISSING.format("Open edX drew it from the zones; Mathion needs a picture file")) in lines

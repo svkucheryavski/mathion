@@ -4,6 +4,8 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
+from html import escape, unescape
+from html.entities import html5
 
 from mathion.dnd.board import (
     IMAGE_EXTENSIONS, MAX_ITEMS, MAX_ZONES, NEW_FRAME, BoardError, blank_text, check_board, new_key, normalise_zone,
@@ -11,7 +13,7 @@ from mathion.dnd.board import (
 from mathion.dnd.score import one_per_zone_solvable
 from mathion.image_size import Picture
 from mathion.olx.html_md import Node, html_to_markdown, parse_html, script_kept_line, script_math, text_only
-from mathion.olx.links import LinkTargets, classify_link
+from mathion.olx.links import LinkTargets, classify_link, clean_address
 from mathion.olx.mdtext import Seg, split_math
 from mathion.olx.quiz import PlanQuestion, option_segments
 from mathion.olx.report import Report
@@ -45,6 +47,8 @@ _ONCE = {
                                "so check the zone positions"),
     "dnd-item-picture": ("changed", "Item pictures were dropped; their description became the item text, or their "
                                     "name when there was no description"),
+    "dnd-formatting": ("changed", "Formatting, links and pictures in drag-and-drop zone labels, item texts and messages "
+                                  "were dropped"),
     "dnd-weight": ("note", "Exercise weights were not used"),
 }
 
@@ -98,6 +102,44 @@ def _plain(html: str) -> str:
     return _plain_text(text_only(parse_html(html)))
 
 
+def _alt(text: str) -> str:
+    """A text Open edX showed as written (alt texts, zone descriptions): only cleaned, never parsed."""
+    return " ".join(_UNSAFE.sub("", " ".join(text.split())).split())   # breaks become spaces first
+
+
+_NAMED_REF = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(;?)")
+_DECIMAL_REF = re.compile(r"&#0*([0-9]+)")
+
+
+def _attribute_text(text: str) -> str:
+    """Text as a browser reads it inside an attribute: a reference without ";" before a letter or "=" stays."""
+    def guard(m: re.Match) -> str:
+        name, semi = m[1], m[2]
+        after = text[m.end():m.end() + 1]
+        if (semi and name + ";" in html5) or (not semi and name in html5 and after != "="):
+            return m[0]
+        return "&amp;" + m[0][1:]
+    # an over-long decimal number is out of range (U+FFFD), and int() refuses over 4300 digits
+    text = _DECIMAL_REF.sub(lambda m: "&#" + (m[1] if len(m[1]) <= 8 else "1114112"), text)
+    return unescape(_NAMED_REF.sub(guard, text))
+
+
+_PLAIN_TAGS = {"root", "span", "p", "div", "br"}     # tags whose loss changes nothing a student sees
+
+
+def _formatted(html: str, scripts_kept: bool = True) -> bool:
+    plain = _PLAIN_TAGS | {"sub", "sup"} if scripts_kept else _PLAIN_TAGS   # labels cannot hold formulas
+    stack = [(parse_html(html), False)]
+    while stack:
+        node, in_script = stack.pop()
+        script = node.tag in ("sub", "sup")
+        if node.tag is not None and (node.tag not in plain or (node.attrs.get("style") or "").strip()
+                                     or (script and in_script)):   # a script inside a script is flattened
+            return True
+        stack.extend((child, in_script or script) for child in node.children)
+    return False
+
+
 def _cut(text: str, limit: int, cut: list[bool]) -> str:
     if len(text) <= limit:
         return text
@@ -107,6 +149,27 @@ def _cut(text: str, limit: int, cut: list[bool]) -> str:
 
 def _blank(value: object) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+_JS_SPACE = "[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"   # what parseInt skips
+
+
+def _width_set(value: object) -> bool:
+    """An old size.width as Open edX's parseInt read it: a leading whole number above 0."""
+    while isinstance(value, list):                    # JS reads a list as its items joined by ","
+        value = value[0] if value else None
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        try:
+            float(value)                               # overflows exactly where JS gets Infinity, which parseInt rejects
+        except OverflowError:
+            return False
+        return value >= 1
+    if isinstance(value, float):                       # JS writes a tiny number as "1e-7", read as 1
+        return math.isfinite(value) and (value >= 1 or 0 < value < 1e-6)
+    # ASCII digits only and no int(): parseInt reads "0x" as hex, and a huge number must not raise
+    return isinstance(value, str) and re.match(_JS_SPACE + r"*\+?(0[xX]0*[1-9a-fA-F]|0*[1-9])", value) is not None
 
 
 def _given(value: object) -> bool:
@@ -208,7 +271,7 @@ def _zones(raw: list, cut: list[bool]) -> tuple[list[dict], dict[str, str], list
         titles.append(title)
         keys.append(key)
         zones.append({"key": key, "label": _cut(_plain(title), 200, cut),
-                      "description": _cut(_plain(description), 500, cut),
+                      "description": _cut(_alt(description), 500, cut),
                       "px": [_pixels(z.get(k)) for k in ("x", "y", "width", "height")]})
     return zones, by_id, titles, keys
 
@@ -236,24 +299,30 @@ def _item_zones(item: dict, by_id: dict[str, str], titles: list[str], keys: list
     return found
 
 
-def _background(data: dict, targets: LinkTargets, pictures: Mapping[str, Picture | None]) -> tuple[str | None, Picture | None, str | None]:
+def _background(data: dict, targets: LinkTargets, pictures: Mapping[str, Picture | None],
+                unreadable: frozenset[str] = frozenset()) -> tuple[str | None, Picture | None, str | None]:
     """(file, picture, why it is missing); a file with no picture is not in the draft yet."""
     address = _str(data.get("targetImg"))
     if not any(c.isprintable() and not c.isspace() for c in address):
         return None, None, "it has none"
+    cleaned = clean_address(address).lower()
+    if cleaned.startswith("data:image/svg+xml"):
+        return None, None, "Open edX drew it from the zones; Mathion needs a picture file"   # Studio's generated picture
+    if cleaned.startswith("data:"):
+        return None, None, "it was stored inside the exercise, not as a course file"
     link = classify_link(address, targets, image=True)
+    if link.missing and link.missing[0] == "skipped":
+        return None, None, f"“{_shown(link.missing[1])}” was not uploaded"
     if link.kind == "web":
         return None, None, f"it is on another website: {_shown(link.url)}"
     if link.kind == "text":
-        if link.missing and link.missing[0] == "skipped":
-            return None, None, f"“{_shown(link.missing[1])}” was not uploaded"
         return None, None, f"“{_shown(link.missing[1] if link.missing else address.strip())}” is not in the export"
     target = link.url
     if "." not in target or target.rsplit(".", 1)[1].lower() not in IMAGE_EXTENSIONS:
         return None, None, f"“{_shown(target)}” is not a PNG, JPEG or GIF picture"
-    if target not in pictures:
+    if target not in pictures and target not in unreadable:
         return target, None, None
-    if pictures[target] is None or min(pictures[target][:2]) <= 0:
+    if target not in pictures or pictures[target] is None or min(pictures[target][:2]) <= 0:
         return None, None, f"“{_shown(target)}” could not be read as a picture"
     return target, pictures[target], None
 
@@ -266,7 +335,7 @@ def _edge_line(moved: list[int]) -> str:
 
 
 def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Picture | None],
-              report: Report, where: str, the: str) -> tuple[PlanQuestion, set[str]]:
+              report: Report, where: str, the: str, unreadable: frozenset[str]) -> tuple[PlanQuestion, set[str]]:
     raw = node.get("data")
     if raw is None or not raw.strip():
         raise _Skip("it has no data, so Open edX showed its built-in demo")
@@ -284,17 +353,27 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
     cut: list[bool] = []
     flags = {"dnd-assessment" if node.get("mode") == "assessment" else "dnd-submit", "dnd-score"}
     zones, by_id, titles, keys = _zones(raw_zones, cut)
+    if any(_formatted(t, scripts_kept=False) for t in titles):
+        flags.add("dnd-formatting")
     taken = set(keys)
     items = []
     for item in raw_items:
         if not isinstance(item, dict):
             raise _unreadable()
         name, description = _str(item.get("displayName")), _str(item.get("imageDescription"))
-        if not _blank(_str(item.get("imageURL"))):
+        url = _str(item.get("imageURL"))
+        old_url = item.get("backgroundImage")          # the older field Open edX still reads
+        if _blank(url) and isinstance(old_url, str):
+            url = old_url
+        used = name
+        if not _blank(url):
             flags.add("dnd-item-picture")              # Open edX showed the picture, with its description as alt text
-            text = item_text(description, report, where)
+            # Open edX put it in an alt attribute through innerHTML: references decoded as there, tags kept as text
+            text = item_text(escape(_attribute_text(_alt(description)), quote=False), report, where)
             if blank_text(text):
                 text = item_text(name, report, where)
+            else:
+                used = ""
         else:
             text = item_text(name, report, where)
         if blank_text(text):
@@ -302,17 +381,23 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
         if len(text) > 500:
             raise _Skip("an item text is longer than 500 characters")
         feedback = _dict(item.get("feedback"))
-        right = item_text(_str(feedback.get("correct")), report, where)
-        wrong = item_text(_str(feedback.get("incorrect")), report, where)
+        right_html, wrong_html = _str(feedback.get("correct")), _str(feedback.get("incorrect"))
+        right = item_text(right_html, report, where)
+        wrong = item_text(wrong_html, report, where)
         if max(len(right), len(wrong)) > 1000:
             raise _Skip("an item message is longer than 1000 characters")
-        if _given(item.get("widthPercent")):
+        if any(_formatted(t) for t in (used, right_html, wrong_html)):
+            flags.add("dnd-formatting")
+        size = item.get("size")                         # older data; Studio made it widthPercent
+        # Open edX read the old size only when widthPercent was absent
+        if _given(item.get("widthPercent")) or ("widthPercent" not in item and isinstance(size, dict)
+                                                and _width_set(size.get("width"))):
             flags.add("dnd-looks")
         items.append({"key": new_key("i", taken), "text": text, "zones": _item_zones(item, by_id, titles, keys),
                       "right": right, "wrong": wrong})
-    file, picture, why = _background(data, targets, pictures)
+    file, picture, why = _background(data, targets, pictures, unreadable)
     description = _str(data.get("targetImgDescription"))
-    description = _cut(_plain(description), 1000, cut) if file else ""
+    description = _cut(_alt(description), 1000, cut) if file else ""
     if picture is not None:
         frame = {"width": picture.width, "height": picture.height}
     elif zones:
@@ -381,13 +466,13 @@ def _flags(node: ET.Element, board: dict, picture: Picture | None, feedback: dic
 
 
 def convert_board(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Picture | None],
-                  report: Report, where: str) -> PlanQuestion | None:
+                  report: Report, where: str, unreadable: frozenset[str] = frozenset()) -> PlanQuestion | None:
     """A drag-and-drop question, or None after a skipped line."""
     name = clean_name(node.get("display_name") or "")
     the = f"The drag-and-drop exercise “{name}”" if name else "This drag-and-drop exercise"
     lines = Report()                                   # kept only when the exercise imports
     try:
-        question, flags = _question(node, targets, pictures, lines, where, the)
+        question, flags = _question(node, targets, pictures, lines, where, the, unreadable)
     except _Skip as skip:
         report.add("skipped", where, f"{the} was not imported: {skip}; add it by hand")
         return None

@@ -119,7 +119,8 @@ def classify_link(url: str, targets: LinkTargets, *, image: bool) -> Link:
         if found and found[0] == "asset":
             return Link("asset", targets.static[found[1]])
         host = parts.hostname or parts.netloc
-        return Link("web", u, note=f"{what} to a file on the old course site ({host}) was kept as a web address: {u}")
+        return Link("web", u, note=f"{what} to a file on the old course site ({host}) was kept as a web address: {u}",
+                    missing=("skipped", found[1]) if found else None)
     if scheme and scheme.group(1) == "mailto" and not image:
         return Link("web", "mailto" + u[6:])
     form = None if scheme and not low.startswith("asset-v1:") else _static_name(re.split(r"[?#]", u, maxsplit=1)[0])

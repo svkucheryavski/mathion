@@ -44,7 +44,8 @@ describe('readExport', () => {
     expect(keys).toContain('html/h_welcome.html');
     expect(keys.some((k) => k.startsWith('about/') || k.startsWith('static/'))).toBe(false);
     expect(keys).toContain('vertical/u_dnd.xml');
-    expect(keys).toHaveLength(40);
+    expect(keys).toContain('drag-and-drop-v2/dnd_lost.xml');   // the pointer form real exports use
+    expect(keys).toHaveLength(41);
     expect(res.body.files['course.xml']).toBe(fs().readFileSync('../backend/tests/fixtures/olx/course/course.xml', 'utf8'));
     expect(res.body.static).toEqual([
       { path: 'dnd-map.png', size: 835, skipped: null, picture: { width: 400, height: 300, rotated: false } },

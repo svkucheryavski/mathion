@@ -422,3 +422,79 @@ def test_kept_exercise_with_an_unreadable_picture_is_rechecked(real_client, db, 
     r = _race(real_client, version.id, _bundle(_with()), monkeypatch, "lock",
               lambda: real_client.delete(f"/api/assets/{_asset_id(real_client, version.id, 'map.png')}"))
     assert r.status_code == 409 and r.json()["detail"].startswith(CHANGED + "map.png")
+
+
+# --- whole-branch review
+
+
+def test_unreadable_picture_whose_upload_failed_still_builds(auth_client, db, test_user):
+    course, version = _admin_course(db, test_user)
+    static = [{"path": "map.png", "size": len(GARBAGE), "skipped": None, "picture": None}]
+    body = _bundle(_with(), static=static)
+    check = _check(auth_client, course.id, body)
+    unread = [t for t in _texts(check["report"]) if "could not be read" in t]
+    assert unread and "map.png" not in check["linked"]
+    r = _build(auth_client, version.id, body)          # the upload was refused, so the draft lacks map.png
+    assert r.status_code == 200, r.text
+    assert [t for t in _texts(r.json()["report"]) if "could not be read" in t] == unread
+    assert [q.board["background"] for q in _questions(db, version.id)] == [None]
+
+
+def _unreadable(*names):
+    return [{"path": n, "size": len(GARBAGE), "skipped": None, "picture": None} for n in names]
+
+
+@pytest.mark.parametrize("where", ["read", "lock"])
+@pytest.mark.parametrize("skipped_first", [True, False])
+def test_skipped_exercise_absent_picture_arriving_is_not_refused(real_client, db, test_user, monkeypatch, where,
+                                                                 skipped_first):
+    _, version = _admin_course(db, test_user)
+    _upload(real_client, version.id, "b.png", MAP)
+    skipped = _with({"targetImg": "/static/a.png", "feedback": {"start": 5}})
+    kept = _with({"targetImg": "/static/b.png"})
+    static = _unreadable("a.png") + [{"path": "b.png", "size": len(MAP), "skipped": None,
+                                       "picture": {"width": 400, "height": 300, "rotated": False}}]
+    body = _bundle(skipped + kept if skipped_first else kept + skipped, static=static)
+    r = _race(real_client, version.id, body, monkeypatch, where, lambda: _upload(real_client, version.id, "a.png", MAP))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("arriving", [["b.png"], ["a.png", "b.png"]])
+def test_every_board_absent_picture_is_rechecked(real_client, db, test_user, monkeypatch, arriving):
+    _, version = _admin_course(db, test_user)
+    body = _bundle(_with({"targetImg": "/static/a.png"}) + _with({"targetImg": "/static/b.png"}),
+                   static=_unreadable("a.png", "b.png"))
+
+    def upload():
+        for name in arriving:
+            _upload(real_client, version.id, name, MAP)
+    r = _race(real_client, version.id, body, monkeypatch, "lock", upload)
+    assert r.status_code == 409 and r.json()["detail"] == (CHANGED + ", ".join(arriving)
+                                                          + "; delete the unfinished draft and import again")
+
+
+@pytest.mark.parametrize("where", ["read", "lock"])
+def test_unreadable_picture_arriving_during_the_build_is_refused(real_client, db, test_user, monkeypatch, where):
+    _, version = _admin_course(db, test_user)
+    static = [{"path": "map.png", "size": len(GARBAGE), "skipped": None, "picture": None}]
+    r = _race(real_client, version.id, _bundle(_with(), static=static), monkeypatch, where,
+              lambda: _upload(real_client, version.id, "map.png", MAP))
+    assert r.status_code == 409 and r.json()["detail"].startswith(CHANGED + "map.png")
+
+
+def test_kept_file_named_like_a_skipped_one_keeps_its_size(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    static = [{"path": "x/map.png", "size": len(MAP), "skipped": None, "picture": {"width": 400, "height": 300, "rotated": False}},
+              {"path": "map.png", "size": 0, "skipped": "empty", "picture": None}]
+    out = _check(auth_client, course.id, _bundle(_with({"targetImg": "/static/x/map.png"}), static=static))
+    target = next(u["target"] for u in out["uploads"] if u["source"] == "x/map.png")
+    assert target in out["linked"]
+    assert not [t for t in _texts(out["report"]) if "past the picture's edge" in t or "could not be read" in t]
+
+
+def test_background_deleted_before_the_lock_names_the_missing_file(real_client, db, test_user, monkeypatch):
+    _, version = _admin_course(db, test_user)
+    _upload(real_client, version.id, "map.png", MAP)
+    r = _race(real_client, version.id, _bundle(_with()), monkeypatch, "lock",
+              lambda: real_client.delete(f"/api/assets/{_asset_id(real_client, version.id, 'map.png')}"))
+    assert r.status_code == 409 and r.json()["detail"] == NOT_IN_DRAFT + "map.png"

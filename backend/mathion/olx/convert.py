@@ -68,6 +68,7 @@ class Plan:
     not_uploaded: set[str] = field(default_factory=set)   # filled by apply: sources missing from the draft
     unread_backgrounds: set[str] = field(default_factory=set)   # linked, but not in the draft when it was read
     pictures_read: dict[str, Picture | None] = field(default_factory=dict)   # draft pictures the boards were made from
+    pictures_absent: set[str] = field(default_factory=set)   # pictures the boards found missing from the draft
 
 
 def make_slug(title: str, fallback: str, taken: set[str], counters: Counters | None = None) -> str:
@@ -144,8 +145,11 @@ class _Converter:
         self.files = plan_files(body.static, body.apps, names, limits, report)
         self.attempts, self.attempts_note = _version_attempts(tree.max_attempts)
         self.used_apps: set[str] = set()
-        self.pictures = draft if draft is not None else _browser_pictures(body, self.files.targets.static)
-        self.board_reads: dict[int, dict[str, Picture | None]] = {}   # per kept board: the draft pictures it read
+        browser = _browser_pictures(body, self.files.targets.static)
+        self.pictures = draft if draft is not None else browser
+        # a picture the browser could not read may never reach the draft; the build drops it as the check did
+        self.unreadable = frozenset(name for name, pic in browser.items() if pic is None) if draft is not None else frozenset()
+        self.board_reads: dict[int, tuple[dict[str, Picture | None], set[str]]] = {}   # per kept board: reads, absent
 
     def _components(self):
         for ch in self.tree.chapters:
@@ -188,7 +192,7 @@ class _Converter:
             if comp.tag == "problem":
                 questions = convert_problem(comp.node, self.files.targets, self.report, where)
             else:
-                board = convert_board(comp.node, self.files.targets, self.pictures, self.report, where)
+                board = convert_board(comp.node, self.files.targets, self.pictures, self.report, where, self.unreadable)
                 if isinstance(self.pictures, _Recorded):
                     reads = self.pictures.take()
                     if board:
@@ -342,13 +346,15 @@ class _Recorded(Mapping[str, Picture | None]):
     """The draft's pictures, remembering each one a board read."""
 
     def __init__(self, inner: Mapping[str, Picture | None]) -> None:
-        self.inner, self.read = inner, {}
+        self.inner, self.read, self.absent = inner, {}, set()
 
     def __getitem__(self, name: str) -> Picture | None:
         self.read[name] = self.inner[name]
         return self.read[name]
 
     def __contains__(self, name: object) -> bool:
+        if name not in self.inner and isinstance(name, str):
+            self.absent.add(name)                      # a picture arriving later must be noticed too
         return name in self.inner
 
     def __iter__(self) -> Iterator[str]:
@@ -357,10 +363,10 @@ class _Recorded(Mapping[str, Picture | None]):
     def __len__(self) -> int:
         return len(self.inner)
 
-    def take(self) -> dict[str, Picture | None]:
-        """The pictures read since the last take."""
-        read, self.read = self.read, {}
-        return read
+    def take(self) -> tuple[dict[str, Picture | None], set[str]]:
+        """The pictures read, and the names found absent, since the last take."""
+        read, absent, self.read, self.absent = self.read, self.absent, {}, set()
+        return read, absent
 
 
 def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None] | None = None) -> Plan:
@@ -388,5 +394,7 @@ def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None]
         boards = [q for b in blocks for s in b.sequences for it in s.items for q in it.questions if q.board]
         plan.unread_backgrounds = {q.board["background"]["file"] for q in boards
                                    if q.board["background"] and q.board["background"]["file"] not in draft}
-        plan.pictures_read = {name: pic for q in boards for name, pic in conv.board_reads.get(id(q), {}).items()}
+        reads = [conv.board_reads.get(id(q), ({}, set())) for q in boards]
+        plan.pictures_read = {name: pic for read, _ in reads for name, pic in read.items()}
+        plan.pictures_absent = {name for _, absent in reads for name in absent}
     return plan

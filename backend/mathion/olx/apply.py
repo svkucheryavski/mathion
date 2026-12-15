@@ -73,12 +73,12 @@ def _files(plan: Plan, version_id: int, db: Session) -> None:
 
 def _pictures(plan: Plan, version_id: int, db: Session) -> None:
     """Refuse when a picture the boards were made from changed in the draft since it was read."""
-    if not plan.pictures_read:
+    asked = set(plan.pictures_read) | plan.pictures_absent
+    if not asked:
         return
-    names = set(db.scalars(select(Asset.filename).where(Asset.version_id == version_id,
-                                                        Asset.filename.in_(plan.pictures_read))))
-    changed = sorted(name for name, seen in plan.pictures_read.items()
-                     if name not in names or draft_picture(version_id, name) != seen)
+    names = set(db.scalars(select(Asset.filename).where(Asset.version_id == version_id, Asset.filename.in_(asked))))
+    changed = sorted({name for name, seen in plan.pictures_read.items()
+                      if name not in names or draft_picture(version_id, name) != seen} | (plan.pictures_absent & names))
     if changed:
         raise ApplyRefused(409, "These pictures changed in the draft while the import was being built: "
                                 + ", ".join(changed) + "; delete the unfinished draft and import again")

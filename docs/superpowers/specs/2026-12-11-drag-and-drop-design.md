@@ -44,10 +44,11 @@ an outside service *(owner)*.
 - Open edX "standard mode" (a check on each drop, unlimited tries). These questions follow normal quiz
   rules *(owner)*.
 - Open edX's grading. Mathion scores with rule A (below), and the import report says so *(owner)*.
-- Pictures as items. The colleague's exercises use none. The import keeps the item's text and reports the
-  dropped picture *(my call)*.
+- Pictures as items. The colleague's exercises use none. The import drops the picture and reports it; the
+  picture's description becomes the item text (see the item rows under "OLX import"; owner, 2026-12-15).
 - These Open edX settings: item colours, item widths, zone alignment, the "start" message,
-  `displayBordersDragging`, `showanswer`, and the old item `backgroundImage` *(my call)*.
+  `displayBordersDragging` and `showanswer` *(my call)*. The old item `backgroundImage` is read like
+  `imageURL` (whole-branch review, 2026-12-15).
 - A special phone layout. Phones are not a target for this type *(owner)*. It must still work, and not break
   the page, at 400 px.
 - Reordering zones or items in the editor. The approved mock has no reorder control *(my call)*.
@@ -419,11 +420,12 @@ the unit's order like a `problem`.
 | `question_text` (HTML) | question text, through `html_to_markdown`. If empty: "Place the items on the picture." |
 | `data.explanation` (HTML), then `data.feedback.finish` | explanation, joined in that order. `finish` is dropped when it is the XBlock's default ("Good work! You have completed this drag and drop problem."); any other `finish` is kept, with a report line |
 | `data.targetImg` | background file, matched with the existing static-link matching (`links.py`; "_" for space works) |
-| `data.targetImgDescription` | picture description, as plain text (`text_only`); over the limit: cut, with a report line |
+| `data.targetImgDescription` | picture description, kept as written: Open edX used it as alt text, so it is never read as HTML; only control characters are removed and spaces joined (owner, 2026-12-15). Over the limit: cut, with a report line |
 | zone `uid` (older data: `title`) | key lookup during the import only; the board gets new random keys |
-| zone `title`, `description` (HTML) | label, description, as plain text (`text_only`, no escaping). An empty title stays empty. A label or description over its limit is cut, with a report line |
+| zone `title` (HTML), `description` (shown as written) | label as plain text (`text_only`, no escaping); description kept as written, like the picture description (owner, 2026-12-15). An empty title stays empty. A label or description over its limit is cut, with a report line |
 | zone `x`, `y`, `width`, `height` (pixels, numbers or strings) | geometry in hundredths of a percent of the picture size. A zone past the edge is clamped inside the picture (at least 1 % in each direction) and reported; a zone is never dropped |
-| item `displayName` | item text, through the choice-text converter, except that `<sub>`/`<sup>` become inline math, as the page converter does |
+| item `displayName` | item text, through the choice-text converter, except that `<sub>`/`<sup>` become inline math, as the page converter does. Other formatting, links and pictures in item texts and messages are dropped, with a once-line (see below) |
+| item `imageURL` (older data: `backgroundImage`), `imageDescription` | the picture is dropped; its description becomes the item text, or the name when it is blank. The description is read as Open edX showed it in the picture's alt attribute: character references such as `&amp;` are decoded, tags stay as text, line breaks become spaces. A `"` is kept, though in Open edX it cut the alt text short *(my call)*. As an item text it can still hold a `\(…\)` formula *(my call: the author meant one; Open edX never showed this text on screen)*. An older field (`backgroundImage`, `size`) of the wrong type is ignored; the current fields of the wrong type still skip the exercise as unreadable |
 | item `zones` (`null` = absent), or the older `zone` (a zone title; `"none"` = decoy) | correct zones; `zones` wins when present; empty = decoy |
 | item `feedback.correct` / `.incorrect` | right / wrong message, through the choice-text converter |
 | `max_items_per_zone` 1 / null, 0, absent or unreadable | One / Any number. A value above 1 becomes Any number, with a report line |
@@ -440,7 +442,12 @@ the unit's order like a `problem`.
   its limit, is skipped and reported, never cut. Labels and descriptions are cut, because they do not affect
   scoring.
 - **Missing picture:** an empty `targetImg`, an outside web address, a file not in the export, a file
-  skipped for its type, size or emptiness, or a header that cannot be read. In each case:
+  skipped for its type, size or emptiness (also when linked by its full old-site address), a header that
+  cannot be read, or a `data:` address. Studio's "Generate image automatically" stores
+  `data:image/svg+xml`; its line says Open edX drew the picture from the zones (drawing it at import is a
+  backlog item). A picture the browser could not read is dropped at build too when it is not in the draft (its upload
+  failed); one that did reach the draft is read there.
+  In each case:
   - the question still imports with background null, and the report says so;
   - the frame is the zones' outer extent, and the report asks the author to check the zone positions;
   - publishing then asks for a picture;
@@ -448,13 +455,18 @@ the unit's order like a `problem`.
 - **Build:** backgrounds join `linked_assets`. A linked background missing from the draft at build refuses
   the build, exactly as a page's missing picture does today (`olx/apply.py`). A background that changes in the
   draft while the build runs (added, replaced, deleted) also refuses it, so zones are never placed on a picture
-  they were not made for (2026-12-15).
+  they were not made for (2026-12-15). This includes a picture that was absent when the boards were made
+  and arrives before the build finishes.
 - **Reported once per import** (each line only when it applies):
   - the exercises now check on Submit, with the course's attempts; in Open edX they had a check per drop;
   - exercises in assessment mode now use the course's attempts instead of their own (owner, 2026-12-15);
   - scoring follows Mathion's rule: a placed decoy costs a point, and the maximum counts only items that
     have a zone (in Open edX a decoy left out earned a point);
-  - the start message, item colours and widths were not imported;
+  - the start message, item colours and widths were not imported (also the old `size.width`, when
+    `widthPercent` is absent and Open edX's `parseInt` read it as a number above 0);
+  - formatting, links and pictures in zone labels, item texts and messages were dropped (in labels also
+    `<sub>`/`<sup>`, since labels cannot hold formulas; a `style` on a plain tag and a script inside a script
+    count as formatting);
   - zone labels are read aloud even when hidden (when some imported exercise hides labels);
   - with one item per zone, not every item can get its own zone, so publishing will ask for a fix;
   - items with the same text go to different zones;
