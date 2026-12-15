@@ -6,6 +6,7 @@ import { WAIT_TITLE, FORBIDDEN_TITLE, ANSWER_FIRST, DISCARD_PROMPT } from '../li
 import { versionPermissions } from '../lib/versionPermissions';
 import { navigate } from '../lib/router.svelte';
 import { DISCARD_CONTINUE } from '../lib/editorReasons';
+import itemModalSource from '../components/editor/quiz/board/ItemModal.svelte?raw';
 import type { AuthorItem, AuthorZone } from '../lib/dnd/authoring';
 
 afterEach(cleanup);
@@ -47,12 +48,17 @@ async function click(b: HTMLElement | undefined) {
 }
 
 describe('BoardItems: more of the dialog', () => {
+  it('a zone checkbox sits level with the first line of a wrapped zone name', () => {
+    // jsdom has no layout; centre alignment put the box beside the middle line.
+    expect(itemModalSource).toMatch(/\.item-zone \{[^}]*\balign-items: baseline;/);
+  });
+
   it('the dialog names itself and the zones, and shows the item\'s zones ticked', async () => {
     const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ zones: [zone(Z1, 1000), { ...zone(Z2, 6000), label: 'Lake' }], items: [FOX] }) })]);
     await renderQuiz(s);
     await openItem('Edit item "Fox"');
     expect(text(topPanel().querySelector('h2'))).toBe('Edit item · question 1');
-    expect([...topPanel().querySelectorAll('.item-zone')].map(text)).toEqual(['Zone 1', 'Zone 2, Lake']);
+    expect([...topPanel().querySelectorAll('.item-zone')].map(text)).toEqual(['1. no label', '2. Lake']);
     expect([zoneBox(Z1)!.checked, zoneBox(Z2)!.checked]).toEqual([true, false]);
     expect(document.activeElement).toBe(field('text'));
     await click(byName(topPanel(), 'Cancel'));

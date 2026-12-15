@@ -11,6 +11,11 @@ numbers on the board, and the item lines say "Cloud → 1". The editor should sa
 
 Every editor list of zones shows the zone's number, a full stop and its label: "1. Sky".
 A zone without a label shows "1." and a muted "no label", so a line is never only a number.
+In the question card's zone list, a zone's description follows its name after a dot: "1. Sky · The blue sky",
+"1. no label · The top part of the map" (owner, after the browser pass). A zone without a description has no dot.
+A no-break space follows the number and the description's dot, so neither is left alone on a line.
+A long label wraps inside its row, never with an ellipsis, so the whole name stays readable (owner, after the
+Safari pass). In the dialogs the radio or checkbox sits level with the name's first line.
 
 The three lists:
 
@@ -39,7 +44,7 @@ The three lists:
 
 - The zones dialog's radio list changes too: it is a zone list like the other two.
 - "no label" is plain muted text, not italic, as the editor's other muted notes are.
-- A label is trimmed before it is shown, as today.
+- A label is shown without spaces or invisible characters at its ends; one made only of them counts as no label.
 - The card's zone list gets `role="list"`: with its markers hidden, Safari would not announce it as a list (Codex, plan review).
 
 ## Checks

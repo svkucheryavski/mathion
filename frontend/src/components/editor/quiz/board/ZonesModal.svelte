@@ -5,6 +5,7 @@
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import BoardPicture from './BoardPicture.svelte';
+  import ZoneName from './ZoneName.svelte';
   import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
@@ -75,8 +76,6 @@
   const zi = $derived(zones.findIndex((z) => z.key === selected));
   const shown = $derived({ ...board, zones: value });
   const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : null);
-  const zoneText = (z: AuthorZone, i: number) => (z.label.trim() === '' ? `Zone ${i + 1}` : `Zone ${i + 1}, ${z.label.trim()}`);
-
   const handle: EditHandle = {
     id: `qzones-${qid}`,
     get dirty() { return dirty; },
@@ -450,7 +449,7 @@
           <label class="zones-choice">
             <input type="radio" name="zone" value={z.key} checked={z.key === selected} aria-disabled={saving ? 'true' : undefined}
                    onclick={hold} onchange={() => { selected = z.key; note = null; }} />
-            {zoneText(z, i)}
+            <ZoneName number={i + 1} label={z.label} />
           </label>
         {:else}
           <p class="zones-hint">No zones yet.</p>
@@ -500,7 +499,7 @@
   .zones-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .zones-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .zones-list legend { padding: 0; }
-  .zones-choice { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
+  .zones-choice { display: flex; align-items: baseline; gap: 6px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
   .zones-panel { display: flex; flex-direction: column; gap: 8px; }
   .zones-name { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }
   .zones-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

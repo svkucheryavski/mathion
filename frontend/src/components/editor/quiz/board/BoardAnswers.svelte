@@ -3,13 +3,14 @@
   import { getContext, onDestroy, tick } from 'svelte';
   import BoardPicture from './BoardPicture.svelte';
   import ItemModal from './ItemModal.svelte';
+  import ZoneName from './ZoneName.svelte';
   import BoardSettingsModal from './BoardSettingsModal.svelte';
   import BackgroundModal from './BackgroundModal.svelte';
   import ZonesModal from './ZonesModal.svelte';
   import IconButton from '../../../ui/IconButton.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
-  import { MAX_ZONES, decoysIfDeleted, itemCore, itemZones, newZone, zoneCore, zoneName, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, blankText, decoysIfDeleted, itemCore, itemZones, newZone, shownText, zoneCore, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
   import { BOARD_UNLOADED, STALE_BOARD, STALE_CLOSED, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import { scrollStop } from '../../../../lib/scrollStop';
   import { cutName } from '../../../../lib/quizFormat';
@@ -226,10 +227,11 @@
         {/if}
       </div>
       {#if board.zones.length > 0}
-        <ol class="board-zones">
+        <ol class="board-zones" role="list">
           {#each board.zones as z, i (z.key)}
             <li data-zone={z.key}>
-              <span class="board-name">{zoneName(board, z.key)}</span> <span class="board-desc">{z.description}</span>
+              <span class="board-name"><ZoneName number={i + 1} label={z.label} /></span>
+              {#if !blankText(z.description)}<span class="board-desc">·&nbsp;{shownText(z.description)}</span>{/if}
               {#if ctx.canText || ctx.canStruct}
                 <span class="board-acts">
                   {#if ctx.canText}
@@ -347,6 +349,7 @@
   .board-add { align-self: flex-start; margin-top: 2px; border: 0; padding: 2px 0; background: transparent; font: inherit; font-size: 12.5px; color: var(--primary); cursor: pointer; }
   .board-add:disabled { color: var(--faint); cursor: default; }
   .board-add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .board-name, .board-desc { min-width: 0; }
   .board-name { color: var(--text); }
   .board-desc { color: var(--muted); }
 </style>

@@ -101,19 +101,17 @@ export function blankText(text: string): boolean {
   return /^[\s\p{Cc}\p{Cf}]*$/u.test(text);
 }
 
+/** Text to show: spaces, controls and zero-width characters dropped at both ends. */
+export function shownText(text: string): string {
+  return text.replace(/^[\s\p{Cc}\u00ad\u200b\u2060]+|[\s\p{Cc}\u00ad\u200b\u2060]+$/gu, '');
+}
+
 export function itemCore(i: ItemCore): ItemCore {
   return { key: i.key, text: i.text, zones: [...i.zones], right: i.right, wrong: i.wrong };
 }
 
 export function zoneCore(z: AuthorZone): AuthorZone {
   return { key: z.key, label: z.label, description: z.description, x: z.x, y: z.y, w: z.w, h: z.h };
-}
-
-/** "Zone 3" or "Zone 3, <label>", numbered by board order. */
-export function zoneName(board: AuthorBoard, key: string): string {
-  const n = board.zones.findIndex((z) => z.key === key);
-  const label = board.zones[n]?.label.trim() ?? '';
-  return label === '' ? `Zone ${n + 1}` : `Zone ${n + 1}, ${label}`;
 }
 
 /** An item's zone numbers in board order, "1, 3", or "decoy". */

@@ -10,6 +10,7 @@ import { versionPermissions } from '../lib/versionPermissions';
 import { ANSWER_FIRST } from '../lib/quizEdits.svelte';
 import { navigate } from '../lib/router.svelte';
 import { STALE_BOARD } from '../lib/dnd/boardSave';
+import boardAnswersSource from '../components/editor/quiz/board/BoardAnswers.svelte?raw';
 import type { AuthorBoard, AuthorItem, AuthorZone } from '../lib/dnd/authoring';
 
 afterEach(cleanup);
@@ -47,10 +48,15 @@ describe('BoardAnswers: the card section', () => {
     expect(section(card)).not.toBeNull();
   });
 
+  it('a zone name and description may shrink in their row, so Safari wraps them', () => {
+    // jsdom has no layout; WebKit keeps a flex item at least as wide as its content without this.
+    expect(boardAnswersSource).toMatch(/\.board-name, \.board-desc \{[^}]*\bmin-width: 0;/);
+  });
+
   it('the card lists zones, items and settings', async () => {
     const b = board({
       background: { file: 'map.png', description: 'A map' },
-      zones: [zone(Z1, { description: 'Left side' }), zone(Z2, { label: 'Sea', x: 6000 })],
+      zones: [zone(Z1, { description: '\u200b  Left side ' }), zone(Z2, { label: 'Sea', x: 6000 }), zone('zaaaaaaa3', { label: 'Sky', description: 'The blue sky', y: 6000 }), zone('zaaaaaaa4', { description: '   ', x: 6000, y: 6000 }), zone('zaaaaaaa5', { label: 'Rock', description: '\u200b', x: 100, y: 100 })],
       items: [item('iaaaaaaa1', 'Fox', [Z2, Z1]), item('iaaaaaaa2', 'Cloud', [])],
       one_per_zone: true, show_labels: false,
     });
@@ -58,7 +64,10 @@ describe('BoardAnswers: the card section', () => {
     const sec = section(cards()[0]!);
     expect(text(sec.querySelector('.board-bg'))).toBe('Background: map.png · Change');
     expect(text(sec.querySelector('.board-bg-desc'))).toBe('A map');
-    expect([...sec.querySelectorAll('.board-zones li')].map((li) => text(li))).toEqual(['Zone 1 Left side', 'Zone 2, Sea']);
+    expect([...sec.querySelectorAll('.board-zones li')].map((li) => text(li))).toEqual(['1. no label · Left side', '2. Sea', '3. Sky · The blue sky', '4. no label', '5. Rock']);
+    // A no-break space keeps the dot on the description's line.
+    expect(sec.querySelector('.board-desc')!.textContent).toBe('·\u00a0Left side');
+    expect(sec.querySelector('ol.board-zones')!.getAttribute('role')).toBe('list');
     expect([...sec.querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → 1, 2', 'Cloud → decoy']);
     expect(text(sec.querySelector('.board-settings'))).toBe('One item per zone · labels hidden · borders shown');
   });
@@ -296,6 +305,10 @@ describe('BoardAnswers: zone delete and the published block', () => {
     expect(ask()).toBeNull();
     // Focus goes to the zone that took its place.
     expect(document.activeElement).toBe(byName(card(), 'Edit zone 1'));
+    // The zone left takes number 1 in the card and in the item dialog.
+    expect([...card().querySelectorAll('.board-zones li .board-name')].map((n) => text(n))).toEqual(['1. no label']);
+    await click(byName(card(), 'Edit item "Owl"'));
+    expect([...topPanel().querySelectorAll('.item-zone')].map((l) => text(l))).toEqual(['1. no label']);
   });
 
   it('a zone no item depends on is deleted without a decoy line; Cancel keeps it', async () => {

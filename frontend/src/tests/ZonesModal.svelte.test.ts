@@ -3,6 +3,7 @@ import { QuizServer, applyBoardWrite, q, board, mkVersion, renderQuiz, cleanup, 
 import { ANSWER_FIRST, FORBIDDEN_TITLE, WAIT_TITLE } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
 import type { AuthorBoard, AuthorZone } from '../lib/dnd/authoring';
+import zonesModalSource from '../components/editor/quiz/board/ZonesModal.svelte?raw';
 
 afterEach(cleanup);
 
@@ -37,6 +38,11 @@ function enter(name: string, value: string) {
 }
 
 describe('ZonesModal: the zones dialog with fields', () => {
+  it('a radio sits level with the first line of a wrapped zone name', () => {
+    // jsdom has no layout; centre alignment put the radio beside the middle line.
+    expect(zonesModalSource).toMatch(/\.zones-choice \{[^}]*\balign-items: baseline;/);
+  });
+
   it('add zone opens the dialog with a 20 by 15 zone in the middle, selected', async () => {
     const s = server();
     await renderQuiz(s);
@@ -116,14 +122,14 @@ describe('ZonesModal: the zones dialog with fields', () => {
     await click(byName(card(), 'Edit zone 2'));
     typeInto(field('label'), '  Heart ');
     typeInto(field<HTMLTextAreaElement>('description'), 'Left of the lungs');
-    expect(text(topPanel().querySelectorAll('input[name="zone"]')[1]!.closest('label'))).toBe('Zone 2, Heart');
+    expect(text(topPanel().querySelectorAll('input[name="zone"]')[1]!.closest('label'))).toBe('2. Heart');
     await save();
     expect(boardWrites(s).map((c) => c.body)).toEqual([{
       part: 'zones', before: [ZONE1, ZONE2],
       value: [ZONE1, { ...ZONE2, label: 'Heart', description: 'Left of the lungs' }],
     }]);
     expect(dialogOpen()).toBe(false);
-    expect(text(card().querySelector('.board-zones'))).toContain('Zone 2, Heart');
+    expect(text(card().querySelector('.board-zones'))).toContain('2. Heart');
     expect(document.activeElement).toBe(byName(card(), 'Edit zone 2'));
   });
 
@@ -398,7 +404,7 @@ describe('ZonesModal: review t5 Fable r1, the fields and the picture', () => {
     expect([field('label').maxLength, field<HTMLTextAreaElement>('description').maxLength]).toEqual([200, 500]);
     typeInto(field('label'), '   ');
     typeInto(field<HTMLTextAreaElement>('description'), '  Upper part ');
-    expect(radios()[0]!.closest('label')!.textContent!.trim()).toBe('Zone 1');
+    expect(radios()[0]!.closest('label')!.textContent!.trim()).toBe('1.\u00a0no label');
     await save();
     expect(values(s)).toEqual([[{ ...ZONE1, label: '', description: 'Upper part' }, ZONE2]]);
   });
@@ -630,10 +636,11 @@ describe('ZonesModal: review t5 Fable r1, a stale Save', () => {
     await renderQuiz(s);
     await click(byName(card(), 'Add zone to question 1'));
     typeInto(field('label'), 'New one');
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. New one']);
     s.questions[0]!.board!.zones[1] = { ...ZONE2, x: 100 };
     await save();
     expect(alertText()).toContain(STALE);
-    expect(radios().map((r) => text(r.closest('label')))).toEqual(['Zone 1, Lungs', 'Zone 2', 'Zone 3, New one']);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. New one']);
     expect(radios().map((r) => r.checked)).toEqual([false, false, true]);
     await save();
     const sent = values(s)[1]!;
@@ -651,7 +658,7 @@ describe('ZonesModal: review t5 Fable r1, a stale Save', () => {
     s.questions[0]!.board!.zones = [ZONE1, { ...ZONE2, x: 100 }, { key, label: 'Stored', description: '', x: 4000, y: 4250, w: 2000, h: 1500 }];
     await save();
     expect(alertText()).toContain(STALE);
-    expect(radios().map((r) => text(r.closest('label')))).toEqual(['Zone 1, Lungs', 'Zone 2', 'Zone 3, New one']);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. New one']);
   });
 
   it('a 31st zone after a stale reload leaves the list with a note; the other edits still save', async () => {
@@ -679,7 +686,7 @@ describe('ZonesModal: review t5 Fable r1, a stale Save', () => {
     s.questions[0]!.board!.zones = [{ ...ZONE2, x: 100 }];
     await save();
     expect(alertText()).toContain(STALE);
-    expect(radios().map((r) => text(r.closest('label')))).toEqual(['Zone 1']);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. no label']);
     expect(radios()[0]!.checked).toBe(false);
     await click(byName(topPanel(), 'Cancel'));
     if (dialogOpen()) await click(byName(foot(), 'Discard'));

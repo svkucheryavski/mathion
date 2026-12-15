@@ -6,9 +6,10 @@
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
   import { keyAsk } from '../KeyQuestion.svelte';
+  import ZoneName from './ZoneName.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
-  import { blankText, itemCore, newKey, zoneName, type AuthorBoard, type AuthorItem, type ItemCore } from '../../../../lib/dnd/authoring';
+  import { blankText, itemCore, newKey, type AuthorBoard, type AuthorItem, type ItemCore } from '../../../../lib/dnd/authoring';
   import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
   import { pushToast } from '../../../../stores/toasts.svelte';
@@ -194,12 +195,12 @@
   {#if error}<p class="item-err" id={errId} role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
   <fieldset class="item-zones">
     <legend class="item-label">Correct zones</legend>
-    {#each board.zones as z (z.key)}
+    {#each board.zones as z, i (z.key)}
       <label class="item-zone">
         <!-- Not disabled while saving: a disabled box would drop its focus. -->
         <input type="checkbox" name="zone" value={z.key} checked={picked.includes(z.key)} aria-disabled={saving ? 'true' : undefined}
                onclick={(e) => { if (saving) e.preventDefault(); }} onchange={() => toggle(z.key)} />
-        {zoneName(board, z.key)}
+        <ZoneName number={i + 1} label={z.label} />
       </label>
     {:else}
       <p class="item-note">No zones yet.</p>
@@ -226,7 +227,7 @@
   textarea.item-input { resize: vertical; }
   .item-zones legend { padding: 0; }
   .item-zones { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .item-zone { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
+  .item-zone { display: flex; align-items: baseline; gap: 6px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
   .item-note { margin: 0; font-size: 12px; color: var(--muted); }
   /* Scrolled into view with the Text field above it. */
   .item-err { margin: 0; font-size: 12px; color: var(--danger); scroll-margin-top: 100px; }

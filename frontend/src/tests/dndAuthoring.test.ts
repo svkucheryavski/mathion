@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, zoneName, itemLine, itemZones,
+  newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, shownText, itemLine, itemZones,
   decoysIfDeleted, oneZoneEach, boardHints, blankText, movedZone, resizedZone, drawnZone,
   type AuthorBoard, type AuthorItem, type AuthorZone,
 } from '../lib/dnd/authoring';
@@ -126,10 +126,19 @@ describe('more zone rules', () => {
     const i = item('iaaaaaaa1', 'Fox', [Z1]);
     expect(itemCore(i).zones).not.toBe(i.zones);
   });
+});
 
-  it('zoneName ignores spaces around a label', () => {
-    const b = board({ zones: [zone(Z1, { label: '   ' }), zone(Z2, { label: ' Sea ' })] });
-    expect([zoneName(b, Z1), zoneName(b, Z2)]).toEqual(['Zone 1', 'Zone 2, Sea']);
+describe('shownText', () => {
+  it('drops spaces, controls and invisible characters at both ends only', () => {
+    expect(shownText('\u200b \u00adSky\u200bblue\t\u2060\ufeff\u200b')).toBe('Sky\u200bblue');
+    expect(shownText('\u200b\u00ad  ')).toBe('');
+    expect(shownText('Sea')).toBe('Sea');
+  });
+
+  it('keeps a flag\'s tag characters and a direction mark at the end', () => {
+    const england = 'England \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+    expect(shownText(england)).toBe(england);
+    expect(shownText('\u05e9\u05dc\u05d5\u05dd!\u200e')).toBe('\u05e9\u05dc\u05d5\u05dd!\u200e');
   });
 });
 
@@ -137,10 +146,6 @@ describe('names', () => {
   const b = board({
     zones: [zone(Z1), zone(Z2, { label: 'Sea' }), zone(Z3)],
     items: [item('iaaaaaaa1', 'Fox', [Z3, Z1]), item('iaaaaaaa2', 'Cloud', [])],
-  });
-
-  it('zoneName numbers zones by board order', () => {
-    expect([zoneName(b, Z1), zoneName(b, Z2)]).toEqual(['Zone 1', 'Zone 2, Sea']);
   });
 
   it('itemLine lists zone numbers in board order, or decoy', () => {
