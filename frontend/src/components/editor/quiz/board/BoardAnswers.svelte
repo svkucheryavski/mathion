@@ -230,8 +230,10 @@
         <ol class="board-zones" role="list">
           {#each board.zones as z, i (z.key)}
             <li data-zone={z.key}>
-              <span class="board-name"><ZoneName number={i + 1} label={z.label} /></span>
-              {#if !blankText(z.description)}<span class="board-desc">·&nbsp;{shownText(z.description)}</span>{/if}
+              <span class="board-main">
+                <span class="board-name"><ZoneName number={i + 1} label={z.label} /></span>
+                {#if !blankText(z.description)}<span class="board-desc">·&nbsp;{shownText(z.description)}</span>{/if}
+              </span>
               {#if ctx.canText || ctx.canStruct}
                 <span class="board-acts">
                   {#if ctx.canText}
@@ -264,8 +266,10 @@
           {#each board.items as it, i (it.key)}
             {@const name = cutName(it.text)}
             <li data-key={it.key}>
-              <span class="board-text" {@attach scrollStop(`Item ${i + 1}`, it.text_html, 'x')}>{@html it.text_html}</span>
-              <span class="board-to">→ {itemZones(board, it)}</span>
+              <span class="board-main">
+                <span class="board-text" {@attach scrollStop(`Item ${i + 1}`, it.text_html, 'x')}>{@html it.text_html}</span>
+                <span class="board-to">→ {itemZones(board, it)}</span>
+              </span>
               {#if ctx.canText || ctx.canStruct}
                 <span class="board-acts">
                   {#if ctx.canText}
@@ -336,20 +340,25 @@
   .board-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .board-none { color: var(--muted); }
   .board-head { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .board-zones, .board-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-  .board-zones li, .board-items li { overflow-wrap: anywhere; }
-  .board-zones li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
-  /* A wide formula scrolls in its text, never widens the page. */
-  .board-items li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
-  .board-text { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; color: var(--text); }
+  .board-zones, .board-items { margin: 0; padding: 3px; list-style: none; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
+  /* Rows look like quiz answer rows (ChoiceRow .ans-row). */
+  .board-zones li, .board-items li { display: flex; align-items: center; gap: 8px; min-height: calc(var(--control-h) + 2px); padding: 0 8px; border-radius: var(--radius); font-size: 13.5px; overflow-wrap: anywhere; }
+  /* The text part wraps on its own, so the buttons stay on the row. */
+  .board-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; padding-block: 0.35em; }
+  .board-zones li:hover, .board-items li:hover { background: var(--focus-row); }
+  /* A wide formula scrolls; a tall one has room inside the clip, row height unchanged. */
+  .board-text { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-block: 0.35em; margin-block: -0.35em; }
+  .board-items .board-main { row-gap: 0.35em; }
   .board-text:focus-visible { outline-offset: -2px; }
   .board-to { min-width: 0; }
-  .board-acts { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  .board-acts { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; margin-left: auto; opacity: 0; }
+  li:hover > .board-acts, li:focus-within > .board-acts { opacity: 1; }
+  @media (hover: none) { .board-acts { opacity: 1; } }
   .board-ask { margin-top: 4px; }
   .board-add { align-self: flex-start; margin-top: 2px; border: 0; padding: 2px 0; background: transparent; font: inherit; font-size: 12.5px; color: var(--primary); cursor: pointer; }
   .board-add:disabled { color: var(--faint); cursor: default; }
   .board-add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .board-name, .board-desc { min-width: 0; }
-  .board-name { color: var(--text); }
   .board-desc { color: var(--muted); }
+  .board-add, .board-none, .board-ask { margin-left: 12px; }
 </style>

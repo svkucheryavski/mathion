@@ -28,7 +28,77 @@ const footBtn = (label: string) =>
 const radio = (label: string) =>
   [...topPanel().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => text(r.closest('label')) === label)!;
 
+// jsdom loads no component CSS: the card's look is pinned from its source.
+const cardStyle = boardAnswersSource.slice(boardAnswersSource.indexOf('<style>'));
+const topLevelStyle = cardStyle.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Declarations of the top-level rule whose selector list is exactly `selector`. */
+function rule(selector: string): string {
+  return topLevelStyle.match(new RegExp(`(?:^|\\n)\\s*${escapeRe(selector)}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+}
+/** Declarations of every top-level rule whose selector list names `cls`. */
+function rulesNaming(cls: string): string[] {
+  const named = new RegExp(`${escapeRe(cls)}(?![\\w-])`);
+  return [...topLevelStyle.matchAll(/(?:^|\n)\s*([^{}@\s][^{}]*)\{([^}]*)\}/g)].filter((m) => named.test(m[1]!)).map((m) => m[2]!);
+}
+
 describe('BoardAnswers: the card section', () => {
+  it('each list sits in a thin grey frame', () => {
+    const r = rule('.board-zones, .board-items');
+    for (const d of ['border: 1px solid var(--border);', 'border-radius: var(--radius);', 'padding: 3px;']) expect(r).toContain(d);
+  });
+
+  it('zone and item rows have the answer row box', () => {
+    const r = rule('.board-zones li, .board-items li');
+    for (const d of ['min-height: calc(var(--control-h) + 2px);', 'padding: 0 8px;', 'border-radius: var(--radius);',
+      'font-size: 13.5px;', 'align-items: center;', 'gap: 8px;', 'display: flex;']) expect(r).toContain(d);
+    // The row never wraps, so its buttons stay beside the text.
+    expect(r).not.toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it('a row\'s text is one part that shrinks and wraps, with room above and below', () => {
+    const r = rule('.board-main');
+    for (const d of ['flex: 1 1 auto;', 'min-width: 0;', 'display: flex;', 'flex-wrap: wrap;', 'padding-block: 0.35em;']) expect(r).toContain(d);
+  });
+
+  it('a row under the mouse gets the answer tint', () => {
+    expect(rule('.board-zones li:hover, .board-items li:hover')).toContain('background: var(--focus-row);');
+  });
+
+  it('row buttons show only on hover or keyboard focus, always on touch', () => {
+    expect(rule('.board-acts')).toContain('opacity: 0;');
+    expect(rule('.board-acts')).toContain('flex: 0 0 auto;');
+    expect(rule('li:hover > .board-acts, li:focus-within > .board-acts')).toContain('opacity: 1;');
+    const touch = cardStyle.match(/@media \(hover: none\) \{((?:[^{}]*\{[^}]*\})*)\s*\}/)?.[1] ?? '';
+    expect(touch.match(/(?:^|\})\s*\.board-acts\s*\{([^}]*)\}/)?.[1]).toContain('opacity: 1;');
+    // The touch rule must come after the base rule to win.
+    expect(cardStyle.indexOf('@media (hover: none)')).toBeGreaterThan(cardStyle.search(/\n\s*\.board-acts \{/));
+  });
+
+  it('names and item texts take the answer text colour', () => {
+    expect(rule('.board-answers')).toContain('color: var(--text-2);');
+    for (const cls of ['.board-main', '.board-name', '.board-text']) {
+      expect(rulesNaming(cls).length).toBeGreaterThan(0);
+      for (const r of rulesNaming(cls)) expect(r).not.toMatch(/(^|[\s;])color:/);
+    }
+    expect(rule('.board-desc')).toContain('color: var(--muted);');
+  });
+
+  it('a tall formula in an item has room inside its scrolling box, as in answers', () => {
+    // The scroll box clips; the negative margin keeps the row's height.
+    const r = rule('.board-text');
+    for (const d of ['padding-block: 0.35em;', 'margin-block: -0.35em;', 'overflow-y: hidden;']) expect(r).toContain(d);
+  });
+
+  it('the line under a scrolling formula clears its box: the gap gives back the negative margin', () => {
+    expect(rule('.board-items .board-main')).toContain('row-gap: 0.35em;');
+  });
+
+  it('add links, None yet and the delete question line up with the row text', () => {
+    // 1px frame + 3px frame padding + 8px row padding.
+    expect(rule('.board-add, .board-none, .board-ask')).toContain('margin-left: 12px;');
+  });
+
   it('a new drag-and-drop question is created with its type only', async () => {
     const s = new QuizServer([]);
     await renderQuiz(s);
@@ -69,6 +139,9 @@ describe('BoardAnswers: the card section', () => {
     expect(sec.querySelector('.board-desc')!.textContent).toBe('·\u00a0Left side');
     expect(sec.querySelector('ol.board-zones')!.getAttribute('role')).toBe('list');
     expect([...sec.querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → 1, 2', 'Cloud → decoy']);
+    // Each row is its text part and its buttons, like an answer row.
+    const parts = (li: Element) => [...li.children].map((c) => c.className.split(' ')[0]);
+    for (const li of sec.querySelectorAll('.board-zones li, .board-items li')) expect(parts(li)).toEqual(['board-main', 'board-acts']);
     expect(text(sec.querySelector('.board-settings'))).toBe('One item per zone · labels hidden · borders shown');
   });
 

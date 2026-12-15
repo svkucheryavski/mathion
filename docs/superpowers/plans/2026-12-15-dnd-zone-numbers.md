@@ -3,6 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The editor's three zone lists say "1. Sky" instead of "Zone 1, Sky", and an unlabelled zone says "1." with a muted "no label".
+Task 2: the card's zone and item rows look like quiz answer rows, each list in a thin grey frame.
 
 **Architecture:** One small component, `ZoneName.svelte`, draws a zone's name from its number and label. The zone list in the question card, the item dialog's checkboxes and the zones dialog's radios use it. `zoneName` in `lib/dnd/authoring.ts` and `zoneText` in `ZonesModal.svelte` are removed.
 
@@ -93,4 +94,62 @@ git add frontend/src/components/editor/quiz/board/ZoneName.svelte frontend/src/t
   frontend/src/tests/dndAuthoring.test.ts frontend/src/tests/BoardAnswers.svelte.test.ts \
   frontend/src/tests/BoardItemsMore.svelte.test.ts frontend/src/tests/ZonesModal.svelte.test.ts
 git commit -m "feat(dnd): the editor names zones \"1. Sky\""
+```
+
+---
+
+### Task 2: zone and item rows like quiz answers, a frame per list
+
+Spec: Part 2 of the design. Card only; the dialogs and the student view do not change.
+
+**Files:**
+- Modify: `frontend/src/components/editor/quiz/board/BoardAnswers.svelte` (styles only, ~:336-356)
+- Test: `frontend/src/tests/BoardAnswers.svelte.test.ts`
+
+**Interfaces:** none; class names stay (`board-zones`, `board-items`, `board-acts`, `board-name`, `board-text`, `board-add`, `board-none`).
+
+**Review Focus (Task 2):**
+1. Keyboard: tabbing onto a row's hidden pencil shows that row's buttons (`:focus-within`), with the focus ring visible.
+2. Touch screens (`hover: none`): the buttons always show (pinned by source; no touch device here).
+3. A long wrapped zone name, or an item with a wide formula that scrolls: the tint covers the whole row and the buttons stay at the right.
+4. The "Delete Zone 2?" ask under the list (Delete / Cancel): it still works when the mouse leaves the row and its buttons hide; Cancel returns focus to the bin, and that row's buttons show again.
+5. A disabled pencil or bin (only while a save or edit lock runs) shows on row hover with its reason title. The disabling itself is pinned by `BoardAnswers.svelte.test.ts` 'while a zone delete is sent…'.
+
+Items 1, 3 and 4 are checked in the browser pass (Chrome and WebKit); item 5 there by setting `disabled` and a title on one row's buttons in the page (display only); item 2 by the source test. (Codex, plan review.)
+
+- [ ] **Step 1: Write the failing tests**
+
+jsdom loads no component CSS, so pin the rules from the source (`BoardAnswers.svelte?raw`, imported in Task 1's Safari fix as `boardAnswersSource`). Add a test-file helper `rule(selector: string): string` that returns the declarations of the top-level rule (outside any `@media` block) whose selector list is exactly `selector` (`''` if none). Tests, in `describe('BoardAnswers: the card section')`:
+
+- `'each list sits in a thin grey frame'`: `rule('.board-zones, .board-items')` contains `border: 1px solid var(--border);`, `border-radius: var(--radius);`, `padding: 3px;`.
+- `'zone and item rows have the answer row box'`: `rule('.board-zones li, .board-items li')` contains `min-height: calc(var(--control-h) + 2px);`, `padding: 0 8px;`, `border-radius: var(--radius);`, `font-size: 13.5px;`, `align-items: center;`.
+- `'a row under the mouse gets the answer tint'`: `rule('.board-zones li:hover, .board-items li:hover')` contains `background: var(--focus-row);`.
+- `'row buttons show only on hover or keyboard focus, always on touch'`: `rule('.board-acts')` contains `opacity: 0;` and `flex: 0 0 auto;` (as `ChoiceRow.svelte` `.row-acts`); `rule('li:hover > .board-acts, li:focus-within > .board-acts')` contains `opacity: 1;`; the source has an `@media (hover: none)` block whose `.board-acts` rule contains `opacity: 1;`, and that block comes after the top-level `.board-acts` rule (so it wins).
+- `'names and item texts take the answer text colour'`: `rule('.board-answers')` contains `color: var(--text-2);`; neither `rule('.board-name')` nor `rule('.board-text')` sets a `color:` (they inherit it); `rule('.board-desc')` still contains `color: var(--muted);`.
+- `'add links and None yet line up with the row text'`: `rule('.board-add, .board-none')` contains `margin-left: 12px;` (1px frame + 3px padding + 8px row padding).
+
+- [ ] **Step 2: Run them and watch them fail**
+
+Run: `cd frontend && npm test -- --run src/tests/BoardAnswers.svelte.test.ts`
+Expected: the six new tests fail (rules missing); the rest pass.
+
+- [ ] **Step 3: Implement the styles in `BoardAnswers.svelte`**
+
+Write the rules with exactly those selectors. Fold the two `display: flex; flex-wrap: wrap; …` rules into `.board-zones li, .board-items li` (keep `display: flex; flex-wrap: wrap; column-gap: 0.3em; overflow-wrap: anywhere;`; `align-items` becomes `center`); keep the formula comment. `.board-add, .board-none` comes after the existing `.board-none` and `margin: 0` rules so its margin wins. Drop the `color: var(--text)` from `.board-text` and the `.board-name { color: var(--text); }` rule; the card's `var(--text-2)` applies. Nothing changes in the markup.
+
+- [ ] **Step 4: Run the tests, the whole frontend suite and the check**
+
+Run: the Step 2 command, then `cd frontend && npm test -- --run` and `npm run check`
+Expected: all pass, exit 0, no "Unhandled"/"Errors" line; check 0 errors, 11 existing warnings.
+
+- [ ] **Step 5: Browser pass (restart my Vite first; it misses edits in this folder)**
+
+Scratch course 23, version 43, read only (every dialog left by Cancel → Discard; uvicorn log shows no writes). Chrome via agent-browser and WebKit via the probe, at 1300 and 1500 px wide (either side of the 1400px zoom): Rivers and Lost map cards show framed lists, answer-style rows, tint and buttons on the hovered row only; Review Focus items 1, 3, 4 (open "Delete Zone 2?" and press Cancel) and 5. Compare the card with a choice question's answers in the same course. Then the owner's Safari look.
+
+- [ ] **Step 6: Commit (after the owner's OK)**
+
+```bash
+git add frontend/src/components/editor/quiz/board/BoardAnswers.svelte frontend/src/tests/BoardAnswers.svelte.test.ts \
+  docs/superpowers/specs/2026-12-15-dnd-zone-numbers-design.md docs/superpowers/plans/2026-12-15-dnd-zone-numbers.md
+git commit -m "feat(dnd): zone and item rows look like quiz answers"
 ```

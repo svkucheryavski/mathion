@@ -51,3 +51,49 @@ The three lists:
 
 Component tests for the three lists (labelled and unlabelled zones), the existing tests updated, a browser
 pass on scratch course 23, and a Safari look by the owner.
+
+# Part 2: zone and item rows like quiz answers
+
+## Intent
+
+The owner, after the Safari pass: the card's Zones and Items lists should stand out from the rest of the
+card. Each zone and each item becomes a row in the same style as a choice question's answers, so every
+question type lists its parts one way.
+
+## Approaches
+
+- **A. A grey box around each section** (border and light grey background). Splits the two lists clearly,
+  but adds a box style used nowhere else in the cards: a box in a card in a dialog.
+- **B. Each zone and item as an answer-style row** (chosen by the owner, who then added a thin frame per list). Reuses the look authors already
+  know, and the row tint shows which far-right buttons belong to which row.
+
+## What changes (card only, `BoardAnswers.svelte`)
+
+- Each zone row and item row takes the answer row's box (`ChoiceRow.svelte` `.ans-row`): height
+  `calc(var(--control-h) + 2px)` at least, `padding: 0 8px`, `border-radius: var(--radius)`, font size 13.5px.
+- A row under the mouse gets the answer row's tint, `var(--focus-row)`.
+- Each list (zones, items) sits in a thin grey frame: `1px solid var(--border)`, `border-radius: var(--radius)`,
+  `padding: 3px` (owner, after the design). An empty list shows "None yet" as today, without a frame.
+- The pencil and bin hide until the mouse is over the row or the keyboard is on one of its buttons, and
+  always show on touch screens, exactly as answer rows do (owner). Hidden buttons stay clickable and focusable.
+- "+ Add zone", "+ Add item" and "None yet" move right to line up with the row text inside the frame, like "+ Add answer".
+
+## What stays
+
+The "Zones" and "Items" headings, "Arrange zones…", the settings line, both dialogs and the student view.
+No green "correct" background: zones and items are not right or wrong on their own.
+
+## Calls I made
+
+- A row's text part and its buttons centre vertically, as in answer rows; inside the text part, the pieces keep a
+  shared baseline.
+- Zone names and item texts take the answer text colour `var(--text-2)`; a zone's description stays muted.
+- The "Delete Zone 2?" question under a list lines up with the row text too, as answers indent theirs.
+- A row's text sits in one part that wraps by itself, as in answer rows, so hidden buttons never leave a
+  blank line under a long name, description or formula (Opus, code review).
+
+## Checks
+
+jsdom has no layout or hover, so tests pin the rules from the component source, as the Safari fixes do.
+A browser pass on scratch course 23 in Chrome and WebKit (rows, tint, hidden buttons, keyboard focus, a
+long wrapped name), and a Safari look by the owner.
