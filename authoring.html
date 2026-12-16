@@ -133,12 +133,13 @@
 
     
     <h2 id="quizzes">Quizzes</h2>
-    <p>A quiz has one or more questions of four kinds:</p>
+    <p>A quiz has one or more questions of five kinds:</p>
     <dl class="types">
       <dt>Single choice</dt><dd>One correct option.</dd>
       <dt>Multiple choice</dt><dd>Several correct options. Each correct option the student picks earns a point, and each wrong one takes a point away; the score never goes below zero.</dd>
       <dt>Number</dt><dd>A number. The author sets how many decimals count: with one decimal, an answer within 0.05 of the correct one is right.</dd>
       <dt>Text</dt><dd>A short text, compared with the correct answer without regard to capital letters or spaces at either end.</dd>
+      <dt>Drag and drop</dt><dd>Short text items, which can hold formulas, to place on zones over a picture. Each item placed in one of its correct zones earns a point, and each decoy, an item that belongs in no zone, takes a point away when placed; the score never goes below zero. Students drag the items, or pick an item and then a zone with a click or the keyboard.</dd>
     </dl>
     <p>Every question is checked automatically. Question texts are Markdown, so they can hold formulas. Each question can have an explanation. Students check their answers and see their score. They get the number of attempts set for the version; once they have used them all, they can see the correct answers with the explanations.</p>
     <figure><img src="img/auth-quiz-edit.png" alt="Editing the quiz Check yourself: a single-choice question with the correct option 0.5 marked, and a number question with the answer 4.4 to 1 decimal, plus or minus 0.05. Each question has a link to add an explanation." width="1120" height="411" loading="lazy"><figcaption>Editing a quiz.</figcaption></figure>
@@ -159,7 +160,7 @@
     <h2 id="moving">Moving courses</h2>
     <p>The download button on a version's row saves the whole version as one archive file (<code>.tar.gz</code>): its blocks, sequences, items, quiz questions and files. <b>Import a Mathion archive</b> on a course's versions page reads such a file and makes a new draft version from it, on the same site or on another one. Import archives only from people you trust: interactive apps in them run in your students' browsers.</p>
     <figure class="narrow"><img src="img/auth-import.png" alt="The Import a Mathion archive dialog: a file field for a .tar.gz, .tgz or .tar archive, the warning to import archives only from people you trust, and the buttons Cancel and Check." width="640" height="212" loading="lazy"><figcaption>Uploading a course archive.</figcaption></figure>
-    <p><b>Import from Open edX</b> reads a course export made in Open edX Studio (<code>.tar.gz</code>, <code>.tgz</code> or <code>.tar</code>) and makes a new draft version from it. Sections become blocks, subsections become sequences, and text, videos and problems become pages, videos and quizzes. Mathion checks the export first and reports what it cannot bring over, for example a video that is not on YouTube or Vimeo, or a kind of component it does not support.</p>
+    <p><b>Import from Open edX</b> reads a course export made in Open edX Studio (<code>.tar.gz</code>, <code>.tgz</code> or <code>.tar</code>) and makes a new draft version from it. Sections become blocks, subsections become sequences, and text, videos and problems become pages, videos and quizzes; Studio's drag-and-drop problems become drag-and-drop questions. Mathion checks the export first and reports what it cannot bring over, for example a video that is not on YouTube or Vimeo, or a kind of component it does not support.</p>
   </main>
 </div>
 
