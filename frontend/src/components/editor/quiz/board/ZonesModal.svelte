@@ -1,13 +1,14 @@
 <script lang="ts">
   // The board's zones on the large picture, with fields for the selected zone; Save sends the zone list.
   import { flushSync, getContext, untrack } from 'svelte';
-  import Modal, { isTopModal } from '../../../ui/Modal.svelte';
+  import Modal from '../../../ui/Modal.svelte';
+  import { useBoardDialog } from '../../../../lib/dnd/boardDialog.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import BoardPicture from './BoardPicture.svelte';
   import ZoneName from './ZoneName.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
-  import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
+  import { firstUsable, focusAfter, modalClose, modalPanel } from '../../../../lib/askInPlace.svelte';
+  import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { MAX_ZONES, drawnZone, fromPercent, movedZone, newZone, normaliseZone, resizedZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
   import { innerBox } from '../../../../lib/dnd/drag';
@@ -53,8 +54,6 @@
   let typing = $state<string | null>(null);
   // The percent field whose entry was refused or adjusted since the last key or pointer press.
   let flagged: string | null = null;
-  let mounted = true;
-  const alive = () => mounted && ctx.live();
 
   const stored = (key: string | null) => loaded.some((z) => z.key === key);
   // A new zone leaves the list and the Save when the block was published or the board filled up meanwhile.
@@ -76,20 +75,14 @@
   const zi = $derived(zones.findIndex((z) => z.key === selected));
   const shown = $derived({ ...board, zones: value });
   const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : null);
-  const handle: EditHandle = {
-    id: `qzones-${qid}`,
-    get dirty() { return dirty; },
-    get saving() { return saving; },
-    get waiting() { return saving && footAsk.open && !footAsk.busy; },
-    close: (refocus) => onClose(refocus, false),
-  };
-  $effect(() => {
-    untrack(() => ctx.edits.open(handle));
-    return () => { mounted = false; unlisten(); ctx.edits.release(handle); };
+  const d = useBoardDialog({
+    labelId, ctx, id: `qzones-${qid}`,
+    dirty: () => dirty, saving: () => saving, close: (refocus) => onClose(refocus, false),
+    cancelEl: () => cancelEl, submit: () => void submit(),
+    start: () => endPress(true), flush: () => applyActive(), released: () => unlisten(),
   });
-
-  const { own: footAsk, page, here } = useModalAsk(labelId);
-  const asking = $derived(footAsk.open || here());
+  const { footAsk, page, here, alive, requestClose, hold } = d;
+  const asking = $derived(d.asking);
   let cancelEl = $state<HTMLButtonElement>();
   const FIRST = '.zones-panel input[name="label"], input[name="zone"]:checked, input[name="zone"]';
   const firstEl = () => {
@@ -149,24 +142,6 @@
     if (f && modalPanel(labelId)?.contains(a)) apply(f.side, f.label, a as HTMLInputElement);
   }
 
-  async function requestClose(from: 'x' | 'cancel') {
-    if (saving) return;
-    // Closing by keyboard during a drag keeps the zone where it is.
-    endPress(true);
-    if (footAsk.open) { footAsk.focusCancel(); return; }
-    if (here()) { page!.ask.focusCancel(); return; }
-    // A value still being typed counts as a change.
-    applyActive();
-    if (!dirty) { onClose(true, false); return; }
-    const a = await footAsk.ask(DISCARD_ASK);
-    if (a === 'confirm') {
-      footAsk.settle();
-      if (mounted) onClose(true, false);
-      return;
-    }
-    if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
-  }
-
   // After a stale Save: the latest zones, with this dialog's own edits and new zones kept.
   function reloadZones() {
     const before = loaded;
@@ -200,9 +175,9 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'zones', before: loaded, value }, { ask: footAsk, still: () => mounted });
+    const r = await save({ part: 'zones', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
     saving = false;
-    if (!mounted) {
+    if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
       if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
@@ -380,21 +355,9 @@
     if (key === null && a instanceof HTMLElement && a.closest('.zones-panel')) modalPanel(labelId)?.focus();
     selected = key;
   }
-
-  // Not disabled while saving: a disabled field would drop its focus.
-  const hold = (e: Event) => { if (saving) e.preventDefault(); };
-
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() !== 's' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-    if (!(e.target instanceof Element)) return;
-    const loose = (e.target === document.body || e.target === document.documentElement) && isTopModal(modalPanel(labelId));
-    if (!loose && e.target.closest('section.modal-panel')?.getAttribute('aria-labelledby') !== labelId) return;
-    e.preventDefault();
-    void submit();
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} onkeydowncapture={() => { flagged = null; }} onpointerdowncapture={() => { flagged = null; }} />
+<svelte:window onkeydown={d.onKeydown} onkeydowncapture={() => { flagged = null; }} onpointerdowncapture={() => { flagged = null; }} />
 
 {#snippet head()}
   <h2 id={labelId} class="zones-title">Zones · question {n}</h2>

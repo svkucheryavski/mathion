@@ -1,11 +1,12 @@
 <script lang="ts">
   // The board's picture and its description: pick a course picture or upload one; Save sends both.
   import { getContext, onMount, tick, untrack } from 'svelte';
-  import Modal, { isTopModal } from '../../../ui/Modal.svelte';
+  import Modal from '../../../ui/Modal.svelte';
+  import { useBoardDialog } from '../../../../lib/dnd/boardDialog.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, focusIsFree, modalClose, modalPanel, useModalAsk, type Ask } from '../../../../lib/askInPlace.svelte';
-  import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
+  import { firstUsable, focusAfter, focusIsFree, modalClose, modalPanel, type Ask } from '../../../../lib/askInPlace.svelte';
+  import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import type { AuthorBoard, Background } from '../../../../lib/dnd/authoring';
   import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
@@ -43,8 +44,6 @@
   let again = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);
-  let mounted = true;
-  const alive = () => mounted && ctx.live();
 
   const value = $derived<Background | null>(picked === null ? null : { file: picked, description: desc.trim() });
   const dirty = $derived(again || picked !== (loaded?.file ?? null) || desc.trim() !== (loaded?.description ?? '').trim());
@@ -53,20 +52,13 @@
   );
   const missing = $derived(files !== null && listError === null && loaded !== null && !files.includes(loaded.file) ? loaded.file : null);
 
-  const handle: EditHandle = {
-    id: `qbackground-${qid}`,
-    get dirty() { return dirty; },
-    get saving() { return saving; },
-    get waiting() { return saving && footAsk.open && !footAsk.busy; },
-    close: (refocus) => onClose(refocus),
-  };
-  $effect(() => {
-    untrack(() => ctx.edits.open(handle));
-    return () => { mounted = false; ctx.edits.release(handle); };
+  const d = useBoardDialog({
+    labelId, ctx, id: `qbackground-${qid}`,
+    dirty: () => dirty, saving: () => saving, close: (refocus) => onClose(refocus),
+    cancelEl: () => cancelEl, submit: () => void submit(),
   });
-
-  const { own: footAsk, page, here } = useModalAsk(labelId);
-  const asking = $derived(footAsk.open || here());
+  const { footAsk, page, here, alive, requestClose, hold } = d;
+  const asking = $derived(d.asking);
   let cancelEl = $state<HTMLButtonElement>();
   let fileEl = $state<HTMLInputElement>();
   let uploadEl = $state<HTMLButtonElement>();
@@ -80,18 +72,18 @@
     void (async () => {
       try {
         const list = await ctx.assetContext.list();
-        if (!mounted) return;
+        if (!d.mounted) return;
         const names = list.map((a) => a.filename).filter((f) => PICTURE.test(f));
         // A picture uploaded while the list was loading stays.
         files = [...names, ...(files ?? []).filter((f) => !names.includes(f))];
       } catch (e) {
         // A picture uploaded meanwhile stays listed.
-        if (mounted) { files = files ?? []; listError = failureText(e, "Couldn't load the course files"); }
+        if (d.mounted) { files = files ?? []; listError = failureText(e, "Couldn't load the course files"); }
         return;
       }
       // The list came after the dialog opened: focus moves to it only if still on the description, untouched.
       await tick();
-      if (mounted && document.activeElement === descEl() && desc === (loaded?.description ?? '')) pictureEl()?.focus();
+      if (d.mounted && document.activeElement === descEl() && desc === (loaded?.description ?? '')) pictureEl()?.focus();
     })();
   });
 
@@ -103,23 +95,9 @@
     if (ctx.canText ? a === removeEl : a !== cancelEl && !!a.closest('footer.modal-foot')) (firstEl() ?? cancelEl)?.focus();
   });
 
-  async function requestClose(from: 'x' | 'cancel') {
-    if (saving) return;
-    if (footAsk.open) { footAsk.focusCancel(); return; }
-    if (here()) { page!.ask.focusCancel(); return; }
-    if (!dirty) { onClose(true); return; }
-    const a = await footAsk.ask(DISCARD_ASK);
-    if (a === 'confirm') {
-      footAsk.settle();
-      if (mounted) onClose(true);
-      return;
-    }
-    if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
-  }
-
   // What every save does with its result.
   function after(r: BoardSaveResult) {
-    if (!mounted) {
+    if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
       if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
@@ -143,7 +121,7 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === removeEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'background', before: loaded, value }, { ask: footAsk, still: () => mounted });
+    const r = await save({ part: 'background', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
     saving = false;
     after(r);
   }
@@ -155,7 +133,7 @@
     if (a === 'cancel') { void focusAfter(() => firstUsable(removeEl, cancelEl)); return; }
     if (a !== 'confirm') return;
     // R49: the block may have been published while it asked.
-    if (!mounted || !ctx.canStruct) {
+    if (!d.mounted || !ctx.canStruct) {
       footAsk.settle();
       void focusAfter(() => firstUsable(removeEl, cancelEl, modalClose(labelId)));
       return;
@@ -164,7 +142,7 @@
     saving = true;
     let r: BoardSaveResult;
     try {
-      r = await save({ part: 'background', before: loaded, value: null }, { ask: footAsk, own: rq, still: () => mounted });
+      r = await save({ part: 'background', before: loaded, value: null }, { ask: footAsk, own: rq, still: () => d.mounted });
     } finally {
       saving = false;
       if (footAsk.current === rq) footAsk.settle();
@@ -186,40 +164,28 @@
     const pickedBefore = picked;
     try {
       const a = await ctx.assetContext.upload(f);
-      if (!mounted) return;
+      if (!d.mounted) return;
       files = [...(files ?? []).filter((x) => x !== a.filename), a.filename];
       if (a.filename === loaded?.file) again = true;
       if (picked !== pickedBefore) return;
       picked = a.filename;
       // The new picture is last in the list: show it; focus follows from the button or from nowhere.
       await tick();
-      const el = mounted ? pictureEl() : null;
+      const el = d.mounted ? pictureEl() : null;
       if (el && focusIsFree(uploadEl)) el.focus();
       else el?.scrollIntoView?.({ block: 'nearest' });
     } catch (e) {
       const message = e instanceof ApiError && e.status === 413 ? tooLargeSentence(e) : failureText(e, 'Upload failed');
       // The dialog went: the author must still learn it was not uploaded.
-      if (mounted) error = message;
+      if (d.mounted) error = message;
       else pushToast(message, 'error');
     } finally {
       uploading = false;
     }
   }
-
-  // Not disabled while saving: a disabled field would drop its focus.
-  const hold = (e: Event) => { if (saving) e.preventDefault(); };
-
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() !== 's' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-    if (!(e.target instanceof Element)) return;
-    const loose = (e.target === document.body || e.target === document.documentElement) && isTopModal(panel());
-    if (!loose && e.target.closest('section.modal-panel')?.getAttribute('aria-labelledby') !== labelId) return;
-    e.preventDefault();
-    void submit();
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={d.onKeydown} />
 
 {#snippet head()}
   <h2 id={labelId} class="bd-title">Background · question {n}</h2>

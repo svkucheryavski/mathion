@@ -1,11 +1,12 @@
 <script lang="ts">
   // The board's three settings; Save sends them as one part.
   import { getContext, untrack } from 'svelte';
-  import Modal, { isTopModal } from '../../../ui/Modal.svelte';
+  import Modal from '../../../ui/Modal.svelte';
+  import { useBoardDialog } from '../../../../lib/dnd/boardDialog.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../../lib/askInPlace.svelte';
-  import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
+  import { firstUsable, focusAfter, modalClose, modalPanel } from '../../../../lib/askInPlace.svelte';
+  import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { settingsOf, type AuthorBoard, type BoardSettings } from '../../../../lib/dnd/authoring';
   import { STALE_BOARD, type BoardSave } from '../../../../lib/dnd/boardSave';
@@ -30,28 +31,19 @@
   let borders = $state(untrack(() => board.show_borders));
   let saving = $state(false);
   let error = $state<string | null>(null);
-  let mounted = true;
-  const alive = () => mounted && ctx.live();
 
   // A published block keeps its stored items per zone.
   const value = $derived<BoardSettings>({ one_per_zone: ctx.canStruct ? onePer : loaded.one_per_zone, show_labels: labels, show_borders: borders });
   const dirty = $derived(JSON.stringify(value) !== JSON.stringify(loaded));
   const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : null);
 
-  const handle: EditHandle = {
-    id: `qsettings-${qid}`,
-    get dirty() { return dirty; },
-    get saving() { return saving; },
-    get waiting() { return saving && footAsk.open && !footAsk.busy; },
-    close: (refocus) => onClose(refocus),
-  };
-  $effect(() => {
-    untrack(() => ctx.edits.open(handle));
-    return () => { mounted = false; ctx.edits.release(handle); };
+  const d = useBoardDialog({
+    labelId, ctx, id: `qsettings-${qid}`,
+    dirty: () => dirty, saving: () => saving, close: (refocus) => onClose(refocus),
+    cancelEl: () => cancelEl, submit: () => void submit(),
   });
-
-  const { own: footAsk, page, here } = useModalAsk(labelId);
-  const asking = $derived(footAsk.open || here());
+  const { footAsk, page, here, alive, requestClose, hold } = d;
+  const asking = $derived(d.asking);
   let cancelEl = $state<HTMLButtonElement>();
   const FIRST = 'input[name="per_zone"]:checked, input[name="show_labels"]';
   const firstEl = () => modalPanel(labelId)?.querySelector<HTMLInputElement>(FIRST);
@@ -66,20 +58,6 @@
     if (goes) (p.querySelector<HTMLElement>('input[name="show_labels"]') ?? cancelEl)?.focus();
   });
 
-  async function requestClose(from: 'x' | 'cancel') {
-    if (saving) return;
-    if (footAsk.open) { footAsk.focusCancel(); return; }
-    if (here()) { page!.ask.focusCancel(); return; }
-    if (!dirty) { onClose(true); return; }
-    const a = await footAsk.ask(DISCARD_ASK);
-    if (a === 'confirm') {
-      footAsk.settle();
-      if (mounted) onClose(true);
-      return;
-    }
-    if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
-  }
-
   async function submit() {
     if (saving || saveReason !== null || asking) return;
     if (!dirty) { onClose(true); return; }
@@ -88,9 +66,9 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'settings', before: loaded, value }, { ask: footAsk, still: () => mounted });
+    const r = await save({ part: 'settings', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
     saving = false;
-    if (!mounted) {
+    if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
       if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
@@ -105,21 +83,9 @@
     }
     void focusAfter(() => firstUsable(firstEl(), cancelEl, modalClose(labelId)));
   }
-
-  // Not disabled while saving: a disabled field would drop its focus.
-  const hold = (e: Event) => { if (saving) e.preventDefault(); };
-
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() !== 's' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-    if (!(e.target instanceof Element)) return;
-    const loose = (e.target === document.body || e.target === document.documentElement) && isTopModal(modalPanel(labelId));
-    if (!loose && e.target.closest('section.modal-panel')?.getAttribute('aria-labelledby') !== labelId) return;
-    e.preventDefault();
-    void submit();
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={d.onKeydown} />
 
 {#snippet head()}
   <h2 id={labelId} class="bd-title">Board settings · question {n}</h2>

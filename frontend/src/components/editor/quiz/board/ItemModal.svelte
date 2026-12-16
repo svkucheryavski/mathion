@@ -1,13 +1,14 @@
 <script lang="ts">
   // One item of a board: its text, correct zones (none = decoy) and messages; Save sends that item only.
   import { getContext, untrack } from 'svelte';
-  import Modal, { isTopModal } from '../../../ui/Modal.svelte';
+  import Modal from '../../../ui/Modal.svelte';
+  import { useBoardDialog } from '../../../../lib/dnd/boardDialog.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
+  import { firstUsable, focusAfter, modalClose, modalPanel, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
   import { keyAsk } from '../KeyQuestion.svelte';
   import ZoneName from './ZoneName.svelte';
-  import { FORBIDDEN_TITLE, WAIT_TITLE, type EditHandle } from '../../../../lib/quizEdits.svelte';
+  import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { blankText, itemCore, newKey, type AuthorBoard, type AuthorItem, type ItemCore } from '../../../../lib/dnd/authoring';
   import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
@@ -36,8 +37,6 @@
   let wrong = $state(untrack(() => item?.wrong ?? ''));
   let saving = $state(false);
   let error = $state<string | null>(null);
-  let mounted = true;
-  const alive = () => mounted && ctx.live();
 
   // Trimmed, zones in board order (a zone deleted meanwhile drops out).
   const tidy = (i: ItemCore): ItemCore => ({
@@ -53,20 +52,13 @@
   const waitReason = $derived(busy && !saving ? WAIT_TITLE : null);
   const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : waitReason);
 
-  const handle: EditHandle = {
-    id: `qitem-${qid}-${key}`,
-    get dirty() { return dirty; },
-    get saving() { return saving; },
-    get waiting() { return saving && footAsk.open && !footAsk.busy; },
-    close: (refocus) => onClose(refocus, isNew ? null : key),
-  };
-  $effect(() => {
-    untrack(() => ctx.edits.open(handle));
-    return () => { mounted = false; ctx.edits.release(handle); };
+  const d = useBoardDialog({
+    labelId, ctx, id: `qitem-${qid}-${key}`,
+    dirty: () => dirty, saving: () => saving, close: (refocus) => onClose(refocus, isNew ? null : key),
+    cancelEl: () => cancelEl, submit: () => void submit(),
   });
-
-  const { own: footAsk, page, here } = useModalAsk(labelId);
-  const asking = $derived(footAsk.open || here());
+  const { footAsk, page, here, alive, requestClose } = d;
+  const asking = $derived(d.asking);
   let cancelEl = $state<HTMLButtonElement>();
   let saveEl = $state<HTMLButtonElement>();
   const textEl = () => modalPanel(labelId)?.querySelector<HTMLInputElement>('input[name="text"]');
@@ -79,20 +71,6 @@
       (textEl() ?? cancelEl)?.focus();
     }
   });
-
-  async function requestClose(from: 'x' | 'cancel') {
-    if (saving) return;
-    if (footAsk.open) { footAsk.focusCancel(); return; }
-    if (here()) { page!.ask.focusCancel(); return; }
-    if (!dirty) { onClose(true, isNew ? null : key); return; }
-    const a = await footAsk.ask(DISCARD_ASK);
-    if (a === 'confirm') {
-      footAsk.settle();
-      if (mounted) onClose(true, isNew ? null : key);
-      return;
-    }
-    if (a === 'cancel') void focusAfter(() => (from === 'cancel' ? cancelEl : modalClose(labelId)));
-  }
 
   async function submit() {
     if (saving || saveReason !== null || blankText(value.text) || asking) return;
@@ -121,12 +99,12 @@
     const sent = value;
     let r: BoardSaveResult;
     try {
-      r = await save({ part: 'item', before: loaded, value: sent }, { ask: footAsk, own: kq, still: () => mounted });
+      r = await save({ part: 'item', before: loaded, value: sent }, { ask: footAsk, own: kq, still: () => d.mounted });
     } finally {
       saving = false;
       if (kq && footAsk.current === kq) footAsk.settle();
     }
-    if (!mounted) {
+    if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
       if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
@@ -145,18 +123,9 @@
   function toggle(zone: string) {
     picked = picked.includes(zone) ? picked.filter((z) => z !== zone) : [...picked, zone];
   }
-
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() !== 's' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-    if (!(e.target instanceof Element)) return;
-    const loose = (e.target === document.body || e.target === document.documentElement) && isTopModal(modalPanel(labelId));
-    if (!loose && e.target.closest('section.modal-panel')?.getAttribute('aria-labelledby') !== labelId) return;
-    e.preventDefault();
-    void submit();
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={d.onKeydown} />
 
 {#snippet head()}
   <h2 id={labelId} class="item-title">{isNew ? 'New item' : 'Edit item'} · question {n}</h2>
