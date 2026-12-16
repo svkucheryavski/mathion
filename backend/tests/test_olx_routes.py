@@ -539,6 +539,16 @@ def test_discard_deletes_unfinished_empty_draft(auth_client, db, test_user, asse
     assert db.get(CourseVersion, version.id) is None and not folder.exists()
 
 
+def test_discard_without_a_recorded_creator_keeps_files_from_two_people(auth_client, db, test_user):
+    _, version = _admin_course(db, test_user)                                  # made with no change marks
+    _upload(auth_client, version.id, "fig-1.png", FILES["fig-1.png"].read_bytes())
+    db.add(Asset(version_id=version.id, filename="other.pdf", file_size=5, mime_type="application/pdf", uploaded_by=None))
+    db.commit()
+    r = auth_client.post(f"/api/versions/{version.id}/olx-import/discard")
+    assert r.status_code == 409, r.text
+    assert (r.json()["change"]["by_id"], r.json()["change"]["by"]) == (None, None)
+
+
 def test_discard_refuses_built_or_relabelled(auth_client, db, test_user):
     course, version = _admin_course(db, test_user)
     _upload_all(auth_client, version.id)
@@ -1336,6 +1346,58 @@ def test_discard_still_deletes_an_untouched_draft(co_admin_course, db, asset_tmp
     assert _discard(w.co_client, vid).status_code == 204
     db.expire_all()
     assert db.get(CourseVersion, vid) is None
+
+
+def test_discard_keeps_a_draft_with_files_from_two_people(co_admin_course, db, asset_tmpdir):
+    w = co_admin_course
+    vid = _co_draft(w)
+    _upload(w.co_client, vid, "fig-1.png", FILES["fig-1.png"].read_bytes())
+    _upload(w.main_client, vid, "notes.pdf", FILES["notes.pdf"].read_bytes())   # the other admin's own file
+    r = _discard(w.co_client, vid)
+    assert r.status_code == 409, r.text
+    assert (r.json()["error_code"], r.json()["reason"]) == ("import_kept", "changed")
+    assert (r.json()["change"]["by_id"], r.json()["change"]["by"]) == (w.main.id, "Main Admin")
+    assert r.json()["change"]["at"] is not None
+    db.expire_all()
+    assert db.get(CourseVersion, vid) is not None
+    assert (asset_tmpdir / "courses" / str(vid) / "notes.pdf").is_file()
+
+
+def test_discard_keeps_a_draft_whose_only_file_is_another_admins(co_admin_course, db, asset_tmpdir):
+    w = co_admin_course
+    vid = _co_draft(w)                                                          # the co-admin starts the import
+    _upload(w.main_client, vid, "notes.pdf", FILES["notes.pdf"].read_bytes())
+    r = _discard(w.co_client, vid)
+    assert r.status_code == 409, r.text
+    assert (r.json()["change"]["by_id"], r.json()["change"]["by"]) == (w.main.id, "Main Admin")
+    assert (asset_tmpdir / "courses" / str(vid) / "notes.pdf").is_file()
+
+
+def test_discard_of_anothers_import_names_the_caller_who_added_a_file(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w)
+    _upload(w.co_client, vid, "fig-1.png", FILES["fig-1.png"].read_bytes())
+    _upload(w.main_client, vid, "notes.pdf", FILES["notes.pdf"].read_bytes())
+    r = _discard(w.main_client, vid)                                            # the main admin's own file is kept
+    assert r.status_code == 409, r.text
+    assert r.json()["change"]["by_id"] == w.main.id
+
+
+def test_discard_after_a_tree_change_names_the_changer_not_the_importer(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w)
+    _upload(w.co_client, vid, "fig-1.png", FILES["fig-1.png"].read_bytes())
+    assert w.main_client.patch(f"/api/versions/{vid}", json={"max_quiz_attempts": 5}).status_code == 200
+    r = _discard(w.co_client, vid)
+    assert r.status_code == 409, r.text
+    assert r.json()["change"]["by_id"] == w.main.id
+
+
+def test_discard_of_anothers_untouched_import_still_deletes(co_admin_course, db):
+    w = co_admin_course
+    vid = _co_draft(w)
+    _upload(w.co_client, vid, "fig-1.png", FILES["fig-1.png"].read_bytes())
+    assert _discard(w.main_client, vid).status_code == 204
 
 
 def test_discard_names_the_other_person_first(co_admin_course, db):

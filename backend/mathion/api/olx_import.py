@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.requests import ClientDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from mathion.api.lookups import get_or_404
 from mathion.config import settings
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Block, Course, CourseVersion
+from mathion.models import Asset, Block, Course, CourseVersion
 from mathion.api.change_marks import TREE, changed_after, mark_json, names_for, person_name
 from mathion.models_auth import User
 from mathion.olx.apply import NOT_IN_DRAFT, ApplyRefused, apply, check_importer
@@ -207,6 +207,22 @@ def _changed_mark(db: Session, version: CourseVersion, user_id: int) -> dict:
     return mark_json(version, names_for(db, [version], [TREE]), TREE)
 
 
+def _files_mark(db: Session, version: CourseVersion, user_id: int) -> dict | None:
+    """A file uploaded by someone other than the draft's creator: its latest such uploader, else None."""
+    creator = version.tree_changed_by_id               # at change number 0 the creator is the last writer
+    rows = db.execute(select(Asset.uploaded_by, func.max(Asset.uploaded_at))
+                      .where(Asset.version_id == version.id).group_by(Asset.uploaded_by)).all()
+    if creator is None:                                # no creator known: files from two or more people
+        others = [(b, a) for b, a in rows if b != user_id] if len(rows) > 1 else []
+    else:
+        others = [(b, a) for b, a in rows if b != creator]
+    if not others:
+        return None
+    by, at = max(others, key=lambda r: r[1])
+    name = person_name(db.get(User, by)) if by is not None else None
+    return {"no": version.tree_change_no or 0, "by_id": by, "by": name, "at": at.isoformat() if at else None}
+
+
 @router.get("/api/versions/{version_id}/olx-import/status")
 def status(version_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     try:
@@ -245,8 +261,10 @@ def discard(version_id: int, user: User = Depends(get_current_user), db: Session
         db.rollback()
         raise HTTPException(status_code=403, detail="Version is disabled")
     built = _built(version)
-    if built or version.tree_change_no or db.scalar(select(exists().where(Block.version_id == version_id))):
-        change = mark_json(version, names_for(db, [version], [TREE]), TREE) if built else _changed_mark(db, version, user.id)
+    # another admin's upload is kept too; after a tree change the changer is named instead
+    files = None if built or version.tree_change_no else _files_mark(db, version, user.id)
+    if built or files or version.tree_change_no or db.scalar(select(exists().where(Block.version_id == version_id))):
+        change = mark_json(version, names_for(db, [version], [TREE]), TREE) if built else files or _changed_mark(db, version, user.id)
         db.rollback()
         return JSONResponse(status_code=409, content={"detail": KEPT, "error_code": "import_kept",
                                                       "reason": "built" if built else "changed", "change": change})
