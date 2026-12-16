@@ -37,7 +37,7 @@ Project site: https://mathion.org/
 **For course authors**
 
 - An editor for blocks, sequences, items and quizzes (single choice, multiple
-  choice, numeric and text answers).
+  choice, numeric, text and drag-and-drop questions).
 - Course versions: a run stays on its version, so preparing the next version
   changes nothing for current students.
 - Publishing block by block: students see a block as soon as it is published,
