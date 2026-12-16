@@ -1,4 +1,5 @@
 """Open edX import: check a bundle, build it into a draft, report on and discard an unfinished draft."""
+import base64
 import os
 import shutil
 
@@ -141,6 +142,8 @@ def check(raw: bytes = Depends(course_body), db: Session = Depends(get_db)):
         uploads=[{"source": u.source, "target": u.target, "kind": u.kind, "size": u.size} for u in plan.uploads],
         linked=sorted(plan.linked_assets | plan.used_app_targets), max_quiz_attempts=plan.max_quiz_attempts,
         label=plan.label, blocking=bool(blockers),
+        generated=[] if blockers else [{"target": name, "data": base64.b64encode(data).decode("ascii")}
+                                       for name, data in plan.generated.items()],
     )
 
 

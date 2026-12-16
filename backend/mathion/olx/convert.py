@@ -11,7 +11,8 @@ from mathion.image_size import Picture
 from mathion.markdown import extract_asset_filenames, render_markdown
 from mathion.olx.bundle import CheckBody
 from mathion.olx.dnd import convert_board
-from mathion.olx.files import Counters, Limits, Upload, next_free, plan_files
+from mathion.olx.dnd_picture import GridPictures
+from mathion.olx.files import Counters, Limits, Upload, mb, next_free, plan_files, total_line
 from mathion.olx.html_md import Node, html_to_markdown, parse_html
 from mathion.olx.quiz import OPTION_MAX, TEXT_MAX, PlanQuestion, convert_problem
 from mathion.olx.report import Report
@@ -70,6 +71,7 @@ class Plan:
     pictures_read: dict[str, Picture | None] = field(default_factory=dict)   # draft pictures the boards were made from
     pictures_absent: set[str] = field(default_factory=set)   # pictures the boards found missing from the draft
     picture_ids: dict[str, int] = field(default_factory=dict)   # the file row each read picture came from
+    generated: dict[str, bytes] = field(default_factory=dict)   # pictures drawn again, by file name
 
 
 def make_slug(title: str, fallback: str, taken: set[str], counters: Counters | None = None) -> str:
@@ -146,6 +148,7 @@ class _Converter:
         self.files = plan_files(body.static, body.apps, names, limits, report)
         self.attempts, self.attempts_note = _version_attempts(tree.max_attempts)
         self.used_apps: set[str] = set()
+        self.grids = GridPictures(self.files.taken) if body.draws_pictures else None
         browser = _browser_pictures(body, self.files.targets.static)
         self.pictures = draft if draft is not None else browser
         # a picture the browser could not read may never reach the draft; the build drops it as the check did
@@ -193,7 +196,8 @@ class _Converter:
             if comp.tag == "problem":
                 questions = convert_problem(comp.node, self.files.targets, self.report, where)
             else:
-                board = convert_board(comp.node, self.files.targets, self.pictures, self.report, where, self.unreadable)
+                board = convert_board(comp.node, self.files.targets, self.pictures, self.report, where, self.unreadable,
+                                      self.grids)
                 if isinstance(self.pictures, _Recorded):
                     reads = self.pictures.take()
                     if board:
@@ -382,7 +386,15 @@ def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None]
     if conv.attempts_note and any(it.type == "quiz" for b in blocks for s in b.sequences for it in s.items):
         report.add("changed", "", conv.attempts_note)
     _caps(blocks, report)
-    uploads = conv.files.uploads
+    generated = dict(conv.grids.drawn) if conv.grids else {}
+    uploads = conv.files.uploads + [Upload(name, name, "generated", len(data)) for name, data in generated.items()]
+    for name, data in generated.items():
+        if len(data) > limits.max_file_bytes:
+            report.block("", f"The drawn picture “{name}” is over the per-file limit ({mb(limits.max_file_bytes)}); "
+                             "add a picture by hand after the import")
+    total = sum(u.size for u in uploads)
+    if total > limits.max_total_bytes:
+        report.block("", total_line(total, limits.max_total_bytes), first=True)
     linked = _check(blocks, {u.target for u in uploads}, report)
     for u in uploads:
         if u.kind == "static" and u.target not in linked:
@@ -390,11 +402,12 @@ def convert(body: CheckBody, limits: Limits, draft: Mapping[str, Picture | None]
     if not blocks:
         report.block("", "Nothing in the course could be imported")
     plan = Plan(tree.display_name, unfinished_label(tree.display_name), conv.attempts, blocks, uploads, linked,
-                conv.used_apps, report, _summary(blocks, uploads))
+                conv.used_apps, report, _summary(blocks, uploads), generated=generated)
     if draft is not None:
         boards = [q for b in blocks for s in b.sequences for it in s.items for q in it.questions if q.board]
-        plan.unread_backgrounds = {q.board["background"]["file"] for q in boards
-                                   if q.board["background"] and q.board["background"]["file"] not in draft}
+        plan.unread_backgrounds = {q.board["background"]["file"] for q in boards   # drawn ones are checked by content
+                                   if q.board["background"] and q.board["background"]["file"] not in draft
+                                   and q.board["background"]["file"] not in generated}
         reads = [conv.board_reads.get(id(q), ({}, set())) for q in boards]
         plan.pictures_read = {name: pic for read, _ in reads for name, pic in read.items()}
         plan.pictures_absent = {name for _, absent in reads for name in absent}

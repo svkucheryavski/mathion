@@ -1238,3 +1238,148 @@ def test_zone_label_and_item_message_with_a_huge_numeric_reference_keep_their_re
 def test_finish_message_with_a_huge_numeric_reference_keeps_its_rest():
     q, _ = _texts(feedback={"finish": "<p>Done " + "&#" + "9" * 5000 + ";" + " now</p><p>Well done.</p>"})
     assert q.explanation_md == "Done \ufffd now\n\nWell done."
+
+
+def _old_description(text: str) -> tuple[str, bool]:
+    from mathion.olx.dnd import _alt, _cut
+    cut: list[bool] = []
+    return _cut(_alt(text), 1000, cut), bool(cut)
+
+
+def _new_description(text: str) -> tuple[str, bool]:
+    from mathion.olx.dnd import _described
+    cut: list[bool] = []
+    return _described(text, cut), bool(cut)
+
+
+def test_background_description_word_by_word_equals_the_whole_text_cleaned():
+    import random
+    rng = random.Random(7)
+    pieces = ["a", "bc", "word", " ", "  ", "\n", "\t", "\x1c", "\x1f", "\x85", "\xa0", "\x00", "‮", "\ud800",
+              "​", "　", "\x7f", "é"]
+    cases = ["", " ", "x" * 1000 + " \x7f\x01", "x" * 999 + " y", "x" * 1001, " " * 65_536 + "Map of Denmark"]
+    for _ in range(3000):
+        size = rng.choice([5, 50, 400, 1200])
+        cases.append("".join(rng.choice(pieces) for _ in range(size)))
+    for text in cases:
+        assert _new_description(text) == _old_description(text)
+
+
+def test_background_description_after_many_spaces_is_kept():
+    assert _new_description(" " * 65_536 + "Map of Denmark") == ("Map of Denmark", False)
+
+
+def test_background_description_of_one_huge_word_stays_cheap():
+    import time
+    import tracemalloc
+    text = "ab\x7f" * 6_000_000
+    tracemalloc.start()
+    start = time.perf_counter()
+    try:
+        kept, cut = _new_description(text)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert time.perf_counter() - start < 2
+    assert peak < 1_000_000
+    assert (len(kept), cut) == (1000, True)
+
+
+def test_background_description_long_text_is_cut_with_its_line():
+    q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])],
+                    targetImgDescription=("word " * 4_000_000))
+    assert len(q.board["background"]["description"]) == 999            # cut at 1000, then the trailing space
+    assert ("changed", "Some labels or descriptions were longer than Mathion allows and were cut") in lines
+
+
+GRID_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="120" data-producer="dndv2" data-cols="2" '
+            'data-rows="1" data-zone_width="100" data-zone_height="80"><rect/></svg>')
+DRAWN = ("The drag-and-drop exercise “Map”: Open edX drew its picture from the zones; Mathion drew it again from "
+         "the zone grid as “{}”; check that it matches")
+DRAWN_ONCE = "Drag-and-drop pictures were drawn again from Open edX's zone grid; check that they match"
+
+
+def _grid_uri(svg=GRID_SVG):
+    from urllib.parse import quote
+    return "data:image/svg+xml," + quote(svg, safe="")
+
+
+def _drawn(grids, attrs=None, **extra):
+    data = {"zones": [_zone("a", 20, 20, 100, 80), _zone("b", 140, 20, 100, 80)],
+            "items": [_item("A", ["a"]), _item("B", ["b"], 1)], "targetImg": _grid_uri(),
+            "targetImgDescription": "Two boxes", "displayLabels": True, **extra}
+    report = Report()
+    q = convert_board(_node(data, **(attrs or {})), _targets(), PICS, report, "Unit 1", grids=grids)
+    return q, report
+
+
+def test_generated_picture_is_drawn_again_when_asked():
+    from mathion.olx.dnd_picture import GridPictures
+    grids = GridPictures(set())
+    q, report = _drawn(grids)
+    assert q.board["background"] == {"file": "dnd-grid-2x1-100x80.png", "description": "Two boxes"}
+    assert q.board["frame"] == {"width": 260, "height": 120}
+    z = q.board["zones"][1]
+    assert (z["x"], z["y"]) == (round(140 * 10000 / 260), round(20 * 10000 / 120))
+    assert [name for name, _ in grids.drawn] == ["dnd-grid-2x1-100x80.png"]
+    lines = [(ln.level, ln.text) for ln in report.lines()]
+    assert ("changed", DRAWN.format("dnd-grid-2x1-100x80.png")) in lines
+    assert ("changed", DRAWN_ONCE + ": 1 exercise") in lines
+    assert not any("without its background picture" in t for _, t in lines)
+
+
+def test_generated_picture_without_the_planner_keeps_todays_line():
+    q, report = _drawn(None)
+    assert q.board["background"] is None
+    assert ("changed", MISSING.format("Open edX drew it from the zones; Mathion needs a picture file")) in \
+        [(ln.level, ln.text) for ln in report.lines()]
+
+
+def test_unreadable_generated_picture_keeps_todays_line():
+    from mathion.olx.dnd_picture import GridPictures
+    grids = GridPictures(set())
+    q, report = _drawn(grids, targetImg=_grid_uri(GRID_SVG.replace('data-cols="2"', 'data-cols="x"')))
+    assert q.board["background"] is None and grids.drawn == []
+    assert ("changed", MISSING.format("Open edX drew it from the zones; Mathion needs a picture file")) in \
+        [(ln.level, ln.text) for ln in report.lines()]
+
+
+def test_generated_picture_over_the_budget_falls_back_to_the_zones():
+    from mathion.olx.dnd_picture import MAX_PICTURES, Grid, GridPictures
+    grids = GridPictures(set())
+    for n in range(1, MAX_PICTURES + 1):
+        grids.decide(Grid(n, 9, 10, 10))
+        grids.commit(Grid(n, 9, 10, 10))
+    q, report = _drawn(grids)
+    assert q.board["background"] is None
+    assert q.board["frame"] == {"width": 240, "height": 100}            # the zones' extent, as today
+    assert len(grids.drawn) == MAX_PICTURES
+    assert ("changed", MISSING.format("too many pictures to draw; Mathion needs a picture file")) in \
+        [(ln.level, ln.text) for ln in report.lines()]
+
+
+def test_skipped_exercise_draws_nothing(monkeypatch):
+    import mathion.olx.dnd as dnd_mod
+    from mathion.dnd.board import BoardError
+    from mathion.olx.dnd_picture import GridPictures
+
+    def fail(board):
+        raise BoardError("no")
+    grids = GridPictures(set())
+    monkeypatch.setattr(dnd_mod, "check_board", fail)
+    q, _ = _drawn(grids)
+    assert q is None and grids.drawn == [] and grids.committed == {}
+    monkeypatch.undo()
+    q, _ = _drawn(grids)
+    assert q.board["background"]["file"] == "dnd-grid-2x1-100x80.png"     # the next kept one gets the base name
+
+
+def test_same_grid_twice_shares_one_file():
+    from mathion.olx.dnd_picture import GridPictures
+    grids = GridPictures(set())
+    first, _ = _drawn(grids)
+    second, report = _drawn(grids, attrs={"display_name": "Map 2"})
+    assert first.board["background"]["file"] == second.board["background"]["file"] == "dnd-grid-2x1-100x80.png"
+    assert len(grids.drawn) == 1
+    assert ("changed", DRAWN.format("dnd-grid-2x1-100x80.png").replace("“Map”", "“Map 2”")) in \
+        [(ln.level, ln.text) for ln in report.lines()]

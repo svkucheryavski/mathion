@@ -635,3 +635,141 @@ def test_page_with_a_huge_numeric_reference_keeps_its_rest():
     html = "<p>a " + "&#" + "9" * 5000 + ";" + " b</p><p>Rest</p>"
     plan = one(['<html display_name="Text" filename="p"/>'], extra_files={"html/p.html": html})
     assert items(plan)[0].content_md == "a \ufffd b\n\nRest"
+
+
+def test_plan_files_leaves_the_total_to_the_converter():
+    report = Report()
+    plan_files([StaticEntry(path=f"f{n}.pdf", size=9_000) for n in range(7)], [], set(), LIMITS, report)
+    assert report.blockers == []
+
+
+def test_total_blocks_once_and_first():
+    plan = one([page('<p><a href="/static/big.pdf">b</a></p>')],
+               static=[("big.pdf", 20_000, None)] + [(f"f{n}.pdf", 9_000, None) for n in range(7)])
+    totals = [b for b in blockers(plan) if "add up to" in b]
+    assert len(totals) == 1 and blockers(plan)[0] == totals[0]
+
+
+def test_total_just_over_gives_the_excess_in_kb():
+    limits = Limits(max_file_bytes=1_000_000, max_total_bytes=1_048_576)
+    files = {"course.xml": '<course url_name="r" org="o" course="c"/>',
+             "course/r.xml": '<course display_name="C"><chapter display_name="Ch"><sequential display_name="S">'
+                             '<vertical display_name="U"><html display_name="P">&lt;p&gt;x&lt;/p&gt;</html></vertical>'
+                             '</sequential></chapter></course>'}
+    static = [StaticEntry(path="a.pdf", size=600_000), StaticEntry(path="b.pdf", size=451_576)]
+    plan = convert(CheckBody(files=files, static=static, apps=[]), limits)
+    assert [b.text for b in plan.report.blockers] == [
+        "The files add up to 1.0 MB, over the course version limit of 1.0 MB by 3 KB; remove some files in Studio "
+        "and export the course again"]
+
+
+def test_every_export_file_name_and_its_png_form_is_reserved():
+    report = Report()
+    static = [StaticEntry(path="a/Map One.jpg", size=5), StaticEntry(path="big.jpg", size=20_000),
+              StaticEntry(path="run.exe", size=5), StaticEntry(path="pre.svg", size=5, skipped="type"),
+              StaticEntry(path="x." + "e" * 240, size=5, skipped="type")]
+    files = plan_files(static, [], set(), LIMITS, report)
+    assert {"map-one.jpg", "map-one.png", "big.jpg", "big.png", "run.exe", "run.png", "pre.svg", "pre.png",
+            "x.png"} <= files.taken
+
+
+def test_reserved_names_do_not_depend_on_the_size_limit():
+    static = [StaticEntry(path="dnd-grid-1x1-100x100.jpg", size=3_000)]
+    at_check = plan_files(static, [], set(), Limits(4_000, 10**9), Report()).taken
+    at_build = plan_files(static, [], set(), Limits(2_000, 10**9), Report()).taken
+    assert "dnd-grid-1x1-100x100.png" in at_check and "dnd-grid-1x1-100x100.png" in at_build
+
+
+def test_static_path_over_1024_characters_is_refused():
+    with pytest.raises(ValidationError):
+        StaticEntry(path="a/" * 512 + "b.png", size=1)
+    StaticEntry(path="a" * 1020 + ".png", size=1)
+
+
+def _grid_svg(cols=2, rows=1, zw=100, zh=80):
+    from urllib.parse import quote
+    w, h = zw * cols + 20 * (cols + 1), zh * rows + 20 * (rows + 1)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" data-producer="dndv2" data-cols="{cols}" '
+           f'data-rows="{rows}" data-zone_width="{zw}" data-zone_height="{zh}"><rect/></svg>')
+    return "data:image/svg+xml," + quote(svg, safe="")
+
+
+def _dnd(name="Map", img=None, x=20):
+    data = {"zones": [{"uid": "a", "title": "A", "x": x, "y": 20, "width": 100, "height": 80}],
+            "items": [{"displayName": "A", "zones": ["a"], "id": 0}],
+            "targetImg": img or _grid_svg(), "displayLabels": True}
+    return f'<drag-and-drop-v2 display_name="{escape(name)}" data="{escape(json.dumps(data), quote=True)}"/>'
+
+
+def _drawing(comps, static=(), limits=LIMITS, draft=None, draws=True):
+    files = {"course.xml": '<course url_name="r" org="o" course="c"/>',
+             "course/r.xml": '<course display_name="C"><chapter display_name="Ch"><sequential display_name="S">'
+                             + "".join(f'<vertical display_name="U{n}">{c}</vertical>' for n, c in enumerate(comps))
+                             + "</sequential></chapter></course>"}
+    body = CheckBody(files=files, static=[StaticEntry(path=p, size=s) for p, s in static], apps=[],
+                     draws_pictures=draws)
+    return convert(body, limits, draft)
+
+
+def _boards(plan):
+    return [q.board for it in items(plan) for q in it.questions]
+
+
+def _keyless(board):
+    """A board without its random keys."""
+    return {**board, "zones": [{k: v for k, v in z.items() if k != "key"} for z in board["zones"]],
+            "items": [{k: v for k, v in i.items() if k not in ("key", "zones")} for i in board["items"]]}
+
+
+def test_drawn_picture_is_planned_as_a_generated_upload():
+    plan = _drawing([_dnd(), _dnd("Map 2")])
+    generated = [u for u in plan.uploads if u.kind == "generated"]
+    assert [(u.source, u.target) for u in generated] == [("dnd-grid-2x1-100x80.png",) * 2]
+    assert generated[0].size == len(plan.generated["dnd-grid-2x1-100x80.png"])
+    assert plan.summary["files"] == 1 and plan.summary["bytes"] == generated[0].size
+    assert [b["background"]["file"] for b in _boards(plan)] == ["dnd-grid-2x1-100x80.png"] * 2
+    assert plan.report.blockers == [] and "dnd-grid-2x1-100x80.png" in plan.linked_assets
+    assert not any("not linked from any page" in t for t in texts(plan))
+
+
+def test_old_tabs_get_no_drawn_picture():
+    plan = _drawing([_dnd()], draws=False)
+    assert plan.generated == {} and plan.uploads == []
+    assert _boards(plan)[0]["background"] is None
+
+
+def test_check_and_build_plan_the_same_drawn_files():
+    comps = [_dnd(), _dnd("Two", _grid_svg(3, 1)), _dnd("Three")]
+    check = _drawing(comps, static=[("dnd-grid-2x1-100x80.png", 5)])
+    build = _drawing(comps, static=[("dnd-grid-2x1-100x80.png", 5)], draft={})
+    assert [(u.target, u.kind, u.size) for u in check.uploads] == [(u.target, u.kind, u.size) for u in build.uploads]
+    assert check.generated == build.generated
+    assert list(map(_keyless, _boards(check))) == list(map(_keyless, _boards(build)))
+    assert build.unread_backgrounds == set() and build.pictures_absent == set()
+    assert [b["background"]["file"] for b in _boards(check)] == [
+        "dnd-grid-2x1-100x80-2.png", "dnd-grid-3x1-100x80.png", "dnd-grid-2x1-100x80-2.png"]
+
+
+def test_skipped_export_file_keeps_the_drawn_name_free():
+    plan = _drawing([_dnd()], static=[("pics/dnd-grid-2x1-100x80.svg", 5)])
+    assert _boards(plan)[0]["background"]["file"] == "dnd-grid-2x1-100x80-2.png"
+
+
+def test_past_the_picture_budget_the_frame_comes_from_the_zones_in_both_passes():
+    from mathion.olx.dnd_picture import MAX_PICTURES
+    comps = [_dnd(f"M{n}", _grid_svg(n, 1, 10, 10)) for n in range(1, MAX_PICTURES + 1)] + [_dnd("Last", x=20)]
+    check, build = _drawing(comps), _drawing(comps, draft={})
+    last = _boards(check)[-1]
+    assert last["background"] is None and last["frame"] == {"width": 120, "height": 100}
+    assert _keyless(_boards(build)[-1]) == _keyless(last)
+    assert len(check.generated) == MAX_PICTURES and build.pictures_absent == set()
+
+
+def test_drawn_picture_over_the_per_file_limit_blocks():
+    plan = _drawing([_dnd()], limits=Limits(max_file_bytes=100, max_total_bytes=10**9))
+    assert "The drawn picture “dnd-grid-2x1-100x80.png” is over the per-file limit" in blockers(plan)[0]
+
+
+def test_drawn_pictures_count_in_the_total():
+    plan = _drawing([_dnd()], limits=Limits(max_file_bytes=10**6, max_total_bytes=10))
+    assert blockers(plan)[0].startswith("The files add up to")

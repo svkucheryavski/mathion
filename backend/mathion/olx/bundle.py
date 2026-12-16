@@ -28,7 +28,7 @@ class PictureEntry(BaseModel):
 
 class StaticEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    path: str
+    path: str = Field(max_length=1024)                 # the browser's own limit
     size: int = Field(ge=0)
     skipped: Literal["empty", "type", "size"] | None = None
     picture: PictureEntry | None = None
@@ -57,6 +57,7 @@ class CheckBody(BaseModel):
     files: dict[str, str]
     static: list[StaticEntry] = Field(max_length=MAX_FILES)     # a long list stops at its first error
     apps: list[AppEntry] = Field(max_length=MAX_FILES)
+    draws_pictures: bool = False                       # the browser can upload drawn pictures
 
     @model_validator(mode="after")
     def _caps(self) -> "CheckBody":

@@ -1,4 +1,5 @@
 """Write a converted plan into a draft version, inside the caller's transaction."""
+import hmac
 from datetime import date, datetime, timezone
 
 from sqlalchemy import exists, select
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from mathion.api import advisory
 from mathion.api.change_marks import TREE, check_base, raise_numbers, record_creation
 from mathion.api.asset_render import render_with_assets, sync_asset_references, sync_script_reference
-from mathion.api.dnd_files import draft_picture, refresh_frame, sync_question_references
+from mathion.api.dnd_files import asset_path, draft_picture, refresh_frame, sync_question_references
 from mathion.api.text_utils import bump_content_updated_at
 from mathion.dnd.board import render_board
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
@@ -54,9 +55,29 @@ def refuse_unless_empty(db: Session, version: CourseVersion) -> None:
         raise ApplyRefused(409, "This draft already has content; import into a new draft")
 
 
+def _read_start(path: str, n: int) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return f.read(n)
+    except (OSError, ValueError):
+        return None
+
+
+def _drawn_ok(version_id: int, name: str, size: int | None, expected: bytes) -> bool:
+    """The draft holds exactly the picture the check drew; only a file of its size is read."""
+    if size != len(expected):
+        return False
+    data = _read_start(asset_path(version_id, name), len(expected) + 1)
+    return data is not None and hmac.compare_digest(data, expected)
+
+
 def _files(plan: Plan, version_id: int, db: Session) -> None:
     rows = db.execute(select(Asset.filename, Asset.file_size).where(Asset.version_id == version_id)).all()
     stored = {name: size for name, size in rows}
+    drawn = sorted(name for name, data in plan.generated.items() if not _drawn_ok(version_id, name, stored.get(name), data))
+    if drawn:
+        raise ApplyRefused(409, "These pictures changed in the draft while the import was being built: "
+                                + ", ".join(drawn) + "; delete the unfinished draft and import again")
     planned = {u.target: u.size for u in plan.uploads}
     # a file of another size is not the one the check planned
     present = {name for name, size in stored.items() if planned.get(name, size) == size}
@@ -86,7 +107,8 @@ def _pictures(plan: Plan, version_id: int, db: Session) -> None:
                                 + ", ".join(changed) + "; delete the unfinished draft and import again")
 
 
-def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanItem, user_id: int, now: datetime) -> list[str]:
+def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanItem, user_id: int, now: datetime,
+          drawn: dict[str, bytes]) -> list[str]:
     item = Item(sequence_id=sequence_id, title=p.title, slug=p.slug, order=order, type=p.type,
                 content_md=p.content_md, content_html="", video_url=p.video_url, script_url=p.app_target)
     record_creation(item, user_id, now)
@@ -104,7 +126,8 @@ def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanIte
                             board=render_board(q.board) if q.board is not None else None)
         db.add(question)
         db.flush()
-        refresh_frame(db, version_id, question)
+        if not (q.board and q.board["background"] and q.board["background"]["file"] in drawn):
+            refresh_frame(db, version_id, question)    # a drawn picture was checked by content above
         sync_question_references(db, version_id, question)
         for on, o in enumerate(q.options, 1):
             db.add(AnswerOption(question_id=question.id, text=o.text, is_correct=o.is_correct, order=on))
@@ -134,7 +157,7 @@ def apply(plan: Plan, version_id: int, db: Session, day: date, user_id: int) -> 
             db.add(seq)
             db.flush()
             for n, p in enumerate(ps.items, 1):
-                removed += _item(db, version_id, seq.id, n, p, user_id, now)
+                removed += _item(db, version_id, seq.id, n, p, user_id, now, plan.generated)
     version.label = final_label(plan.course_name, day)
     bump_content_updated_at(version)
     raise_numbers(version, version, user_id, now)

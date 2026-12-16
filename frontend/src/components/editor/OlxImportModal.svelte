@@ -14,7 +14,7 @@
   } from '../../lib/askInPlace.svelte';
   import { readExport, ReadError, type ReadResult } from '../../lib/olx/readExport';
   import {
-    assembleBuildBody, buildStatus, checkBuildSize, checkImport, createDraft, discardDraft, keptText, stoppedText, localDate, markPresent, reportText, runBuild,
+    addGenerated, assembleBuildBody, buildStatus, checkBuildSize, checkImport, createDraft, discardDraft, keptText, stoppedText, localDate, markPresent, reportText, runBuild,
     uploadAll, type BuildOutcome, type UploadProgress,
   } from '../../lib/olx/run';
   import { UnfinishedDrafts } from '../../lib/olx/unfinishedDrafts.svelte';
@@ -163,6 +163,7 @@
       if (tooLarge) throw new ReadError(tooLarge);
       const c = await checkImport(courseId, r.body);
       if (gone) return;
+      addGenerated(r.blobs, c.generated ?? []); // kept for the first run and Retry
       read = r;
       check = c;
       go('check');

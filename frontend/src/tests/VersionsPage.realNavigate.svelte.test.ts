@@ -290,7 +290,7 @@ describe('VersionsPage — the import modal guards navigation (OLX import)', () 
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ max_file_mb: 20, max_total_mb: 200 }), {
       status: 200, headers: { 'content-type': 'application/json' },
     })));
-    vi.mocked(readExport).mockResolvedValue({ body: { files: { 'course.xml': '<course/>' }, static: [], apps: [] }, blobs: new Map(), report: [], jsonBytes: 10 });
+    vi.mocked(readExport).mockResolvedValue({ body: { files: { 'course.xml': '<course/>' }, static: [], apps: [], draws_pictures: true }, blobs: new Map(), report: [], jsonBytes: 10 });
     postMock.mockImplementation(((url: string) => (url.endsWith('/olx-import/check') ? Promise.resolve(CHECK) : new Promise(() => {}))) as typeof api.post);
     component = mount(VersionsPage, { target, props: { courseSlug: 'c' } });
     await settle();

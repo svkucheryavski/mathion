@@ -1049,6 +1049,11 @@ class OlxUpload(BaseModel):
     size: int
 
 
+class OlxGenerated(BaseModel):
+    target: str
+    data: str                                          # base64 of a picture the check drew
+
+
 class OlxCheckResponse(BaseModel):
     summary: dict[str, int]
     report: list[OlxReportLine]
@@ -1058,6 +1063,7 @@ class OlxCheckResponse(BaseModel):
     max_quiz_attempts: int
     label: str
     blocking: bool
+    generated: list[OlxGenerated]
 
 
 class ArchiveCheckResponse(BaseModel):

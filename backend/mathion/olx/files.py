@@ -28,7 +28,7 @@ def site_limits(db) -> Limits:
 class Upload:
     source: str                                      # path under static/, or the picked app file's name
     target: str
-    kind: Literal["static", "app"]
+    kind: Literal["static", "app", "generated"]
     size: int
 
 
@@ -38,6 +38,7 @@ class FilePlan:
     targets: LinkTargets
     app_targets: dict[str, str]                      # Graasta name → target asset name
     total: int
+    taken: set[str]                                  # names a drawn picture must not take
 
 
 Counters = dict[tuple[str, str, int], int]
@@ -79,8 +80,25 @@ def _app_key(name: str) -> str:
     return clean[:-3] if clean.endswith(".js") else clean
 
 
-def _mb(n: int) -> str:
+def mb(n: int) -> str:
     return f"{n / (1024 * 1024):.1f} MB"
+
+
+def total_line(total: int, limit: int) -> str:
+    """The over-the-version-limit problem, with the excess in KB when the rounded figures are equal."""
+    by = f" by {-(-(total - limit) // 1024)} KB" if mb(total) == mb(limit) else ""
+    return (f"The files add up to {mb(total)}, over the course version limit of {mb(limit)}{by}; "
+            "remove some files in Studio and export the course again")
+
+
+def _reserved(static: list[StaticEntry], taken: set[str]) -> set[str]:
+    """Every export file's name and its PNG form, kept or skipped, so a hand upload never collides."""
+    out = set(taken)
+    for entry in static:
+        basename = posixpath.basename(entry.path)
+        out.add(sanitize_filename(basename))
+        out.add(sanitize_filename(basename.rsplit(".", 1)[0] + ".png"))
+    return out
 
 
 def plan_files(static: list[StaticEntry], apps: list[AppEntry], graasta_names: set[str], limits: Limits,
@@ -106,7 +124,7 @@ def plan_files(static: list[StaticEntry], apps: list[AppEntry], graasta_names: s
         if app.size == 0:
             report.block("", f"The app file “{app.name}” is empty; pick the right file again")
         elif app.size > limits.max_file_bytes:
-            report.block("", f"The app file “{app.name}” is over the per-file limit ({_mb(limits.max_file_bytes)}); "
+            report.block("", f"The app file “{app.name}” is over the per-file limit ({mb(limits.max_file_bytes)}); "
                              "make it smaller and pick it again")
     for app in sorted(apps, key=lambda a: a.name):
         if app.name in used:
@@ -147,8 +165,5 @@ def plan_files(static: list[StaticEntry], apps: list[AppEntry], graasta_names: s
         static_map[entry.path] = target
         uploads.append(Upload(entry.path, target, "static", entry.size))
 
-    total = sum(u.size for u in uploads)
-    if total > limits.max_total_bytes:
-        report.block("", f"The files add up to {_mb(total)}, over the course version limit of "
-                         f"{_mb(limits.max_total_bytes)}; remove some files in Studio and export the course again")
-    return FilePlan(uploads, LinkTargets(static_map, skipped), app_targets, total)
+    total = sum(u.size for u in uploads)              # checked against the limit at the end of the conversion
+    return FilePlan(uploads, LinkTargets(static_map, skipped), app_targets, total, _reserved(static, taken))

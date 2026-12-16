@@ -75,5 +75,6 @@
       "name": "sine-demo.js",
       "size": 409
     }
-  ]
+  ],
+  "draws_pictures": true
 }

@@ -122,7 +122,7 @@ const askBtn = (which: 'confirm' | 'cancel') => panel().querySelector<HTMLButton
 const READ_LINES: ReportLine[] = [{ level: 'skipped', where: '', text: 'reader line' }];
 function readResult() {
   return {
-    body: { files: { 'course.xml': '<course/>' }, static: [{ path: 'a.pdf', size: 3, skipped: null, picture: null }, { path: 'b.pdf', size: 3, skipped: null, picture: null }], apps: [] },
+    body: { files: { 'course.xml': '<course/>' }, static: [{ path: 'a.pdf', size: 3, skipped: null, picture: null }, { path: 'b.pdf', size: 3, skipped: null, picture: null }], apps: [], draws_pictures: true },
     blobs: new Map<string, Blob>([[blobKey('static', 'a.pdf'), new Blob(['abc'])], [blobKey('static', 'b.pdf'), new Blob(['def'])]]),
     report: READ_LINES.map((l) => ({ ...l })),
     jsonBytes: 100,
@@ -133,7 +133,7 @@ function checkResponse(over: Partial<CheckResponse> = {}): CheckResponse {
   return {
     summary: SUMMARY, report: [{ level: 'note', where: 'Week 1', text: 'server line' }], blockers: [],
     uploads: [{ source: 'a.pdf', target: 'a.pdf', kind: 'static', size: 3 }, { source: 'b.pdf', target: 'b.pdf', kind: 'static', size: 3 }],
-    linked: ['a.pdf'], max_quiz_attempts: 4, label: 'Open edX (unfinished): Chem', blocking: false, ...over,
+    linked: ['a.pdf'], max_quiz_attempts: 4, label: 'Open edX (unfinished): Chem', blocking: false, generated: [], ...over,
   };
 }
 const asset = (filename: string, size = 3) => ({
@@ -370,6 +370,25 @@ describe('OlxImportModal — import', () => {
     act('retry')!.click();
     await settle();
     expect(calls.filter((c) => c.key === UP).map((c) => c.file)).toEqual(['a.pdf', 'b.pdf', 'b.pdf']);
+    expect(act('open-draft')).not.toBeNull();
+  });
+
+  it('a picture the server drew is uploaded on the first run and again on Retry', async () => {
+    const drawn = 'dnd-grid-2x1-100x80.png';
+    const check = checkResponse({
+      uploads: [{ source: 'a.pdf', target: 'a.pdf', kind: 'static', size: 3 }, { source: drawn, target: drawn, kind: 'generated', size: 3 }],
+      linked: ['a.pdf', drawn], generated: [{ target: drawn, data: btoa('PNG') }],
+    });
+    await toCheck(check);
+    await startImport({
+      [UP]: [{ status: 201, body: asset('a.pdf') }, { status: 409, body: { detail: `Asset '${drawn}' already exists in this version` } },
+             { status: 201, body: asset(drawn) }],
+      [LIST]: [{ status: 200, body: [asset('a.pdf'), asset(drawn, 7)] }, { status: 200, body: [asset('a.pdf')] }],
+    });
+    expect(text('.olx-failed')).toBe(`A different file named “${drawn}” is already in the draft. Press Retry to check again.`);
+    act('retry')!.click();
+    await settle();
+    expect(calls.filter((c) => c.key === UP).map((c) => c.file)).toEqual(['a.pdf', drawn, drawn]);
     expect(act('open-draft')).not.toBeNull();
   });
 

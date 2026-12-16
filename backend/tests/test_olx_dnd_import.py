@@ -511,3 +511,113 @@ def test_background_deleted_before_the_lock_names_the_missing_file(real_client, 
     r = _race(real_client, version.id, _bundle(_with()), monkeypatch, "lock",
               lambda: real_client.delete(f"/api/assets/{_asset_id(real_client, version.id, 'map.png')}"))
     assert r.status_code == 409 and r.json()["detail"] == NOT_IN_DRAFT + "map.png"
+
+
+GRID = ('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="120" data-producer="dndv2" data-cols="2" '
+        'data-rows="1" data-zone_width="100" data-zone_height="80"><rect/></svg>')
+DRAWN_NAME = "dnd-grid-2x1-100x80.png"
+
+
+def _grid_body(count=1, draws=True):
+    from urllib.parse import quote
+    data = {"zones": [{"uid": "a", "title": "A", "x": 20, "y": 20, "width": 100, "height": 80}],
+            "items": [{"displayName": "One", "zones": ["a"]}],
+            "targetImg": "data:image/svg+xml," + quote(GRID, safe=""), "displayLabels": True}
+    return {**_bundle(_exercise(data) * count, static=[]), "draws_pictures": draws}
+
+
+def _drawn_bytes(out):
+    import base64
+    [entry] = out["generated"]
+    assert entry["target"] == DRAWN_NAME
+    return base64.b64decode(entry["data"])
+
+
+def test_check_sends_the_drawn_picture(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    out = _check(auth_client, course.id, _grid_body())
+    png = _drawn_bytes(out)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert {"source": DRAWN_NAME, "target": DRAWN_NAME, "kind": "generated", "size": len(png)} in out["uploads"]
+    assert DRAWN_NAME in out["linked"] and not out["blocking"]
+
+
+def test_check_from_an_older_tab_draws_nothing(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    body = _grid_body()
+    del body["draws_pictures"]
+    out = _check(auth_client, course.id, body)
+    assert out["generated"] == [] and out["uploads"] == []
+
+
+def test_blocked_check_sends_no_drawn_picture(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    big = [{"path": f"f{n}.pdf", "size": 19 * 2**20, "skipped": None, "picture": None} for n in range(30)]
+    out = _check(auth_client, course.id, {**_grid_body(), "static": big})
+    assert out["blocking"] and out["generated"] == []
+
+
+def test_lone_surrogate_picture_address_checks_without_an_error(auth_client, db, test_user):
+    course, _ = _admin_course(db, test_user)
+    data = {"zones": [{"uid": "a", "title": "A", "x": 20, "y": 20, "width": 100, "height": 80}],
+            "items": [{"displayName": "One", "zones": ["a"]}], "targetImg": "data:image/svg+xml,\ud800"}
+    out = _check(auth_client, course.id, {**_bundle(_exercise(data), static=[]), "draws_pictures": True})
+    assert out["generated"] == []
+
+
+def test_build_uses_the_uploaded_drawn_picture(auth_client, db, test_user, monkeypatch):
+    import mathion.olx.apply as apply_mod
+    course, version = _admin_course(db, test_user)
+    body = _grid_body(count=3)
+    _upload(auth_client, version.id, DRAWN_NAME, _drawn_bytes(_check(auth_client, course.id, body)))
+    refreshed = []
+    real = apply_mod.refresh_frame
+    monkeypatch.setattr(apply_mod, "refresh_frame", lambda db_, vid, q: (refreshed.append(q.id), real(db_, vid, q)))
+    r = _build(auth_client, version.id, body)
+    assert r.status_code == 200, r.text
+    qs = _questions(db, version.id)
+    assert [q.board["background"]["file"] for q in qs] == [DRAWN_NAME] * 3
+    assert qs[0].board["frame"] == {"width": 260, "height": 120}
+    assert refreshed == []                               # verified by content, never read again
+    asset_id = db.scalar(select(Asset.id).where(Asset.version_id == version.id, Asset.filename == DRAWN_NAME))
+    assert db.scalar(select(AssetReference.id).where(AssetReference.question_id == qs[0].id,
+                                                     AssetReference.asset_id == asset_id)) is not None
+    assert any("drew it again from the zone grid" in t for t in _texts(r.json()["report"]))
+
+
+def test_build_refused_when_the_drawn_picture_is_missing(auth_client, db, test_user):
+    _, version = _admin_course(db, test_user)
+    r = _build(auth_client, version.id, _grid_body())
+    assert r.status_code == 409
+    assert r.json()["detail"] == CHANGED + DRAWN_NAME + "; delete the unfinished draft and import again"
+    assert _questions(db, version.id) == []
+
+
+def test_build_refused_when_a_same_size_file_replaced_the_drawn_picture(auth_client, db, test_user):
+    course, version = _admin_course(db, test_user)
+    body = _grid_body()
+    png = _drawn_bytes(_check(auth_client, course.id, body))
+    _upload(auth_client, version.id, DRAWN_NAME, _png(260, 120)[:8] + b"\x00" * (len(png) - 8))
+    r = _build(auth_client, version.id, body)
+    assert r.status_code == 409 and r.json()["detail"].startswith(CHANGED + DRAWN_NAME)
+
+
+def test_build_does_not_read_a_drawn_name_of_another_size(auth_client, db, test_user, monkeypatch):
+    import mathion.olx.apply as apply_mod
+    _, version = _admin_course(db, test_user)
+    _upload(auth_client, version.id, DRAWN_NAME, _png(800, 600))
+    reads = []
+    real = apply_mod._read_start
+    monkeypatch.setattr(apply_mod, "_read_start", lambda path, n: (reads.append(path), real(path, n))[1])
+    r = _build(auth_client, version.id, _grid_body())
+    assert r.status_code == 409 and r.json()["detail"].startswith(CHANGED + DRAWN_NAME)
+    assert reads == []
+
+
+def test_drawn_picture_arriving_after_the_draft_was_read_builds(real_client, db, test_user, monkeypatch):
+    course, version = _admin_course(db, test_user)
+    body = _grid_body()
+    png = _drawn_bytes(_check(real_client, course.id, body))
+    r = _race(real_client, version.id, body, monkeypatch, "read",
+              lambda: _upload(real_client, version.id, DRAWN_NAME, png))
+    assert r.status_code == 200, r.text

@@ -12,6 +12,7 @@ from mathion.dnd.board import (
 )
 from mathion.dnd.score import one_per_zone_solvable
 from mathion.image_size import Picture
+from mathion.olx.dnd_picture import Grid, GridPictures, read_grid
 from mathion.olx.html_md import (
     Node, html_to_markdown, parse_html, script_kept_line, script_math, short_decimal_refs, text_only,
 )
@@ -52,7 +53,9 @@ _ONCE = {
     "dnd-formatting": ("changed", "Formatting, links and pictures in drag-and-drop zone labels, item texts and messages "
                                   "were dropped"),
     "dnd-weight": ("note", "Exercise weights were not used"),
+    "dnd-drawn": ("changed", "Drag-and-drop pictures were drawn again from Open edX's zone grid; check that they match"),
 }
+_GENERATED = "Open edX drew it from the zones; Mathion needs a picture file"
 
 
 class _Skip(Exception):
@@ -107,6 +110,33 @@ def _plain(html: str) -> str:
 def _alt(text: str) -> str:
     """A text Open edX showed as written (alt texts, zone descriptions): only cleaned, never parsed."""
     return " ".join(_UNSAFE.sub("", " ".join(text.split())).split())   # breaks become spaces first
+
+
+_WORD = re.compile(r"\S+")
+_SLICE = 4096
+
+
+def _described(text: str, cut: list[bool], limit: int = 1000) -> str:
+    """_cut(_alt(text), limit, cut), word by word in small slices, so a huge text costs little."""
+    out: list[str] = []
+    size = 0
+    for word in _WORD.finditer(text):
+        start, end = word.span()
+        first = True
+        for pos in range(start, end, _SLICE):
+            piece = _UNSAFE.sub("", text[pos:min(pos + _SLICE, end)])
+            if not piece:
+                continue
+            if first and out:
+                out.append(" ")
+                size += 1
+            first = False
+            out.append(piece)
+            size += len(piece)
+            if size > limit:
+                cut.append(True)
+                return "".join(out)[:limit].rstrip()
+    return "".join(out)
 
 
 _NAMED_REF = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(;?)")
@@ -300,32 +330,44 @@ def _item_zones(item: dict, by_id: dict[str, str], titles: list[str], keys: list
     return found
 
 
+def _drawn(address: str, grids: GridPictures | None) -> tuple[str | None, Picture | None, str | None, Grid | None]:
+    """Studio's generated picture: drawn again when there is room, never looked up in the draft."""
+    grid = read_grid(address) if grids is not None else None
+    if grid is None:
+        return None, None, _GENERATED, None
+    name = grids.decide(grid)
+    if name is None:
+        return None, None, "too many pictures to draw; Mathion needs a picture file", None
+    return name, Picture(grid.width, grid.height, False), None, grid
+
+
 def _background(data: dict, targets: LinkTargets, pictures: Mapping[str, Picture | None],
-                unreadable: frozenset[str] = frozenset()) -> tuple[str | None, Picture | None, str | None]:
-    """(file, picture, why it is missing); a file with no picture is not in the draft yet."""
+                unreadable: frozenset[str] = frozenset(), grids: GridPictures | None = None,
+                ) -> tuple[str | None, Picture | None, str | None, Grid | None]:
+    """(file, picture, why it is missing, grid to draw); a file with no picture is not in the draft yet."""
     address = _str(data.get("targetImg"))
     if not any(c.isprintable() and not c.isspace() for c in address):
-        return None, None, "it has none"
+        return None, None, "it has none", None
     cleaned = clean_address(address).lower()
     if cleaned.startswith("data:image/svg+xml"):
-        return None, None, "Open edX drew it from the zones; Mathion needs a picture file"   # Studio's generated picture
+        return _drawn(address, grids)
     if cleaned.startswith("data:"):
-        return None, None, "it was stored inside the exercise, not as a course file"
+        return None, None, "it was stored inside the exercise, not as a course file", None
     link = classify_link(address, targets, image=True)
     if link.missing and link.missing[0] == "skipped":
-        return None, None, f"“{_shown(link.missing[1])}” was not uploaded"
+        return None, None, f"“{_shown(link.missing[1])}” was not uploaded", None
     if link.kind == "web":
-        return None, None, f"it is on another website: {_shown(link.url)}"
+        return None, None, f"it is on another website: {_shown(link.url)}", None
     if link.kind == "text":
-        return None, None, f"“{_shown(link.missing[1] if link.missing else address.strip())}” is not in the export"
+        return None, None, f"“{_shown(link.missing[1] if link.missing else address.strip())}” is not in the export", None
     target = link.url
     if "." not in target or target.rsplit(".", 1)[1].lower() not in IMAGE_EXTENSIONS:
-        return None, None, f"“{_shown(target)}” is not a PNG, JPEG or GIF picture"
+        return None, None, f"“{_shown(target)}” is not a PNG, JPEG or GIF picture", None
     if target not in pictures and target not in unreadable:
-        return target, None, None
+        return target, None, None, None
     if target not in pictures or pictures[target] is None or min(pictures[target][:2]) <= 0:
-        return None, None, f"“{_shown(target)}” could not be read as a picture"
-    return target, pictures[target], None
+        return None, None, f"“{_shown(target)}” could not be read as a picture", None
+    return target, pictures[target], None, None
 
 
 def _edge_line(moved: list[int]) -> str:
@@ -336,7 +378,8 @@ def _edge_line(moved: list[int]) -> str:
 
 
 def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Picture | None],
-              report: Report, where: str, the: str, unreadable: frozenset[str]) -> tuple[PlanQuestion, set[str]]:
+              report: Report, where: str, the: str, unreadable: frozenset[str],
+              grids: GridPictures | None) -> tuple[PlanQuestion, set[str], Grid | None]:
     raw = node.get("data")
     if raw is None or not raw.strip():
         raise _Skip("it has no data, so Open edX showed its built-in demo")
@@ -396,9 +439,9 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
             flags.add("dnd-looks")
         items.append({"key": new_key("i", taken), "text": text, "zones": _item_zones(item, by_id, titles, keys),
                       "right": right, "wrong": wrong})
-    file, picture, why = _background(data, targets, pictures, unreadable)
+    file, picture, why, grid = _background(data, targets, pictures, unreadable, grids)
     description = _str(data.get("targetImgDescription"))
-    description = _cut(_alt(description), 1000, cut) if file else ""
+    description = _described(description, cut) if file else ""
     if picture is not None:
         frame = {"width": picture.width, "height": picture.height}
     elif zones:
@@ -428,6 +471,9 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
         report.add("changed", where, "Some labels or descriptions were longer than Mathion allows and were cut")
     if moved:
         report.add("changed", where, _edge_line(moved))
+    if grid is not None:
+        report.add("changed", where, f"{the}: Open edX drew its picture from the zones; Mathion drew it again from "
+                                     f"the zone grid as “{file}”; check that it matches")
     if why:
         report.add("changed", where, f"{the} was imported without its background picture ({why}); add a PNG, JPEG "
                                      "or GIF picture in the editor and check the zone positions. Publishing asks for a picture")
@@ -440,7 +486,9 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
         report.add("changed", where, "Its finish message was added to the explanation")
     explanation_md = "\n\n".join(part for part in explanation if part) or None
     flags |= _flags(node, board, picture, feedback)
-    return PlanQuestion("drag_and_drop", text_md, explanation_md, board=board), flags
+    if grid is not None:
+        flags.add("dnd-drawn")
+    return PlanQuestion("drag_and_drop", text_md, explanation_md, board=board), flags, grid
 
 
 def _flags(node: ET.Element, board: dict, picture: Picture | None, feedback: dict) -> set[str]:
@@ -467,17 +515,20 @@ def _flags(node: ET.Element, board: dict, picture: Picture | None, feedback: dic
 
 
 def convert_board(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Picture | None],
-                  report: Report, where: str, unreadable: frozenset[str] = frozenset()) -> PlanQuestion | None:
-    """A drag-and-drop question, or None after a skipped line."""
+                  report: Report, where: str, unreadable: frozenset[str] = frozenset(),
+                  grids: GridPictures | None = None) -> PlanQuestion | None:
+    """A drag-and-drop question, or None after a skipped line; grids draws Studio's generated pictures."""
     name = clean_name(node.get("display_name") or "")
     the = f"The drag-and-drop exercise “{name}”" if name else "This drag-and-drop exercise"
     lines = Report()                                   # kept only when the exercise imports
     try:
-        question, flags = _question(node, targets, pictures, lines, where, the, unreadable)
+        question, flags, grid = _question(node, targets, pictures, lines, where, the, unreadable, grids)
     except _Skip as skip:
         report.add("skipped", where, f"{the} was not imported: {skip}; add it by hand")
         return None
     report.merge(lines)
+    if grid is not None and grids is not None:
+        grids.commit(grid)                             # drawn only for a kept board
     for key, (level, text) in _ONCE.items():
         if key in flags:
             report.once(key, level, text, "exercise|exercises")

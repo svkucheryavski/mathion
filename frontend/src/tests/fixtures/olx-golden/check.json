@@ -137,5 +137,6 @@
   ],
   "max_quiz_attempts": 2,
   "label": "Open edX (unfinished): Synthetic Demo Course",
-  "blocking": false
+  "blocking": false,
+  "generated": []
 }

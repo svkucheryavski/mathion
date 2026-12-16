@@ -18,7 +18,7 @@ const fs = () => process.getBuiltinModule('node:fs');
 
 // Every field the import modal reads from the check answer; the type keeps this list complete.
 const CHECK_FIELDS: Record<keyof CheckResponse, true> = {
-  summary: true, report: true, blockers: true, uploads: true, linked: true, max_quiz_attempts: true, label: true, blocking: true,
+  summary: true, report: true, blockers: true, uploads: true, linked: true, max_quiz_attempts: true, label: true, blocking: true, generated: true,
 };
 const SUMMARY_FIELDS: Record<keyof CheckSummary, true> = {
   blocks: true, sequences: true, items: true, videos: true, pages: true, apps: true, quizzes: true, files: true, bytes: true,

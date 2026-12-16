@@ -669,3 +669,22 @@ def test_byte_order_marks_never_reach_names():
     files = mini(policies__r__policy_DOT_json='{"course/r": {"display_name": "A\\ufeffB"}}')
     files["course/r.xml"] = '<course><chapter url_name="c1"/></course>'
     assert load_course(files, Report()).display_name == "AB"
+
+
+def test_priority_blocker_comes_first_even_when_the_list_is_full():
+    rep = Report()
+    for i in range(205):
+        rep.block("w", f"b{i}")
+    rep.block("", "total", first=True)
+    blockers = rep.blockers
+    assert blockers[0] == ReportLine("skipped", "", "total")
+    assert len(blockers) == 201 and blockers[-1].text == "6 more problems were not shown"
+    assert blockers[199].text == "b198"
+
+
+def test_priority_blocker_in_a_short_list():
+    rep = Report()
+    rep.block("w", "b0")
+    rep.block("", "total", first=True)
+    rep.block("w", "b1")
+    assert [b.text for b in rep.blockers] == ["total", "b0", "b1"]

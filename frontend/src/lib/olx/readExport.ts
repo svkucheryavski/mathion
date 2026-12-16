@@ -295,7 +295,7 @@ async function extract(file: ArchiveSource, root: string, apps: (ArchiveSource &
     else await entry.body!.cancel();
   }
   statics.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { body: { files: Object.fromEntries(files), static: statics, apps: appList }, blobs };
+  return { body: { files: Object.fromEntries(files), static: statics, apps: appList, draws_pictures: true }, blobs };
 }
 
 /** Read the export in two passes (root, then extraction); nothing read is executed or rendered. */

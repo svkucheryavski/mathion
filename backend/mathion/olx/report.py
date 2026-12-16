@@ -73,11 +73,18 @@ class Report:
     def place(self, where: str) -> None:
         self._order.setdefault(_line(where, MAX_WHERE), len(self._order))
 
-    def block(self, where: str, text: str) -> None:
-        if len(self._blockers) >= MAX_BLOCKERS:
-            self._blocks_dropped += 1
+    def block(self, where: str, text: str, first: bool = False) -> None:
+        """A problem that stops the import; a first one goes to the front and pushes out the last when full."""
+        line = _clean_line(ReportLine("skipped", where, text))
+        if first:
+            self._blockers.insert(0, line)
+            if len(self._blockers) <= MAX_BLOCKERS:
+                return
+            self._blockers.pop()
+        elif len(self._blockers) < MAX_BLOCKERS:
+            self._blockers.append(line)
             return
-        self._blockers.append(_clean_line(ReportLine("skipped", where, text)))
+        self._blocks_dropped += 1
 
     @property
     def blockers(self) -> list[ReportLine]:

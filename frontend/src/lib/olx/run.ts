@@ -5,7 +5,9 @@ import { scanAppSource } from '../appSourceScan';
 import { changedElsewhere, type Changed } from '../changeMarks';
 import { lastActiveText } from '../relativeTime';
 import type { ChangeMark, Version } from '../types';
-import { blobKey, type BuildBody, type CheckBody, type CheckResponse, type PlannedUpload, type ReportLine } from './types';
+import {
+  blobKey, type BuildBody, type CheckBody, type CheckResponse, type GeneratedPicture, type PlannedUpload, type ReportLine,
+} from './types';
 
 /** Upload statuses that refuse the file itself. */
 export const REFUSAL = new Set([400, 413, 415, 422]);
@@ -32,6 +34,14 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export function checkImport(courseId: number, body: CheckBody): Promise<CheckResponse> {
   return api.post<CheckResponse>(`/api/courses/${courseId}/olx-import/check`, body);
+}
+
+/** Keep the server's drawn pictures as PNG blobs, uploaded like the export's own files. */
+export function addGenerated(blobs: Map<string, Blob>, generated: GeneratedPicture[]): void {
+  for (const g of generated) {
+    const bytes = Uint8Array.from(atob(g.data), (c) => c.charCodeAt(0));
+    blobs.set(blobKey('generated', g.target), new Blob([bytes], { type: 'image/png' }));
+  }
 }
 
 export function createDraft(courseId: number, label: string, maxQuizAttempts: number): Promise<Version> {

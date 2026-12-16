@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  BUILD_CAPS, REFUSAL, assembleBuildBody, buildStatus, checkImport, createDraft, discardDraft, localDate, markPresent,
+  BUILD_CAPS, REFUSAL, addGenerated, assembleBuildBody, buildStatus, checkImport, createDraft, discardDraft, localDate, markPresent,
   checkBuildSize, reportText, runBuild, uploadAll, type UploadProgress,
 } from '../lib/olx/run';
 import { blobKey, type CheckBody, type PlannedUpload, type ReportLine } from '../lib/olx/types';
@@ -192,6 +192,32 @@ describe('uploadAll', () => {
     expect((await uploadAll(VID, apps, blobsFor(apps), new Set(), fresh(), () => {}, noWait().wait)).kind).toBe('failed');
   });
 
+  it('a drawn picture uploads from its generated blob, and a refusal stops the run even unlinked', async () => {
+    const drawn: PlannedUpload = { source: 'dnd-grid-2x1-100x80.png', target: 'dnd-grid-2x1-100x80.png', kind: 'generated', size: 3 };
+    const plan = [st('a.pdf'), drawn];
+    const blobs = blobsFor([st('a.pdf')]);
+    addGenerated(blobs, [{ target: drawn.target, data: btoa('PNG') }]);
+    routes[UP] = [ok('a.pdf'), ok(drawn.target, 3)];
+    expect(await uploadAll(VID, plan, blobs, new Set(), fresh(), () => {}, noWait().wait)).toEqual({ kind: 'done' });
+    expect(uploads()).toEqual(['a.pdf', drawn.target]);
+    calls = [];
+    routes[UP] = [err(415, 'No')];
+    const progress = fresh();
+    const res = await uploadAll(VID, [drawn], blobs, new Set(), progress, () => {}, noWait().wait);
+    expect(res).toEqual({ kind: 'failed', message: `The file “${drawn.target}” could not be uploaded: No` });
+    expect(progress.lines).toEqual([]);
+  });
+
+  it('addGenerated keeps each drawn picture as PNG bytes under its own key', async () => {
+    vi.stubGlobal('Blob', process.getBuiltinModule('node:buffer').Blob); // jsdom's Blob cannot be read back
+    const blobs = new Map<string, Blob>();
+    addGenerated(blobs, [{ target: 'a.png', data: btoa(String.fromCharCode(0x89, 0x50, 0, 255)) }]);
+    const blob = blobs.get(blobKey('generated', 'a.png'))!;
+    expect(blob.type).toBe('image/png');
+    expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([0x89, 0x50, 0, 255]);
+    expect(blobs.has(blobKey('static', 'a.png'))).toBe(false);
+  });
+
   it('refusal lines name a plain reason when the server gives none', async () => {
     const plan = [st('a.pdf'), st('b.pdf'), st('c.pdf')];
     routes[UP] = [{ status: 422, body: { detail: [{ loc: ['file'], msg: 'x', type: 'y' }] } }, { status: 413, body: '<html>' }, err(415, 'Type .exe is not allowed.')];
@@ -336,7 +362,7 @@ describe('uploadAll', () => {
   });
 
   it('check → upload: a refused file in check.linked fails, one not in it continues', async () => {
-    const body: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [] };
+    const body: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [], draws_pictures: true };
     routes['POST /api/courses/3/olx-import/check'] = [{ status: 200, body: {
       summary: {}, report: [], blockers: [], linked: ['a.pdf'], max_quiz_attempts: 3, label: 'Open edX (unfinished): C', blocking: false,
       uploads: [st('a.pdf'), st('b.pdf')],
@@ -356,7 +382,7 @@ describe('drafts and builds', () => {
   const BUILD = `POST /api/versions/${VID}/olx-import/build`;
   const STATUS = `GET /api/versions/${VID}/olx-import/status`;
   const DISCARD = `POST /api/versions/${VID}/olx-import/discard`;
-  const buildBody = { files: {}, static: [], apps: [], report: [], date: '2026-11-22' };
+  const buildBody = { files: {}, static: [], apps: [], draws_pictures: true, report: [], date: '2026-11-22' };
 
   it('createDraft posts the label and attempts with empty info', async () => {
     routes['POST /api/courses/3/versions'] = [{ status: 201, body: { id: 9 } }];
@@ -365,7 +391,7 @@ describe('drafts and builds', () => {
   });
 
   it('checkBuildSize flags a report the build could never take, before any draft exists', () => {
-    const body: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [] };
+    const body: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [], draws_pictures: true };
     expect(checkBuildSize(body, [])).toBeNull();
     const many: ReportLine[] = Array.from({ length: 20001 }, () => ({ level: 'note', where: '', text: 'x' }));
     expect(checkBuildSize(body, many)).toBe("This export's report is too large to import. Import fewer files.");
@@ -486,7 +512,7 @@ describe('report and body', () => {
     expect(reportText([], [])).toBe('Nothing to report.\n');
   });
 
-  const check: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [] };
+  const check: CheckBody = { files: { 'course.xml': '<course/>' }, static: [], apps: [], draws_pictures: true };
 
   it('assembleBuildBody merges reader and upload lines and cuts long where/text', () => {
     const reader: ReportLine[] = [{ level: 'skipped', where: '', text: 'reader' }];
@@ -513,7 +539,7 @@ describe('report and body', () => {
   });
 
   it('assembleBuildBody: a check body under 40 MB that passes 40 MB with its report gives too-large', () => {
-    const big: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - 500) }, static: [], apps: [] };
+    const big: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - 500) }, static: [], apps: [], draws_pictures: true };
     expect(assembleBuildBody(big, [], { outcome: new Map(), lines: [], uncertain: new Set() }, '2026-11-22').kind).toBe('ok');
     const lines = Array.from({ length: 10 }, (_, i) => ({ level: 'note' as const, where: '', text: `line ${i} ${'y'.repeat(100)}` }));
     const res = assembleBuildBody(big, lines, { outcome: new Map(), lines: [], uncertain: new Set() }, '2026-11-22');
@@ -522,12 +548,12 @@ describe('report and body', () => {
 
   it('assembleBuildBody measures UTF-8 bytes and allows exactly 40 MB', () => {
     const none: UploadProgress = { outcome: new Map(), lines: [], uncertain: new Set() };
-    const overhead = new TextEncoder().encode(JSON.stringify({ files: { 'a.xml': '' }, static: [], apps: [], report: [], date: 'd' })).length;
-    const exact: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - overhead) }, static: [], apps: [] };
+    const overhead = new TextEncoder().encode(JSON.stringify({ files: { 'a.xml': '' }, static: [], apps: [], draws_pictures: true, report: [], date: 'd' })).length;
+    const exact: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - overhead) }, static: [], apps: [], draws_pictures: true };
     expect(assembleBuildBody(exact, [], none, 'd').kind).toBe('ok');
-    const over: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - overhead + 1) }, static: [], apps: [] };
+    const over: CheckBody = { files: { 'a.xml': 'x'.repeat(40 * MB - overhead + 1) }, static: [], apps: [], draws_pictures: true };
     expect(assembleBuildBody(over, [], none, 'd').kind).toBe('too-large');
-    const wide: CheckBody = { files: { 'a.xml': 'é'.repeat(21 * MB) }, static: [], apps: [] };
+    const wide: CheckBody = { files: { 'a.xml': 'é'.repeat(21 * MB) }, static: [], apps: [], draws_pictures: true };
     expect(assembleBuildBody(wide, [], none, 'd').kind).toBe('too-large');
   });
 
