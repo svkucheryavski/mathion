@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { InPlaceAsk, PageAsk, focusIsFree, usable, refused, settleTo, moveOn, withdraw, firstUsable, canHoldFocus, repairFocus, watchMoveFocus, DISCARD_ASK, type Answer, type Ask, type AskHost } from '../lib/askInPlace.svelte';
+import { InPlaceAsk, PageAsk, focusIsFree, usable, refused, settleTo, moveOn, withdraw, firstUsable, canHoldFocus, repairFocus, watchMoveFocus, keepFocusThroughSave, DISCARD_ASK, type Answer, type Ask, type AskHost } from '../lib/askInPlace.svelte';
 import { DISCARD, DISCARD_CONTINUE } from '../lib/editorReasons';
 import { settle } from './support/settle';
 
@@ -477,3 +477,68 @@ describe('watchMoveFocus (Task 17)', () => {
   });
 });
 
+
+describe('keepFocusThroughSave (backlog ctrl-s-from-cancel)', () => {
+  let panel: HTMLElement;
+  let area: HTMLTextAreaElement;
+  let cancel: HTMLButtonElement;
+  let tab: HTMLButtonElement;
+  beforeEach(() => {
+    panel = document.createElement('section');
+    panel.innerHTML = '<textarea></textarea><button class="tab">Preview</button><button class="cancel">Cancel</button>';
+    host.appendChild(panel);
+    area = panel.querySelector('textarea')!;
+    cancel = panel.querySelector<HTMLButtonElement>('button.cancel')!;
+    tab = panel.querySelector<HTMLButtonElement>('button.tab')!;
+  });
+
+  it('focus on a control the save disables moves to the target', async () => {
+    cancel.focus();
+    const done = keepFocusThroughSave(panel, () => area);
+    cancel.disabled = true;
+    await done;
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('focus the browser dropped to <body> when the control was disabled moves to the target', async () => {
+    cancel.focus();
+    const done = keepFocusThroughSave(panel, () => area);
+    cancel.blur();
+    cancel.disabled = true;
+    expect(document.activeElement).toBe(document.body);
+    await done;
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('focus on a control that stays enabled stays put', async () => {
+    tab.focus();
+    await keepFocusThroughSave(panel, () => area);
+    expect(document.activeElement).toBe(tab);
+  });
+
+  it('focus on the panel itself (Safari after a click) stays put', async () => {
+    panel.tabIndex = -1;
+    panel.focus();
+    await keepFocusThroughSave(panel, () => area);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it('focus outside the panel is left alone', async () => {
+    const out = document.createElement('button');
+    host.appendChild(out);
+    out.focus();
+    const done = keepFocusThroughSave(panel, () => area);
+    out.disabled = true;
+    await done;
+    expect(document.activeElement).not.toBe(area);
+  });
+
+  it('focus moved elsewhere meanwhile is left alone', async () => {
+    cancel.focus();
+    const done = keepFocusThroughSave(panel, () => area);
+    cancel.disabled = true;
+    tab.focus();
+    await done;
+    expect(document.activeElement).toBe(tab);
+  });
+});

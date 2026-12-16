@@ -126,6 +126,16 @@ export function firstUsable(...els: (Element | null | undefined)[]): HTMLElement
   return null;
 }
 
+/** Call before a save disables controls: focus on one of them moves to `target()`, never to <body>. */
+export async function keepFocusThroughSave(panel: HTMLElement | null | undefined, target: () => HTMLElement | null): Promise<void> {
+  const was = document.activeElement;
+  if (!panel || !(was instanceof HTMLElement) || !panel.contains(was)) return;
+  await tick();
+  const a = document.activeElement;
+  const lost = !a || a === document.body || (a === was && was.matches(':disabled'));
+  if (lost && panel.isConnected) target()?.focus();
+}
+
 /** The modal panel whose heading has id `labelId`, and its ×. */
 export function modalPanel(labelId: string): HTMLElement | null {
   return document.getElementById(labelId)?.closest<HTMLElement>('section.modal-panel') ?? null;

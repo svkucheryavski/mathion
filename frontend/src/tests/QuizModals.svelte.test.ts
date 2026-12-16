@@ -5,6 +5,7 @@ import {
 } from './support/quizHarness.svelte';
 import { mark } from './support/mark';
 import { DISCARD, DISCARD_CONTINUE } from '../lib/editorReasons';
+import { usable } from '../lib/askInPlace.svelte';
 import { FORBIDDEN_TITLE } from '../lib/quizEdits.svelte';
 import { navigate } from '../lib/router.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
@@ -534,6 +535,351 @@ describe('Level 3 — ⌘S with focus on <body>', () => {
     expect(pd).toHaveBeenCalledTimes(1);
     expect(s.writes().filter((c) => c.method === 'POST' && c.path === '/api/items/7/questions').map((c) => c.body))
       .toEqual([{ text_md: 'Pick one', type: 'single_choice' }]);
+  });
+});
+
+describe('Level 3 — ⌘S from Cancel or × keeps focus in the window', () => {
+  const openExpl = async () => { byName(cards()[0], 'Add explanation to question 1')!.click(); await settle(); };
+  const cases = [
+    ['Question text', () => openText()],
+    ['Explanation', openExpl],
+  ] as const;
+
+  for (const [name, open] of cases) {
+    for (const from of ['Cancel', '×'] as const) {
+      it(`${name}: ⌘S on ${from} saves, and focus moves to the text, never <body>`, async () => {
+        const s = new QuizServer([q({ id: 1 })]);
+        const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+        await renderQuiz(s);
+        await open();
+        typeInto(area(), 'Typed');
+        const el = from === 'Cancel' ? footBtn('Cancel') : xOf(topPanel());
+        el.focus();
+        press(el, 's', { metaKey: true });
+        await settle();
+        expect(qWrites(s)).toHaveLength(1);
+        expect(el.disabled).toBe(true);
+        expect(document.activeElement).toBe(area());
+        hold.release();
+        await settle();
+      });
+    }
+
+    it(`${name} in Preview: ⌘S on Cancel moves focus to Save, never <body>`, async () => {
+      const s = new QuizServer([q({ id: 1 })]);
+      const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+      await renderQuiz(s);
+      await open();
+      typeInto(area(), 'Typed');
+      topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+      await settle();
+      expect(topPanel().querySelector('textarea')).toBeNull();
+      footBtn('Cancel').focus();
+      press(footBtn('Cancel'), 's', { metaKey: true });
+      await settle();
+      expect(qWrites(s)).toHaveLength(1);
+      expect(document.activeElement).toBe(footBtn('Save'));
+      hold.release();
+      await settle();
+    });
+  }
+
+  const addFrom = ['Cancel', '×', 'the type picker'] as const;
+  for (const from of addFrom) {
+    it(`New question: ⌘S on ${from} adds, and focus moves to the text, never <body>`, async () => {
+      const s = new QuizServer([q({ id: 1 })]);
+      const hold = s.hold('POST', /\/api\/items\/7\/questions$/);
+      await renderQuiz(s);
+      byName(panel(), 'Add question')!.click();
+      await settle();
+      typeInto(area(), 'Pick one');
+      const el = from === 'Cancel' ? footBtn('Cancel') : from === '×' ? xOf(topPanel())
+        : topPanel().querySelector<HTMLInputElement>('input[name="question-type"]:checked')!;
+      el.focus();
+      press(el, 's', { metaKey: true });
+      await settle();
+      expect(s.writes().filter((c) => c.method === 'POST')).toHaveLength(1);
+      expect(el.disabled).toBe(true);
+      expect(document.activeElement).toBe(area());
+      hold.release();
+      await settle();
+    });
+  }
+
+  it('Question text: ⌘S on an asset row (frozen while saving) moves focus to the text, never <body>', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.assets = [{ id: 1, filename: 'map.png' }];
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    await openText();
+    typeInto(area(), 'Typed');
+    const row = topPanel().querySelector<HTMLButtonElement>('button.row-click')!;
+    row.focus();
+    press(row, 's', { metaKey: true });
+    await settle();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(row.disabled).toBe(true);
+    expect(document.activeElement).toBe(area());
+    hold.release();
+    await settle();
+  });
+
+  for (const win of ['Question text', 'Explanation'] as const) {
+    it(`${win}: Reload after a refusal keeps focus in the window while the window reloads, never <body>`, async () => {
+      const s = new QuizServer([q({ id: 1 })]);
+      s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+      const r = await renderQuiz(s, { item: { change: mark(4) } });
+      if (win === 'Question text') await openText();
+      else { byName(cards()[0], 'Add explanation to question 1')!.click(); await settle(); }
+      typeInto(area(), 'Mine');
+      footBtn('Save').click();
+      await settle();
+      const win3 = topPanel();
+      const hold = s.hold('GET', /./);
+      footAsk()!.querySelector<HTMLButtonElement>('button.alt')!.click();
+      await settle();
+      expect(footAsk()).toBeNull();
+      expect(usable(document.activeElement)).toBe(true);
+      expect(win3.isConnected && win3.contains(document.activeElement)).toBe(true);
+      hold.release();
+      await settle(); await settle();
+      expect(r.remounts()).toBe(1);
+    });
+  }
+
+  it('Question text: Reload in Preview after the right went keeps focus in the window, never <body>', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+    const r = await renderQuiz(s, { item: { change: mark(4) } });
+    await openText();
+    typeInto(area(), 'Mine');
+    topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+    await settle();
+    footBtn('Save').click();
+    await settle();
+    const archived = mkVersion({ state: 'archived' });
+    r.props.modal.version = archived;
+    r.props.modal.perms = versionPermissions(archived);
+    await settle();
+    const win3 = topPanel();
+    const hold = s.hold('GET', /./);
+    const reload = footAsk()!.querySelector<HTMLButtonElement>('button.alt')!;
+    reload.focus();
+    reload.click();
+    await settle();
+    expect(footAsk()).toBeNull();
+    expect(usable(document.activeElement)).toBe(true);
+    expect(win3.isConnected && win3.contains(document.activeElement)).toBe(true);
+    expect(r.remounts()).toBe(0);
+    hold.release();
+    await settle(); await settle();
+    expect(r.remounts()).toBe(1);
+  });
+
+  it('Explanation: the right goes while a confirmed removal sends; focus stays on the busy question', async () => {
+    const s = new QuizServer([q({ id: 1, explanation_md: 'Old', explanation_html: '<p>Old</p>' })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    const r = await renderQuiz(s);
+    byName(cards()[0], 'Edit explanation for question 1')!.click();
+    await settle();
+    byName(topPanel(), 'Remove explanation')!.click();
+    await settle();
+    const confirm = footAskBtn('confirm')!;
+    confirm.focus();
+    confirm.click();
+    await settle();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(confirm);
+    const archived = mkVersion({ state: 'archived' });
+    r.props.modal.version = archived;
+    r.props.modal.perms = versionPermissions(archived);
+    await settle();
+    expect(document.activeElement).toBe(confirm);
+    hold.release();
+    await settle();
+  });
+
+  for (const win of ['Question text', 'Explanation', 'New question'] as const) {
+    it(`${win}: the right goes during a save from Preview; focus stays in the window, never <body>`, async () => {
+      const s = new QuizServer([q({ id: 1 })]);
+      const hold = win === 'New question' ? s.hold('POST', /\/api\/items\/7\/questions$/) : s.hold('PATCH', /\/api\/questions\/1$/);
+      const r = await renderQuiz(s);
+      if (win === 'Question text') await openText();
+      else if (win === 'Explanation') { byName(cards()[0], 'Add explanation to question 1')!.click(); await settle(); }
+      else { byName(panel(), 'Add question')!.click(); await settle(); }
+      typeInto(area(), 'Typed');
+      topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+      await settle();
+      footBtn('Cancel').focus();
+      press(footBtn('Cancel'), 's', { metaKey: true });
+      await settle();
+      expect(document.activeElement).toBe(footBtn(win === 'New question' ? 'Add question' : 'Save'));
+      // Focus must leave before the button is disabled (a browser drops it to <body> then).
+      const btn = footBtn(win === 'New question' ? 'Add question' : 'Save');
+      let atDisable: Element | null = null;
+      const setter = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'disabled')!.set!;
+      Object.defineProperty(btn, 'disabled', {
+        configurable: true,
+        get() { return this.hasAttribute('disabled'); },
+        set(v: boolean) { if (v && atDisable === null) atDisable = document.activeElement; setter.call(this, v); },
+      });
+      const archived = mkVersion({ state: 'archived' });
+      r.props.modal.version = archived;
+      r.props.modal.perms = versionPermissions(archived);
+      await settle();
+      expect(footBtn(win === 'New question' ? 'Add question' : 'Save').disabled).toBe(true);
+      expect(document.activeElement).toBe(topPanel());
+      expect(atDisable).toBe(topPanel());
+      hold.release();
+      await settle();
+    });
+  }
+
+  it('New question: ⌘S on Cancel in Preview moves focus to Add question, never <body>', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('POST', /\/api\/items\/7\/questions$/);
+    await renderQuiz(s);
+    byName(panel(), 'Add question')!.click();
+    await settle();
+    typeInto(area(), 'Pick one');
+    topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+    await settle();
+    footBtn('Cancel').focus();
+    press(footBtn('Cancel'), 's', { metaKey: true });
+    await settle();
+    expect(s.writes().filter((c) => c.method === 'POST' && c.path === '/api/items/7/questions')).toHaveLength(1);
+    expect(document.activeElement).toBe(footBtn('Add question'));
+    hold.release();
+    await settle();
+  });
+
+  it('⌘S from Save in Edit mode keeps focus on Save', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    await openText();
+    typeInto(area(), 'Typed');
+    footBtn('Save').focus();
+    press(footBtn('Save'), 's', { metaKey: true });
+    await settle();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(footBtn('Save'));
+    hold.release();
+    await settle();
+  });
+
+  it('⌘S from the Preview tab keeps focus on the tab', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    byName(cards()[0], 'Add explanation to question 1')!.click();
+    await settle();
+    typeInto(area(), 'Because');
+    const tab = topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!;
+    tab.click();
+    await settle();
+    tab.focus();
+    press(tab, 's', { metaKey: true });
+    await settle();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(tab);
+    hold.release();
+    await settle();
+  });
+
+  it('Question text: a raw ⌘S keydown on Cancel (no synchronous flush) moves focus to the text', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    await openText();
+    typeInto(area(), 'Typed');
+    const cancel = footBtn('Cancel');
+    cancel.focus();
+    cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(cancel.disabled).toBe(true);
+    expect(document.activeElement).toBe(area());
+    hold.release();
+    await settle();
+  });
+
+  it('⌘S from Remove explanation keeps focus on Remove explanation', async () => {
+    const s = new QuizServer([q({ id: 1, explanation_md: 'Old', explanation_html: '<p>Old</p>' })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    byName(cards()[0], 'Edit explanation for question 1')!.click();
+    await settle();
+    typeInto(area(), 'New');
+    const remove = byName(topPanel(), 'Remove explanation')!;
+    remove.focus();
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus');
+    press(remove, 's', { metaKey: true });
+    await settle();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(remove);
+    hold.release();
+    await settle();
+  });
+
+  for (const win of ['Question text', 'Explanation'] as const) {
+    it(`${win}: Cancel on a refusal in Preview puts focus on Save`, async () => {
+      const s = new QuizServer([q({ id: 1 })]);
+      s.refuseNext('PATCH', /^\/api\/questions\/1$/);
+      await renderQuiz(s, { item: { change: mark(4) } });
+      if (win === 'Question text') await openText();
+      else { byName(cards()[0], 'Add explanation to question 1')!.click(); await settle(); }
+      typeInto(area(), 'Mine');
+      topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+      await settle();
+      footBtn('Save').click();
+      await settle();
+      footAskBtn('cancel')!.click();
+      await settle();
+      expect(footAsk()).toBeNull();
+      expect(document.activeElement).toBe(footBtn('Save'));
+    });
+  }
+
+  it('⌘S from the text keeps focus in the text', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    await openText();
+    typeInto(area(), 'Typed');
+    area().focus();
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus');
+    press(area(), 's', { metaKey: true });
+    await settle();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(area());
+    hold.release();
+    await settle();
+  });
+
+  it('⌘S from Save in Preview keeps focus on Save', async () => {
+    const s = new QuizServer([q({ id: 1 })]);
+    const hold = s.hold('PATCH', /\/api\/questions\/1$/);
+    await renderQuiz(s);
+    byName(cards()[0], 'Add explanation to question 1')!.click();
+    await settle();
+    typeInto(area(), 'Because');
+    topPanel().querySelector<HTMLButtonElement>('button[data-action="preview"]')!.click();
+    await settle();
+    footBtn('Save').focus();
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus');
+    press(footBtn('Save'), 's', { metaKey: true });
+    await settle();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(qWrites(s)).toHaveLength(1);
+    expect(document.activeElement).toBe(footBtn('Save'));
+    hold.release();
+    await settle();
   });
 });
 

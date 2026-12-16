@@ -6,7 +6,7 @@
   import Modal, { isTopModal } from '../../ui/Modal.svelte';
   import Button from '../../ui/Button.svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
-  import { DISCARD_ASK, firstUsable, focusAfter, modalClose, modalPanel, useModalAsk } from '../../../lib/askInPlace.svelte';
+  import { DISCARD_ASK, firstUsable, focusAfter, keepFocusThroughSave, modalClose, modalPanel, useModalAsk } from '../../../lib/askInPlace.svelte';
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
@@ -49,6 +49,7 @@
   const { own: footAsk, page, here } = useModalAsk(labelId);
   const asking = $derived(footAsk.open || here());
   let cancelEl = $state<HTMLButtonElement>();
+  let saveEl = $state<HTMLButtonElement>();
 
   async function requestClose(from: 'x' | 'cancel') {
     if (saving) return;
@@ -71,6 +72,8 @@
     if (value.trim() === '') { error = 'Enter the question text'; return; }
     if (value === initial) { onClose(true); return; }
     error = null;
+    // Controls the save disables hand focus to the text, else Save (never <body>).
+    void keepFocusThroughSave(modalPanel(labelId), () => firstUsable(modalPanel(labelId)?.querySelector('textarea'), saveEl));
     saving = true;
     const md = value;
     // Once Save is enabled again: the text, else Cancel or ×.
@@ -78,7 +81,7 @@
     try {
       // P4: a refusal asks in the footer; Cancel keeps the text, Reload rebuilds the window.
       const r = await ctx.checked({
-        ask: footAsk, settle: false, back: () => null, still: () => mounted,
+        ask: footAsk, settle: false, back: () => firstUsable(modalPanel(labelId)?.querySelector('textarea'), saveEl, modalPanel(labelId)), still: () => mounted,
         send: (b) => ctx.edits.track(updateQuestion(qid, { text_md: md }, b)),
       });
       if (r.kind !== 'done') { saving = false; if (mounted) void focusAfter(refocus); return; }
@@ -105,13 +108,10 @@
   $effect.pre(() => {
     if (ctx.canText) return;
     const a = document.activeElement;
-    if (a instanceof HTMLElement && a.closest('footer.modal-foot')
-        && a.closest('section.modal-panel')?.getAttribute('aria-labelledby') === labelId) {
-      const panel = a.closest('section.modal-panel');
-      // Preview mode has no textarea: then Cancel, which a lost right leaves enabled.
-      const cancel = [...(panel?.querySelectorAll<HTMLButtonElement>('footer.modal-foot button') ?? [])]
-        .find((b) => b.textContent?.trim() === 'Cancel');
-      (panel?.querySelector<HTMLTextAreaElement>('textarea') ?? cancel)?.focus();
+    if (a === saveEl) {
+      const panel = modalPanel(labelId);
+      // The text, else Cancel; while saving Cancel is disabled too, so the panel.
+      firstUsable(panel?.querySelector('textarea'), cancelEl, panel)?.focus();
     }
   });
 
@@ -143,7 +143,7 @@
     <AskSlot ask={page!.ask} />
   {:else}
     <Button variant="ghost" disabled={saving} bind:element={cancelEl} onclick={() => void requestClose('cancel')}>Cancel</Button>
-    <Button variant="primary" loading={saving} disabled={uploading || !ctx.canText}
+    <Button variant="primary" loading={saving} disabled={uploading || !ctx.canText} bind:element={saveEl}
             title={!ctx.canText ? FORBIDDEN_TITLE : uploading ? 'Wait for the upload to finish' : undefined}
             onclick={() => void save()}>Save</Button>
   {/if}
