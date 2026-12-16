@@ -206,6 +206,18 @@ describe('InlineEdit', () => {
     warning: 'Change the key?', confirmLabel: 'Change key', tone: 'primary', layout: 'column', confirmDataAction: 'confirm-change-key',
   });
 
+  it('item 5 (Codex r3 I1): a key question torn down unanswered does not block dialog openers', async () => {
+    const { edits, ed, detach } = make({ confirm: keyQ });
+    ed.value = 'new';
+    void ed.commit();
+    await settle();
+    void ed.ask({ ...DISCARD_NAV_ASK });                 // another action's D10 at this edit
+    await settle();
+    detach();
+    await settle();
+    expect(await edits.requestDialog({ still: () => true, back: () => {} })).toBe(true);
+  });
+
   it('takes the slot while attached', () => {
     const { edits, ed, detach } = make();
     expect(edits.active).toBe(ed.handle);

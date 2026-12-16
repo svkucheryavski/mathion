@@ -83,6 +83,13 @@
   $effect(() => () => footAsk.dismiss());
   const hasFoot = $derived(canEditText && !isQuiz);
   const asking = $derived(bodyAsk.open || footAsk.open || pageHere());
+  // The page's navigation question counts as asking for the quiz dialog openers (item 5).
+  $effect(() => {
+    if (!pageHere() || !quizEdits) return;
+    const check = quizEdits.beginCheck();
+    check.asked();
+    return () => check.done();
+  });
   // Rule 2: the number this window was filled with; a tree reload never changes it.
   const base = untrack(() => item.change.no);
   // Memoised per vid (as ItemEditPage did): bodies compare it by identity.
@@ -239,11 +246,12 @@
     const back = o.back ?? toSave;
     const closers: (() => void)[] = [];
     const closeAll = () => { for (const c of closers.splice(0)) c(); };
+    const check = quizEdits?.beginCheck();             // quiz dialog openers wait for it (item 5)
     try {
       const r = await sendChecked({
         ask, own: o.own, base, kind: 'save', send: o.send, layout: 'row',
         still: () => alive && stillOnVid(savedVid), cancelTarget: back, errorTarget: back,
-        onAsk: (q) => { closers.push(win.questionOpened()); o.onAsk?.(q); },
+        onAsk: (q) => { check?.asked(); closers.push(win.questionOpened()); o.onAsk?.(q); },
       });
       if (r.kind === 'reload') { closeAll(); await win.reloadNow(); }
       else if (r.kind === 'done' && r.kept) {
@@ -257,6 +265,7 @@
       throw e;
     } finally {
       closeAll();
+      check?.done();
     }
   }
 
@@ -377,40 +386,47 @@
       warning: `Delete item "${item.title}"? This cannot be undone.`,
       confirmLabel: 'Delete', tone: 'danger', layout: 'row', confirmDataAction: 'confirm-delete-item',
     };
-    // Counted while it asks: a rebuild must not remove it (P4).
-    const closeQ = win.questionOpened();
-    let a: Awaited<ReturnType<typeof bodyAsk.ask>>;
-    try { a = await bodyAsk.ask(q); } finally { closeQ(); }
-    // After the question goes: the trash, else × (the trash disables when the
-    // right to delete goes), never <body>.
-    const back = () => [trashEl, modalClose(labelId)].find(usable);
-    if (a === 'cancel') { void focusAfter(back); return; }
-    if (a !== 'confirm') return;
-    // R49: a save or an edit may have started while it asked.
-    if (!alive || trashDisabled) {
-      const free = bodyAsk.focusFree;
-      bodyAsk.dismiss();
-      if (alive && free) void focusAfter(back);
-      return;
-    }
-    const savedVid = vid;
-    let shown: Ask = q;
+    // Quiz dialog openers wait for the delete and refuse past its questions (item 5).
+    const check = quizEdits?.beginCheck();
+    check?.asked();
     try {
-      // P4: a refusal asks "… Delete anyway?" here; the page's DELETE lets only that error through.
-      const r = await sendChecked({
-        ask: bodyAsk, own: q, base, kind: 'delete', layout: 'row',
-        send: (b) => onDeleteItem(b),
-        still: () => alive && stillOnVid(savedVid), cancelTarget: () => back() ?? null, errorTarget: () => back() ?? null,
-        onAsk: (x) => { shown = x; },
-      });
-      // Cancel: the tree loads again; the window keeps its number.
-      if (r.kind === 'cancel' && stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
-    } catch (e) {
-      pushToast(failureText(e, 'Delete failed'), 'error');
+      // Counted while it asks: a rebuild must not remove it (P4).
+      const closeQ = win.questionOpened();
+      let a: Awaited<ReturnType<typeof bodyAsk.ask>>;
+      try { a = await bodyAsk.ask(q); } finally { closeQ(); }
+      // After the question goes: the trash, else × (the trash disables when the
+      // right to delete goes), never <body>.
+      const back = () => [trashEl, modalClose(labelId)].find(usable);
+      if (a === 'cancel') { void focusAfter(back); return; }
+      if (a !== 'confirm') return;
+      // R49: a save or an edit may have started while it asked.
+      if (!alive || trashDisabled) {
+        const free = bodyAsk.focusFree;
+        bodyAsk.dismiss();
+        if (alive && free) void focusAfter(back);
+        return;
+      }
+      const savedVid = vid;
+      let shown: Ask = q;
+      try {
+        // P4: a refusal asks "… Delete anyway?" here; the page's DELETE lets only that error through.
+        const r = await sendChecked({
+          ask: bodyAsk, own: q, base, kind: 'delete', layout: 'row',
+          send: (b) => onDeleteItem(b),
+          still: () => alive && stillOnVid(savedVid), cancelTarget: () => back() ?? null, errorTarget: () => back() ?? null,
+          onAsk: (x) => { shown = x; },
+        });
+        // Cancel: the tree loads again; the window keeps its number.
+        if (r.kind === 'cancel' && stillOnVid(savedVid)) void loadAdminTree(savedVid, { force: true });
+      } catch (e) {
+        pushToast(failureText(e, 'Delete failed'), 'error');
+      } finally {
+        // Success unmounts this modal; a failure brings focus back to the trash
+        // if it was still in the question (R54, R57).
+        if (alive) await settleTo(bodyAsk, shown, back);
+      }
     } finally {
-      // Success unmounts this modal; a failure brings focus back to the trash
-      // if it was still in the question (R54, R57).
-      if (alive) await settleTo(bodyAsk, shown, back);
+      check?.done();
     }
   }
 

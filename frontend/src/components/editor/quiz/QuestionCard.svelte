@@ -7,7 +7,7 @@
   import { getContext, onDestroy, tick } from 'svelte';
   import IconButton from '../../ui/IconButton.svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
-  import type { InPlaceAsk } from '../../../lib/askInPlace.svelte';
+  import { focusAfter, type InPlaceAsk } from '../../../lib/askInPlace.svelte';
   import ChoiceAnswers from './ChoiceAnswers.svelte';
   import KeyAnswer from './KeyAnswer.svelte';
   import BoardAnswers from './board/BoardAnswers.svelte';
@@ -56,7 +56,8 @@
   const deleteReason = $derived(deleting ? null : structWait);
   async function open(kind: 'text' | 'expl') {
     if (l3 !== null || openReason !== null) return;
-    if (!(await ctx.edits.request())) return;
+    const still = () => l3 === null && openReason === null && alive();
+    if (!(await ctx.edits.requestDialog({ still, back: () => void focusAfter(() => ctx.fallbackTarget(q.id)) }))) return;
     // R49: re-checked after the D10 question.
     if (l3 !== null || openReason !== null || !alive()) return;
     l3 = kind;

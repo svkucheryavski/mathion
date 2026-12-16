@@ -129,9 +129,9 @@ describe('QuizBody — a refused question delete (overwrite protection P4)', () 
     btn(cards()[1], 'confirm').click();
     await settle();
     expect(cardAsk(cards()[1])).not.toBeNull();
-    byName(cards()[0], 'Edit question 1')!.click();
+    byName(cards()[0], 'Add answer to question 1')!.click();   // an inline field: dialogs wait for the question (item 5)
     await settle();
-    const area = cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!;
+    const area = cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!;
     typeInto(area, 'Mine, not saved');
     await settle();
     s.questions.splice(0, 1);                                   // Lars deleted question 1
@@ -140,10 +140,10 @@ describe('QuizBody — a refused question delete (overwrite protection P4)', () 
     btn(cards()[1], 'cancel').click();
     await settle(); await settle();
     expect(cards().length).toBe(2);
-    expect(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Mine, not saved');
+    expect(cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!.value).toBe('Mine, not saved');
     expect(qGets()).toBe(before);
     expect(r.remounts()).toBe(0);
-    typeInto(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!, 'Q1');   // back to the saved text
+    typeInto(cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!, '');   // back to the saved (empty) text
     await settle(); await settle(); await settle();
     expect(r.remounts()).toBe(1);
     expect(cards().map((c) => c.dataset.qId)).toEqual(['2']);
@@ -180,19 +180,26 @@ describe('QuizBody — a refused question delete (overwrite protection P4)', () 
     await settle();
     btn(cards()[1], 'confirm').click();
     await settle();
-    byName(cards()[0], 'Edit question 1')!.click();
+    byName(cards()[0], 'Add answer to question 1')!.click();   // an inline field: dialogs wait for the question (item 5)
     await settle();
     const g = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    const qGets = () => s.calls.filter((c) => c.method === 'GET' && c.path === '/api/items/7/questions').length;
+    const before = qGets();
     btn(cards()[1], 'cancel').click();
     await settle();
-    typeInto(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!, 'Typed meanwhile');
+    expect(qGets()).toBe(before + 1);                            // Cancel's re-fetch is under way
+    typeInto(cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!, 'Typed meanwhile');
     await settle();
     s.questions.splice(0, 1);                                   // Lars deleted question 1
     g.release();
     await settle(); await settle();
     expect(cards().length).toBe(2);
-    expect(cards()[0]!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Typed meanwhile');
+    expect(cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!.value).toBe('Typed meanwhile');
     expect(r.remounts()).toBe(0);
+    typeInto(cards()[0]!.querySelector<HTMLInputElement>('input.inline-input')!, '');   // back to the saved (empty) text
+    await settle(); await settle(); await settle();
+    expect(r.remounts()).toBe(1);                               // the rebuild ran once the card was calm
+    expect(cards().map((c) => c.dataset.qId)).toEqual(['2']);
   });
 
   it('Delete anyway loads the tree once: the rebuild\'s load', async () => {

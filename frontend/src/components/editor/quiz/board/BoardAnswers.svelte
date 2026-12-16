@@ -117,7 +117,12 @@
     if (dialog !== null || reason !== null) return;
     // An open delete question is answered first.
     if (deleteWaits) { rowAsk.focusCancel(); return; }
-    if (!(await ctx.edits.request())) return;
+    // The item or zone it edits must still be on the board.
+    const there = () => d.kind === 'item' ? d.key === null || (board?.items ?? []).some((x) => x.key === d.key)
+      : d.kind === 'zones' ? d.select === null || (board?.zones ?? []).some((z) => z.key === d.select) : true;
+    const reasonNow = () => d.kind === 'item' && d.key === null ? addReason : d.kind === 'zones' && d.added ? addZoneReason : openReason;
+    const still = () => dialog === null && reasonNow() === null && !deleteWaits && alive() && there();
+    if (!(await ctx.edits.requestDialog({ still, back: () => void focusAfter(() => ctx.fallbackTarget(q.id)) }))) return;
     // R49: re-checked after the D10 question.
     if (dialog !== null || openReason !== null || !alive()) return;
     if (deleteWaits) { rowAsk.focusCancel(); return; }

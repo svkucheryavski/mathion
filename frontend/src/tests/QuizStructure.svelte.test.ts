@@ -617,7 +617,8 @@ describe('Moving and deleting questions (5d T8)', () => {
     rows(cards()[0])[0].querySelector<HTMLButtonElement>('button.ans-edit')!.click();
     await settle();
     typeInto(cards()[0].querySelector<HTMLInputElement>('input.inline-input')!, 'changed');
-    byName(cards()[0], 'Edit question 1')!.click();
+    // Another inline opener asks D10 (dialogs wait for the delete question, item 5).
+    byName(cards()[0], 'Add answer to question 1')!.click();
     await settle();
     const d10 = () => cards()[0].querySelector<HTMLElement>('.inline-row .inline-confirm');
     expect(d10()).not.toBeNull();

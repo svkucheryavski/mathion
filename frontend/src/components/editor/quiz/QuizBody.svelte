@@ -145,11 +145,12 @@
   async function checked<T>(o: QuizChecked<T>): Promise<CheckedResult<T>> {
     const closers: (() => void)[] = [];
     const closeAll = () => { for (const c of closers.splice(0)) c(); };
+    const check = edits.beginCheck();                  // dialog openers wait for it (item 5)
     try {
       const r = await sendChecked({
         ask: o.ask, key: o.key, own: o.own, base, kind: o.kind ?? 'save', layout: 'row', align: o.align,
         send: o.send, still: () => live() && (o.still?.() ?? true), cancelTarget: o.back, errorTarget: o.back,
-        onAsk: (x) => { if (win) closers.push(win.questionOpened()); o.onAsk?.(x); },
+        onAsk: (x) => { check.asked(); if (win) closers.push(win.questionOpened()); o.onAsk?.(x); },
       });
       if (r.kind === 'reload') {
         closeAll();
@@ -179,12 +180,15 @@
       return r;
     } finally {
       closeAll();
+      check.done();
     }
   }
 
   async function counted<T>(asking: Promise<T>): Promise<T> {
     const close = win?.questionOpened();
-    try { return await asking; } finally { close?.(); }
+    const check = edits.beginCheck();
+    check.asked();
+    try { return await asking; } finally { close?.(); check.done(); }
   }
 
   // On 403/409 the tree reloads so permissions re-derive; when that removed the
@@ -245,7 +249,8 @@
   );
   async function openAdd() {
     if (adding || addReason !== null) return;
-    if (!(await edits.request())) return;
+    const still = () => !adding && addReason === null && live() && perms.canEditStructure;
+    if (!(await edits.requestDialog({ still, back: () => void focusAfter(() => fallbackTarget(null)) }))) return;
     // R49: re-checked after the D10 question.
     if (adding || addReason !== null || !live() || !perms.canEditStructure) return;
     adding = true;

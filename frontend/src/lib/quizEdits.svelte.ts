@@ -31,6 +31,12 @@ export async function whenFree(held: () => boolean, alive: () => boolean): Promi
   if (!alive()) throw new Abandoned();
 }
 
+/** How long a dialog opener waits for a checked write before it drops the click. */
+export const DIALOG_WAIT_MS = 5000;
+
+/** A checked write, or a question asked before one, counted for the dialog openers. */
+export type Check = { asked(): void; done(): void };
+
 export type EditHandle = {
   readonly id: string;
   readonly dirty: boolean;
@@ -63,6 +69,57 @@ export class QuizEdits {
   #pending = $state(0);
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
 
+  #sending = 0;                                      // plain: read only by the openers' poll
+  #asking = 0;
+  #asks = 0;                                         // questions asked so far
+  #ticket = 0;
+
+  /** Count a checked write: sending until `asked()`, asking until `done()`. */
+  beginCheck(): Check {
+    let state: 'sending' | 'asking' | 'done' = 'sending';
+    this.#sending += 1;
+    return {
+      asked: () => {
+        if (state !== 'sending') return;
+        state = 'asking'; this.#sending -= 1; this.#asking += 1; this.#asks += 1;
+      },
+      done: () => {
+        if (state === 'sending') this.#sending -= 1;
+        else if (state === 'asking') this.#asking -= 1;
+        state = 'done';
+      },
+    };
+  }
+
+  /** A dialog opener's D10: waits for a checked write's send; refuses if a question asked meanwhile or
+   *  shows, if `still` fails, or past DIALOG_WAIT_MS. A refusal with focus lost calls `back`. */
+  async requestDialog(o: { still: () => boolean; back: () => void; id?: string }): Promise<boolean> {
+    const ok = await this.#dialogGate(o.still, o.id);
+    const a = document.activeElement;
+    if (!ok && this.live() && (a === null || a === document.body)) o.back();
+    return ok;
+  }
+
+  async #dialogGate(still: () => boolean, id?: string): Promise<boolean> {
+    // R53: a D10 question already showing is answered first.
+    const open = this.question;
+    if (open) { open.focusCancel(); return false; }
+    const ticket = ++this.#ticket;
+    const asks = this.#asks;
+    const start = Date.now();
+    const late = () => Date.now() - start > DIALOG_WAIT_MS;
+    while (this.#sending > 0 && this.#asking === 0 && this.live() && ticket === this.#ticket && !late()) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    // Clear: nothing sends or asks, and no question asked since the click.
+    const clear = (mine: number) =>
+      this.live() && still() && this.#sending === 0 && this.#asking === 0 && this.#asks === asks + mine;
+    // The ticket and the limit bound only the wait; past it the D10 question is this opener's own.
+    if (ticket !== this.#ticket || late() || !clear(0)) return false;
+    const r = await this.#request(id);
+    return r.ok && clear(r.shown ? 1 : 0);
+  }
+
   /** Any quiz request is in flight (structure writes and text saves alike). */
   get inFlight(): boolean { return this.#pending > 0; }
   /** A saving edit disables every edit-opening control. */
@@ -81,18 +138,27 @@ export class QuizEdits {
   /** D10: resolves true when the caller may go ahead. `id` names the caller's
    *  own edit, if any. A changed edit asks at itself (#14); Discard drops it. */
   async request(id?: string): Promise<boolean> {
+    return (await this.#request(id)).ok;
+  }
+
+  /** `request`, also saying whether its D10 question showed (dialog openers count the others'). */
+  async #request(id?: string): Promise<{ ok: boolean; shown: boolean }> {
     const a = this.active;
-    if (a === null || a.id === id) return true;
-    if (a.saving) return false;
+    if (a === null || a.id === id) return { ok: true, shown: false };
+    if (a.saving) return { ok: false, shown: false };
+    let shown = false;
     if (a.dirty) {
-      if (!a.ask) return false;
+      if (!a.ask) return { ok: false, shown };
+      // R53 turns a question away while one shows at the edit; only a shown one counts.
+      shown = !(a.asking?.open ?? false);
+      if (shown) this.#asks += 1;
       // A fresh object: settleTo and the attach cleanup compare questions by identity.
-      if ((await a.ask({ ...DISCARD_NAV_ASK })) !== 'confirm') return false;
+      if ((await a.ask({ ...DISCARD_NAV_ASK })) !== 'confirm') return { ok: false, shown };
       // R49: the edit may have closed or started saving while it asked.
-      if (this.active !== a || a.saving) return false;
+      if (this.active !== a || a.saving) return { ok: false, shown };
     }
     this.#drop(a);
-    return true;
+    return { ok: true, shown };
   }
 
   /** A move or delete follows its locks alone (spec §While a request runs): a
@@ -189,6 +255,7 @@ export class InlineEdit<T> {
   #o: InlineOptions<T>;
   #alive = true;
   #asked: Ask | null = null;   // this edit's last question (a shared `asking` may hold another's)
+  #keyCheck: Check | null = null;
   #waitingOn = $state.raw<Ask | null>(null);   // P4: the refusal question its save waits on
 
   constructor(o: InlineOptions<T>) {
@@ -224,6 +291,7 @@ export class InlineEdit<T> {
       if (this.fieldEl === field) this.fieldEl = null;
       // Only this edit's own: the title shares the body-top row with #19.
       if (this.#asked && this.asking.current === this.#asked) this.asking.dismiss();
+      this.#keyCheck?.done();
       this.#o.edits.release(this.handle);
     };
   }
@@ -267,7 +335,13 @@ export class InlineEdit<T> {
     this.error = null;
     const q = o.confirm?.() ?? null;
     if (q) {
-      if ((await this.ask(q)) !== 'confirm') return;
+      // The key question counts as asking for the dialog openers (item 5); the cleanup ends it too.
+      const check = o.edits.beginCheck();
+      check.asked();
+      this.#keyCheck = check;
+      let answer: Answer;
+      try { answer = await this.ask(q); } finally { check.done(); if (this.#keyCheck === check) this.#keyCheck = null; }
+      if (answer !== 'confirm') return;
       // R49: the field may have closed or lost its right to save while it asked.
       if (!this.#alive || !this.canSave || this.saving) { withdraw(this.asking, q, () => this.fieldEl); return; }
     }

@@ -378,6 +378,9 @@
     if (!ok || !alive()) return;
     options = (options ?? []).filter((x) => x.id !== o.id);
     await tick();
+    // Focus in another card's open question stays there (item 5).
+    const held = document.activeElement?.closest('.inline-confirm');
+    if (held && !held.closest('li.qcard')?.contains(addWrap ?? null)) return;
     const nextId = ids[idx + 1] ?? ids[idx - 1];
     const target = (nextId == null ? null : rowEl(nextId)?.querySelector<HTMLButtonElement>('button.ans-edit')) ?? addBtn();
     // Either may wait for another save (a title in flight): then §Focus fallback.
