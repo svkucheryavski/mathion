@@ -119,7 +119,8 @@ def with_start(url: str, seconds: int) -> str:
 def _sources(node: ET.Element) -> list[str]:
     out: list[str] = []
     try:
-        listed = json.loads(node.get("html5_sources") or "[]")
+        # numbers are never kept, and int() refuses over 4300 digits
+        listed = json.loads(node.get("html5_sources") or "[]", parse_int=lambda _: 0)
     except (ValueError, RecursionError):
         listed = []
     if isinstance(listed, list):

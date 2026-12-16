@@ -35,6 +35,7 @@ _WS = re.compile(r"[ \t\n\r\f\v]+")
 _BREAK_SPACES = re.compile(r"(?<! ) *\\\n *")   # starts only at a run's first space: linear
 _SCRIPT_DIGITS = re.compile(r"[0-9+\-−]+")
 _ITEM_START = re.compile(r"(?:[-*] |\d+[.)] )")
+_DECIMAL_REF = re.compile(r"&#([0-9]{600,})")        # below the lowest int() digit limit Python allows (640)
 _FINAL_HASHES = re.compile(r"(^|\s)(#+)$")
 
 
@@ -97,7 +98,10 @@ class _Parser(HTMLParser):
         foreign = any(n.tag in ("svg", "math") for n in self.stack)   # svg/math honour "/>"
         if (tag in self.CDATA_CONTENT_ELEMENTS or tag in rcdata or tag == "plaintext") and not foreign:
             self.handle_starttag(tag, attrs)           # in HTML a browser ignores the "/" and reads raw text
-            self.set_cdata_mode(tag, escapable=tag in rcdata)
+            try:
+                self.set_cdata_mode(tag, escapable=tag in rcdata)
+            except TypeError:                          # an older Python has no escapable
+                self.set_cdata_mode(tag)
             return
         if tag not in HEAD_OK:
             self._close_head()
@@ -122,11 +126,19 @@ class _Parser(HTMLParser):
             self.stack[-1].children.append(Node(None, {}, [], data))
 
 
+def short_decimal_refs(text: str) -> str:
+    """Very long decimal references shortened; over 8 significant digits is out of range (U+FFFD)."""
+    def short(m: re.Match) -> str:
+        n = m[1].lstrip("0") or "0"
+        return "&#" + (n if len(n) <= 8 else "1114112")
+    return _DECIMAL_REF.sub(short, text)
+
+
 def parse_html(text: str) -> Node:
     """Own tree over html.parser; entities are decoded once, unclosed tags close at their parent's end."""
     parser = _Parser()
     try:
-        parser.feed(text)
+        parser.feed(short_decimal_refs(text))
         parser.close()
     except Exception:                                  # keep what was read
         pass

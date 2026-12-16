@@ -34,7 +34,7 @@ def page(body, name="Text"):
     return f'<html display_name="{escape(name)}">{body}</html>'
 
 
-def build(chapters, policy=None, course_attrs="", static=(), apps=()):
+def build(chapters, policy=None, course_attrs="", static=(), apps=(), extra_files=None):
     """The plan for a course given as [(chapter, [(subsection, [(unit, [component xml])])])], all inline."""
     def attrs(title):
         if isinstance(title, tuple):                       # (title, extra attributes)
@@ -48,6 +48,7 @@ def build(chapters, policy=None, course_attrs="", static=(), apps=()):
         + "</chapter>" for c, seqs in chapters)
     files = {"course.xml": '<course url_name="r" org="o" course="c"/>',
              "course/r.xml": f'<course display_name="C" {course_attrs}>{body}</course>'}
+    files.update(extra_files or {})
     if policy is not None:
         files["policies/r/policy.json"] = json.dumps({"course/r": policy})
     return convert(CheckBody(files=files, static=[StaticEntry(path=p, size=s, skipped=k) for p, s, k in static],
@@ -627,3 +628,10 @@ def test_server_accepts_notebook_static():
     assert [u.target for u in plan.uploads] == ["lab.ipynb"] and blockers(plan) == []
     assert "[lab](<lab.ipynb>)" in items(plan)[0].content_md
     assert not any("type Mathion does not accept" in x for x in texts(plan))
+
+
+def test_page_with_a_huge_numeric_reference_keeps_its_rest():
+    # a page's HTML file is read as HTML, not XML, so the reference reaches the HTML reader
+    html = "<p>a " + "&#" + "9" * 5000 + ";" + " b</p><p>Rest</p>"
+    plan = one(['<html display_name="Text" filename="p"/>'], extra_files={"html/p.html": html})
+    assert items(plan)[0].content_md == "a \ufffd b\n\nRest"

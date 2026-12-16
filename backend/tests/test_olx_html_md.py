@@ -4,6 +4,7 @@ import time
 import pytest
 
 from mathion.markdown import extract_asset_filenames, render_markdown
+from mathion.olx import html_md
 from mathion.olx.html_md import html_to_markdown, parse_html, text_only
 from mathion.olx.links import Link, LinkTargets, classify_link
 from mathion.olx.report import Report
@@ -748,3 +749,36 @@ def test_self_closing_plaintext_and_xmp():
 def test_self_closing_tag_deeper_inside_svg_stays_empty():
     out = md("<svg><g><title/><text>L</text></g></svg><p>Keep me</p>")
     assert "L" in out and out.endswith("Keep me")
+
+
+@pytest.mark.parametrize("ref, char", [("&#" + "9" * 5000 + ";", "\ufffd"), ("&#" + "9" * 5000, "\ufffd"),
+                                       ("&#" + "0" * 5000 + "65;", "A"), ("&#x" + "f" * 5000 + ";", "\ufffd"),
+                                       ("&#x" + "0" * 5000 + "41;", "A"), ("&#" + "0" * 5000 + ";", "\ufffd"),
+                                       ("&#" + "0" * 5000 + "128;", "\u20ac")])
+def test_huge_numeric_reference_keeps_the_rest_of_the_text(ref, char):
+    # Python refuses over 4300 digits; Open edX shows U+FFFD and goes on
+    html = "<p>a " + ref + " b</p><p>c</p>"
+    assert text_only(parse_html(html)).split() == ["a", char, "b", "c"]
+
+
+def test_two_huge_numeric_references_one_in_a_link_keep_the_rest():
+    big = "&#" + "9" * 5000 + ";"
+    html = f'<p>a {big} b <a href="https://e.org/?q={big}">c</a> d</p><p>e</p>'
+    assert md(html) == "a \ufffd b [c](<https://e.org/?q=\ufffd>) d\n\ne"
+
+
+def test_a_huge_reference_to_a_less_than_sign_stays_text():
+    assert md("<p>a &#" + "0" * 5000 + "60;b>visible</p>") == "a \\<b\\>visible"
+
+
+def test_short_numeric_references_are_left_as_written():
+    # a tag name with a reference stays distinct, as Open edX read it
+    assert md('<p><x&#065;><a href="https://e.org/">one</x&#65;>two</a></p>') == "[onetwo](<https://e.org/>)"
+    assert md('<p><x&#000000065;><a href="https://e.org/">one</x&#65;>two</a></p>') == "[onetwo](<https://e.org/>)"
+
+
+def test_raw_text_tag_works_on_a_python_without_escapable(monkeypatch):
+    real = html_md._Parser.set_cdata_mode
+    monkeypatch.setattr(html_md._Parser, "set_cdata_mode", lambda self, elem: real(self, elem))
+    # raw text: the tags inside stay text, as on a newer Python
+    assert md("<p>Before</p><xmp/><b>Hidden</b></xmp><p>After</p>") == "Before\n\n\\<b\\>Hidden\\</b\\>\n\nAfter"

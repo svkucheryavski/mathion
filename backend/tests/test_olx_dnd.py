@@ -1095,7 +1095,9 @@ def test_default_finish_is_compared_after_cleaning(bad):
                                            ("&notin; x", "∉ x"), ("&lt;b&gt;", "<b>"), ("&#60;b", "<b"),
                                            ("a &amp;lt; b", "a &lt; b"), ("x &unknown; y", "x &unknown; y"),
                                            ("a &#" + "9" * 5000 + "; b", "a \ufffd b"), ("&#" + "0" * 5000 + "65;", "A"),
-                                           ("&#x" + "f" * 5000 + ";", "\ufffd")])
+                                           ("&#x" + "f" * 5000 + ";", "\ufffd"),
+                                           ("&#065; &copy=1", "A &copy=1"),
+                                           ("&#" + "9" * 5000 + "; &copy=1", "\ufffd &copy=1")])
 def test_item_picture_description_reads_as_open_edx_showed_it(written, text):
     # Open edX put it in an alt attribute through innerHTML: references decoded, tags kept as text
     item = {**_item("Fox", ["a"]), "imageURL": "/static/fox.png", "imageDescription": written}
@@ -1224,3 +1226,15 @@ def test_generated_picture_recognised_in_any_spelling(img):
     q, lines = _run(zones=[_zone("a", 0, 0, 10, 10)], items=[_item("A", ["a"])], img=img)
     assert q.board["background"] is None
     assert ("changed", MISSING.format("Open edX drew it from the zones; Mathion needs a picture file")) in lines
+
+
+def test_zone_label_and_item_message_with_a_huge_numeric_reference_keep_their_rest():
+    item = {**_item("A", ["a"]), "feedback": {"correct": "<p>Yes " + "&#" + "9" * 5000 + ";" + " right</p>", "incorrect": ""}}
+    q = _convert(zones=[_zone("a", 0, 0, 10, 10, title="Lake " + "&#" + "9" * 5000 + ";" + " Ness")], items=[item])
+    assert q.board["zones"][0]["label"] == "Lake \ufffd Ness"
+    assert q.board["items"][0]["right"] == "Yes \ufffd right"
+
+
+def test_finish_message_with_a_huge_numeric_reference_keeps_its_rest():
+    q, _ = _texts(feedback={"finish": "<p>Done " + "&#" + "9" * 5000 + ";" + " now</p><p>Well done.</p>"})
+    assert q.explanation_md == "Done \ufffd now\n\nWell done."

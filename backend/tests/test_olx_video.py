@@ -406,3 +406,9 @@ def test_backslash_dot_segments_are_rejected():
 def test_self_closing_frame_reads_raw_text():
     assert kind('<iframe src="https://graasta.com/apps/x/"/><script></iframe><p>Keep me</p>') == PageKind("page", None)
     assert kind('<iframe src="https://graasta.com/apps/x/"/><p>fallback</p></iframe>') == PageKind("graasta", "x")
+
+
+def test_a_huge_number_in_html5_sources_keeps_the_addresses():
+    # Python refuses a number of over 4300 digits; the list's addresses still count
+    sources = "[" + "9" * 5000 + ", &quot;https://vimeo.com/7&quot;]"
+    assert vid(f'<video html5_sources="{sources}"/>')[0] == "https://player.vimeo.com/video/7"

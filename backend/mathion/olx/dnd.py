@@ -12,7 +12,9 @@ from mathion.dnd.board import (
 )
 from mathion.dnd.score import one_per_zone_solvable
 from mathion.image_size import Picture
-from mathion.olx.html_md import Node, html_to_markdown, parse_html, script_kept_line, script_math, text_only
+from mathion.olx.html_md import (
+    Node, html_to_markdown, parse_html, script_kept_line, script_math, short_decimal_refs, text_only,
+)
 from mathion.olx.links import LinkTargets, classify_link, clean_address
 from mathion.olx.mdtext import Seg, split_math
 from mathion.olx.quiz import PlanQuestion, option_segments
@@ -108,19 +110,18 @@ def _alt(text: str) -> str:
 
 
 _NAMED_REF = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(;?)")
-_DECIMAL_REF = re.compile(r"&#0*([0-9]+)")
 
 
 def _attribute_text(text: str) -> str:
     """Text as a browser reads it inside an attribute: a reference without ";" before a letter or "=" stays."""
+    text = short_decimal_refs(text)
+
     def guard(m: re.Match) -> str:
         name, semi = m[1], m[2]
         after = text[m.end():m.end() + 1]
         if (semi and name + ";" in html5) or (not semi and name in html5 and after != "="):
             return m[0]
         return "&amp;" + m[0][1:]
-    # an over-long decimal number is out of range (U+FFFD), and int() refuses over 4300 digits
-    text = _DECIMAL_REF.sub(lambda m: "&#" + (m[1] if len(m[1]) <= 8 else "1114112"), text)
     return unescape(_NAMED_REF.sub(guard, text))
 
 
