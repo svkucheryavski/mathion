@@ -40,6 +40,7 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - Re-test: "Saved" is spoken after an inline save in the quiz editor (now said 150 ms later, after focus settles).
 - CHECK: whether a repeated identical message ("Saved" twice) is read again.
 - Re-test: the answer button reads its name once (its repeating "Edit answer" title is gone).
+- Re-test (2026-12-16): in the quiz editor, click ✎ while an answer mark is saving and let the server refuse the save ("changed elsewhere"). No dialog opens; focus lands in the refusal question and VoiceOver reads it.
 
 ## Teaching
 

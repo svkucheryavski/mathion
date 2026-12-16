@@ -1,6 +1,6 @@
 ---
 worth: no
-where: backend/mathion/olx/mdtext.py:24
+where: backend/mathion/olx/mdtext.py:155
 added: 2026-11-21
 ---
 # imported bare URLs with an underscore are not clickable
@@ -16,3 +16,5 @@ courses carry bare Wikipedia-style URLs (the dry-run report of a real import wil
 Owner 2026-11-24: no. The sample export has none (46 pages, 0 bare URLs in text; all 17 links are `<a href>`, which keep their underscores). Reopen if a real import's report shows bare URLs with `_`.
 
 Re-checked 2026-12-10 (owner kept `no`): still true; no real import has shown bare addresses with `_`.
+
+Re-checked 2026-12-16 (owner kept `no`): a second real export (503 files, 33 URLs) has no bare address with `_` in its text either.

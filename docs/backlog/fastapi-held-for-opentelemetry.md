@@ -14,3 +14,5 @@ The hold lives in three places, all to change together: the `<0.142` cap in `bac
 Owner 2026-11-29: not fixed. On that day FastAPI was at 0.165, no advisory affected 0.141.1 and Starlette 1.10.0 was still the latest. Reopen when a FastAPI advisory or a Starlette release 0.141.1 cannot accept appears.
 
 Re-checked 2026-12-10 (owner kept the hold): FastAPI at 0.166.0, Starlette 1.10.0 still the latest, OSV lists no advisory for fastapi 0.141.1 or starlette 1.10.0.
+
+Re-checked 2026-12-16 (owner kept the hold): FastAPI at 0.168.1, Starlette 1.10.0 still the latest, OSV lists no advisory for fastapi 0.141.1 or starlette 1.10.0.
