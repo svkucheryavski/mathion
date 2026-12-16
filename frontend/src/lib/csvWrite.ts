@@ -51,7 +51,7 @@ export function toCSV<Row>(
     columns.map((c) => escapeCell(c.value(row))).join(','),
   );
   const body = [headerLine, ...dataLines].join(newline);
-  return bom ? '﻿' + body : body;
+  return bom ? '\uFEFF' + body : body;
 }
 
 export function downloadCSV(csvText: string, filename: string): void {

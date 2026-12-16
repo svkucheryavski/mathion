@@ -25,7 +25,7 @@ _UNSAFE = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")      # controls and lone ha
 # elements that show something even without text
 VISIBLE = {"img", "video", "audio", "object", "embed", "input", "select", "textarea", "button", "svg", "canvas", "hr", "math", "picture"}
 # characters a browser shows as nothing (TinyMCE leaves U+FEFF caret markers)
-_INVISIBLE = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
+_INVISIBLE = dict.fromkeys(map(ord, "\u200B\u200C\u200D\u2060\uFEFF\u00AD"))
 
 
 def to_https(url: str) -> str:

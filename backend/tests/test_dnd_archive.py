@@ -200,7 +200,7 @@ BAD = [
      WHERE.format(n=1) + "board.frame.width — "),
     ("long item text", 0, lambda q, b: q["board"]["items"][0].update(text="x" * 501),
      WHERE.format(n=1) + "board.items.0.text — "),
-    ("blank item", 0, lambda q, b: q["board"]["items"][0].update(text="​ "),
+    ("blank item", 0, lambda q, b: q["board"]["items"][0].update(text="\u200B "),
      WHERE.format(n=1) + "board — an item's text must not be empty"),
 ]
 

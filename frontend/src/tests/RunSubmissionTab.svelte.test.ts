@@ -560,7 +560,7 @@ describe('RunSubmissionTab', () => {
     // Filename uses sanitized title
     expect(filename).toMatch(/^submissions-My_Run_Test-\d{4}-\d{2}-\d{2}\.csv$/);
     // Check header has all 17 columns
-    const lines = csvText.replace(/^﻿/, '').split('\r\n');
+    const lines = csvText.replace(/^\uFEFF/, '').split('\r\n');
     const headers = lines[0].split(',');
     expect(headers).toContain('group_name');
     expect(headers).toContain('mp_title');
@@ -654,7 +654,7 @@ describe('RunSubmissionTab', () => {
     flushSync();
     expect(vi.mocked(downloadCSV)).toHaveBeenCalledTimes(1);
     const [csvText] = vi.mocked(downloadCSV).mock.calls[0] as [string, string];
-    const lines = csvText.replace(/^﻿/, '').split('\r\n').filter((l) => l.length > 0);
+    const lines = csvText.replace(/^\uFEFF/, '').split('\r\n').filter((l) => l.length > 0);
     // There is 1 data row (1 group × 1 MP)
     expect(lines.length).toBe(2); // header + 1 row
     const headers = lines[0].split(',');

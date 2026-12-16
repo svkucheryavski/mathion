@@ -212,7 +212,7 @@ def test_edges_trimmed_like_addresses():
 
 def test_zero_width_characters_beside_the_frame():
     g = '<iframe src="https://graasta.com/apps/x/"></iframe>'
-    for ch in ("​", "﻿", "⁠", "&shy;", "‌‍"):
+    for ch in ("\u200B", "\uFEFF", "\u2060", "&shy;", "\u200C\u200D"):
         assert kind(f"<p>{ch}</p>{g}") == PageKind("graasta", "x"), repr(ch)
 
 

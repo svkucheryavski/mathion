@@ -67,7 +67,7 @@ describe('parseCsv — header + delimiter detection', () => {
 
 describe('parseCsv — normalization', () => {
   it('strips leading BOM', () => {
-    const r = parseCsv('﻿Email\na@x.com', [], []);
+    const r = parseCsv('\uFEFFEmail\na@x.com', [], []);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.rows[0].parsed.email).toBe('a@x.com');
   });
