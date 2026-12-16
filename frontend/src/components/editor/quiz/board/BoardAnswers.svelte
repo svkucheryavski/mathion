@@ -256,7 +256,7 @@
           {/each}
         </ol>
       {:else}
-        <p class="board-none">None yet</p>
+        <div class="board-empty"><p class="board-none">None yet</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'zones'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
@@ -291,7 +291,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="board-none">None yet</p>
+        <div class="board-empty"><p class="board-none">None yet</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'items'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct}
@@ -343,9 +343,10 @@
   /* A link in the heading reads as the other links. */
   .board-head .board-link { font-size: 13px; font-weight: 400; }
   .board-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-  .board-none { color: var(--muted); }
+  /* An empty list's line is one row high, its text where a row's text starts. */
+  .board-none { display: flex; align-items: center; min-height: calc(var(--control-h) + 2px); padding: 0 8px; color: var(--muted); }
   .board-head { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .board-zones, .board-items { margin: 0; padding: 3px; list-style: none; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
+  .board-zones, .board-items, .board-empty { margin: 0; padding: 3px; list-style: none; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
   /* Rows look like quiz answer rows (ChoiceRow .ans-row). */
   .board-zones li, .board-items li { display: flex; align-items: center; gap: 8px; min-height: calc(var(--control-h) + 2px); padding: 0 8px; border-radius: var(--radius); font-size: 13.5px; overflow-wrap: anywhere; }
   /* The text part wraps on its own, so the buttons stay on the row. */
@@ -365,5 +366,5 @@
   .board-add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .board-name, .board-desc { min-width: 0; }
   .board-desc { color: var(--muted); }
-  .board-add, .board-none, .board-ask { margin-left: 12px; }
+  .board-add, .board-ask { margin-left: 12px; }
 </style>

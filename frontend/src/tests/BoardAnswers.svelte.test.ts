@@ -44,7 +44,7 @@ function rulesNaming(cls: string): string[] {
 
 describe('BoardAnswers: the card section', () => {
   it('each list sits in a thin grey frame', () => {
-    const r = rule('.board-zones, .board-items');
+    const r = rule('.board-zones, .board-items, .board-empty');
     for (const d of ['border: 1px solid var(--border);', 'border-radius: var(--radius);', 'padding: 3px;']) expect(r).toContain(d);
   });
 
@@ -94,9 +94,27 @@ describe('BoardAnswers: the card section', () => {
     expect(rule('.board-items .board-main')).toContain('row-gap: 0.35em;');
   });
 
-  it('add links, None yet and the delete question line up with the row text', () => {
+  it('add links and the delete question line up with the row text', () => {
     // 1px frame + 3px frame padding + 8px row padding.
-    expect(rule('.board-add, .board-none, .board-ask')).toContain('margin-left: 12px;');
+    expect(rule('.board-add, .board-ask')).toContain('margin-left: 12px;');
+  });
+
+  it('an empty list keeps its frame, with None yet inside as one row-high line', () => {
+    const frame = rule('.board-zones, .board-items, .board-empty');
+    for (const d of ['border: 1px solid var(--border);', 'border-radius: var(--radius);', 'padding: 3px;']) expect(frame).toContain(d);
+    const none = rule('.board-none');
+    expect(none).toContain('padding: 0 8px;');
+    expect(none).toContain('min-height: calc(var(--control-h) + 2px);');
+    expect(rulesNaming('.board-none').join('')).not.toContain('margin-left');
+  });
+
+  it('an empty list is a framed line, not a list', async () => {
+    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ zones: [], items: [] }) })]));
+    const sec = section(cards()[0]!);
+    const boxes = [...sec.querySelectorAll('.board-empty')];
+    expect(boxes.map((b) => text(b))).toEqual(['None yet', 'None yet']);
+    expect(sec.querySelector('.board-zones, .board-items')).toBeNull();
+    expect(boxes.every((b) => b.querySelector('li') === null)).toBe(true);
   });
 
   it('a new drag-and-drop question is created with its type only', async () => {

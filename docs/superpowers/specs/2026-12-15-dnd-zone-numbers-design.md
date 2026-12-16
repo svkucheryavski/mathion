@@ -74,6 +74,7 @@ question type lists its parts one way.
 - A row under the mouse gets the answer row's tint, `var(--focus-row)`.
 - Each list (zones, items) sits in a thin grey frame: `1px solid var(--border)`, `border-radius: var(--radius)`,
   `padding: 3px` (owner, after the design). An empty list shows "None yet" as today, without a frame.
+  (Replaced 2026-12-16: the frames always show; see 2026-12-16-dnd-card-picture-and-frames-design.md.)
 - The pencil and bin hide until the mouse is over the row or the keyboard is on one of its buttons, and
   always show on touch screens, exactly as answer rows do (owner). Hidden buttons stay clickable and focusable.
 - "+ Add zone", "+ Add item" and "None yet" move right to line up with the row text inside the frame, like "+ Add answer".
