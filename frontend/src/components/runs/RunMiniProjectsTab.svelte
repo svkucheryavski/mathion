@@ -283,14 +283,14 @@
 
     {#if versionIsDisabled && course.is_main_admin}
       <p class="mp-note">
-        <button type="button" class="linklike" data-action="nav-overview-version" onclick={() => onNavigateToTab('overview')}>See Overview</button>
+        <button type="button" class="linklike text-action" data-action="nav-overview-version" onclick={() => onNavigateToTab('overview')}>See Overview</button>
       </p>
     {/if}
     {#if !runGroupsEnabled}
       <div class="mp-banner">
         Mini-projects require groups.
         {#if !runIsPublished || course.is_main_admin}
-          <button type="button" class="linklike" data-action="nav-overview-groups" onclick={() => onNavigateToTab('overview')}>Enable on Overview</button>
+          <button type="button" class="linklike text-action" data-action="nav-overview-groups" onclick={() => onNavigateToTab('overview')}>Enable on Overview</button>
         {/if}
       </div>
     {/if}
@@ -298,7 +298,7 @@
       <div class="mp-banner">
         Run is not yet published.
         {#if course.is_main_admin}
-          <button type="button" class="linklike" data-action="nav-overview-publish" onclick={() => onNavigateToTab('overview')}>Publish on Overview</button>
+          <button type="button" class="linklike text-action" data-action="nav-overview-publish" onclick={() => onNavigateToTab('overview')}>Publish on Overview</button>
         {/if}
       </div>
     {/if}
@@ -419,7 +419,7 @@
     border-left-color: var(--danger);
     color: var(--danger-panel-fg);
   }
-  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
+  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; }
   .mp-empty { margin: 0; font-size: 13px; color: var(--muted); }
 
   /* Polish 3 (table corners): the outer border and radius sit on a scroll wrapper,

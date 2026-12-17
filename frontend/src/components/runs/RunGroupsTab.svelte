@@ -149,7 +149,7 @@
 </script>
 
 {#snippet overviewLink()}
-  {#if onGotoOverview}<button type="button" class="linklike" data-action="goto-overview" onclick={() => onGotoOverview?.()}>Overview</button>{:else}Overview{/if}
+  {#if onGotoOverview}<button type="button" class="linklike text-action" data-action="goto-overview" onclick={() => onGotoOverview?.()}>Overview</button>{:else}Overview{/if}
 {/snippet}
 
 {#snippet cap(g: GroupResponse)}
@@ -254,6 +254,6 @@
     color: var(--muted);
   }
   .go-body { margin: 0; padding: 12px; font-size: 13px; color: var(--text-2); }
-  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
+  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; }
   .empty { margin: 0; color: var(--muted); font-size: 13px; }
 </style>

@@ -685,7 +685,7 @@
             <li id={`precondition-${idx}`}
               >{before}{#if !bullet.adminOnly || course.is_main_admin}<button
                   type="button"
-                  class="linklike"
+                  class="linklike text-action"
                   data-action="publish-nav-overview"
                   onclick={() => onNavigateToTab('overview')}>Open Overview</button
                 >{:else}Open Overview{/if}{after}</li
@@ -796,11 +796,9 @@
     border: 0;
     padding: 0;
     color: inherit;
-    text-decoration: underline;
     cursor: pointer;
     font: inherit;
   }
-  .linklike:hover { text-decoration: none; }
   .mpm-dirty {
     flex: 1;
     font-size: 11.5px;

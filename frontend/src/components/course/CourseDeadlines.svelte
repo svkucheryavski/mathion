@@ -35,7 +35,7 @@
   <ul>
     {#each lines as l (l.item.mp_id)}
       <li>
-        <a href={href(l)}>{label(l)}</a>
+        <a class="text-action" href={href(l)}>{label(l)}</a>
         <p class="when" class:soon={l.urgency === 'soon'} class:near={l.urgency === 'near'}>{when(l)}</p>
       </li>
     {/each}
@@ -61,15 +61,13 @@
   }
   ul { list-style: none; margin: 0; padding: 0; }
   li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-soft); }
-  /* A title, not a blue body link (MiniProjectLink's row reads the same). */
+  /* A title in the text colour, not a blue body link. */
   a {
     font-size: 13px;
     font-weight: 500;
     color: var(--text);
-    text-decoration: none;
     overflow-wrap: anywhere;
   }
-  a:hover { text-decoration: underline; }
   .when { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   /* D80 (user): urgency by the shown date -- crimson 0-6 calendar days and
      overdue, orange 7-13, the muted grey from 14. The words carry it too. */

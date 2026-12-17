@@ -108,7 +108,7 @@
 </script>
 
 {#snippet backToTeaching()}
-  <a href="/teaching" onclick={(e) => routeClick(e, '/teaching')}>Back to Teaching</a>
+  <a class="text-action" href="/teaching" onclick={(e) => routeClick(e, '/teaching')}>Back to Teaching</a>
 {/snippet}
 
 {#snippet firstRun()}
@@ -156,7 +156,7 @@
                 {@const status = runStatus(run)}
                 {@const v = versionById.get(run.version_id)}
                 <tr>
-                  <td><a href={runHref(run.id)} onclick={(e) => routeClick(e, runHref(run.id))}>{run.title}</a></td>
+                  <td><a class="text-action" href={runHref(run.id)} onclick={(e) => routeClick(e, runHref(run.id))}>{run.title}</a></td>
                   <td><RunStatusChip {status} /></td>
                   <td>{#if v?.label}{v.label}{' '}·{' '}{/if}<span class="ver-id">v. {run.version_id}</span></td>
                   <td class="num">{formatShortDate(run.start_date)}</td>
@@ -200,7 +200,7 @@
             <tbody>
               {#each teacherRows as row (row.run.id)}
                 <tr>
-                  <td><a href={runHref(row.run.id)} onclick={(e) => routeClick(e, runHref(row.run.id))}>{row.run.title}</a></td>
+                  <td><a class="text-action" href={runHref(row.run.id)} onclick={(e) => routeClick(e, runHref(row.run.id))}>{row.run.title}</a></td>
                   <td><RunStatusChip status={runStatus(row.run)} /></td>
                   <td class="num">{row.student_count}</td>
                   <td class="num">{formatShortDate(row.run.start_date)}</td>
@@ -239,8 +239,7 @@
     font-weight: 600;
   }
   .runs-table td { padding: 8px 12px; border-top: 1px solid var(--border-soft); font-size: 13px; color: var(--text-2); vertical-align: middle; }
-  .runs-table td a { color: var(--primary); text-decoration: none; }
-  .runs-table td a:hover { text-decoration: underline; }
+  .runs-table td a { color: var(--primary); }
   .ver-id, .num { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
   .row-actions { text-align: right; white-space: nowrap; }
 </style>

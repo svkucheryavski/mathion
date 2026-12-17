@@ -13,6 +13,26 @@ import video from '../components/editor/item/VideoBody.svelte?raw';
 import logo from '../components/superuser/fields/LogoPicker.svelte?raw';
 import finish from '../components/superuser/FinishCard.svelte?raw';
 import colours from '../components/superuser/EditColoursDialog.svelte?raw';
+import overview from '../components/runs/RunOverviewTab.svelte?raw';
+import roster from '../components/runs/RunRosterTab.svelte?raw';
+import groups from '../components/runs/RunGroupsTab.svelte?raw';
+import assets from '../components/runs/RunAssetsTab.svelte?raw';
+import miniTab from '../components/runs/RunMiniProjectsTab.svelte?raw';
+import sidePanel from '../components/runs/DashboardSidePanel.svelte?raw';
+import mpModal from '../components/runs/MiniProjectModal.svelte?raw';
+import teachList from '../pages/teaching/TeacherRunListPage.svelte?raw';
+import runList from '../pages/runs/RunListPage.svelte?raw';
+import runDetail from '../pages/runs/RunDetailPage.svelte?raw';
+import deadlines from '../components/course/CourseDeadlines.svelte?raw';
+import mpDetail from '../pages/MiniProjectDetailPage.svelte?raw';
+import app from '../App.svelte?raw';
+import crumbs from '../components/runs/TeachingCrumbs.svelte?raw';
+import courseCard from '../components/course/CourseCard.svelte?raw';
+import seqLink from '../components/course/SequenceLink.svelte?raw';
+import mpLink from '../components/course/MiniProjectLink.svelte?raw';
+import blockGroup from '../components/course/BlockGroup.svelte?raw';
+import accHeader from '../components/editor/AccordionHeader.svelte?raw';
+import stepList from '../components/superuser/setup/StepList.svelte?raw';
 
 const fs = () => process.getBuiltinModule('node:fs');
 
@@ -20,8 +40,9 @@ const fs = () => process.getBuiltinModule('node:fs');
 function control(src: string, marker: string): string {
   const at = src.indexOf(marker);
   expect(at, marker).toBeGreaterThan(-1);
-  const start = Math.max(src.lastIndexOf('<a ', at), src.lastIndexOf('<button ', at));
-  const part = src.slice(start, at);
+  const opens = [...src.slice(0, at).matchAll(/<(a|button)\s/g)];
+  expect(opens.length, marker).toBeGreaterThan(0);
+  const part = src.slice(opens[opens.length - 1].index, at);
   expect(part, marker).not.toMatch(/<\/(a|button)>/);
   return part;
 }
@@ -96,6 +117,62 @@ describe('authoring places carry the class', () => {
   });
 });
 
+describe('teaching and student places carry the class', () => {
+  it.each([
+    ['RunOverviewTab', '>{row.hint}</button>', overview],
+    ['RunRosterTab', '>Publish on Overview</button>', roster],
+    ['RunRosterTab', '>Import roster</button>', roster],
+    ['RunRosterTab', '>Add student</button>', roster],
+    ['RunRosterTab', '>Clear filter</button>', roster],
+    ['RunRosterTab', '>Clear search</button>', roster],
+    ['RunRosterTab', '>Clear selection</button>', roster],
+    ['RunRosterTab', '>Dismiss</button>', roster],
+    ['RunRosterTab', '>Retry removing {retryFailedIds.length}</button>', roster],
+    ['RunRosterTab', '>Retry the {m} not processed</button>', roster],
+    ['RunGroupsTab', '>Overview</button>', groups],
+    ['RunAssetsTab', '>{a.filename}</a>', assets],
+    ['RunAssetsTab', '>Edit</button>', assets],
+    ['RunMiniProjectsTab', '>See Overview</button>', miniTab],
+    ['RunMiniProjectsTab', '>Enable on Overview</button>', miniTab],
+    ['RunMiniProjectsTab', '>Publish on Overview</button>', miniTab],
+    ['DashboardSidePanel', '>attach PDF</button>', sidePanel],
+    ['DashboardSidePanel', '>Retry</button>', sidePanel],
+    ['MiniProjectModal', '>Open Overview</button', mpModal],
+    ['TeacherRunListPage', '>{row.run.title}</a>', teachList],
+    ['TeacherRunListPage', '>{row.course_name}</a>', teachList],
+    ['RunListPage', '>Back to Teaching</a>', runList],
+    ['RunListPage', '>{run.title}</a>', runList],
+    ['RunListPage', '>{row.run.title}</a>', runList],
+    ['RunDetailPage', '>Back to Teaching</a>', runDetail],
+    ['CourseDeadlines', '>{label(l)}</a>', deadlines],
+    ['MiniProjectDetailPage', '>Download feedback</a>', mpDetail],
+    ['App', '>Continue to {leaveTo}</a>', app],
+  ])('%s: %s', (_name, marker, src) => {
+    expect(control(src, marker)).toMatch(/class="(?:[^"]*\s)?text-action(?:\s[^"]*)?"/);
+  });
+
+  it('the roster retry dropdowns keep the ro-retry class', () => {
+    expect(roster).toMatch(/<select id="\{uid\}-retry-move" class="ro-retry"/);
+    expect(roster).toMatch(/<select id="\{uid\}-retry-cancelled" class="ro-retry"/);
+  });
+});
+
+describe('navigation stays plain', () => {
+  it.each([
+    ['TeachingCrumbs', crumbs],
+    ['CourseCard', courseCard],
+    ['SequenceLink', seqLink],
+    ['MiniProjectLink', mpLink],
+    ['BlockGroup', blockGroup],
+    ['AccordionHeader', accHeader],
+    ['StepList', stepList],
+    ['AppHeader', appHeader],
+    ['SuperuserShell', superuserShell],
+  ])('%s has no text-action', (_name, src) => {
+    expect(src).not.toContain('text-action');
+  });
+});
+
 describe('no own underline left', () => {
   const DECL = /text-decoration|text-underline-offset/;
   it.each([
@@ -111,6 +188,35 @@ describe('no own underline left', () => {
     ['FinishCard', finish, ['.fc-link', '.fc-keep']],
   ])('%s', (_name, src, classes) => {
     for (const cls of classes) for (const r of rulesNaming(src, cls)) expect(r).not.toMatch(DECL);
+  });
+
+  // The whole <style> of each teaching and student file draws no underline of its own.
+  it.each([
+    ['RunOverviewTab', overview],
+    ['RunGroupsTab', groups],
+    ['RunAssetsTab', assets],
+    ['RunMiniProjectsTab', miniTab],
+    ['DashboardSidePanel', sidePanel],
+    ['MiniProjectModal', mpModal],
+    ['TeacherRunListPage', teachList],
+    ['RunListPage', runList],
+    ['RunDetailPage', runDetail],
+    ['CourseDeadlines', deadlines],
+    ['App', app],
+  ])('%s style', (_name, src) => {
+    expect(src.slice(src.indexOf('<style>'))).not.toMatch(DECL);
+  });
+
+  it('MiniProjectDetailPage: Download feedback has no own underline', () => {
+    for (const r of rulesNaming(mpDetail, '.feedback-file')) expect(r).not.toMatch(DECL);
+  });
+
+  it('RunRosterTab: only the retry dropdowns keep their own underline', () => {
+    const own = rulesNaming(roster, '').filter((r) => DECL.test(r));
+    expect(own).toEqual(['select.ro-retry { text-decoration: underline; }']);
+    expect(rulesNaming(roster, '.ro-retry[aria-disabled')).toEqual([
+      ".ro-retry[aria-disabled='true'] { color: var(--faint); cursor: not-allowed; }",
+    ]);
   });
 
   it('the editor heading keeps its own look for the course name only', () => {

@@ -778,7 +778,7 @@
                 />
               </td>
               <td class="a-name">
-                <a href={serveUrl(a.filename)} target="_blank" rel="noopener noreferrer">{a.filename}</a>
+                <a class="text-action" href={serveUrl(a.filename)} target="_blank" rel="noopener noreferrer">{a.filename}</a>
               </td>
               <td class="num">{formatFileSize(a.file_size)}</td>
               <td class="num">{formatLocalWithTz(a.uploaded_at)}</td>
@@ -877,7 +877,7 @@
                             <span class="sp-mp">{mpLabel(mp)}</span>
                             <button
                               type="button"
-                              class="linklike"
+                              class="linklike text-action"
                               data-mp-id={mpId}
                               onclick={() => {
                                 openSubPanelAssetId = null;
@@ -961,8 +961,7 @@
   .sort-btn { display: inline-flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
   /* A long name and a long email share the row; the name keeps 12rem, the email 11rem. */
   .a-name { min-width: 12rem; overflow-wrap: anywhere; }
-  .a-name a { color: var(--primary); text-decoration: none; }
-  .a-name a:hover { text-decoration: underline; }
+  .a-name a { color: var(--primary); }
   .num { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); white-space: nowrap; }
   .num.a-by { min-width: 11rem; white-space: normal; overflow-wrap: anywhere; }
 
@@ -980,6 +979,6 @@
   .sp-head { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
   .sub-panel ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .sub-panel li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
+  .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; }
   .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>

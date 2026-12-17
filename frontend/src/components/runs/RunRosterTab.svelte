@@ -671,7 +671,7 @@
         Publish this run before adding students. You can still move or remove students already on the roster.
         <button
           type="button"
-          class="ro-link"
+          class="ro-link text-action"
           data-action="nav-overview-publish-roster"
           onclick={() => onNavigateToTab('overview')}
         >Publish on Overview</button>
@@ -822,7 +822,7 @@
           bind:element={bulkTrashEl}
           onclick={askBulkDelete}
         />
-        <button type="button" class="ro-text-btn ro-clear" data-action="clear-selection" onclick={clearSelection}>Clear selection</button>
+        <button type="button" class="ro-text-btn ro-clear text-action" data-action="clear-selection" onclick={clearSelection}>Clear selection</button>
       {/if}
     </div>
   {/if}
@@ -850,7 +850,7 @@
           {/each}
         </select>
       {:else if bulkOpResult.kind === 'partial'}
-        <button type="button" class="ro-retry" data-action="retry-delete"
+        <button type="button" class="ro-retry text-action" data-action="retry-delete"
                 aria-disabled={removing ? 'true' : undefined} title={removing ? BUSY_TITLE : undefined}
                 bind:this={retryDeleteEl} onclick={retryDelete}>Retry removing {retryFailedIds.length}</button>
       {:else if bulkOpResult.kind === 'cancelled'}
@@ -865,13 +865,13 @@
             {/each}
           </select>
         {:else}
-          <button type="button" class="ro-retry" data-action="retry-cancelled"
+          <button type="button" class="ro-retry text-action" data-action="retry-cancelled"
                   aria-disabled={removing ? 'true' : undefined} title={removing ? BUSY_TITLE : undefined}
                   bind:this={retryCancelledBtnEl} onclick={retryCancelledDelete}>Retry the {m} not processed</button>
         {/if}
       {/if}
       {#if bulkOpResult.kind !== 'in-flight'}
-        <button type="button" class="ro-text-btn ro-dismiss" data-action="dismiss-banner" bind:this={dismissEl} onclick={dismissBanner}>Dismiss</button>
+        <button type="button" class="ro-text-btn ro-dismiss text-action" data-action="dismiss-banner" bind:this={dismissEl} onclick={dismissBanner}>Dismiss</button>
       {/if}
     </div>
   {/if}
@@ -983,7 +983,7 @@
         <span class="ro-empty-links" bind:this={emptyLinksEl}>
           <button
             type="button"
-            class="ro-link"
+            class="ro-link text-action"
             data-action="open-import-link"
             bind:this={importLinkEl}
             disabled={!runIsPublished}
@@ -993,7 +993,7 @@
           >Import roster</button>
           <button
             type="button"
-            class="ro-link"
+            class="ro-link text-action"
             data-action="open-add-link"
             disabled={!runIsPublished}
             title={runIsPublished ? undefined : draftTitle}
@@ -1007,10 +1007,10 @@
     <p class="ro-nomatch">
       {#if rosterPrefilter === 'unassigned'}
         No students are unassigned.
-        <button type="button" class="ro-link" data-action="clear-prefilter-link" onclick={clearPrefilter}>Clear filter</button>.
+        <button type="button" class="ro-link text-action" data-action="clear-prefilter-link" onclick={clearPrefilter}>Clear filter</button>.
       {:else}
         No students match '{search}'.
-        <button type="button" class="ro-link" data-action="clear-search-link" onclick={clearSearch}>Clear search</button>.
+        <button type="button" class="ro-link text-action" data-action="clear-search-link" onclick={clearSearch}>Clear search</button>.
       {/if}
     </p>
   {/if}
@@ -1034,10 +1034,9 @@
     padding: 0;
     font: inherit;
     color: var(--primary);
-    text-decoration: underline;
     cursor: pointer;
   }
-  .ro-link:disabled { color: var(--faint); text-decoration: none; cursor: not-allowed; }
+  .ro-link:disabled { color: var(--faint); cursor: not-allowed; }
 
   .ro-toolbar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .ro-tools-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -1127,7 +1126,6 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .ro-text-btn:hover { text-decoration: underline; }
   .ro-clear { margin-left: auto; }
 
   /* The result banner: info while in flight, the accepted tint on success,
@@ -1154,7 +1152,7 @@
     color: var(--status-needs-revision-fg);
   }
   .ro-banner-text { flex: 1 1 auto; min-width: 0; }
-  /* Text-styled retries: the banner's colour, underlined. */
+  /* Text-styled retries in the banner's colour; the buttons take the shared underline. */
   .ro-retry {
     appearance: none;
     background: none;
@@ -1162,11 +1160,12 @@
     padding: 0;
     font: inherit;
     color: inherit;
-    text-decoration: underline;
     cursor: pointer;
   }
+  /* A dropdown keeps its own underline. */
+  select.ro-retry { text-decoration: underline; }
   /* P23: a retry that waits looks disabled but keeps focus. */
-  .ro-retry[aria-disabled='true'] { color: var(--faint); text-decoration: none; cursor: not-allowed; }
+  .ro-retry[aria-disabled='true'] { color: var(--faint); cursor: not-allowed; }
   /* A select drawn as a link has no border to colour: it takes the ring (P97). */
   .ro-retry:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; box-shadow: none; }
   .ro-dismiss { color: inherit; }

@@ -136,8 +136,8 @@
           <tbody>
             {#each visible as { row, status } (row.run.id)}
               <tr>
-                <td><a href={runUrl(row.course_slug, row.run.id)} onclick={(e) => routeClick(e, runUrl(row.course_slug, row.run.id))}>{row.run.title}</a></td>
-                <td><a class="course-link" href={courseUrl(row.course_slug)} onclick={(e) => routeClick(e, courseUrl(row.course_slug))}>{row.course_name}</a></td>
+                <td><a class="text-action" href={runUrl(row.course_slug, row.run.id)} onclick={(e) => routeClick(e, runUrl(row.course_slug, row.run.id))}>{row.run.title}</a></td>
+                <td><a class="course-link text-action" href={courseUrl(row.course_slug)} onclick={(e) => routeClick(e, courseUrl(row.course_slug))}>{row.course_name}</a></td>
                 <td><RunStatusChip {status} /></td>
                 <td class="num">{row.student_count}</td>
                 <td class="num">{formatShortDate(row.run.start_date)}</td>
@@ -170,8 +170,7 @@
     font-weight: 600;
   }
   .teach-table td { padding: 8px 12px; border-top: 1px solid var(--border-soft); font-size: 13px; color: var(--text-2); }
-  .teach-table td a { color: var(--primary); text-decoration: none; }
+  .teach-table td a { color: var(--primary); }
   .teach-table td a.course-link { color: var(--text-2); font-weight: 400; }
-  .teach-table td a:hover { text-decoration: underline; }
   .num { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
 </style>

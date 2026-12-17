@@ -450,7 +450,7 @@
 </script>
 
 {#snippet backToTeaching()}
-  <a href="/teaching" onclick={(e) => routeClick(e, '/teaching')}>Back to Teaching</a>
+  <a class="text-action" href="/teaching" onclick={(e) => routeClick(e, '/teaching')}>Back to Teaching</a>
 {/snippet}
 
 <div class="run-page">

@@ -103,7 +103,7 @@
     {#if session.loading}
       <div class="loading"><Spinner /></div>
     {:else if leavePreview}
-      <div class="loading"><a href={leaveTo} onclick={leaveClick}>Continue to {leaveTo}</a></div>
+      <div class="loading"><a class="text-action" href={leaveTo} onclick={leaveClick}>Continue to {leaveTo}</a></div>
     {:else if matched}
       {@const Comp = componentMap[matched.route.component]}
       <Comp {...matched.params} />

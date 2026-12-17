@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3297
+EXPECTED_CHECKS=3301
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -5464,7 +5464,9 @@ if [[ -n $REPLY ]]; then
   d '\.ro-info' '' 'background:var\(--surface-2\)' 'border-left:3px solid var\(--primary\)'
   d '\.ro-add' '' 'display:flex' 'background:var\(--surface-2\)' 'border:1px solid var\(--border\)'
   d '\.ro-err' '' 'font-size:12px' 'color:var\(--danger\)' 'overflow-wrap:anywhere'
-  d '\.ro-link' '' 'color:var\(--primary\)' 'text-decoration:underline'
+  # Underline plan T4: the roster's links and retry buttons take the shared text-action look (source pins below).
+  d '\.ro-link' '' 'color:var\(--primary\)'
+  none "RunRosterTab .ro-link has no own underline" "\.ro-link\.${H}[^{]*\{[^}]*text-decoration"
   none "RunRosterTab has no add-row form under the table (D25)" "\.add-row\.${H}"
   d '\.ro-strip' '' 'display:flex' 'padding:8px 12px' 'background:var\(--primary-soft\)' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)'
   d '\.ro-count' '' 'font-size:12\.5px' 'font-weight:600'
@@ -5472,7 +5474,9 @@ if [[ -n $REPLY ]]; then
   d '\.ro-banner-info' '' 'background:var\(--surface-2\)' 'color:var\(--text-2\)'
   d '\.ro-banner-ok' '' 'background:var\(--status-accepted-bg\)' 'border-left-color:var\(--success\)' 'color:var\(--status-accepted-fg\)'
   d '\.ro-banner-warn' '' 'background:var\(--status-needs-revision-bg\)' 'border-left-color:var\(--gold\)' 'color:var\(--status-needs-revision-fg\)'
-  d '\.ro-retry' '' 'text-decoration:underline' 'color:inherit'
+  d '\.ro-retry' '' 'color:inherit'
+  chk "select\.ro-retry\.${H}" 'text-decoration:underline'
+  none "RunRosterTab: only the retry dropdowns draw their own underline" "\}\.ro-retry\.${H}[^{:]*\{[^}]*text-decoration"
   d '\.ro-table-wrap' '' 'overflow-x:auto' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'position:relative'
   chk "\.ro-table\.${H} th:where\(\.${H}\)" 'background:var\(--surface-2\)' 'font-size:12px' 'font-weight:600'
   chk "\.ro-table\.${H} td:where\(\.${H}\)" 'border-top:1px solid var\(--border-soft\)'
@@ -6060,7 +6064,9 @@ if [[ -n $REPLY ]]; then
   d '\.cdl' '' 'box-sizing:border-box' 'padding:10px 14px' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius-lg\)' 'background:var\(--surface\)'
   chk "h2\.${H}" 'margin:0 0 6px' 'font-size:11\.5px' 'font-weight:400' 'color:var\(--muted\)'
   chk "li\.${H}\+li:where\(\.${H}\)" 'margin-top:8px' 'padding-top:8px' 'border-top:1px solid var\(--border-soft\)'
-  chk "a\.${H}" 'color:var\(--text\)' 'text-decoration:none' 'overflow-wrap:anywhere'
+  # Underline plan T4: the deadline links are text actions (source pin below).
+  chk "a\.${H}" 'color:var\(--text\)' 'overflow-wrap:anywhere'
+  none "CourseDeadlines links have no own underline" "a\.${H}(:hover)?\{[^}]*text-decoration"
   d '\.when' '' 'font-size:12\.5px' 'color:var\(--muted\)'
   d '\.when\.soon' '' 'color:var\(--danger\)'
   d '\.when\.near' '' 'color:var\(--due-near\)'
@@ -6128,6 +6134,10 @@ src_count "the Button's plain prop defaults to false" 1 src/components/ui/Button
 src_count "the version name is a text action" 1 src/pages/editor/VersionsPage.svelte '<a class="vtitle text-action" class:off'
 src_count "the disabled-version banner link is a text action" 1 src/pages/editor/VersionEditPage.svelte \
   'Enable it in the <a class="text-action" href='
+# Underline plan T4: the roster's links and retry buttons, and the deadline links, lost their own underline.
+src_count "the roster's links are text actions" 5 src/components/runs/RunRosterTab.svelte 'class="ro-link text-action"'
+src_count "the roster's retry buttons are text actions" 2 src/components/runs/RunRosterTab.svelte 'class="ro-retry text-action"'
+src_count "the deadline links are text actions" 1 src/components/course/CourseDeadlines.svelte '<a class="text-action" href={href(l)}>'
 # The preview takes the student surface's metrics, by variant (spec §The editor preview).
 uniq1 md-card
 if [[ -n $REPLY ]]; then

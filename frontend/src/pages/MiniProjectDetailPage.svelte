@@ -653,7 +653,7 @@
                         <p class="feedback-meta">{evaluationResultLabel(ev.result)}{#if ev.score !== null}{' · score '}<span class="mono">{ev.score}/100</span>{/if}{' · '}{ev.evaluated_by_full_name}, <span class="mono">{formatLocalWithTz(ev.evaluated_at)}</span></p>
                         <p class="feedback-text">{ev.feedback_text || 'No written feedback'}</p>
                         {#if ev.has_feedback_file}
-                          <a class="feedback-file" href="/api/evaluations/{ev.eval_id}/feedback-file" download>Download feedback</a>
+                          <a class="feedback-file text-action" href="/api/evaluations/{ev.eval_id}/feedback-file" download>Download feedback</a>
                         {/if}
                       </div>
                     {/if}

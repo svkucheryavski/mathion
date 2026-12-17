@@ -852,7 +852,7 @@
                 <span aria-hidden="true">—</span>
                 <button
                   type="button"
-                  class="sp-link"
+                  class="sp-link text-action"
                   data-action="attach-feedback-file"
                   aria-describedby="{uid}-file-label {uid}-file-help{errors.feedbackFile ? ` ${uid}-file-err` : ''}"
                   onclick={() => fileInputEl?.click()}
@@ -953,7 +953,7 @@
     {:else if threadError}
       <p class="sp-error" role="alert" data-test="thread-error" {@attach freeze}>
         Couldn't load submission history.
-        <button type="button" class="sp-link" data-test="thread-retry" onclick={retryThread}>Retry</button>
+        <button type="button" class="sp-link text-action" data-test="thread-retry" onclick={retryThread}>Retry</button>
       </p>
     {:else if threadState && threadState.length > 1}
       <section class="sp-card" aria-labelledby="{uid}-earlier" {@attach freeze}>
@@ -1019,7 +1019,6 @@
     background: transparent;
     font: inherit;
     color: var(--primary);
-    text-decoration: underline;
     cursor: pointer;
   }
   .sp-discard { padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2); }

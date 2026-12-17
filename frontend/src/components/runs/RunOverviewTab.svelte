@@ -350,7 +350,7 @@
             {:else if row.state === 'violated' && row.hintTab}
               <button
                 type="button"
-                class="ov-hint-link"
+                class="ov-hint-link text-action"
                 data-action={row.hintTab === 'roster' ? 'goto-unassigned' : `goto-${row.hintTab}`}
                 onclick={() => goHint(row)}
               >{row.hint}</button>
@@ -482,7 +482,6 @@
   .ov-check-label { font-size: 13px; color: var(--text); }
   .ov-hint { font-size: 12.5px; color: var(--muted); }
   .ov-hint-link { padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--primary); text-align: left; cursor: pointer; }
-  .ov-hint-link:hover { text-decoration: underline; }
   .ov-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
   .ov-foot-note { flex: 1; font-size: 12.5px; color: var(--muted); }
 
