@@ -13,7 +13,7 @@ from mathion.olx.report import Report
 PICS = {"map.png": Picture(400, 200, False), "my_map.png": Picture(400, 200, False), "notes.pdf": None,
         "bad.png": None}
 SKIP = "The drag-and-drop exercise “Map” was not imported: {}; add it by hand"
-MISSING = ("The drag-and-drop exercise “Map” was imported without its background picture ({}); add a PNG, JPEG "
+MISSING = ("The drag-and-drop exercise “Map” was imported without its picture ({}); add a PNG, JPEG "
            "or GIF picture in the editor and check the zone positions. Publishing asks for a picture")
 
 
@@ -767,7 +767,7 @@ LOOKS = "Start messages, item colours and item widths of drag-and-drop exercises
 LABELS = "Hidden zone labels are still read aloud to screen reader users"
 ONE = "With one item per zone, not every item can get its own zone; publishing will ask for a fix"
 TWINS = "Some items have the same text but belong in different zones"
-ROTATED = ("A JPEG background carries a rotation and shows unrotated; Open edX showed it rotated, so check the "
+ROTATED = ("A JPEG picture carries a rotation and shows unrotated; Open edX showed it rotated, so check the "
            "zone positions")
 ITEM_PICTURE = "Item pictures were dropped; their description became the item text, or their name when there was no description"
 ASSESSMENT = "Drag-and-drop exercises in assessment mode now use the course's attempts instead of their own"
@@ -1325,7 +1325,7 @@ def test_generated_picture_is_drawn_again_when_asked():
     lines = [(ln.level, ln.text) for ln in report.lines()]
     assert ("changed", DRAWN.format("dnd-grid-2x1-100x80.png")) in lines
     assert ("changed", DRAWN_ONCE + ": 1 exercise") in lines
-    assert not any("without its background picture" in t for _, t in lines)
+    assert not any("without its picture" in t for _, t in lines)
 
 
 def test_generated_picture_without_the_planner_keeps_todays_line():

@@ -5,7 +5,7 @@ Publish problems are phrases that follow a subject: "Question '...' needs ..." o
 from mathion.dnd.board import real_items
 from mathion.markdown import render_option_text
 
-NO_PICTURE = "needs a background picture"
+NO_PICTURE = "needs a picture"
 NO_ZONE = "needs at least one zone"
 NO_REAL_ITEM = "needs at least one item that belongs in a zone"
 NO_ONE_PER_ZONE = "needs a correct zone of its own for every item, because one item per zone is on"

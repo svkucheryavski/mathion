@@ -107,6 +107,17 @@ def _board_of(client, ids):
     return client.get(f"/api/items/{ids['item']['id']}/questions").json()[0]["board"]
 
 
+def _pic(client, vid, qid, pic="map.png"):
+    """Upload a picture and set it on the question."""
+    _upload(client, vid, pic, _png(424, 445))
+    assert _w(client, qid, {"part": "background", "before": None, "value": {"file": pic}}).status_code == 200
+
+
+def _seen(board):
+    return {"zones": [{k: z[k] for k in ("key", "label", "description", "x", "y", "w", "h")} for z in board["zones"]],
+            "items": [{"key": i["key"], "zones": i["zones"]} for i in board["items"]]}
+
+
 def _ready(client, ids, q, pic="map.png"):
     """A board with a picture, zones A and B, items A (on A) and B (on B)."""
     _upload(client, ids["version"]["id"], pic, _png(424, 445))
@@ -133,6 +144,7 @@ def test_board_write_only_for_drag_and_drop(admin_client):
 
 def test_add_zone_and_item(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     assert _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]}).status_code == 200
     write = {"part": "item", "before": None, "value": _item(IA, [ZA], text="`x`")}
     r = _w(admin_client, q["id"], write)
@@ -147,6 +159,7 @@ def test_add_zone_and_item(admin_client):
 
 def test_same_author_two_tabs_same_item_refused(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     _w(admin_client, q["id"], {"part": "item", "before": None, "value": _item(IA, [])})
     first = _w(admin_client, q["id"], {"part": "item", "before": _item(IA, []), "value": _item(IA, [], text="one")})
     assert first.status_code == 200
@@ -223,8 +236,10 @@ def test_published_rules(admin_client):
     r = _w(admin_client, q["id"], {"part": "item", "before": _item(IB, [ZB]), "value": _item(IB, [])})
     assert r.status_code == 422
     assert r.json()["detail"] == "This question needs at least one item that belongs in a zone."
-    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None})
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None,
+                                   **_seen(_board_of(admin_client, ids))})
     assert r.status_code == 422
+    assert r.json()["detail"] == "The picture of a published question cannot be removed, only replaced."
     r = _w(admin_client, q["id"], {"part": "settings", "before": SETTINGS, "value": {**SETTINGS, "one_per_zone": True}})
     assert r.status_code == 422
     r = _w(admin_client, q["id"], {"part": "delete_item", "key": IA, "before": _item(IA, [])})
@@ -253,6 +268,7 @@ def test_published_missing_picture_blocks_other_saves(admin_client):
 
 def test_two_parts_from_stale_tabs_both_kept(admin_client, db):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
     stamp = {"X-Mathion-Base": str(_item_no(db, ids["item"]["id"]))}
     a = _w(admin_client, q["id"], {"part": "settings", "before": SETTINGS,
@@ -265,6 +281,7 @@ def test_two_parts_from_stale_tabs_both_kept(admin_client, db):
 
 def test_stale_arrange_keeps_zone_added_elsewhere(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
     _w(admin_client, q["id"], {"part": "zones", "before": [_zone(ZA)], "value": [_zone(ZB)]})
     _w(admin_client, q["id"], {"part": "item", "before": None, "value": _item(IB, [ZB])})
@@ -277,6 +294,7 @@ def test_stale_arrange_keeps_zone_added_elsewhere(admin_client):
 
 def test_retried_new_item_exists_once(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     write = {"part": "item", "before": None, "value": _item(IA, [])}
     assert _w(admin_client, q["id"], write).status_code == 200
     assert _w(admin_client, q["id"], write).status_code == 200
@@ -285,6 +303,7 @@ def test_retried_new_item_exists_once(admin_client):
 
 def test_zone_delete_refused_when_decoys_changed(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA), _zone(ZB)]})
     _w(admin_client, q["id"], {"part": "item", "before": None, "value": _item(IA, [ZA])})
     _w(admin_client, q["id"], {"part": "item", "before": None, "value": _item(IB, [ZA, ZB])})
@@ -299,6 +318,7 @@ def test_zone_delete_refused_when_decoys_changed(admin_client):
 
 def test_item_naming_deleted_zone(admin_client):
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
     _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA), _zone(ZB)]})
     _w(admin_client, q["id"], {"part": "item", "before": None, "value": _item(IA, [ZB])})
     _w(admin_client, q["id"], {"part": "delete_zone", "key": ZA, "before": _zone(ZA), "decoys": []})
@@ -348,19 +368,57 @@ def test_save_reads_frame_again_from_the_picture(admin_client, db):
 
 
 def test_save_without_picture_keeps_the_frame(admin_client, db):
+    from mathion.models import Question
     ids, q = _dnd(admin_client)
-    _stored_frame(db, q["id"], {"width": 640, "height": 278})
-    r = _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
+    db.expire_all()
+    row = db.get(Question, q["id"])
+    row.board = {**row.board, "zones": [_zone(ZA)], "frame": {"width": 640, "height": 278}}
+    db.commit()
+    r = _w(admin_client, q["id"], {"part": "zones", "before": [_zone(ZA)], "value": [_zone(ZA, x=500)]})
     assert r.status_code == 200, r.text
     assert r.json()["board"]["frame"] == {"width": 640, "height": 278}
 
 
-def test_removing_the_picture_keeps_the_frame(admin_client):
+def test_removal_resets_the_frame(admin_client):
     ids, q = _dnd(admin_client)
     _ready(admin_client, ids, q)
-    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None})
+    board = _board_of(admin_client, ids)
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None, **_seen(board)})
     assert r.status_code == 200, r.text
-    assert r.json()["board"]["frame"] == {"width": 424, "height": 445}
+    out = r.json()["board"]
+    assert out["background"] is None and out["zones"] == []
+    assert [i["zones"] for i in out["items"]] == [[], []]
+    assert out["frame"] == {"width": 800, "height": 600}
+
+
+def test_stale_removal_is_changed_elsewhere(admin_client):
+    ids, q = _dnd(admin_client)
+    _ready(admin_client, ids, q)
+    seen = _seen(_board_of(admin_client, ids))
+    _w(admin_client, q["id"], {"part": "item", "before": _item(IB, [ZB]), "value": _item(IB, [ZA])})
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None, **seen})
+    assert r.status_code == 409 and r.json()["detail"] == CHANGED_ELSEWHERE
+    assert _board_of(admin_client, ids)["background"]["file"] == "map.png"
+
+
+def test_old_page_removal_with_zones_gets_reload_text(admin_client):
+    ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
+    _w(admin_client, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
+    before = _board_of(admin_client, ids)
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None})
+    assert r.status_code == 409
+    assert r.json()["detail"] == "This page is out of date. Reload it to remove the picture."
+    assert _board_of(admin_client, ids) == before
+
+
+def test_published_old_page_removal_gets_published_text(admin_client):
+    ids, q = _dnd(admin_client)
+    _ready(admin_client, ids, q)
+    publish_all(admin_client, ids["version"]["id"])
+    r = _w(admin_client, q["id"], {"part": "background", "before": {"file": "map.png"}, "value": None})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The picture of a published question cannot be removed, only replaced."
 
 
 def test_archived_version_refused(admin_client):
@@ -393,6 +451,7 @@ def test_board_write_takes_lock_and_raises_numbers(admin_client, db, monkeypatch
 
     ids, q = _dnd(admin_client)
     vid, item_id, block_id = ids["version"]["id"], ids["item"]["id"], ids["block"]["id"]
+    _pic(admin_client, vid, q["id"])
 
     def numbers():
         db.expire_all()
@@ -422,6 +481,7 @@ def test_board_write_checks_the_stamp(co_admin_course, db):
     seq = c.post(f"/api/blocks/{block['id']}/sequences", json={"title": "S"}).json()
     item = c.post(f"/api/sequences/{seq['id']}/items", json={"title": "Quiz", "type": "quiz"}).json()
     q = c.post(f"/api/items/{item['id']}/questions", json={"text_md": "Q", "type": "drag_and_drop"}).json()
+    _pic(c, w.draft.id, q["id"])
     seen = _item_no(db, item["id"])
     assert _w(c, q["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]}).status_code == 200
     write = {"part": "settings", "before": SETTINGS, "value": {**SETTINGS, "show_borders": False}}
@@ -454,7 +514,7 @@ def test_picture_type_goes_by_name_and_missing_name_said(admin_client):
     assert r.status_code == 201
     r = _w(admin_client, q["id"], {"part": "background", "before": None, "value": {"file": "notes.pdf"}})
     assert r.status_code == 422
-    assert r.json()["detail"] == "The background must be a png, jpg, jpeg or gif course file."
+    assert r.json()["detail"] == "The picture must be a png, jpg, jpeg or gif course file."
     r = _w(admin_client, q["id"], {"part": "background", "before": None, "value": {"file": "nothere.png"}})
     assert r.json()["detail"] == "There is no course file named 'nothere.png' in this version."
 
@@ -462,6 +522,7 @@ def test_picture_type_goes_by_name_and_missing_name_said(admin_client):
 def test_board_write_bumps_content_time(admin_client, db):
     from mathion.models import CourseVersion
     ids, q = _dnd(admin_client)
+    _pic(admin_client, ids["version"]["id"], q["id"])
 
     def stamp():
         db.expire_all()
@@ -483,19 +544,20 @@ def _in_use(client, vid):
 def test_references_follow_the_picture_and_texts(admin_client):
     ids, q = _dnd(admin_client)
     vid = ids["version"]["id"]
-    for name in ("a.png", "b.png", "c.png"):
+    for name in ("a.png", "b.png", "c.png", "d.png"):
         _upload(admin_client, vid, name, _png(10, 10))
     other = admin_client.post(f"/api/items/{ids['item']['id']}/questions",
                               json={"text_md": "See ![](c.png)", "type": "drag_and_drop"}).json()
     _w(admin_client, q["id"], {"part": "background", "before": None, "value": {"file": "a.png"}})
     _w(admin_client, q["id"], {"part": "background", "before": {"file": "a.png"}, "value": {"file": "b.png"}})
-    assert _in_use(admin_client, vid) == {"a.png": False, "b.png": True, "c.png": True}
+    assert _in_use(admin_client, vid) == {"a.png": False, "b.png": True, "c.png": True, "d.png": False}
     assert admin_client.patch(f"/api/questions/{q['id']}", json={"text_md": "See ![](a.png)"}).status_code == 200
-    assert _in_use(admin_client, vid) == {"a.png": True, "b.png": True, "c.png": True}
+    assert _in_use(admin_client, vid) == {"a.png": True, "b.png": True, "c.png": True, "d.png": False}
     assert admin_client.patch(f"/api/questions/{q['id']}",
-                              json={"text_md": "plain", "explanation_md": "![](c.png)"}).status_code == 200
-    _w(admin_client, other["id"], {"part": "zones", "before": [], "value": [_zone(ZA)]})
-    assert _in_use(admin_client, vid) == {"a.png": False, "b.png": True, "c.png": True}
+                              json={"text_md": "plain", "explanation_md": "![](d.png)"}).status_code == 200
+    assert _w(admin_client, other["id"], {"part": "settings", "before": SETTINGS,
+                                          "value": {**SETTINGS, "show_labels": False}}).status_code == 200
+    assert _in_use(admin_client, vid) == {"a.png": False, "b.png": True, "c.png": True, "d.png": True}
 
 
 def test_references_stay_in_their_version(admin_client):
@@ -562,7 +624,7 @@ def _one_per_zone_unsolvable(c, ids, q):
 
 
 @pytest.mark.parametrize("make,phrase", [
-    (_no_picture, "needs a background picture"),
+    (_no_picture, "needs a picture"),
     (_picture_gone, "needs its picture 'map.png', which is not among the course files"),
     (_no_zone, "needs at least one zone"),
     (_all_decoys, "needs at least one item that belongs in a zone"),
@@ -582,7 +644,7 @@ def test_publish_check_uses_first_50_characters(admin_client):
     text = "x" * 60
     admin_client.post(f"/api/items/{ids['item']['id']}/questions", json={"text_md": text, "type": "drag_and_drop"})
     r = publish_all(admin_client, ids["version"]["id"], expect_ok=False)
-    assert r.json()["detail"] == f"Question '{'x' * 50}' needs a background picture."
+    assert r.json()["detail"] == f"Question '{'x' * 50}' needs a picture."
 
 
 def test_good_board_publishes(admin_client):

@@ -179,7 +179,7 @@ def test_student_board_uses_stored_html_or_renders():
 
 def test_publish_sentences_exact():
     two_on_one = [{"key": I[0], "text": "a", "zones": [Z[0]]}, {"key": I[1], "text": "b", "zones": [Z[0]]}]
-    assert publish_problem(_board(background=False), True) == "needs a background picture"
+    assert publish_problem(_board(background=False), True) == "needs a picture"
     assert publish_problem(_board(), False) == "needs its picture 'pic.png', which is not among the course files"
     assert publish_problem(_board(zones=[], items=[]), True) == "needs at least one zone"
     assert publish_problem(_board(items=[{"key": I[0], "text": "d", "zones": []}]), True) == \

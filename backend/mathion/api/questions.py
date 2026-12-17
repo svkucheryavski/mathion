@@ -16,7 +16,9 @@ from mathion.api.asset_render import render_with_assets
 from mathion.database import get_db
 from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, new_board, render_board
 from mathion.dnd.score import publish_problem
-from mathion.dnd.write import BoardWrite, Stale, apply_write, published_problem
+from mathion.dnd.write import (
+    PUBLISHED_PICTURE, BackgroundWrite, BoardWrite, OutOfDate, Stale, apply_write, published_problem,
+)
 from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
@@ -207,11 +209,14 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     return question
 
 
+OUT_OF_DATE = "This page is out of date. Reload it to remove the picture."
+
+
 def _new_picture(db: Session, version_id: int, board: dict) -> dict:
     """The board with the frame of a newly picked picture; 422 when it is not a readable picture file."""
     name = board["background"]["file"]
     if "." not in name or name.rsplit(".", 1)[1].lower() not in IMAGE_EXTENSIONS:
-        raise HTTPException(status_code=422, detail="The background must be a png, jpg, jpeg or gif course file.")
+        raise HTTPException(status_code=422, detail="The picture must be a png, jpg, jpeg or gif course file.")
     if not file_exists(db, version_id, name):
         raise HTTPException(status_code=422, detail=f"There is no course file named '{name}' in this version.")
     size = picture_size(db, version_id, name)
@@ -240,10 +245,15 @@ def write_board(question_id: int, w: BoardWrite, db: Session = Depends(get_db),
 
     question = _lock_question(db, question_id)
     old = question.board
+    # A published picture is never removed, whatever page asks.
+    if mode == "published" and isinstance(w, BackgroundWrite) and w.value is None and old.get("background"):
+        raise HTTPException(status_code=422, detail=PUBLISHED_PICTURE)
     try:
         new = apply_write(old, w)
     except Stale:
         raise HTTPException(status_code=409, detail=CHANGED_ELSEWHERE) from None
+    except OutOfDate:
+        raise HTTPException(status_code=409, detail=OUT_OF_DATE) from None
     except BoardError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if new is None:

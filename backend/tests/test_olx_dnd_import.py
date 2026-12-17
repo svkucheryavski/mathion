@@ -169,7 +169,7 @@ def test_check_uses_the_browser_picture_size(auth_client, db, test_user):
 
 # --- review round 1
 
-ROTATED = "A JPEG background carries a rotation and shows unrotated; Open edX showed it rotated, so check the zone positions"
+ROTATED = "A JPEG picture carries a rotation and shows unrotated; Open edX showed it rotated, so check the zone positions"
 PICTURES = __import__("pathlib").Path(__file__).parent / "fixtures" / "pictures"
 
 

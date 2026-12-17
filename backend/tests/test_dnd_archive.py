@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from mathion.archive.format import FORMAT
-from mathion.dnd.board import without_html
+from mathion.dnd.board import render_board, without_html
 from mathion.models import Block, Item, Question, Sequence
 from tests.test_archive_import_build import _course
 from tests.test_archive_import_check import _reasons
@@ -27,12 +27,17 @@ def _new_q(client, ids, text):
     return r.json()
 
 
-def _fill(client, qid, zones, items, one_per_zone=False, picture=None):
+def _fill(client, db, qid, zones, items, one_per_zone=False, picture=None):
     if picture:
         _ok(client, qid, {"part": "background", "before": None, "value": {"file": picture, "description": "d"}})
-    _ok(client, qid, {"part": "zones", "before": [], "value": zones})
-    for item in items:
-        _ok(client, qid, {"part": "item", "before": None, "value": item})
+        _ok(client, qid, {"part": "zones", "before": [], "value": zones})
+        for item in items:
+            _ok(client, qid, {"part": "item", "before": None, "value": item})
+    else:                                             # the editor no longer adds these without a picture
+        db.expire_all()
+        q = db.get(Question, qid)
+        q.board = render_board({**q.board, "zones": zones, "items": items})
+        db.commit()
     if one_per_zone:
         _ok(client, qid, {"part": "settings",
                           "before": {"one_per_zone": False, "show_labels": True, "show_borders": True},
@@ -63,19 +68,19 @@ def source(admin_client, db):
     _upload(admin_client, vid, "map.png", _png(424, 445))
     overlap = [_zone(ZA, label="A", x=0, y=0, w=6000, h=6000), _zone(ZB, x=4000, y=4000, w=6000, h=6000),
                _zone(ZC, description="c")]
-    _fill(admin_client, q1["id"], overlap,
+    _fill(admin_client, db, q1["id"], overlap,
           [_item(I1, [ZA, ZB]), _item(ID, []), _item(I2, [ZC], wrong="no")], picture="map.png")
     q2 = _new_q(admin_client, ids, "One per zone, no picture.")
-    _fill(admin_client, q2["id"], [_zone(ZA), _zone(ZB)], [_item(I1, [ZA]), _item(I2, [ZB])], one_per_zone=True)
+    _fill(admin_client, db, q2["id"], [_zone(ZA), _zone(ZB)], [_item(I1, [ZA]), _item(I2, [ZB])], one_per_zone=True)
     _set_frame(db, q2["id"], {"width": 640, "height": 278})
     q3 = _new_q(admin_client, ids, "Replaced picture.")
     _upload(admin_client, vid, "old.png", _png(200, 100))
-    _fill(admin_client, q3["id"], [_zone(ZA)], [_item(I1, [ZA])], picture="old.png")
+    _fill(admin_client, db, q3["id"], [_zone(ZA)], [_item(I1, [ZA])], picture="old.png")
     _force_delete(admin_client, vid, "old.png")
     _upload(admin_client, vid, "old.png", _png(300, 150))
     q4 = _new_q(admin_client, ids, "Unreadable picture.")
     _upload(admin_client, vid, "bad.png", _png(50, 40))
-    _fill(admin_client, q4["id"], [_zone(ZA)], [_item(I1, [ZA])], picture="bad.png")
+    _fill(admin_client, db, q4["id"], [_zone(ZA)], [_item(I1, [ZA])], picture="bad.png")
     _force_delete(admin_client, vid, "bad.png")
     _upload(admin_client, vid, "bad.png", b"not a picture at all")
     _new_q(admin_client, ids, "Untouched.")

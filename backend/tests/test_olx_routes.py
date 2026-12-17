@@ -17,6 +17,7 @@ import mathion.api.olx_import as olx_import
 import mathion.olx.apply as apply_mod
 from mathion.api.asset_render import render_with_assets
 from mathion.database import SessionLocal, engine, get_db
+from mathion.dnd.board import render_board
 from mathion.main import app
 from mathion.models import (AnswerOption, Asset, AssetReference, Block, Course, CourseAdmin, CourseVersion,
                             Item, Question, Sequence)
@@ -803,8 +804,14 @@ def _editor_board(c, db, qid, item_id, board):
         db.expire_all()
         return db.get(Question, qid).board
     db.expire_all()
-    now = db.get(Question, qid).board
-    now = write({"part": "background", "before": now["background"], "value": board["background"]})
+    row = db.get(Question, qid)
+    if board["background"] is None:                   # the editor no longer adds zones or items without a picture
+        row.board = render_board({**row.board, "zones": [{k: z[k] for k in zone_keys} for z in board["zones"]],
+                                  "items": [{k: i[k] for k in item_keys} for i in board["items"]]})
+        db.commit()
+        write({"part": "settings", "before": settings(row.board), "value": settings(board)})
+        return
+    now = write({"part": "background", "before": row.board["background"], "value": board["background"]})
     now = write({"part": "settings", "before": settings(now), "value": settings(board)})
     now = write({"part": "zones", "before": [{k: z[k] for k in zone_keys} for z in now["zones"]],
                  "value": [{k: z[k] for k in zone_keys} for z in board["zones"]]})

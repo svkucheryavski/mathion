@@ -1,8 +1,10 @@
+from copy import deepcopy
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from mathion.dnd.board import ZONE_GONE, BoardError, new_board
-from mathion.dnd.write import BoardWrite, Stale, apply_write, published_problem
+from mathion.dnd.write import BoardWrite, OutOfDate, Stale, apply_write, published_problem
 
 _WRITE = TypeAdapter(BoardWrite)
 
@@ -20,6 +22,7 @@ Z1, Z2, Z3 = "z00000001", "z00000002", "z00000003"
 
 def _board(**over) -> dict:
     board = new_board()
+    board["background"] = {"file": "map.png", "description": ""}
     board["zones"] = [_zone(1), _zone(2)]
     board["items"] = [_item(1, [Z1]), _item(2, [Z1, Z2]), _item(3, [])]
     board.update(over)
@@ -221,7 +224,7 @@ def test_delete_item_gone_is_noop():
 
 def test_background_set_and_stale():
     pic = {"file": "map.png", "description": "a map"}
-    out = _apply(_board(), {"part": "background", "before": None, "value": pic})
+    out = _apply(_board(background=None), {"part": "background", "before": None, "value": pic})
     assert out["background"] == pic
     assert _apply(out, {"part": "background", "before": None, "value": pic}) is None
     with pytest.raises(Stale):
@@ -230,7 +233,7 @@ def test_background_set_and_stale():
 
 def test_background_value_none_allowed_in_pure_layer():
     stored = _board(background={"file": "map.png", "description": ""})
-    out = _apply(stored, {"part": "background", "before": {"file": "map.png"}, "value": None})
+    out = _apply(stored, REMOVE(stored))
     assert out["background"] is None
 
 
@@ -278,7 +281,7 @@ def test_published_problem():
     assert published_problem(old, changes[1]) == "Items can be added, deleted or reordered only in a draft block."
     assert published_problem(old, changes[4]) == "Items per zone can be changed only in a draft block."
     assert published_problem(old, changes[5]) == (
-        "The background picture of a published question cannot be removed, only replaced.")
+        "The picture of a published question cannot be removed, only replaced.")
     allowed = [
         {**old, "zones": [_zone(1, label="a", x=500), _zone(2)]},
         {**old, "items": [_item(1, [Z2], text="t"), _item(2, []), _item(3, [Z1])]},
@@ -288,3 +291,172 @@ def test_published_problem():
     ]
     for new in allowed:
         assert published_problem(old, new) is None
+
+
+# ---- the picture comes first ----
+
+def SEEN(b):
+    return {"zones": b["zones"], "items": [{"key": i["key"], "zones": i["zones"]} for i in b["items"]]}
+
+
+def REMOVE(b, **over):
+    return deepcopy({"part": "background", "before": b["background"], "value": None, **SEEN(b), **over})
+
+
+def _moved(b):
+    return [{**b["zones"][0], "x": 50}, b["zones"][1]]
+
+
+def test_removal_clears_zones_items_and_frame():
+    b = _board(frame={"width": 1000, "height": 150})
+    out = _apply(b, REMOVE(b))
+    assert out["background"] is None and out["zones"] == []
+    assert [i["zones"] for i in out["items"]] == [[], [], []]
+    assert [i["text"] for i in out["items"]] == ["item 1", "item 2", "item 3"]
+    assert out["frame"] == {"width": 800, "height": 600}
+
+
+def test_removal_stale_when_a_zone_description_changed():
+    b = _board()
+    w = REMOVE(b)
+    b["zones"][1] = {**b["zones"][1], "description": "new"}
+    with pytest.raises(Stale):
+        _apply(b, w)
+
+
+def test_removal_stale_when_an_item_zone_changed():
+    b = _board()
+    w = REMOVE(b)
+    b["items"][2] = {**b["items"][2], "zones": [Z2]}
+    with pytest.raises(Stale):
+        _apply(b, w)
+
+
+def test_removal_from_an_old_page_with_zones_is_out_of_date():
+    b = _board()
+    with pytest.raises(OutOfDate):
+        _apply(b, {"part": "background", "before": b["background"], "value": None})
+
+
+def test_old_page_removal_of_a_replaced_picture_is_out_of_date():
+    b = _board()
+    with pytest.raises(OutOfDate):
+        _apply(b, {"part": "background", "before": {"file": "old.png", "description": ""}, "value": None})
+
+
+def test_new_zone_without_picture_is_stale():
+    b = _board(background=None)
+    with pytest.raises(Stale):
+        _apply(b, {"part": "zones", "before": b["zones"], "value": [*b["zones"], _zone(3)]})
+
+
+def test_new_item_without_picture_is_stale():
+    b = _board(background=None)
+    with pytest.raises(Stale):
+        _apply(b, {"part": "item", "before": None, "value": _item(9, [])})
+
+
+def test_zone_write_on_another_picture_is_stale():
+    b = _board()
+    with pytest.raises(Stale):
+        _apply(b, {"part": "zones", "before": b["zones"], "value": _moved(b), "picture": {"file": "old.png"}})
+
+
+def test_zone_write_naming_no_picture_on_a_new_picture_is_stale():
+    b = _board()
+    with pytest.raises(Stale):
+        _apply(b, {"part": "zones", "before": b["zones"], "value": _moved(b), "picture": {"file": None}})
+
+
+def test_zone_write_naming_its_picture_is_taken():
+    b = _board()
+    w = {"part": "zones", "before": b["zones"], "value": _moved(b), "picture": {"file": "map.png"}}
+    assert _apply(b, w)["zones"][0]["x"] == 50
+
+
+def test_zone_retry_after_success_is_noop_even_on_a_new_picture():
+    b = _board()
+    saved = _apply(b, {"part": "zones", "before": b["zones"], "value": _moved(b)})
+    saved["background"] = {"file": "plan.png", "description": ""}
+    w = {"part": "zones", "before": b["zones"], "value": _moved(b), "picture": {"file": "map.png"}}
+    assert _apply(saved, w) is None
+
+
+def test_published_removal_names_the_picture():
+    old = _board()
+    new = _apply(old, REMOVE(old))
+    assert published_problem(old, new) == "The picture of a published question cannot be removed, only replaced."
+
+
+def test_removal_lists_are_capped():
+    b = _board()
+    _WRITE.validate_python(REMOVE(b, zones=[_zone(n) for n in range(1, 31)]))
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(REMOVE(b, zones=[_zone(n) for n in range(1, 32)]))
+
+
+# (guard) these pass today and must keep passing:
+
+def test_removal_from_an_old_page_without_zones_works():
+    b = _board(zones=[], items=[])
+    assert _apply(b, {"part": "background", "before": b["background"], "value": None})["background"] is None
+
+
+def test_removal_of_a_gone_picture_is_noop():
+    b = _board(background=None)
+    assert _apply(b, {"part": "background", "before": {"file": "map.png", "description": ""}, "value": None}) is None
+
+
+def test_existing_zone_moves_without_picture():
+    b = _board(background=None)
+    assert _apply(b, {"part": "zones", "before": b["zones"], "value": _moved(b)})["zones"][0]["x"] == 50
+
+
+def test_item_edit_without_picture_works():
+    b = _board(background=None)
+    it = {**b["items"][0], "text": "renamed"}
+    assert _apply(b, {"part": "item", "before": b["items"][0], "value": it})["items"][0]["text"] == "renamed"
+
+
+def test_zone_write_without_picture_field_is_taken():
+    b = _board()
+    assert _apply(b, {"part": "zones", "before": b["zones"], "value": _moved(b)})["zones"][0]["x"] == 50
+
+
+def test_removal_item_list_is_capped_and_keys_checked():
+    b = _board()
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(REMOVE(b, items=[{"key": f"i{n:08d}", "zones": []} for n in range(41)]))
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(REMOVE(b, items=[{"key": "x" * 500, "zones": []}]))
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python({"part": "zones", "before": [], "value": [], "picture": {"file": "../x.png"}})
+
+
+def test_removal_names_zones_and_items_together():
+    b = _board()
+    w = REMOVE(b)
+    del w["items"]
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(w)
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python({"part": "background", "before": b["background"], "value": None, "zones": None})
+
+
+def test_removal_item_zones_are_checked():
+    b = _board()
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(REMOVE(b, items=[{"key": "i00000001", "zones": ["bad"]}]))
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python(REMOVE(b, items=[{"key": "i00000001", "zones": [f"z{n:08d}" for n in range(31)]}]))
+
+
+def test_new_shape_removal_with_a_stale_before_is_stale():
+    b = _board()
+    with pytest.raises(Stale):
+        _apply(b, REMOVE(b, before={"file": "old.png", "description": ""}))
+
+
+def test_zone_write_with_a_null_picture_is_refused():
+    with pytest.raises(ValidationError):
+        _WRITE.validate_python({"part": "zones", "before": [], "value": [], "picture": None})

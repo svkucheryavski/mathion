@@ -46,7 +46,7 @@ _ONCE = {
     "dnd-labels": ("note", "Hidden zone labels are still read aloud to screen reader users"),
     "dnd-one": ("changed", "With one item per zone, not every item can get its own zone; publishing will ask for a fix"),
     "dnd-twins": ("note", "Some items have the same text but belong in different zones"),
-    "dnd-rotated": ("changed", "A JPEG background carries a rotation and shows unrotated; Open edX showed it rotated, "
+    "dnd-rotated": ("changed", "A JPEG picture carries a rotation and shows unrotated; Open edX showed it rotated, "
                                "so check the zone positions"),
     "dnd-item-picture": ("changed", "Item pictures were dropped; their description became the item text, or their "
                                     "name when there was no description"),
@@ -475,7 +475,7 @@ def _question(node: ET.Element, targets: LinkTargets, pictures: Mapping[str, Pic
         report.add("changed", where, f"{the}: Open edX drew its picture from the zones; Mathion drew it again from "
                                      f"the zone grid as “{file}”; check that it matches")
     if why:
-        report.add("changed", where, f"{the} was imported without its background picture ({why}); add a PNG, JPEG "
+        report.add("changed", where, f"{the} was imported without its picture ({why}); add a PNG, JPEG "
                                      "or GIF picture in the editor and check the zone positions. Publishing asks for a picture")
     feedback = _dict(data.get("feedback"))
     text_md = _markdown(node.get("question_text") or "", targets, report, where) or NO_TEXT

@@ -94,7 +94,7 @@
     {
       "level": "changed",
       "where": "Week 2: Practice › Practice › Drag and drop",
-      "text": "The drag-and-drop exercise “Lost map” was imported without its background picture (“/static/not-there.png” is not in the export); add a PNG, JPEG or GIF picture in the editor and check the zone positions. Publishing asks for a picture"
+      "text": "The drag-and-drop exercise “Lost map” was imported without its picture (“/static/not-there.png” is not in the export); add a PNG, JPEG or GIF picture in the editor and check the zone positions. Publishing asks for a picture"
     },
     {
       "level": "note",
