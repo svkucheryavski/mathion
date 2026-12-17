@@ -49,6 +49,22 @@ h4 { font-size: 13px; font-weight: 600; margin: 0; }
 .live-slot:empty { position: absolute; }
 /* Read by screen readers; copy, selection and find skip generated text. */
 a[data-new-tab]::after { content: "" / " (opens in a new tab)"; }
+/* Clickable text with no box: underlined at rest, thicker on hover, none on a disabled button. */
+.text-action, .text-action:hover, .text-action-label {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+button.text-action:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]),
+button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) .text-action-label {
+  text-decoration-line: none;
+}
+@media (hover: hover) {
+  .text-action:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+  button:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) .text-action-label {
+    text-decoration-thickness: 2px;
+  }
+}
 
 /* ---------------------------------------------------------------------------
    Header lockup — exact geometry

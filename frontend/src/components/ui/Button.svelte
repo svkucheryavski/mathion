@@ -27,6 +27,8 @@
     // VR-B: QuizItem reads the event's currentTarget.
     onclick = undefined as ((e: MouseEvent) => void) | undefined,
     full = false,
+    // A ghost button that navigates (Logout, Sign out) is not underlined.
+    plain = false,
     children,
   } = $props();
 </script>
@@ -36,6 +38,7 @@
   {type}
   class="btn {variant}"
   class:full={full}
+  class:text-action={variant === 'ghost' && !plain}
   class:blocked={ariaDisabled && !loading}
   data-variant={variant}
   data-action={dataAction}

@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3297
+EXPECTED_CHECKS=3299
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -551,6 +551,7 @@ else:
 # Math plan T8: a display formula that opens a list item is an inline-block (WebKit marker). +1 rule (68 -> 69).
 # Zoom x main merge (2026-11-24): 56 + 2 zoom + 13 maths = 71 rules.
 # Backlog round 2 (2026-12-10): `.prose code` also styles code in answer choices (.opt-text, .ans-text); declarations, hash and order unchanged.
+# Underline plan T2: the shared text-action underline (rest, disabled button, hover). +3 rules (71 -> 74).
 WANT_FULL = [
     ('', '*,*:before,*:after', '8d5d6c83'), ('', '.live-slot:empty', 'bb6a43fd'),
     ('', '.math-display', 'e509f3e9'), ('', '.math-display>math', '6e31cced'), ('', '.math-error', '380f2da4'),
@@ -584,6 +585,7 @@ WANT_FULL = [
     ('', '.prose.compact h2', 'c2943c7b'),
     ('', '.prose>:first-child,.prose :where(li,blockquote)>:first-child', 'd462248a'),
     ('', '.prose>:last-child,.prose :where(li,blockquote)>:last-child', 'ef0b7a11'),
+    ('', '.text-action,.text-action:hover,.text-action-label', 'a9fb2589'),
     ('', '.vh', 'b2efbc30'),
     ('', ':focus-visible', 'ebbf7147'),
     ('', ':is(.prose.compact,.prose) p:has(math):not(li>p:first-child,li>blockquote:first-child>p:first-child)', '06fbf886'),
@@ -593,7 +595,9 @@ WANT_FULL = [
     ('', 'a', '1cdc0f83'), ('', 'a', '7bb41747'), ('', 'a:hover', '36ec7417'),
     ('', 'a[data-new-tab]:after', 'e18b0ad6'),
     ('', 'body', '0c999c4b'), ('', 'body', '77e2fef1'), ('', 'button', 'd50dfcde'),
-    ('', 'button,input,select,textarea', '790e37af'), ('', 'h1', '778e3e41'),
+    ('', 'button,input,select,textarea', '790e37af'),
+    ('', 'button.text-action:is(:disabled,[aria-disabled=true]):not([aria-busy=true]),button:is(:disabled,[aria-disabled=true]):not([aria-busy=true]) .text-action-label', '99cace9f'),
+    ('', 'h1', '778e3e41'),
     ('', 'h1,h2,h3,h4,h5,h6', '610dd856'), ('', 'h2', 'a8b134e8'),
     ('', 'h3', 'b36ddbd5'), ('', 'h4', 'f98d3d7e'), ('', 'html', '493f971e'),
     ('', 'html,body', '3bd2fa51'),
@@ -602,11 +606,12 @@ WANT_FULL = [
     ('', 'p', '11696618'), ('', 'span.math-display', '772d9310'), ('', 'ul,ol', '99409a76'),
     ('@media (forced-colors:active)', ':focus-visible:not([tabindex="-1"])', '1ff87bb6'),
     ('@media (forced-colors:active)', ':is(input,select,textarea):disabled', '602da9b5'),
+    ('@media (hover:hover)', '.text-action:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]),button:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]) .text-action-label', '98e62ed4'),
     ('@media screen and (min-width:1400px) >> @supports (zoom:1)', ':root', '23694c00'),
     ('@supports (font:-apple-system-body)', 'mo.math-acc', 'b4408b9e'),
     ('@supports (font:-apple-system-body)', 'mo.math-vec', '61d29603'),
 ]
-# Document ORDER of the same 71 rules. `a` at #9 (reset.css) and #15 (base.css)
+# Document ORDER of the same 74 rules. `a` at #9 (reset.css) and #15 (base.css)
 # are the live case: only order decides that base's --primary wins, and swapping
 # two @imports in app.css flips it while the sorted multiset stays identical.
 # The four focus rules close it, frozen in order like the rest. None depends on
@@ -624,6 +629,9 @@ WANT_ORDER = [
     ('@media (forced-colors:active)', ':focus-visible:not([tabindex="-1"])'),
     ('@media (forced-colors:active)', ':is(input,select,textarea):disabled'),
     ('', '.vh'), ('', '.live-slot:empty'), ('', 'a[data-new-tab]:after'),
+    ('', '.text-action,.text-action:hover,.text-action-label'),
+    ('', 'button.text-action:is(:disabled,[aria-disabled=true]):not([aria-busy=true]),button:is(:disabled,[aria-disabled=true]):not([aria-busy=true]) .text-action-label'),
+    ('@media (hover:hover)', '.text-action:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]),button:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]) .text-action-label'),
     ('', '.prose'), ('', '.prose :is(h1,h2,h3,h4,h5,h6)'),
     ('', '.prose h1'), ('', '.prose h2'), ('', '.prose h3'), ('', '.prose h4'),
     ('', '.prose h5'), ('', '.prose h6'), ('', '.prose.compact h1'), ('', '.prose.compact h2'),
@@ -6113,6 +6121,10 @@ src_count "the editor explanation is compact prose with the link attachment" 1 s
   '<div class="qexpl-body prose compact" {@attach externalLinks(q.explanation_html ?? '"''"')}>'
 src_count "the editor preview is prose, by variant, with the link attachment" 1 src/components/editor/MarkdownEditor.svelte \
   '<div class="preview prose pv-{variant}" class:compact={variant !== '"'page'"'} {@attach externalLinks(html ?? '"''"')}>'
+# Underline plan T2: a ghost Button is a text action unless it is plain (Logout, Sign out).
+src_count "a ghost Button carries the text-action class unless plain" 1 src/components/ui/Button.svelte \
+  "class:text-action={variant === 'ghost' && !plain}"
+src_count "the Button's plain prop defaults to false" 1 src/components/ui/Button.svelte "    plain = false,"
 # The preview takes the student surface's metrics, by variant (spec §The editor preview).
 uniq1 md-card
 if [[ -n $REPLY ]]; then

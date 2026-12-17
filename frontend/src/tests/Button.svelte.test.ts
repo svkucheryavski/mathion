@@ -135,3 +135,25 @@ describe('Button', () => {
     expect(render({}).hasAttribute('data-test')).toBe(false);
   });
 });
+
+describe('Button as a text action', () => {
+  it('a ghost button is a text action', () => {
+    expect(render({ variant: 'ghost' }).classList.contains('text-action')).toBe(true);
+  });
+
+  it('a plain ghost button is not', () => {
+    expect(render({ variant: 'ghost', plain: true }).classList.contains('text-action')).toBe(false);
+  });
+
+  for (const variant of ['primary', 'secondary', 'danger'] as const) {
+    it(`boxed variants are not (${variant})`, () => {
+      expect(render({ variant }).classList.contains('text-action')).toBe(false);
+    });
+  }
+
+  it('a busy ghost keeps the class', () => {
+    const btn = render({ variant: 'ghost', loading: true, disabled: true });
+    expect(btn.classList.contains('text-action')).toBe(true);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+  });
+});

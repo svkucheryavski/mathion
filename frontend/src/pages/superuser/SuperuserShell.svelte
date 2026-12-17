@@ -211,7 +211,7 @@
       {#if session.user}
         <div class="right">
           <span class="name">{displayName}</span>
-          <Button variant="ghost" bind:element={signOutButton} aria-disabled={waiting} onclick={onSignOut}>Sign out</Button>
+          <Button variant="ghost" plain bind:element={signOutButton} aria-disabled={waiting} onclick={onSignOut}>Sign out</Button>
         </div>
       {/if}
     </div>

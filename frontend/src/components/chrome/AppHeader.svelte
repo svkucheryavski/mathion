@@ -42,7 +42,7 @@
 
     <div class="right">
       <button type="button" class="name" onclick={() => { naming = true; }}>{displayName}<span class="vh">, change your name</span></button>
-      <Button variant="ghost" onclick={onLogout}>Logout</Button>
+      <Button variant="ghost" plain onclick={onLogout}>Logout</Button>
     </div>
   </nav>
 </header>
