@@ -21,8 +21,15 @@ it.each([
   ['BoardAnswers', 'Add zone', board],
   ['BoardAnswers', 'Add item', board],
 ])('%s hides the "+" of "%s" and underlines its words', (_name, label, src) => {
-  expect(src).toContain(`<span aria-hidden="true">+</span> <span class="text-action-label">${label}</span>`);
+  const marker = `<span aria-hidden="true">+</span> <span class="text-action-label">${label}</span>`;
+  expect(src).toContain(marker);
   expect(src).not.toMatch(new RegExp(`>\\+ ${label}<`));
+  // The button itself is not underlined, or the "+" would be too.
+  const head = src.slice(0, src.indexOf(marker));
+  const opens = [...head.matchAll(/<(button|Button)\s/g)];
+  const tag = head.slice(opens[opens.length - 1].index);
+  expect(tag).not.toContain('text-action');
+  expect(tag).not.toContain('variant="ghost"');
 });
 
 // Boxed buttons keep the plain form.

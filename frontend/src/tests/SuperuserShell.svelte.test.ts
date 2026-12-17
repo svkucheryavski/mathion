@@ -121,6 +121,16 @@ it('renders the bar with Sign out and mounts the dashboard in the main area', as
   expect(buttonByText(target, 'Sign out')).not.toBeNull();
 });
 
+it('Sign out is a ghost button without the text-action underline', async () => {
+  vi.stubGlobal('fetch', dispatchFetch());
+  signIn();
+  component = mount(SuperuserShell, { target, props: { token: 'tok' } });
+  await settle();
+  const btn = buttonByText(target, 'Sign out');
+  expect(btn?.dataset.variant).toBe('ghost');
+  expect(btn?.classList.contains('text-action')).toBe(false);
+});
+
 it('with no session (an expired link is checked before the session) the bar has no name and no Sign out', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(404, { detail: 'Not Found' })));
   component = mount(SuperuserShell, { target, props: { token: 'expired' } });

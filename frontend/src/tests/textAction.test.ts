@@ -33,6 +33,7 @@ import mpLink from '../components/course/MiniProjectLink.svelte?raw';
 import blockGroup from '../components/course/BlockGroup.svelte?raw';
 import accHeader from '../components/editor/AccordionHeader.svelte?raw';
 import stepList from '../components/superuser/setup/StepList.svelte?raw';
+import button from '../components/ui/Button.svelte?raw';
 
 const fs = () => process.getBuiltinModule('node:fs');
 
@@ -47,9 +48,16 @@ function control(src: string, marker: string): string {
   return part;
 }
 
+// The component's <style> block (any attributes), CSS comments removed.
+function styleOf(src: string): string {
+  const at = src.search(/<style[\s>]/);
+  expect(at, 'no <style> block').toBeGreaterThan(-1);
+  return src.slice(at).replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 // The component's <style> rules naming `cls`, as "selector { body }" strings.
 function rulesNaming(src: string, cls: string): string[] {
-  const css = src.slice(src.indexOf('<style>')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = styleOf(src);
   const out: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (m[1].includes(cls)) out.push(`${m[1].trim()} { ${m[2].trim()} }`);
@@ -87,15 +95,7 @@ describe('the shared text-action rules', () => {
   });
 });
 
-describe('navigation ghost buttons stay plain', () => {
-  it('Logout passes plain', () => {
-    expect(appHeader).toMatch(/<Button variant="ghost" plain[^>]*>Logout</);
-  });
-
-  it('Sign out passes plain', () => {
-    expect(superuserShell).toMatch(/<Button variant="ghost" plain[^>]*>Sign out</);
-  });
-});
+// Logout and Sign out are checked rendered, in AppHeader and SuperuserShell's own tests.
 
 describe('authoring places carry the class', () => {
   it.each([
@@ -203,8 +203,10 @@ describe('no own underline left', () => {
     ['RunDetailPage', runDetail],
     ['CourseDeadlines', deadlines],
     ['App', app],
+    ['EditColoursDialog', colours],
+    ['Button', button],
   ])('%s style', (_name, src) => {
-    expect(src.slice(src.indexOf('<style>'))).not.toMatch(DECL);
+    expect(styleOf(src)).not.toMatch(DECL);
   });
 
   it('MiniProjectDetailPage: Download feedback has no own underline', () => {

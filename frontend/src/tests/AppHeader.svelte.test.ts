@@ -304,4 +304,14 @@ describe('AppHeader', () => {
     await settle();
     expect(navSpy).toHaveBeenCalledWith('/login');
   });
+
+  it('Logout is a ghost button without the text-action underline', () => {
+    setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
+    component = mount(AppHeader, { target });
+    flushSync();
+    const btn = (Array.from(target.querySelectorAll('button')) as HTMLButtonElement[])
+      .find((b) => (b.textContent ?? '').trim() === 'Logout');
+    expect(btn?.dataset.variant).toBe('ghost');
+    expect(btn?.classList.contains('text-action')).toBe(false);
+  });
 });
