@@ -1777,11 +1777,32 @@ describe('ZonesModal: the picture the zones were drawn on', () => {
     s.questions[0]!.board!.background = PLAN;
     await save();
     expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'map.png' }]);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    // The reload brought another picture: the alert says so.
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
     await save();
     expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'map.png' }, { file: 'plan.png' }]);
     expect(dialogOpen()).toBe(false);
     expect(s.questions[0]!.board!.zones[0]!.label).toBe('Mine');
+  });
+
+  it('an odd stored frame whose zones go elsewhere: the column keeps the shape of the picture it holds', async () => {
+    const s = server({ background: null, frame: { width: 300, height: 900 }, zones: [ZONE1] });
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    const col = () => topPanel().querySelector<HTMLElement>('.zones-picture')!.style.maxWidth.replace(/\s/g, '');
+    const shape = () => topPanel().querySelector<HTMLElement>('.zones-pic .board-pic')!.style.aspectRatio.replace(/\s/g, '');
+    expect([col(), shape()]).toEqual(['calc(60vh*300/900)', '300/900']);
+    s.questions[0]!.board!.zones = [];
+    refresh.release();
+    await settle();
+    // The dialog still holds its zone.
+    expect([col(), shape()]).toEqual(['calc(60vh*300/900)', '300/900']);
+    // A refused Save drops the zone deleted elsewhere: both turn 4:3.
+    typeInto(field('label'), 'Mine');
+    await save();
+    expect(radios()).toHaveLength(0);
+    expect([col(), shape()]).toEqual(['calc(60vh*800/600)', '800/600']);
   });
 
   it('a late refresh to another picture after an edit: Save sends nothing and says so; the next Save names it', async () => {
@@ -1844,7 +1865,7 @@ describe('ZonesModal: the picture the zones were drawn on', () => {
     const saveBtn = byName(foot(), 'Save')!;
     saveBtn.focus();
     await click(saveBtn);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
     expect(document.activeElement).toBe(field('label'));
     expect(boardWrites(s)).toHaveLength(1);
   });

@@ -1131,6 +1131,19 @@ describe('BoardAnswers: the picture comes first', () => {
     expect(byName(c(), 'Choose picture for question 1')).toBeDefined();
   });
 
+  it('read-only with no picture: the empty frames say None yet, not what the viewer cannot do', async () => {
+    await renderQuiz(one(board({ background: null })), { version: { state: 'archived' } });
+    expect([...c().querySelectorAll('.board-none')].map((e) => text(e))).toEqual(['None yet', 'None yet']);
+  });
+
+  it('deleting the last imported zone with no picture: focus goes to Choose picture…', async () => {
+    const click = async (el: HTMLElement | null | undefined) => { el!.click(); await settle(); };
+    await renderQuiz(one(board({ background: null, zones: [ZA] })));
+    await click(byName(c(), 'Delete zone 1'));
+    await click(byName(c().querySelector<HTMLElement>('.board-ask')!, 'Delete'));
+    expect(document.activeElement).toBe(c().querySelector('[data-action="board-pick"]'));
+  });
+
   it('no picture with an imported zone and item: they stay editable, Arrange is there, adding is not', async () => {
     await renderQuiz(one(board({ background: null, zones: [ZA], items: [FOXA] })));
     for (const name of ['Edit zone 1', 'Delete zone 1', 'Edit item "Fox"', 'Delete item "Fox"', 'Arrange zones of question 1']) {

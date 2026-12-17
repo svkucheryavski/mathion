@@ -231,7 +231,7 @@
     await tick();
     const i = d.keys.indexOf(key);
     const next = d.keys[i + 1] ?? d.keys[i - 1];
-    const target = firstUsable(next ? row(next)?.querySelector('button[data-glyph="pencil"]') : null, add());
+    const target = firstUsable(next ? row(next)?.querySelector('button[data-glyph="pencil"]') : null, add(), boxBtn());
     if (target) target.focus();
     else ctx.focusFallback(q.id);
   }
@@ -297,7 +297,7 @@
           {/each}
         </ol>
       {:else}
-        <div class="board-empty"><p class="board-none">{hasPicture ? 'None yet' : 'Choose a picture first'}</p></div>
+        <div class="board-empty"><p class="board-none">{hasPicture || !ctx.canText ? 'None yet' : 'Choose a picture first'}</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'zones'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct && hasPicture}
@@ -332,7 +332,7 @@
           {/each}
         </ul>
       {:else}
-        <div class="board-empty"><p class="board-none">{hasPicture ? 'None yet' : 'Choose a picture first'}</p></div>
+        <div class="board-empty"><p class="board-none">{hasPicture || !ctx.canText ? 'None yet' : 'Choose a picture first'}</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'items'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct && hasPicture}

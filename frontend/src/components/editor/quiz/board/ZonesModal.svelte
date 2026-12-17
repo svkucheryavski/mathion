@@ -10,7 +10,7 @@
   import { firstUsable, focusIsFree, modalClose, modalPanel } from '../../../../lib/askInPlace.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
-  import { MAX_ZONES, drawnZone, fromPercent, movedZone, newZone, normaliseZone, resizedZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, drawnZone, fromPercent, movedZone, newZone, normaliseZone, resizedZone, shownFrame, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
   import { innerBox } from '../../../../lib/dnd/drag';
   import { pointToBoard, zoneAt } from '../../../../lib/dnd/board';
   import { appZoom, rectScale } from '../../../../lib/tipSpace';
@@ -204,8 +204,10 @@
     }
     if (r.kind === 'saved') { if (alive()) onClose(true, true); return; }
     if (r.kind === 'reloaded') {
+      const was = drawnOn;
       reloadZones();
-      error = STALE_BOARD;
+      // A reload that brings another picture says so.
+      error = drawnOn !== null && drawnOn !== was ? PICTURE_CHANGED : STALE_BOARD;
     } else if (r.kind === 'failed') {
       error = r.message;
     }
@@ -435,7 +437,7 @@
   footer={foot}
 >
   <div class="zones-dialog">
-    <div class="zones-picture" style="max-width: calc(60vh * {board.frame.width} / {board.frame.height})">
+    <div class="zones-picture" style="max-width: calc(60vh * {shownFrame(shown).width} / {shownFrame(shown).height})">
       <!-- The pointer way; the list and the fields are the keyboard way. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="zones-pic" style:cursor={cursor} bind:this={picEl} onpointerdown={onPress} onpointermove={onHover}>
