@@ -611,6 +611,30 @@ describe('BoardSettings: the picture button in the empty box', () => {
     expect(pictures().map((p) => p.value)).toEqual(['map.png']);
   });
 
+  it('an extreme flat frame: the empty box is at most 3:1, a picture box keeps the frame', async () => {
+    const s = server({ frame: { width: 10000, height: 10 } }, ['map.png']);
+    await renderQuiz(s);
+    expect(box().style.aspectRatio).toBe('3 / 1');
+    await click(pick());
+    await click(pictures()[0]);
+    await save();
+    expect(box().style.aspectRatio).toBe('10000 / 10');
+  });
+
+  it('a read-only version: the no-picture box at an extreme frame is clamped too', async () => {
+    await renderQuiz(server({ frame: { width: 10000, height: 10 } }), { version: { state: 'archived' } });
+    expect([pick(), box().style.aspectRatio, text(box().querySelector('.board-fallback'))]).toEqual([undefined, '3 / 1', 'No picture yet']);
+  });
+
+  it('an extreme tall frame: the empty box is at least 1:2; a usual frame is kept', async () => {
+    await renderQuiz(server({ frame: { width: 10, height: 10000 } }));
+    // The card's column is sized from the same shape: 1:2 at 320 px tall is 160 px wide.
+    expect([box().style.aspectRatio, box().parentElement!.style.maxWidth]).toEqual(['1 / 2', '160px']);
+    cleanup();
+    await renderQuiz(server({ frame: { width: 1600, height: 900 } }));
+    expect(box().style.aspectRatio).toBe('1600 / 900');
+  });
+
   it('Cancel from the box button gives focus back to it; a save moves focus to Change', async () => {
     await renderQuiz(server({}, ['map.png']));
     await click(pick());

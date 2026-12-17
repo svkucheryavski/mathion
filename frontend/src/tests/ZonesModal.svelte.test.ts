@@ -1950,19 +1950,19 @@ describe('ZonesModal: the picture the zones were drawn on', () => {
     expect(s.questions[0]!.board!.zones[0]!.label).toBe('Mine');
   });
 
-  it('an odd stored frame whose zones go elsewhere: the column keeps the shape of the picture it holds', async () => {
+  it('an odd stored frame whose zones go elsewhere: the column keeps the shape of the box it holds', async () => {
     const s = server({ background: null, frame: { width: 300, height: 900 }, zones: [ZONE1] });
     await renderQuiz(s);
     const refresh = await lateRefresh(s);
     await click(byName(card(), 'Edit zone 1'));
     const col = () => topPanel().querySelector<HTMLElement>('.zones-picture')!.style.maxWidth.replace(/\s/g, '');
     const shape = () => topPanel().querySelector<HTMLElement>('.zones-pic .board-pic')!.style.aspectRatio.replace(/\s/g, '');
-    expect([col(), shape()]).toEqual(['calc(60vh*300/900)', '300/900']);
+    expect([col(), shape()]).toEqual(['calc(60vh*1/2)', '1/2']);
     s.questions[0]!.board!.zones = [];
     refresh.release();
     await settle();
     // The dialog still holds its zone.
-    expect([col(), shape()]).toEqual(['calc(60vh*300/900)', '300/900']);
+    expect([col(), shape()]).toEqual(['calc(60vh*1/2)', '1/2']);
     // A refused Save drops the zone deleted elsewhere: both turn 4:3.
     typeInto(field('label'), 'Mine');
     await save();

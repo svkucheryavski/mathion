@@ -118,7 +118,9 @@ an outside service *(owner)*.
   - A picture replaced by one of another size therefore never blocks a Save or a download; the board just
     takes the new shape.
   - Without a background, the frame stays as it was: 800 × 600 for a new question, or the zones' outer
-    extent for an import whose picture is missing.
+    extent for an import whose picture is missing. Without a picture, an extreme frame shows between
+    1:2 and 3:1 (on the card and in Arrange zones), so "No picture yet" and Choose picture… always fit;
+    the stored frame does not change.
   - **A missing file or an unreadable header** (Mathion accepts image files by extension only) refuses
     only a board write that picks a new background: 422 "this picture cannot be read". (A published
     block's publish check is separate; see Publishing.) At every other place listed above, the board

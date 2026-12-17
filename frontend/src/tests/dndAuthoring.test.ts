@@ -333,6 +333,17 @@ describe('shownFrame', () => {
     const b = board({ frame: { width: 300, height: 600 }, background: { file: 'map.png', description: '' } });
     expect(shownFrame(b)).toEqual({ width: 300, height: 600 });
   });
+
+  it('a board with zones but no picture shows an extreme frame between 1:2 and 3:1', () => {
+    const at = (width: number, height: number) => shownFrame(board({ frame: { width, height }, zones: [zone(Z1)] }));
+    expect([at(10000, 10), at(10, 10000), at(3000, 1000), at(500, 1000)])
+      .toEqual([{ width: 3, height: 1 }, { width: 1, height: 2 }, { width: 3000, height: 1000 }, { width: 500, height: 1000 }]);
+  });
+
+  it('a board with a picture keeps even an extreme frame', () => {
+    const b = board({ frame: { width: 10000, height: 10 }, background: { file: 'map.png', description: '' } });
+    expect(shownFrame(b)).toEqual({ width: 10000, height: 10 });
+  });
 });
 
 describe('removalOf', () => {
