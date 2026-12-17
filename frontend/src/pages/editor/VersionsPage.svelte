@@ -522,7 +522,7 @@
                    The name carries the id: two versions may share a label. -->
               <!-- C6: a link, so a ⌘-click opens it in a new tab. An anchor cannot be
                    disabled: while busy it is aria-disabled and routeClick ignores a plain click. -->
-              <a class="vtitle" class:off={v.is_disabled} href={editHref} id={`v-${v.id}-title`}
+              <a class="vtitle text-action" class:off={v.is_disabled} href={editHref} id={`v-${v.id}-title`}
                 aria-label={`${vtitle} (v${v.id})`} aria-disabled={busy ? 'true' : undefined}
                 onclick={(e) => routeClick(e, editHref)}>{vtitle}</a>
               <span class="hchip">v. {v.id}</span>
@@ -592,10 +592,10 @@
       </form>
     {:else}
       <div class="add-lines">
-        <button bind:this={addLineEl} type="button" class="add-line" disabled={busy} onclick={() => void openCreate()}><span aria-hidden="true">+</span> Add version</button>
+        <button bind:this={addLineEl} type="button" class="add-line" disabled={busy} onclick={() => void openCreate()}><span aria-hidden="true">+</span> <span class="text-action-label">Add version</span></button>
         {#if course.is_admin}
-          <button bind:this={importBtn} type="button" class="add-line" disabled={busy} onclick={() => { importOpen = 'olx'; }}>Import from Open edX</button>
-          <button bind:this={archiveBtn} type="button" class="add-line" disabled={busy} onclick={() => { importOpen = 'archive'; }}>Import a Mathion archive</button>
+          <button bind:this={importBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { importOpen = 'olx'; }}>Import from Open edX</button>
+          <button bind:this={archiveBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { importOpen = 'archive'; }}>Import a Mathion archive</button>
         {/if}
       </div>
     {/if}
@@ -703,7 +703,6 @@
     font-size: 15px;
     font-weight: 600;
     text-align: left;
-    text-decoration: none;
     overflow-wrap: anywhere;
     cursor: pointer;
   }

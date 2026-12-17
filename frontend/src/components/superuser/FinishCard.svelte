@@ -63,10 +63,10 @@
         <li class="fc-line">
           <span class="fc-text">{l.title}{#if l.reason}{joint(l.reason)}<span class="fc-reason">{l.reason}</span>{/if}</span>
           <span class="fc-actions">
-            <a class="fc-link" {href} onclick={(e) => routeClick(e, href)}>Do it now</a>
+            <a class="fc-link text-action" {href} onclick={(e) => routeClick(e, href)}>Do it now</a>
             {#if l.keep}
               <!-- Blocked, not disabled, so focus stays on it while the write runs. -->
-              <button type="button" class="fc-link fc-keep" data-action="keep"
+              <button type="button" class="fc-link fc-keep text-action" data-action="keep"
                 aria-disabled={keeping ? 'true' : undefined} onclick={() => void onKeep()}>Keep these values</button>
             {/if}
           </span>
@@ -101,7 +101,6 @@
   .fc-actions { display: inline-flex; gap: var(--space-3); white-space: nowrap; }
   .fc-link { font-size: 13px; color: var(--primary); }
   .fc-keep { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; cursor: pointer; }
-  .fc-keep:hover { text-decoration: underline; }
-  .fc-keep[aria-disabled="true"] { color: var(--muted); cursor: default; text-decoration: none; }
+  .fc-keep[aria-disabled="true"] { color: var(--muted); cursor: default; }
   .fc-err { margin: 6px 0 0; font-size: 12px; color: var(--danger); }
 </style>

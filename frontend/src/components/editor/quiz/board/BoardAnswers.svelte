@@ -255,7 +255,7 @@
         <p class="board-pic-line">
           {board.background.file}
           {#if ctx.canText}
-            · <button type="button" class="board-link board-change" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
+            · <button type="button" class="board-link board-change text-action" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
                       aria-label={`Change picture of question ${n}`}
                       onclick={() => void openDialog({ kind: 'background', from: 'change' })}>Change picture…</button>
           {/if}
@@ -267,7 +267,7 @@
       <div class="board-head">
         Zones
         {#if ctx.canText && (hasPicture || board.zones.length > 0)}
-          · <button type="button" class="board-link board-arrange" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
+          · <button type="button" class="board-link board-arrange text-action" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
                     aria-label={`Arrange zones of question ${n}`}
                     onclick={() => void openDialog({ kind: 'zones', select: null, added: null })}>Arrange zones…</button>
         {/if}
@@ -303,7 +303,7 @@
       {#if ctx.canStruct && hasPicture}
         <button type="button" class="board-add board-add-zone" aria-label={`Add zone to question ${n}`} {@attach keepBoxFocus}
                 title={addZoneReason ?? 'Add zone'} disabled={addZoneReason !== null}
-                onclick={() => void openDialog({ kind: 'zones', select: null, added: newZone(board.zones.map((z) => z.key)) })}><span aria-hidden="true">+</span> Add zone</button>
+                onclick={() => void openDialog({ kind: 'zones', select: null, added: newZone(board.zones.map((z) => z.key)) })}><span aria-hidden="true">+</span> <span class="text-action-label">Add zone</span></button>
       {/if}
 
       <div class="board-head">Items</div>
@@ -337,7 +337,7 @@
       {#if rowAsk.open && askAt === 'items'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
       {#if ctx.canStruct && hasPicture}
         <button type="button" class="board-add board-add-item" aria-label={`Add item to question ${n}`} {@attach keepBoxFocus}
-                title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> Add item</button>
+                title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> <span class="text-action-label">Add item</span></button>
       {/if}
 
       <p class="board-settings">

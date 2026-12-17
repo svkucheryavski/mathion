@@ -669,7 +669,7 @@
         <span class="head-push">
           {#if !v.is_disabled}
             <!-- Live preview: the one link that opens a new tab, marked with an icon. -->
-            <a class="live-preview" href={routeSid !== null ? `/preview/v/${vid}/seq/${routeSid}` : `/preview/v/${vid}`}
+            <a class="live-preview text-action" href={routeSid !== null ? `/preview/v/${vid}/seq/${routeSid}` : `/preview/v/${vid}`}
               target="_blank" rel="noopener"><svg class="newtab" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false"><path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>Live preview<span class="vh new-tab-note">{' (opens in a new tab)'}</span></a>
           {/if}
           <IconButton size="sm" glyph="pencil" title={rowAsking ? 'Answer the question first' : 'Version settings'}
@@ -687,7 +687,7 @@
       {/if}
 
       {#if v.is_disabled}
-        <p class="banner">This version is disabled — editing is not allowed. Enable it in the <a href={`/courses/${courseSlug}/edit`} onclick={(e) => routeClick(e, `/courses/${courseSlug}/edit`)}>version list</a>.</p>
+        <p class="banner">This version is disabled — editing is not allowed. Enable it in the <a class="text-action" href={`/courses/${courseSlug}/edit`} onclick={(e) => routeClick(e, `/courses/${courseSlug}/edit`)}>version list</a>.</p>
       {/if}
 
       <section class="blocks" aria-labelledby={blocksHeadingId} {@attach (el) => { el.toggleAttribute('inert', rowAsking); }}>
@@ -742,7 +742,7 @@
               </span>
             </form>
           {:else}
-            <button bind:this={addLineEl} type="button" class="add-line" data-action="add-block" disabled={busy} aria-disabled={posting ? 'true' : undefined} title={posting ? 'Wait for the request to finish' : undefined} onclick={() => void openAdd()}><span aria-hidden="true">+</span> Add block</button>
+            <button bind:this={addLineEl} type="button" class="add-line" data-action="add-block" disabled={busy} aria-disabled={posting ? 'true' : undefined} title={posting ? 'Wait for the request to finish' : undefined} onclick={() => void openAdd()}><span aria-hidden="true">+</span> <span class="text-action-label">Add block</span></button>
           {/if}
         {/if}
       </section>
@@ -806,8 +806,8 @@
   .page { max-width: var(--page-max); margin: 0 auto; padding: var(--space-3); }
   .editor-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; /* ref 1525 */ }
   .editor-heading h1 { font-size: 18px; /* 5c T5 (user): a step under ref 1526's 20px */ min-width: 0; overflow-wrap: anywhere; }
-  .editor-heading a { color: var(--primary); text-decoration: none; /* ref 1526 */ }
-  .editor-heading a:hover { text-decoration: underline; }
+  .editor-heading h1 a { color: var(--primary); text-decoration: none; /* ref 1526 */ }
+  .editor-heading h1 a:hover { text-decoration: underline; }
   .live-preview { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; font-size: 13px; vertical-align: middle; }
   .newtab { flex: none; }
   .head-push { margin-left: auto; display: flex; }
@@ -834,9 +834,6 @@
     font-size: 14px;
     color: var(--text);
   }
-  /* A link inside a sentence is underlined, as .prose links are. */
-  .banner a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-  .banner a:hover { text-decoration-thickness: 2px; }
   .refresh-err { margin-bottom: 18px; /* the 18px section rhythm (ref 1525) */ }
   /* Visually hidden, still announced (no global .sr-only class exists). No
      opacity — the gate sweeps for it. */

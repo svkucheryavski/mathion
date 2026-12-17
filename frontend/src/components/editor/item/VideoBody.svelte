@@ -137,7 +137,7 @@
   <div class="preview-foot">
     {#if previewUrl}
       <span class="mono preview-status">embed resolved</span>
-      <a class="open-link" href={previewUrl} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+      <a class="open-link text-action" href={previewUrl} target="_blank" rel="noopener noreferrer">Open in new tab</a>
     {:else}
       <span class="mono preview-status">no embed — paste a YouTube or Vimeo link</span>
     {/if}

@@ -59,7 +59,7 @@
   {#if form.pending?.kind === 'file'}
     <span class="im-file">{form.pending.file.name}, {form.pending.file.width} × {form.pending.file.height} px</span>
     {#if onRemove && !form.checking}
-      <button type="button" class="im-remove" data-action="remove" aria-label="Remove {form.pending.file.name}"
+      <button type="button" class="im-remove text-action" data-action="remove" aria-label="Remove {form.pending.file.name}"
         disabled={busy} onclick={remove} {@attach trackRemove}>Remove</button>
     {/if}
   {/if}
@@ -99,8 +99,7 @@
   .im-file { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
   /* A link-look button, styled like FinishCard's Keep these values. */
   .im-remove { flex: none; background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; color: var(--primary); cursor: pointer; }
-  .im-remove:hover { text-decoration: underline; }
-  .im-remove:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+  .im-remove:disabled { color: var(--muted); cursor: default; }
   .im-advice { margin: 0; padding-left: 18px; font-size: 12px; color: var(--gold-text); }
   .im-hint { margin: 0; font-size: 12px; color: var(--muted); }
 </style>

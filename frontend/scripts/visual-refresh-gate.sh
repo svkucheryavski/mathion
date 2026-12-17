@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3299
+EXPECTED_CHECKS=3297
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -4007,10 +4007,9 @@ if [[ -n $REPLY ]]; then
   # 5c follow-up (user, 2026-10-08): the label is the row title (the block title's
   # 15px/600), the id a .hchip after it; a disabled version is muted. The label is
   # mandatory (2026-10-08), so there is no "(no label)" placeholder.
-  # C6: the title is a link now (a ⌘-click opens a tab): no underline, and while
-  # busy it is aria-disabled, not disabled.
-  d '\.vtitle' '' 'border:0' 'background:transparent' 'color:var\(--text\)' 'font-size:15px' 'font-weight:600' 'cursor:pointer' \
-                'text-decoration:none'
+  # C6: the title is a link now (a ⌘-click opens a tab); while busy it is
+  # aria-disabled, not disabled. Underline plan T3: it is a text action (source pin below).
+  d '\.vtitle' '' 'border:0' 'background:transparent' 'color:var\(--text\)' 'font-size:15px' 'font-weight:600' 'cursor:pointer'
   d '\.vtitle\[aria-disabled=true\]' '' 'cursor:default'
   d '\.vtitle\.off' '' 'color:var\(--muted\)'
   none "VersionsPage has no .untitled placeholder (the label is mandatory)" "\.untitled\.${H}"
@@ -4058,8 +4057,9 @@ if [[ -n $REPLY ]]; then
   d '\.editor-heading' '' 'display:flex' 'align-items:center' 'gap:10px' 'margin-bottom:18px'
   # 5c T5 (user): the title line a step smaller, the content below it a step larger.
   chk "\.editor-heading\.${H} h1:where\(\.${H}\)" 'font-size:18px'
-  chk "\.editor-heading\.${H} a:where\(\.${H}\)"  'color:var\(--primary\)' 'text-decoration:none'
-  chk "\.editor-heading\.${H} a:where\(\.${H}\):hover" 'text-decoration:underline'
+  # Underline plan T3: only the course name keeps its own look; Live preview is a text action.
+  chk "\.editor-heading\.${H} h1:where\(\.${H}\) a:where\(\.${H}\)"  'color:var\(--primary\)' 'text-decoration:none'
+  chk "\.editor-heading\.${H} h1:where\(\.${H}\) a:where\(\.${H}\):hover" 'text-decoration:underline'
   d '\.vlabel' '' 'color:var\(--text\)'
   # 5c T5 (user): v{id} and the attempt limit are quiet chips beside the state badge, not mono text.
   d '\.hchip' '' 'font-size:11px' 'background:var\(--surface-2\)' 'color:var\(--muted\)' 'border:1px solid var\(--focus-line\)'
@@ -4069,9 +4069,8 @@ if [[ -n $REPLY ]]; then
   # 5c T5 (user): non-empty version info, muted, under the heading.
   d '\.vinfo' '' 'font-size:14px' 'color:var\(--muted\)'
   d '\.banner' '' 'padding:8px 12px' 'background:var\(--surface-2\)' 'border-left:3px solid var\(--primary\)' 'font-size:14px' 'color:var\(--text\)'
-  # The banner's "version list" link is underlined, as .prose links are.
-  chk "\.banner\.${H} a:where\(\.${H}\)" 'text-decoration:underline' 'text-decoration-thickness:1px' 'text-underline-offset:2px'
-  chk "\.banner\.${H} a:where\(\.${H}\):hover" 'text-decoration-thickness:2px'
+  # Underline plan T3: the banner's "version list" link takes the shared text-action look (source pin below).
+  none "VersionEditPage has no own .banner a rule" "\.banner\.${H} a:where"
   none "VersionEditPage pre-Slice-5a .state-* badges gone" "\.state-(created|published|archived)\.${H}"
   none "VersionEditPage .banner.err gone"                  "\.banner\.err\.${H}"
   sweep VersionEditPage $H
@@ -6125,6 +6124,10 @@ src_count "the editor preview is prose, by variant, with the link attachment" 1 
 src_count "a ghost Button carries the text-action class unless plain" 1 src/components/ui/Button.svelte \
   "class:text-action={variant === 'ghost' && !plain}"
 src_count "the Button's plain prop defaults to false" 1 src/components/ui/Button.svelte "    plain = false,"
+# Underline plan T3: the version name and the banner link lost their own underline rules to the shared class.
+src_count "the version name is a text action" 1 src/pages/editor/VersionsPage.svelte '<a class="vtitle text-action" class:off'
+src_count "the disabled-version banner link is a text action" 1 src/pages/editor/VersionEditPage.svelte \
+  'Enable it in the <a class="text-action" href='
 # The preview takes the student surface's metrics, by variant (spec §The editor preview).
 uniq1 md-card
 if [[ -n $REPLY ]]; then

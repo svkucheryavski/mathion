@@ -390,7 +390,7 @@
 
       {#if canStructure}
         <!-- After the list: new items land at the end (user, T3). -->
-        <button bind:this={addLineEl} type="button" class="add-line" disabled={busy || parentBusy} onclick={() => { opens++; creating = true; }}><span aria-hidden="true">+</span> Add item</button>
+        <button bind:this={addLineEl} type="button" class="add-line" disabled={busy || parentBusy} onclick={() => { opens++; creating = true; }}><span aria-hidden="true">+</span> <span class="text-action-label">Add item</span></button>
       {/if}
       {#if creating}
         <NewItemModal

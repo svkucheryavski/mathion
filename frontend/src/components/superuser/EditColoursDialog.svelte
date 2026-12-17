@@ -170,7 +170,7 @@
       <div class="pv-body">
         <div class="pv-card">
           <strong class="pv-title">Linear algebra, autumn</strong>
-          <span class="pv-meta">12 students · deadline 14 Nov · <a href="/">Course page</a></span>
+          <span class="pv-meta">12 students · deadline 14 Nov · <a class="text-action" href="/">Course page</a></span>
           <div class="pv-row">
             <Button variant="primary">Open</Button>
             <Button variant="secondary">Runs</Button>

@@ -7,16 +7,27 @@ import quizBody from '../components/editor/quiz/QuizBody.svelte?raw';
 import choices from '../components/editor/quiz/ChoiceAnswers.svelte?raw';
 import card from '../components/editor/quiz/QuestionCard.svelte?raw';
 import assets from '../components/runs/RunAssetsTab.svelte?raw';
+import board from '../components/editor/quiz/board/BoardAnswers.svelte?raw';
 
 // The "+" is drawn, not read: a screen reader hears "Add block", not "plus Add block".
+// A text add button underlines its words only, so the "+" sits outside the label span.
 it.each([
   ['VersionEditPage', 'Add block', versionEdit],
   ['VersionsPage', 'Add version', versions],
   ['BlockAccordion', 'Add sequence', block],
   ['SequenceAccordion', 'Add item', sequence],
-  ['QuizBody', 'Add question', quizBody],
   ['ChoiceAnswers', 'Add answer', choices],
   ['QuestionCard', 'Add explanation', card],
+  ['BoardAnswers', 'Add zone', board],
+  ['BoardAnswers', 'Add item', board],
+])('%s hides the "+" of "%s" and underlines its words', (_name, label, src) => {
+  expect(src).toContain(`<span aria-hidden="true">+</span> <span class="text-action-label">${label}</span>`);
+  expect(src).not.toMatch(new RegExp(`>\\+ ${label}<`));
+});
+
+// Boxed buttons keep the plain form.
+it.each([
+  ['QuizBody', 'Add question', quizBody],
   ['RunAssetsTab', 'Upload', assets],
 ])('%s hides the "+" of "%s"', (_name, label, src) => {
   expect(src).toContain(`<span aria-hidden="true">+</span> ${label}<`);
