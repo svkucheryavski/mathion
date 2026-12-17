@@ -809,6 +809,9 @@ zoom_at = sorted((m, s) for s, b, m in ALL if ZOOM_DECL.search(b))
 zoom_src = []
 for f in sorted(set(SVELTE) | {os.path.normpath(p) for p in
                 glob.glob('src/**/*.ts', recursive=True) + glob.glob('src/**/*.js', recursive=True)}):
+    # Tests stub the zoom on documentElement; they are not app code.
+    if f.startswith('src/tests/'):
+        continue
     if re.search(r'style\s*=\s*["\'][^"\']*?--app-zoom\s*:|style:--app-zoom(\|[\w|]*)?\s*[=}]|setProperty\s*\(\s*[\'"`]--app-zoom[\'"`]|style\s*=\s*\{[^}]*?--app-zoom', open(f).read()):
         zoom_src.append(f)
 zoom_want = [((), ':root'), (('@media screen and (min-width:1400px)', '@supports (zoom:1)'), ':root')]
@@ -1473,11 +1476,13 @@ const SPEC = {
   "SingleChoiceQuestion.svelte": { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
                               tags: ["div", "fieldset", "input", "label", "legend",
                                      "line", "polyline", "span", "svg"],
-                              attachOn: { "div:text.prose.compact": "{@attach externalLinks(question.text_html)}" } },
+                              attachOn: { "div:text.prose.compact": "{@attach externalLinks(question.text_html)}",
+                                          "span:opt-text": "{@attach scrollStop(null, opt.text_html, \x27x\x27)}" } },
   "MultiChoiceQuestion.svelte":  { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
                               tags: ["div", "fieldset", "input", "label", "legend",
                                      "line", "polyline", "span", "svg"],
-                              attachOn: { "div:text.prose.compact": "{@attach externalLinks(question.text_html)}" } },
+                              attachOn: { "div:text.prose.compact": "{@attach externalLinks(question.text_html)}",
+                                          "span:opt-text": "{@attach scrollStop(null, opt.text_html, \x27x\x27)}" } },
   // Round 3. Section (p) gave these four CSS inventories in the very commit
   // whose SPEC comment above explains that a CSS inventory closes only HALF of
   // the problem -- and then did not wire them in here. All three named attacks
@@ -1660,6 +1665,8 @@ const SIG = {
      "Numeric:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctValue={r?.correct_numeric ?? null}]",
      "#else:", "#if:",
      "Text:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctValue={r?.correct_text ?? null}]",
+     "#else:", "#if:",
+     "DragDrop:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} boardKey={r?.board_key ?? null}]",
      "#if:", "div:exp.prose.compact[class=\"exp prose compact\"]", "@html:r.explanation_html", "#if:",
      "div:submit-row[class=\"submit-row\"]", "#if:",
      "Button:[variant=\"secondary\" loading={revealing} aria-disabled={revealing} onclick]", "#else:",
@@ -3132,6 +3139,8 @@ def want(h, ctl_radius, selected_ctl, dot):
          'outline:2px solid Highlight;outline-offset:-2px', FC),
         # Math plan T7: a formula scrolls inside its own text box; padding keeps tall signs unclipped.
         ('.opt-text' + W, 'overflow-x:auto;overflow-y:hidden;min-width:0;padding-block:.35em', ()),
+        # A wide answer text is a Tab stop; its ring sits inside the scrolling box.
+        ('.opt-text%s:focus-visible' % W, 'outline-offset:-2px', ()),
     ]
     if dot:
         L.insert(11, ('.ctl%s .dot:where(%s)' % (W, W),
@@ -6071,6 +6080,7 @@ none "no body:has() rule sets --focus-page (Polish 2 D50)" "body:has\([^)]*\)\{[
 CONTENT_SURFACES=(src/components/items/PageItem.svelte src/pages/MiniProjectDetailPage.svelte
   src/components/items/quiz/SingleChoiceQuestion.svelte src/components/items/quiz/MultiChoiceQuestion.svelte
   src/components/items/quiz/NumericQuestion.svelte src/components/items/quiz/TextQuestion.svelte
+  src/components/items/quiz/DragDropQuestion.svelte
   src/components/items/QuizItem.svelte src/pages/CourseView.svelte src/pages/editor/VersionEditPage.svelte
   src/components/editor/quiz/QuestionCard.svelte src/components/editor/MarkdownEditor.svelte)
 # Every content surface is converted (Polish 2 Task 4).
