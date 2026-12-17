@@ -4,11 +4,17 @@ import type { Ask, InPlaceAsk } from '../askInPlace.svelte';
 import type { BoardWrite } from './authoring';
 
 export const STALE_BOARD =
-  'Someone else changed this board meanwhile. It now shows the latest; check your change and save again.';
-export const STALE_CLOSED = 'Not saved: someone else changed this board meanwhile.';
+  'This board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check your change and save again.';
+export const STALE_DELETE =
+  'Not deleted: this board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check it and delete again.';
+export const STALE_REMOVE =
+  'Not removed: this board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check it and remove the picture again.';
+export const STALE_CLOSED = 'Not saved: this board changed meanwhile.';
+export const DELETE_CLOSED = 'Not deleted: this board changed meanwhile.';
+export const REMOVE_CLOSED = 'Not removed: this board changed meanwhile.';
 export const BOARD_UNLOADED = "Couldn't load the latest board. Close the quiz and open it again.";
 export const STALE_UNLOADED =
-  'Someone else changed this board meanwhile, and the latest could not be loaded. Close the quiz and open it again.';
+  'This board changed meanwhile, and the latest could not be loaded. Close the quiz and open it again.';
 // The server's 409 sentence for a stale "before" (change_marks.py).
 const CHANGED_ELSEWHERE = 'Someone else changed this meanwhile.';
 

@@ -12,7 +12,7 @@
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
   import { MAX_ZONES, blankText, decoysIfDeleted, itemCore, itemZones, newZone, shownFrame, shownText, zoneCore, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
-  import { BOARD_UNLOADED, STALE_BOARD, STALE_CLOSED, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
+  import { BOARD_UNLOADED, DELETE_CLOSED, REMOVE_CLOSED, STALE_CLOSED, STALE_DELETE, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import { scrollStop } from '../../../../lib/scrollStop';
   import { cutName } from '../../../../lib/quizFormat';
   import { ANSWER_FIRST, WAIT_TITLE, whenFree } from '../../../../lib/quizEdits.svelte';
@@ -87,7 +87,10 @@
       if (staleBoard(e)) {
         const shown = await reloadBoard();
         // The window may have closed while it reloaded.
-        if (!alive()) return { kind: 'failed', message: STALE_CLOSED };
+        if (!alive()) {
+          const removal = w.part === 'background' && w.value === null;
+          return { kind: 'failed', message: o.kind === 'delete' ? DELETE_CLOSED : removal ? REMOVE_CLOSED : STALE_CLOSED };
+        }
         return shown ? { kind: 'reloaded' } : { kind: 'failed', message: STALE_UNLOADED };
       }
       // A 422 can mean the block was published meanwhile: the tree reloads, so the dialogs learn it.
@@ -223,7 +226,7 @@
       if (rowAsk.current === rq) rowAsk.settle();
     }
     // Said even after the window closed: the author must learn it was not saved.
-    if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
+    if (r.kind === 'reloaded') pushToast(STALE_DELETE, 'error');
     if (r.kind === 'failed') pushToast(r.message, 'error');
     if (!alive()) return;
     if (r.kind !== 'saved') { void focusAfter(back); return; }

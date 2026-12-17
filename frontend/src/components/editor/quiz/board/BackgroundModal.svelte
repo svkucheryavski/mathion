@@ -9,7 +9,7 @@
   import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { removalOf, type AuthorBoard, type Background } from '../../../../lib/dnd/authoring';
-  import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
+  import { STALE_BOARD, STALE_REMOVE, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
   import { ApiError, failureText } from '../../../../lib/api';
   import { tooLargeSentence } from '../../../../lib/uploadLimit.svelte';
@@ -20,6 +20,7 @@
   const PICTURE = /\.(png|jpe?g|gif)$/i;
   const NOT_PICTURE = 'Choose a png, jpg, jpeg or gif picture.';
   const UPLOAD_WAIT = 'Wait for the upload to finish';
+  const LIST_WAIT = 'Wait for the pictures to load';
   const PICK_FIRST = 'Choose a picture first';
 
   let { q, n, board, busy, save, onClose }: {
@@ -37,6 +38,8 @@
   let loaded = $state<Background | null>(untrack(() => (board.background ? { ...board.background } : null)));
   let picked = $state<string | null>(untrack(() => board.background?.file ?? null));
   let desc = $state(untrack(() => board.background?.description ?? ''));
+  // Fields a failed Save tried to change: it may be stored, so the next reload shows them as stored.
+  const touched = new Set<'file' | 'text'>();
   let files = $state<string[] | null>(null);   // null while loading
   let listError = $state<string | null>(null);
   let uploading = $state(false);
@@ -48,7 +51,9 @@
   const value = $derived<Background | null>(picked === null ? null : { file: picked, description: desc.trim() });
   const dirty = $derived(again || picked !== (loaded?.file ?? null) || desc.trim() !== (loaded?.description ?? '').trim());
   const saveReason = $derived(
-    !ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : uploading ? UPLOAD_WAIT : picked === null ? PICK_FIRST : null,
+    !ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : uploading ? UPLOAD_WAIT : picked === null ? PICK_FIRST
+      // A chosen picture the list cannot show yet may be gone.
+      : files === null && picked !== (loaded?.file ?? null) ? LIST_WAIT : null,
   );
   // The stored picture is called missing only from a list read to the end.
   let listRead = $state(false);
@@ -73,6 +78,15 @@
   // Only the newest read sets the list; pictures uploaded since it began stay.
   let reads = 0;
   let uploadedSince: string[] = [];
+  // Every picture uploaded in this dialog: a failed read still lists them.
+  let uploadedHere: string[] = [];
+  // A chosen picture not in the list (deleted meanwhile, or the list unread) gives way to the stored one.
+  function unlisted() {
+    // An upload under way chooses its own picture, and an unread list proves nothing: both check again when they end.
+    if (uploading || files === null) return;
+    if (picked !== null && picked !== (loaded?.file ?? null) && !(files ?? []).includes(picked)) picked = loaded?.file ?? null;
+  }
+
   async function loadFiles(fresh: boolean) {
     const mine = ++reads;
     uploadedSince = [];
@@ -84,9 +98,12 @@
       if (!d.mounted || mine !== reads) return;
       const names = list.map((a) => a.filename).filter((f) => PICTURE.test(f));
       files = [...names, ...uploadedSince.filter((f) => !names.includes(f))];
+      // An own upload the server no longer lists is gone.
+      uploadedHere = uploadedHere.filter((f) => files!.includes(f));
+      unlisted();
       listRead = true;
     } catch (e) {
-      if (d.mounted && mine === reads) { files = files ?? [...uploadedSince]; listError = failureText(e, "Couldn't load the course files"); }
+      if (d.mounted && mine === reads) { files = [...new Set([...(files ?? []), ...uploadedHere])]; listError = failureText(e, "Couldn't load the course files"); unlisted(); }
       return;
     }
     // A late list takes focus only from an untouched description.
@@ -108,19 +125,30 @@
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
-      if (r.kind === 'reloaded') pushToast(STALE_BOARD, 'error');
+      if (r.kind === 'reloaded') pushToast(removal ? STALE_REMOVE : STALE_BOARD, 'error');
       return;
     }
     if (r.kind === 'saved') { if (alive()) onClose(true); return; }
     if (r.kind === 'reloaded') {
+      const prev = loaded;
       loaded = board.background ? { ...board.background } : null;
-      error = STALE_BOARD;
-      if (removal) {
-        picked = loaded?.file ?? null;
-        desc = loaded?.description ?? '';
-        again = false;
-        void loadFiles(true);
-      }
+      // A refused removal finds the picture still there (removing none is no change).
+      error = removal ? STALE_REMOVE : STALE_BOARD;
+      const file = (b: Background | null) => b?.file ?? null;
+      const text = (b: Background | null) => b?.description.trim() ?? '';
+      // A field changed since the dialog loaded, or touched, shows the stored value; the other keeps the author's.
+      const newFile = file(loaded) !== file(prev);
+      const fileShown = removal || newFile || touched.has('file');
+      if (fileShown) picked = file(loaded);
+      // The reload brought the board after the upload, so a re-upload is nothing left to save.
+      again = false;
+      // A picture removed elsewhere takes its description with it.
+      if (removal || text(loaded) !== text(prev) || touched.has('text') || (newFile && loaded === null)) desc = loaded?.description ?? '';
+      touched.clear();
+      // A picture from elsewhere may be a new upload, or a missing one uploaded again.
+      // A kept choice other than the stored picture may have been deleted meanwhile.
+      if (fileShown || (picked !== null && picked !== file(loaded))
+        || (loaded !== null && (files === null || !files.includes(loaded.file)))) void loadFiles(true);
     } else if (r.kind === 'failed') {
       error = r.message;
     }
@@ -135,8 +163,14 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === removeEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'background', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
+    const sent = value;
+    const from = loaded;
+    const r = await save({ part: 'background', before: from, value: sent }, { ask: footAsk, still: () => d.mounted });
     saving = false;
+    if (r.kind === 'failed') {
+      if (sent?.file !== from?.file) touched.add('file');
+      if ((sent?.description ?? '') !== (from?.description.trim() ?? '')) touched.add('text');
+    }
     after(r);
   }
 
@@ -158,6 +192,7 @@
       desc = '';
       again = false;
       error = null;
+      touched.clear();
       return;
     }
     const rq: Ask = { warning: removeWarning(gone.before.file, gone.zones.length), confirmLabel: 'Remove', tone: 'danger', confirmDataAction: 'confirm-remove-picture' };
@@ -179,6 +214,7 @@
       saving = false;
       if (footAsk.current === rq) footAsk.settle();
     }
+    if (r.kind === 'failed') { touched.add('file'); touched.add('text'); }
     after(r, true);
   }
   let removeEl = $state<HTMLButtonElement>();
@@ -199,6 +235,7 @@
       if (!d.mounted) return;
       files = [...(files ?? []).filter((x) => x !== a.filename), a.filename];
       uploadedSince = [...uploadedSince.filter((x) => x !== a.filename), a.filename];
+      if (!uploadedHere.includes(a.filename)) uploadedHere = [...uploadedHere, a.filename];
       if (a.filename === loaded?.file) again = true;
       if (picked !== pickedBefore) return;
       picked = a.filename;
@@ -214,6 +251,7 @@
       else pushToast(message, 'error');
     } finally {
       uploading = false;
+      if (d.mounted) unlisted();
     }
   }
 </script>

@@ -89,7 +89,7 @@ describe('BoardItems: questions, failures and focus at the edges', () => {
     expect(toastTexts()).toEqual(['made-up refusal']);
   });
 
-  it('a stale delete after the window closed says it was not saved', async () => {
+  it('a stale delete after the window closed says it was not deleted', async () => {
     const s = server([FOX, OWL]);
     const gate = s.hold('PATCH', /\/board$/);
     const r = await renderQuiz(s);
@@ -98,7 +98,7 @@ describe('BoardItems: questions, failures and focus at the edges', () => {
     r.closeModal();
     gate.fail(409, 'Someone else changed this meanwhile.');
     await settle(); await settle();
-    expect(toastTexts()).toEqual(['Not saved: someone else changed this board meanwhile.']);
+    expect(toastTexts()).toEqual(['Not deleted: this board changed meanwhile.']);
   });
 
   it('a delete still waiting for another write when the window closes is reported as not sent', async () => {
@@ -199,7 +199,7 @@ describe('BoardItems: questions, failures and focus at the edges', () => {
     s.questions = [];
     await saveDialog();
     expect(text(topPanel().querySelector('.item-err'))).toBe(
-      'Someone else changed this board meanwhile, and the latest could not be loaded. Close the quiz and open it again.');
+      'This board changed meanwhile, and the latest could not be loaded. Close the quiz and open it again.');
   });
 
   it('a list read that started before a save does not undo it; its other news still shows', async () => {
@@ -412,7 +412,7 @@ describe('BoardItems: questions, failures and focus at the edges', () => {
     await settle();
   });
 
-  it('the window closing while a stale part reloads says it was not saved', async () => {
+  it('the window closing while a stale delete reloads says it was not deleted', async () => {
     const s = server([FOX, OWL]);
     const r = await renderQuiz(s);
     s.failNext('PATCH', /\/board$/, 409, 'Someone else changed this meanwhile.');
@@ -423,7 +423,7 @@ describe('BoardItems: questions, failures and focus at the edges', () => {
     r.closeModal();
     read.release();
     await settle(); await settle();
-    expect(toastTexts()).toEqual(['Not saved: someone else changed this board meanwhile.']);
+    expect(toastTexts()).toEqual(['Not deleted: this board changed meanwhile.']);
   });
 
   it('a text of only invisible characters is no text: Save stays off, and Enter and Ctrl+S send nothing', async () => {

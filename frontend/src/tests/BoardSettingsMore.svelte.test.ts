@@ -21,7 +21,7 @@ const server = (over: Partial<AuthorBoard> = {}, files: string[] = []) => {
   return s;
 };
 type Rendered = Awaited<ReturnType<typeof renderQuiz>>;
-const STALE = 'Someone else changed this board meanwhile. It now shows the latest; check your change and save again.';
+const STALE = 'This board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check your change and save again.';
 const SETTINGS = 'Edit board settings of question 1';
 const CHANGE = 'Change picture of question 1';
 const CHOOSE = 'Choose picture for question 1';
@@ -129,22 +129,133 @@ describe('BoardSettings: more of the settings dialog', () => {
     expect(dialogOpen()).toBe(false);
   });
 
-  it('settings changed elsewhere: the dialog says so and keeps the choice; the next Save sends the latest as before', async () => {
+  it('settings changed elsewhere: a box changed there shows the stored setting, the own choice stays', async () => {
     const s = server();
     await renderQuiz(s);
     await open(SETTINGS);
     await click(box('show_borders'));
     s.questions[0]!.board!.show_labels = false;
     await save();
-    expect([alerts(), box('show_borders').checked]).toEqual([[STALE], false]);
+    expect([alerts(), box('show_borders').checked, box('show_labels').checked]).toEqual([[STALE], false, false]);
     expect(text(card().querySelector('.board-settings'))).toContain('labels hidden');
     await save();
     expect(boardWrites(s).map((c) => c.body)[1]).toEqual({
       part: 'settings',
       before: { one_per_zone: false, show_labels: false, show_borders: true },
-      value: { one_per_zone: false, show_labels: true, show_borders: false },
+      value: { one_per_zone: false, show_labels: false, show_borders: false },
     });
     expect(dialogOpen()).toBe(false);
+  });
+
+  it('a box changed elsewhere and changed back shows the stored setting again; it is never overwritten', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_borders'));
+    s.questions[0]!.board!.show_labels = false;
+    await save();
+    expect(box('show_labels').checked).toBe(false);
+    s.questions[0]!.board!.show_labels = true;
+    await save();
+    expect([alerts(), box('show_labels').checked, box('show_borders').checked]).toEqual([[STALE], true, false]);
+    await save();
+    expect(boardWrites(s).map((c) => (c.body as { value: unknown }).value)[2]).toEqual({ one_per_zone: false, show_labels: true, show_borders: false });
+  });
+
+  it('items per zone changed elsewhere shows the stored choice', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_borders'));
+    s.questions[0]!.board!.one_per_zone = true;
+    await save();
+    expect([alerts(), radio('one').checked, box('show_borders').checked]).toEqual([[STALE], true, false]);
+  });
+
+  it('a box sent in a lost Save shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_borders'));
+    const lost = s.hold('PATCH', BOARD);
+    await save();
+    s.questions[0]!.board!.show_borders = false;
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(box('show_labels'));
+    await save();
+    expect([alerts(), box('show_labels').checked, box('show_borders').checked]).toEqual([[STALE], false, false]);
+  });
+
+  it('an own lost Save plus a box changed elsewhere: both show as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_borders'));
+    const lost = s.hold('PATCH', BOARD);
+    await save();
+    s.questions[0]!.board!.show_borders = false;
+    lost.fail(500, 'Boom');
+    await settle();
+    s.questions[0]!.board!.one_per_zone = true;
+    await save();
+    expect([alerts(), radio('one').checked, box('show_borders').checked]).toEqual([[STALE], true, false]);
+  });
+
+  it('an own lost Save partly undone elsewhere: the undone box shows the stored setting, never overwritten', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_labels'));
+    await click(box('show_borders'));
+    const lost = s.hold('PATCH', BOARD);
+    await save();
+    s.questions[0]!.board!.show_labels = false;
+    s.questions[0]!.board!.show_borders = false;
+    lost.fail(500, 'Boom');
+    await settle();
+    s.questions[0]!.board!.show_labels = true;
+    await save();
+    expect([alerts(), box('show_labels').checked, box('show_borders').checked]).toEqual([[STALE], true, false]);
+  });
+
+  it('two failed Saves: every box they tried shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_labels'));
+    const lost = s.hold('PATCH', BOARD);
+    await save();
+    s.questions[0]!.board!.show_labels = false;
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(box('show_borders'));
+    s.failNext('PATCH', BOARD, 500, 'Boom');
+    await save();
+    await save();
+    expect([alerts(), box('show_labels').checked, box('show_borders').checked]).toEqual([[STALE], false, true]);
+  });
+
+  it('a lost Save, a failed one, then an undo elsewhere: every box they tried shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await open(SETTINGS);
+    await click(box('show_labels'));
+    await click(box('show_borders'));
+    const lost = s.hold('PATCH', BOARD);
+    await save();
+    s.questions[0]!.board!.show_labels = false;
+    s.questions[0]!.board!.show_borders = false;
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(box('show_labels'));
+    await click(radio('one'));
+    s.failNext('PATCH', BOARD, 500, 'Boom');
+    await save();
+    s.questions[0]!.board!.show_labels = true;
+    await click(box('show_labels'));
+    await save();
+    expect([alerts(), radio('one').checked, box('show_labels').checked, box('show_borders').checked]).toEqual([[STALE], false, true, false]);
   });
 
   it('Ctrl+S saves once, also when pressed twice', async () => {

@@ -29,6 +29,9 @@
   let onePer = $state(untrack(() => board.one_per_zone));
   let labels = $state(untrack(() => board.show_labels));
   let borders = $state(untrack(() => board.show_borders));
+  // Boxes a failed Save tried to change: it may be stored, so the next reload shows them as stored.
+  const KEYS = ['one_per_zone', 'show_labels', 'show_borders'] as const;
+  const touched = new Set<keyof BoardSettings>();
   let saving = $state(false);
   let error = $state<string | null>(null);
 
@@ -66,8 +69,11 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'settings', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
+    const sent = value;
+    const from = loaded;
+    const r = await save({ part: 'settings', before: from, value: sent }, { ask: footAsk, still: () => d.mounted });
     saving = false;
+    if (r.kind === 'failed') for (const k of KEYS) if (sent[k] !== from[k]) touched.add(k);
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
@@ -76,7 +82,14 @@
     }
     if (r.kind === 'saved') { if (alive()) onClose(true); return; }
     if (r.kind === 'reloaded') {
-      loaded = settingsOf(board);
+      const now = settingsOf(board);
+      // A box changed since the dialog loaded, or touched, shows the stored setting; the others keep the author's choice.
+      const shows = (k: keyof BoardSettings) => now[k] !== loaded[k] || touched.has(k);
+      if (shows('one_per_zone')) onePer = now.one_per_zone;
+      if (shows('show_labels')) labels = now.show_labels;
+      if (shows('show_borders')) borders = now.show_borders;
+      touched.clear();
+      loaded = now;
       error = STALE_BOARD;
     } else if (r.kind === 'failed') {
       error = r.message;

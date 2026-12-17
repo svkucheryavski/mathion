@@ -24,7 +24,7 @@ const boardWrites = (s: QuizServer) => s.writes().filter((c) => /\/board$/.test(
 const field = (name: string) => topPanel().querySelector<HTMLInputElement & HTMLTextAreaElement>(`[name="${name}"]`)!;
 const zoneBox = (key: string) => topPanel().querySelector<HTMLInputElement>(`input[name="zone"][value="${key}"]`);
 const dialogOpen = () => !!document.querySelector('section.modal-panel [name="text"]');
-const STALE = 'Someone else changed this board meanwhile. It now shows the latest; check your change and save again.';
+const STALE = 'This board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check your change and save again.';
 
 async function openItem(label: string) {
   byName(card(), label)!.click();
@@ -120,20 +120,111 @@ describe('BoardItems: saving one item', () => {
     expect(card().querySelector('.board-ask')).toBeNull();
   });
 
-  it('a stale item is reloaded and the dialog keeps the text; the next save uses the new before', async () => {
+  it('a stale item shows the stored item in the dialog; an unchanged Save then sends nothing', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    typeInto(field('right'), 'Mine');
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Wolf', [Z2], 'Yes', 'No');
+    await saveDialog();
+    expect(lines()).toEqual(['Wolf → 2']);
+    expect(dialogOpen()).toBe(true);
+    expect([field('text').value, field('right').value, field('wrong').value]).toEqual(['Wolf', 'Yes', 'No']);
+    expect([zoneBox(Z1)!.checked, zoneBox(Z2)!.checked]).toEqual([false, true]);
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    await saveDialog();
+    expect(boardWrites(s)).toHaveLength(1);
+    expect(dialogOpen()).toBe(false);
+    expect(lines()).toEqual(['Wolf → 2']);
+  });
+
+  it('after a stale item, a new change saves against the stored item', async () => {
     const s = server();
     await renderQuiz(s);
     await openItem('Edit item "Fox"');
     typeInto(field('text'), 'Fox two');
     s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Wolf', [Z1]);
     await saveDialog();
-    expect(lines()).toEqual(['Wolf → 1']);
-    expect(dialogOpen()).toBe(true);
-    expect(field('text').value).toBe('Fox two');
-    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    typeInto(field('text'), 'Wolf two');
     await saveDialog();
     expect(boardWrites(s).map((c) => (c.body as { before: { text: string } }).before.text)).toEqual(['Fox', 'Wolf']);
+    expect(lines()).toEqual(['Wolf two → 1']);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a field changed elsewhere shows the stored value; the own change to another field stays', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox', [Z1], 'Yes');
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    expect([field('text').value, field('right').value]).toEqual(['Fox two', 'Yes']);
+    await saveDialog();
+    expect(boardWrites(s)[1]!.body).toEqual({
+      part: 'item', before: { key: 'iaaaaaaa1', text: 'Fox', zones: [Z1], right: 'Yes', wrong: '' },
+      value: { key: 'iaaaaaaa1', text: 'Fox two', zones: [Z1], right: 'Yes', wrong: '' },
+    });
+  });
+
+  it('a field changed elsewhere and changed back shows the stored value again; it is never overwritten', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox', [Z1], 'No');
+    await saveDialog();
+    expect(field('right').value).toBe('No');
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox', [Z1], '');
+    await saveDialog();
+    expect([field('text').value, field('right').value]).toEqual(['Fox two', '']);
+    await saveDialog();
+    expect((boardWrites(s)[2]!.body as { value: unknown }).value).toEqual({ key: 'iaaaaaaa1', text: 'Fox two', zones: [Z1], right: '', wrong: '' });
+  });
+
+  it('a ticked zone deleted elsewhere (zone no longer exists) keeps the typing of a stored item', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    zoneBox(Z2)!.click();
+    s.questions[0]!.board!.zones = [zone(Z1, 1000)];
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    expect([field('text').value, zoneBox(Z1)!.checked, zoneBox(Z2)]).toEqual(['Fox two', true, null]);
+    await saveDialog();
+    expect((boardWrites(s)[1]!.body as { value: unknown }).value).toEqual({ key: 'iaaaaaaa1', text: 'Fox two', zones: [Z1], right: '', wrong: '' });
     expect(lines()).toEqual(['Fox two → 1']);
+  });
+
+  it('the item\'s own zone deleted elsewhere keeps the typed text; the zone drops out', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    // Elsewhere: zone 1 goes, and the server takes it off the item.
+    s.questions[0]!.board!.zones = [zone(Z2, 6000)];
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox', []);
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    expect(field('text').value).toBe('Fox two');
+    await saveDialog();
+    expect((boardWrites(s)[1]!.body as { value: unknown }).value).toEqual({ key: 'iaaaaaaa1', text: 'Fox two', zones: [], right: '', wrong: '' });
+  });
+
+  it('an item deleted elsewhere keeps the typed fields, so Save adds it back', async () => {
+    const s = server([FOX, item('iaaaaaaa2', 'Owl', [Z2])]);
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items.splice(0, 1);
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    expect(field('text').value).toBe('Fox two');
+    await saveDialog();
+    expect(lines()).toEqual(['Owl → 2', 'Fox two → 1']);
     expect(dialogOpen()).toBe(false);
   });
 
@@ -148,7 +239,7 @@ describe('BoardItems: saving one item', () => {
     expect(dialogOpen()).toBe(true);
     expect(field('text').value).toBe('Fox two');
     expect(text(topPanel().querySelector('.item-err'))).toBe(
-      'Someone else changed this board meanwhile, and the latest could not be loaded. Close the quiz and open it again.');
+      'This board changed meanwhile, and the latest could not be loaded. Close the quiz and open it again.');
     expect(lines()).toEqual(['Fox → 1']);
   });
 

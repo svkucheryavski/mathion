@@ -151,17 +151,23 @@
     if (f && modalPanel(labelId)?.contains(a)) apply(f.side, f.label, a as HTMLInputElement);
   }
 
-  // After a stale Save: the latest zones, with this dialog's own edits and new zones kept.
+  // Zones a failed Save tried to change: it may be stored, so the next reload shows them as stored.
+  const touched = new Set<string>();
+
+  // After a stale Save: a zone changed since the dialog loaded, or touched, shows the stored version; other edits and new zones stay.
   function reloadZones() {
     const before = loaded;
     const fresh = board.zones.map(zoneCore);
-    const mine = zones.filter((z) => { const b = before.find((x) => x.key === z.key); return !b || !same(tidy(z), tidy(b)); });
-    const own = (key: string) => mine.find((z) => z.key === key);
+    const at = (list: AuthorZone[], key: string) => list.find((x) => x.key === key);
+    const theirs = (z: AuthorZone) => { const b = at(before, z.key); return !b || !same(tidy(z), tidy(b)) || touched.has(z.key); };
+    // A note on the selected zone goes when it now shows the stored version.
+    if (fresh.some((z) => z.key === selected && theirs(z))) { note = null; flagged = null; }
     zones = [
-      ...fresh.map((z) => own(z.key) ?? z),
+      ...fresh.map((z) => (theirs(z) ? z : at(zones, z.key) ?? z)),
       // New here and not stored; a zone deleted elsewhere drops out.
-      ...mine.filter((z) => !before.some((b) => b.key === z.key) && !fresh.some((f) => f.key === z.key)),
+      ...zones.filter((z) => !at(before, z.key) && !at(fresh, z.key)),
     ];
+    touched.clear();
     loaded = fresh;
     drawnOn = board.background?.file ?? null;
     if (!zones.some((z) => z.key === selected)) selected = null;
@@ -194,8 +200,15 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'zones', before: loaded, value, picture: { file: drawnOn } }, { ask: footAsk, still: () => d.mounted });
+    const sent = value;
+    const from = loaded;
+    const r = await save({ part: 'zones', before: from, value: sent, picture: { file: drawnOn } }, { ask: footAsk, still: () => d.mounted });
     saving = false;
+    if (r.kind === 'failed') {
+      const at = (list: AuthorZone[], k: string) => list.find((x) => x.key === k);
+      for (const z of sent) { const b = at(from, z.key); if (!b || !same(tidy(z), tidy(b))) touched.add(z.key); }
+      for (const b of from) if (!at(sent, b.key)) touched.add(b.key);
+    }
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');

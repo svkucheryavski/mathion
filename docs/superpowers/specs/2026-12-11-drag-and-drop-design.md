@@ -351,6 +351,20 @@ version copy, an archive upload and an OLX build.
     - **Stale** (the stored part differs from "before"): refused with 409 "changed elsewhere". The card
       reloads the board. This holds for the same author too, because the stamp ignores the author's own
       writes (`change_marks.py`).
+      After this reload, or the reload after a 422 "zone no longer exists", an open dialog shows the
+      stored value of whatever changed since it opened or last reloaded: an item's text, zones or
+      messages, a whole zone (a new one too), a setting, the picture or its description. It shows the
+      stored value too of what a Save of this dialog that failed tried to change, as that Save may have
+      been stored after all; the dialog never guesses which. The author's other edits stay, as do the
+      author's new zones that are not stored and the fields of an item deleted elsewhere (if it then comes
+      back, it shows all it has stored). A picture
+      removed is shown as no picture and no description; a chosen picture found deleted when the file
+      list is read again, or left unlisted when that read fails, gives way to the stored one; while that
+      list loads, Save waits ("Wait for the pictures to load"). The message is "This board changed meanwhile,
+      maybe by your own earlier Save. It now shows the latest; check your change and save again." A
+      refused 🗑 says "Not deleted: this board changed meanwhile, maybe by your own earlier Save. It now
+      shows the latest; check it and delete again." A refused Remove picture says "Not removed: …; check it
+      and remove the picture again."
     - **Otherwise** the part is merged into the board. The whole board is validated and saved.
   - **What is compared:** the sent part and "before" are first normalised as any incoming value is
     (rounding, clamping). The `_html` fields and the frame are never compared.
@@ -366,7 +380,8 @@ version copy, an archive upload and an OLX build.
   - **Accepted:**
     - a create retried after another tab has already deleted that new zone or item brings it back;
     - after "Keep mine" or "Delete anyway" on a refused stamp, the Save still goes through the "before"
-      check, so if the same part was changed it is refused (409) and the board reloads.
+      check, so if the same part was changed it is refused (409) and the board reloads; the dialog then
+      shows the other change, even after "Keep mine".
   - A board write must carry `X-Mathion-Base`. Without it the server answers 400.
   - A refused stamp gets the usual "changed elsewhere" handling.
 - Authoring is laptop-only, as everywhere in Mathion.

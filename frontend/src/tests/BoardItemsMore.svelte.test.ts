@@ -30,7 +30,8 @@ const boardWrites = (s: QuizServer) => s.writes().filter((c) => /\/board$/.test(
 const field = (name: string) => topPanel().querySelector<HTMLInputElement & HTMLTextAreaElement>(`[name="${name}"]`)!;
 const zoneBox = (key: string) => topPanel().querySelector<HTMLInputElement>(`input[name="zone"][value="${key}"]`);
 const dialogOpen = () => !!document.querySelector('section.modal-panel [name="text"]');
-const STALE = 'Someone else changed this board meanwhile. It now shows the latest; check your change and save again.';
+const STALE_DELETE = 'Not deleted: this board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check it and delete again.';
+const STALE = 'This board changed meanwhile, maybe by your own earlier Save. It now shows the latest; check your change and save again.';
 const foot = () => topPanel().querySelector<HTMLElement>('footer.modal-foot')!;
 const ask = () => card().querySelector<HTMLElement>('.board-ask');
 
@@ -299,7 +300,7 @@ describe('BoardItems: more of the dialog', () => {
     expect(dialogOpen()).toBe(false);
     expect(document.activeElement).not.toBe(document.body);
   });
-  it('after Keep mine the "before" check still applies: a stale part reloads and keeps the input', async () => {
+  it('after Keep mine the "before" check still applies: a stale part reloads and shows the stored item', async () => {
     const s = server([FOX, OWL]);
     s.refuseNext('PATCH', /\/board$/, 8);
     await renderQuiz(s);
@@ -310,7 +311,7 @@ describe('BoardItems: more of the dialog', () => {
     await click(byName(foot(), 'Keep mine'));
     expect(boardWrites(s).map((c) => c.base)).toEqual([expect.any(String), '8']);
     expect(lines()).toEqual(['Wolf → 2', 'Owl → 2']);
-    expect([dialogOpen(), field('text').value, text(topPanel().querySelector('.item-err'))]).toEqual([true, 'Fox two', STALE]);
+    expect([dialogOpen(), field('text').value, text(topPanel().querySelector('.item-err'))]).toEqual([true, 'Wolf', STALE]);
     expect(byName(foot(), 'Save')).toBeDefined();
     expect(document.activeElement).toBe(field('text'));
   });
@@ -386,13 +387,13 @@ describe('BoardItems: more of the delete', () => {
     s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Wolf', [Z1]);
     await click(byName(ask()!, 'Delete'));
     expect(lines()).toEqual(['Wolf → 1', 'Owl → 2']);
-    expect(toastTexts()).toEqual([STALE]);
+    expect(toastTexts()).toEqual([STALE_DELETE]);
     expect(ask()).toBeNull();
     expect(document.activeElement).toBe(byName(card(), 'Delete item "Wolf"'));
     s.failNext('PATCH', /\/board$/, 422, 'made-up refusal');
     await click(byName(card(), 'Delete item "Owl"'));
     await click(byName(ask()!, 'Delete'));
-    expect(toastTexts()).toEqual([STALE, 'made-up refusal']);
+    expect(toastTexts()).toEqual([STALE_DELETE, 'made-up refusal']);
     expect(lines()).toEqual(['Wolf → 1', 'Owl → 2']);
     expect(document.activeElement).toBe(byName(card(), 'Delete item "Owl"'));
   });
@@ -622,6 +623,128 @@ describe('BoardItems: an item dialog whose picture went meanwhile', () => {
     expect(boardWrites(s)).toHaveLength(0);
   });
 
+  // The first Save of "Fox two" is stored, but its answer is lost; then something else happens elsewhere.
+  async function lostThen(s: QuizServer, elsewhere: () => void) {
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox two', [Z1]);
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('text'), 'Fox three');
+    elsewhere();
+    await saveDialog();
+  }
+
+  it('an own lost Save: the text it sent shows as stored, as does a message changed elsewhere', async () => {
+    const s = server();
+    await lostThen(s, () => { s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox two', [Z1], 'Yes'); });
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, field('right').value]).toEqual([STALE, 'Fox two', 'Yes']);
+  });
+
+  it('an own lost new item partly undone elsewhere: the undone zone shows as stored, never overwritten', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    zoneBox(Z1)!.click();
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    const sent = (boardWrites(s).at(-1)!.body as { value: AuthorItem }).value;
+    s.questions[0]!.board!.items = [item(sent.key, 'Bear', [Z1])];
+    lost.fail(500, 'Boom');
+    await settle();
+    // Elsewhere Bear becomes a decoy.
+    s.questions[0]!.board!.items = [item(sent.key, 'Bear', [])];
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, zoneBox(Z1)!.checked]).toEqual([STALE, 'Bear', false]);
+  });
+
+  it('two failed Saves: every field they tried shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox two', [Z1]);
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('right'), 'Yes');
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await saveDialog();
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, field('right').value]).toEqual([STALE, 'Fox two', '']);
+  });
+
+  it('the item\'s zone deleted elsewhere: its zones show as stored, a zone ticked here goes too', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    zoneBox(Z2)!.click();
+    // Elsewhere zone 1 goes, and Fox with it becomes a decoy.
+    s.questions[0]!.board!.zones = [zone(Z2, 5000)];
+    s.questions[0]!.board!.items[0] = item('iaaaaaaa1', 'Fox', []);
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), zoneBox(Z1), zoneBox(Z2)!.checked]).toEqual([STALE, null, false]);
+  });
+
+  it('a new item stored by its own lost Save keeps a message typed after it', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    const sent = (boardWrites(s).at(-1)!.body as { value: AuthorItem }).value;
+    s.questions[0]!.board!.items = [item(sent.key, 'Bear', [])];
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('right'), 'Right!');
+    // Elsewhere a zone moves, so the next Save is refused.
+    s.questions[0]!.board!.zones = [zone(Z1, 1500), zone(Z2, 5000)];
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, field('right').value]).toEqual([STALE, 'Bear', 'Right!']);
+  });
+
+  it('a new item stored by a lost Save, deleted and restored elsewhere: the restored item shows', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    zoneBox(Z1)!.click();
+    typeInto(field('right'), 'Yes');
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    const sent = (boardWrites(s).at(-1)!.body as { value: AuthorItem }).value;
+    s.questions[0]!.board!.items = [item(sent.key, 'Bear', [Z1], 'Yes')];
+    lost.fail(500, 'Boom');
+    await settle();
+    // Elsewhere Bear goes, then zone 1: the retry is refused and finds no item.
+    s.questions[0]!.board!.items = [];
+    s.questions[0]!.board!.zones = [zone(Z2, 5000)];
+    await saveDialog();
+    // Elsewhere Bear comes back with no message.
+    s.questions[0]!.board!.items = [item(sent.key, 'Bear', [])];
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, field('right').value]).toEqual([STALE, 'Bear', '']);
+  });
+
+  it('an item deleted and then restored elsewhere shows the restored item', async () => {
+    const s = server([item('iaaaaaaa1', 'Fox', [Z1], 'Yes')]);
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items = [];
+    await saveDialog();
+    // Elsewhere it comes back as a decoy with no messages.
+    s.questions[0]!.board!.items = [item('iaaaaaaa1', 'Fox', [])];
+    await saveDialog();
+    expect([text(topPanel().querySelector('.item-err')), field('text').value, zoneBox(Z1)!.checked, field('right').value]).toEqual([STALE, 'Fox', false, '']);
+  });
+
   it('a new item stored after all, then deleted with the picture: the deleted-item text', async () => {
     const s = server([]);
     await renderQuiz(s);
@@ -637,7 +760,10 @@ describe('BoardItems: an item dialog whose picture went meanwhile', () => {
     // The retry finds it stored and reloads it.
     typeInto(field('text'), 'Bear two');
     await saveDialog();
+    // The text the lost Save sent shows as stored.
     expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    expect(field('text').value).toBe('Bear');
+    typeInto(field('text'), 'Bear two');
     // Elsewhere: the item and the picture go.
     s.questions[0]!.board!.items = [];
     s.questions[0]!.board!.background = null;

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { STALE_BOARD } from '../lib/dnd/boardSave';
-import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text, applyBoardWrite, OUT_OF_DATE } from './support/quizHarness.svelte';
+import { STALE_REMOVE } from '../lib/dnd/boardSave';
+import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text, applyBoardWrite, OUT_OF_DATE, toastTexts } from './support/quizHarness.svelte';
 import type { AuthorBoard } from '../lib/dnd/authoring';
 import { versionPermissions } from '../lib/versionPermissions';
 import { WAIT_TITLE } from '../lib/quizEdits.svelte';
@@ -221,19 +221,381 @@ describe('BoardSettings: the background dialog', () => {
     expect(topPanel().contains(document.activeElement)).toBe(true);
   });
 
-  it('a background changed elsewhere reloads; the next Save sends the latest as before', async () => {
+  it('a description changed elsewhere shows the stored one; the next Save sends the latest as before', async () => {
     const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
     await renderQuiz(s);
     await click(byName(card(), 'Change picture of question 1'));
     typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Mine');
     s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
     await save();
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
-    expect(field<HTMLTextAreaElement>('textarea[name="description"]').value).toBe('Mine');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('This board changed meanwhile, maybe by your own earlier Save.');
+    expect(field<HTMLTextAreaElement>('textarea[name="description"]').value).toBe('Theirs');
+    typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Mine again');
     await save();
     expect(boardWrites(s).map((c) => c.body)[1]).toEqual({
-      part: 'background', before: { file: 'map.png', description: 'Theirs' }, value: { file: 'map.png', description: 'Mine' },
+      part: 'background', before: { file: 'map.png', description: 'Theirs' }, value: { file: 'map.png', description: 'Mine again' },
     });
+    expect(dialogOpen()).toBe(false);
+  });
+});
+
+describe('BoardSettings: the background dialog after changed elsewhere', () => {
+  const desc = () => field<HTMLTextAreaElement>('textarea[name="description"]');
+  const checked = () => pictures().filter((p) => p.checked).map((p) => p.value);
+  const alert = () => text(topPanel().querySelector('[role="alert"]'));
+
+  it('a picture changed elsewhere shows the stored one; the own description stays', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    s.questions[0]!.board!.background = { file: 'sky.png', description: 'Old' };
+    await save();
+    expect([alert(), checked(), desc().value]).toEqual([expect.stringContaining('meanwhile'), ['sky.png'], 'Mine']);
+  });
+
+  it('a description changed elsewhere shows the stored one; the own picture choice stays', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['sky.png'], 'Theirs']);
+  });
+
+  it('a description sent in a lost Save shows as stored; the typing after it goes', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Mine' };
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(desc(), 'Mine two');
+    await save();
+    expect([alert(), desc().value]).toEqual([expect.stringContaining('This board changed meanwhile'), 'Mine']);
+  });
+});
+
+describe('BoardSettings: the background dialog after changed elsewhere, more', () => {
+  const desc = () => field<HTMLTextAreaElement>('textarea[name="description"]');
+  const checked = () => pictures().filter((p) => p.checked).map((p) => p.value);
+  const alert = () => text(topPanel().querySelector('[role="alert"]'));
+
+  it('an own lost Save plus a picture changed elsewhere: both show as stored', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.background = { file: 'sky.png', description: 'Mine' };
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(desc(), 'Mine two');
+    await save();
+    expect([alert(), checked(), desc().value]).toEqual([expect.stringContaining('This board changed meanwhile'), ['sky.png'], 'Mine']);
+  });
+
+  it('a picture uploaded and chosen elsewhere is in the list and chosen', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    s.assets = [...s.assets, { id: 600, filename: 'new.png' }];
+    s.questions[0]!.board!.background = { file: 'new.png', description: 'Old' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['new.png'], 'Mine']);
+    expect(text(topPanel())).not.toContain('is not among the course files');
+  });
+});
+
+describe('BoardSettings: the background dialog and lost answers', () => {
+  const desc = () => field<HTMLTextAreaElement>('textarea[name="description"]');
+  const checked = () => pictures().filter((p) => p.checked).map((p) => p.value);
+  const alert = () => text(topPanel().querySelector('[role="alert"]'));
+  const confirmRemove = async () => { await click(byName(topPanel(), 'Remove picture')); await click(byName(topPanel(), 'Remove')); };
+
+  it('a refused removal says to remove the picture again', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await confirmRemove();
+    expect([alert(), checked(), desc().value]).toEqual([STALE_REMOVE, ['map.png'], 'Theirs']);
+  });
+
+  it('the window closing while a refused removal reloads says it was not removed', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
+    const r = await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    s.failNext('PATCH', /\/board$/, 409, 'Someone else changed this meanwhile.');
+    const read = s.hold('GET', /\/items\/\d+\/questions$/);
+    await confirmRemove();
+    r.closeModal();
+    read.release();
+    await settle(); await settle();
+    expect(toastTexts()).toEqual(['Not removed: this board changed meanwhile.']);
+  });
+
+  it('a chosen picture deleted elsewhere gives way after a description-only change', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.assets = s.assets.filter((a) => a.filename !== 'sky.png');
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect([checked(), pictures().map((p) => p.value), desc().value]).toEqual([['map.png'], ['map.png'], 'Theirs']);
+  });
+
+  it('an own lost Save partly undone elsewhere: the undone description shows as stored', async () => {
+    const s = server({}, ['map.png']);
+    await renderQuiz(s);
+    await click(pick());
+    await click(pictures()[0]);
+    typeInto(desc(), 'A map');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'A map' };
+    lost.fail(500, 'Boom');
+    await settle();
+    s.questions[0]!.board!.background = { file: 'map.png', description: '' };
+    await save();
+    expect([alert(), checked(), desc().value]).toEqual([expect.stringContaining('This board changed meanwhile'), ['map.png'], '']);
+  });
+
+  it('a lost removal shows no picture after the reload; the choice after it goes', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    const lost = s.hold('PATCH', /\/board$/);
+    await confirmRemove();
+    s.questions[0]!.board!.background = null;
+    s.questions[0]!.board!.zones = [];
+    s.questions[0]!.board!.items = [{ ...FOX, zones: [] }];
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    typeInto(desc(), 'New sky');
+    await save();
+    expect([alert(), checked(), desc().value]).toEqual([expect.stringContaining('This board changed meanwhile'), [], '']);
+  });
+
+  it('a refused removal after an own lost Save shows the stored picture and description', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'New');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'New' };
+    lost.fail(500, 'Boom');
+    await settle();
+    await confirmRemove();
+    expect([alert(), desc().value]).toEqual([STALE_REMOVE, 'New']);
+  });
+
+  it('two failed Saves: the picture and description they tried show as stored', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Mine' };
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await save();
+    await save();
+    expect([alert(), checked(), desc().value]).toEqual([expect.stringContaining('This board changed meanwhile'), ['map.png'], 'Mine']);
+  });
+
+  it('a failed removal, then a description cleared elsewhere: the stored picture and description show', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await confirmRemove();
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: '' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['map.png'], '']);
+  });
+
+  it('a chosen picture deleted elsewhere gives way to the stored one when the list is read again', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.assets = [{ id: 700, filename: 'map.png' }];
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['map.png'], 'Theirs']);
+  });
+
+  it('a chosen picture gives way to the stored one when the file list cannot be read again', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    s.failNext('GET', /\/assets$/, 500, 'down');
+    await save();
+    expect(checked()).toEqual([]);
+    expect([...topPanel().querySelectorAll('.bd-err')].map((e) => text(e))).toContain('down');
+    typeInto(desc(), 'Mine');
+    await save();
+    expect((boardWrites(s).at(-1)!.body as { value: { file: string } | null }).value).toEqual({ file: 'map.png', description: 'Mine' });
+  });
+
+  it('a picture uploaded here stays chosen when the file list cannot be read again', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, []);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await upload('sky.png');
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    s.failNext('GET', /\/assets$/, 500, 'down');
+    await save();
+    expect(checked()).toEqual(['sky.png']);
+    expect([...topPanel().querySelectorAll('.bd-err')].map((e) => text(e))).toContain('down');
+  });
+
+  it('Save waits while the list is read again for a chosen picture it cannot show', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    const list = s.hold('GET', /\/assets$/);
+    await save();
+    const btn = () => [...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Save')!;
+    expect([btn().disabled, btn().title]).toEqual([true, 'Wait for the pictures to load']);
+    list.release();
+    await settle();
+    expect([checked(), btn().disabled]).toEqual([['sky.png'], false]);
+  });
+
+  it('a failed list read does not bring back an own upload a later read found deleted', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'plan.png', 'other.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await upload('tmp.png');
+    s.assets = s.assets.filter((a) => a.filename !== 'tmp.png');
+    s.questions[0]!.board!.background = { file: 'plan.png', description: 'Old' };
+    await save();
+    expect(pictures().map((p) => p.value)).not.toContain('tmp.png');
+    typeInto(desc(), 'Mine');
+    s.questions[0]!.board!.background = { file: 'other.png', description: 'Old' };
+    s.failNext('GET', /\/assets$/, 500, 'down');
+    await save();
+    expect(pictures().map((p) => p.value)).not.toContain('tmp.png');
+  });
+
+  it('a list read that ends during an upload leaves the upload to choose the new picture', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.assets = [{ id: 700, filename: 'map.png' }];
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    const list = s.hold('GET', /\/assets$/);
+    await save();
+    const sent = s.hold('POST', /\/assets$/);
+    await upload('new.png');
+    list.release();
+    await settle();
+    sent.release();
+    await settle();
+    expect(checked()).toEqual(['new.png']);
+  });
+
+  it('an upload that fails while the list loads keeps the chosen picture', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['sky.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    const list = s.hold('GET', /\/assets$/);
+    await save();
+    s.failNext('POST', /\/assets$/, 500, 'Boom');
+    await upload('new.png');
+    list.release();
+    await settle();
+    expect(checked()).toEqual(['sky.png']);
+  });
+
+  it('a failed list read after a second upload still lists both own uploads', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'plan.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await upload('one.png');
+    s.questions[0]!.board!.background = { file: 'plan.png', description: 'Old' };
+    const list = s.hold('GET', /\/assets$/);
+    await save();
+    await upload('two.png');
+    list.fail(500, 'down');
+    await settle();
+    expect(pictures().map((p) => p.value)).toEqual(expect.arrayContaining(['one.png', 'two.png']));
+  });
+
+  it('a missing picture uploaded again elsewhere is listed and chosen', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, []);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    expect(text(topPanel())).toContain('is not among the course files');
+    typeInto(desc(), 'Mine');
+    s.assets = [{ id: 700, filename: 'map.png' }];
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['map.png'], 'Theirs']);
+    expect(text(topPanel())).not.toContain('is not among the course files');
+  });
+
+  it('a missing picture uploaded again elsewhere while the first list is loading is listed and chosen', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, []);
+    await renderQuiz(s);
+    const first = s.hold('GET', /\/assets$/);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(desc(), 'Mine');
+    s.assets = [{ id: 700, filename: 'map.png' }];
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    // The first read answers as from before the upload.
+    s.assets = [];
+    first.release();
+    await settle();
+    expect([checked(), desc().value]).toEqual([['map.png'], 'Theirs']);
+    expect(text(topPanel())).not.toContain('is not among the course files');
+  });
+
+  it('a re-upload of the missing picture is no unsaved work after a reload that keeps the picture', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, []);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await upload('map.png');
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect([checked(), desc().value]).toEqual([['map.png'], 'Theirs']);
+    await click(byName(foot(), 'Cancel'));
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a re-upload of the missing picture is no unsaved work once the picture is removed elsewhere', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, []);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    await upload('map.png');
+    s.questions[0]!.board!.background = null;
+    await save();
+    expect(checked()).toEqual([]);
+    await click(byName(foot(), 'Cancel'));
     expect(dialogOpen()).toBe(false);
   });
 });
@@ -270,10 +632,11 @@ describe('BoardSettings: the picture button in the empty box', () => {
     await click(pictures()[0]);
     s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
     await save();
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('This board changed meanwhile, maybe by your own earlier Save.');
     expect(pick()).toBeUndefined();
+    // The dialog now shows what is stored: nothing to discard.
+    expect(field<HTMLTextAreaElement>('textarea[name="description"]').value).toBe('Theirs');
     await click(byName(foot(), 'Cancel'));
-    await click(byName(foot(), 'Discard'));
     expect(dialogOpen()).toBe(false);
     expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
@@ -300,6 +663,37 @@ describe('BoardSettings: the picture button in the empty box', () => {
     expect(document.querySelector('section.modal-panel textarea')).toBeNull();
     return refresh;
   }
+
+  it('a picture removed elsewhere clears a description typed over an empty one', async () => {
+    const s = server({ background: { file: 'map.png', description: '' } }, ['map.png']);
+    await renderQuiz(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Foo');
+    s.questions[0]!.board!.background = null;
+    await save();
+    expect([pictures().filter((p) => p.checked).length, field<HTMLTextAreaElement>('textarea[name="description"]').value]).toEqual([0, '']);
+  });
+
+  it('after "removed elsewhere" on Remove, an earlier failed Save no longer resets the description typed since', async () => {
+    const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png', 'sky.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Change picture of question 1'));
+    typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Mine');
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await save();
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    await click(byName(foot(), 'Remove picture'));
+    await click(pictures().find((p) => p.value === 'sky.png'));
+    typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Fresh');
+    // Elsewhere a picture comes back, with no description.
+    s.questions[0]!.board!.background = { file: 'map.png', description: '' };
+    await save();
+    expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['map.png']);
+    expect(field<HTMLTextAreaElement>('textarea[name="description"]').value).toBe('Fresh');
+  });
 
   it('a focused box button that a late refresh removes hands focus to Change', async () => {
     const s = server({}, ['map.png']);
@@ -462,7 +856,7 @@ describe('BoardSettings: removing the picture', () => {
     expect(boardWrites(s).map((c) => c.body)).toEqual([{
       part: 'background', before: PIC, value: null, zones: [ZONE, ZONE2], items: [{ key: FOX.key, zones: [Z1] }],
     }]);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe(STALE_REMOVE);
     expect(s.questions[0]!.board!.background!.file).toBe('plan.png');
   });
 
@@ -557,7 +951,7 @@ describe('BoardSettings: removing the picture', () => {
     expect(text(card().querySelector('.board-zones'))).toContain('Moved');
     await click(byName(topPanel(), 'Remove'));
     expect((boardWrites(s)[0]!.body as { zones: unknown }).zones).toEqual([ZONE, ZONE2]);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe(STALE_REMOVE);
     expect(s.questions[0]!.board!.background).toEqual(PIC);
   });
 
@@ -573,7 +967,7 @@ describe('BoardSettings: removing the picture', () => {
     expect([...card().querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → 2']);
     await click(byName(topPanel(), 'Remove'));
     expect((boardWrites(s)[0]!.body as { items: unknown }).items).toEqual([{ key: FOX.key, zones: [Z1] }]);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe(STALE_REMOVE);
     expect(s.questions[0]!.board!.background).toEqual(PIC);
   });
 });
@@ -712,7 +1106,7 @@ describe('BoardSettings: a refused removal reloads the picture dialog', () => {
     await click(pictures().find((p) => p.value === 'plan.png'));
     typeInto(desc(), 'Draft');
     await refusedRemoval(s);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe(STALE_REMOVE);
     expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['map.png']);
     expect(desc().value).toBe('A map');
     await click(removeBtn());
@@ -742,7 +1136,7 @@ describe('BoardSettings: a refused removal reloads the picture dialog', () => {
     // Elsewhere: old.png and tmp.png are deleted.
     s.assets = s.assets.filter((a) => a.filename !== 'old.png' && a.filename !== 'tmp.png');
     await refusedRemoval(s);
-    expect([...topPanel().querySelectorAll('.bd-err')].map((e) => text(e))).toEqual([STALE_BOARD]);
+    expect([...topPanel().querySelectorAll('.bd-err')].map((e) => text(e))).toEqual([STALE_REMOVE]);
     expect(values()).toEqual(['map.png', 'mine.png']);
   });
 

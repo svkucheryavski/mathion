@@ -152,7 +152,7 @@ describe('ZonesModal: the zones dialog with fields', () => {
     // Another tab moved zone 2 meanwhile.
     s.questions[0]!.board!.zones[1] = { ...ZONE2, x: 100 };
     await save();
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('This board changed meanwhile, maybe by your own earlier Save.');
     expect(dialogOpen()).toBe(true);
     expect(field('label').value).toBe('Mine');
     await save();
@@ -261,7 +261,7 @@ describe('ZonesModal: review t5 Opus r1', () => {
     typeInto(field('label'), 'Mine');
     s.questions[0]!.board!.zones[0] = { ...SPACED, x: 100 };
     await save();
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('This board changed meanwhile, maybe by your own earlier Save.');
     await save();
     expect((boardWrites(s)[1]!.body as { value: AuthorZone[] }).value[0]).toEqual({ ...ZONE1, x: 100 });
   });
@@ -296,7 +296,7 @@ describe('ZonesModal: review t5 Opus r1', () => {
 });
 
 const BOARD = /\/board$/;
-const STALE = 'Someone else changed this board meanwhile.';
+const STALE = 'This board changed meanwhile, maybe by your own earlier Save.';
 const radios = () => [...topPanel().querySelectorAll<HTMLInputElement>('input[name="zone"]')];
 const note = () => text(topPanel().querySelector('.zones-panel .zones-note')) || null;
 const alertText = () => text(topPanel().querySelector('[role="alert"]'));
@@ -545,7 +545,7 @@ describe('ZonesModal: review t5 Fable r1, closing and saving', () => {
     r.closeModal();
     gate.fail(409, 'Someone else changed this meanwhile.');
     await settle(); await settle();
-    expect(toastTexts()).toEqual(['Not saved: someone else changed this board meanwhile.']);
+    expect(toastTexts()).toEqual(['Not saved: this board changed meanwhile.']);
   });
 
   it('while "Keep mine" waits, the card says to answer first; Keep mine sends the same zones again', async () => {
@@ -649,16 +649,48 @@ describe('ZonesModal: review t5 Fable r1, a stale Save', () => {
     expect(dialogOpen()).toBe(false);
   });
 
-  it('does not double a new zone that was stored meanwhile', async () => {
+  it('a refused Save whose reload failed keeps its never-stored new zone on the retry', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    typeInto(field('label'), 'Hill');
+    await click(radios()[0]);
+    typeInto(field('label'), 'Heart');
+    // Elsewhere only zone 1 is renamed, the same way.
+    s.questions[0]!.board!.zones[0] = { ...s.questions[0]!.board!.zones[0]!, label: 'Heart' };
+    s.failNext('GET', /\/items\/\d+\/questions$/, 500, 'down');
+    await save();
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Heart', '2. no label', '3. Hill']);
+  });
+
+  it('does not double a new zone stored by its own lost Save; it shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    typeInto(field('label'), 'New one');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.zones = values(s)[0]!.map((z) => ({ ...z }));
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('label'), 'New two');
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. New one']);
+  });
+
+  it('a new zone stored meanwhile by someone else shows their version', async () => {
     const s = server();
     await renderQuiz(s);
     await click(byName(card(), 'Add zone to question 1'));
     typeInto(field('label'), 'New one');
     const key = radios()[2]!.value;
-    s.questions[0]!.board!.zones = [ZONE1, { ...ZONE2, x: 100 }, { key, label: 'Stored', description: '', x: 4000, y: 4250, w: 2000, h: 1500 }];
+    s.questions[0]!.board!.zones = [ZONE1, ZONE2, { key, label: 'Stored', description: '', x: 4000, y: 4250, w: 2000, h: 1500 }];
     await save();
     expect(alertText()).toContain(STALE);
-    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. New one']);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Lungs', '2. no label', '3. Stored']);
   });
 
   it('a 31st zone after a stale reload leaves the list with a note; the other edits still save', async () => {
@@ -676,6 +708,139 @@ describe('ZonesModal: review t5 Fable r1, a stale Save', () => {
     expect(dialogOpen()).toBe(false);
     expect(s.questions[0]!.board!.zones).toHaveLength(30);
     expect(s.questions[0]!.board!.zones[0]!.label).toBe('Mine');
+  });
+
+  it('a zone changed here and elsewhere shows the stored version; an edit to another zone stays', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    await click(radios()[1]);
+    typeInto(field('label'), 'Right');
+    s.questions[0]!.board!.zones[0] = { ...ZONE1, label: 'Theirs', x: 100 };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Theirs', '2. Right']);
+    await click(radios()[0]);
+    expect([field('label').value, nums()[0]]).toEqual(['Theirs', '1']);
+    await save();
+    expect(values(s)[1]).toEqual([{ ...ZONE1, label: 'Theirs', x: 100 }, { ...ZONE2, label: 'Right' }]);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('the selected zone changed elsewhere shows the stored version in its fields and on the picture', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    enter('left', '50');
+    s.questions[0]!.board!.zones[0] = { ...ZONE1, label: 'Theirs', x: 100 };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios()[0]!.checked).toBe(true);
+    expect([field('label').value, nums()[0]]).toEqual(['Theirs', '1']);
+    expect(place(boxes()[0]!).split(' ')[0]).toBe('1%');
+    await save();
+    expect(boardWrites(s)).toHaveLength(1);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a zone sent in a lost Save shows as stored, as does a zone moved elsewhere', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.zones[0] = { ...ZONE1, label: 'Mine' };
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('label'), 'Mine two');
+    s.questions[0]!.board!.zones[1] = { ...ZONE2, x: 100 };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(field('label').value).toBe('Mine');
+  });
+
+  it('an own lost Save partly undone elsewhere: the undone zone shows as stored, never overwritten', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    await click(radios()[1]);
+    typeInto(field('label'), 'Lake');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.zones = values(s)[0]!.map((z) => ({ ...z }));
+    lost.fail(500, 'Boom');
+    await settle();
+    s.questions[0]!.board!.zones[1] = { ...s.questions[0]!.board!.zones[1]!, label: '' };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Mine', '2. no label']);
+  });
+
+  it('two failed Saves: every zone they tried shows as stored', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.zones = values(s)[0]!.map((z) => ({ ...z }));
+    lost.fail(500, 'Boom');
+    await settle();
+    await click(radios()[1]);
+    typeInto(field('label'), 'Lake');
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await save();
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Mine', '2. no label']);
+  });
+
+  it('an own lost Save plus a zone deleted elsewhere: the sent zone shows as stored, the deleted one drops out', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    const lost = s.hold('PATCH', /\/board$/);
+    await save();
+    s.questions[0]!.board!.zones = values(s)[0]!.map((z) => ({ ...z }));
+    lost.fail(500, 'Boom');
+    await settle();
+    typeInto(field('label'), 'Mine two');
+    s.questions[0]!.board!.zones = [s.questions[0]!.board!.zones[0]!];
+    s.questions[0]!.board!.items = s.questions[0]!.board!.items.map((i) => ({ ...i, zones: i.zones.filter((k) => k === s.questions[0]!.board!.zones[0]!.key) }));
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect(radios().map((r) => text(r.closest('label')))).toEqual(['1. Mine']);
+  });
+
+  it('a note on the selected zone goes when the zone shows the stored version', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    enter('left', '95');
+    expect(note()).toContain('adjusted');
+    s.questions[0]!.board!.zones[0] = { ...ZONE1, label: 'Theirs' };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect([field('label').value, nums()[0], note()]).toEqual(['Theirs', '10', null]);
+  });
+
+  it('a note on a refused entry goes when its zone shows the stored version', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 2'));
+    typeInto(field('label'), 'Mine');
+    await click(radios()[0]);
+    enter('left', 'abc');
+    expect(note()).toContain('not a number');
+    s.questions[0]!.board!.zones[0] = { ...ZONE1, x: 3000 };
+    await save();
+    expect(alertText()).toContain(STALE);
+    expect([nums()[0], note()]).toEqual(['30', null]);
   });
 
   it('drops a zone deleted elsewhere, though it was changed here; focus then falls back to Arrange', async () => {
@@ -2010,7 +2175,7 @@ describe('ZonesModal: the picture the zones were drawn on', () => {
     expect(radios().map((r) => r.checked)).toEqual([true]);
     await save();
     expect((boardWrites(s).at(-1)!.body as { value: AuthorZone[] }).value.map((z) => z.x)).toEqual([2000]);
-    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('This board changed meanwhile, maybe by your own earlier Save.');
   });
 
   it('the picture removed while a drawn zone saves: focus never drops to <body>', async () => {

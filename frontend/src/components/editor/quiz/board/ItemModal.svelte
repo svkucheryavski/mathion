@@ -31,12 +31,16 @@
 
   // The item as last loaded: the "before" of the next Save.
   let loaded = $state<ItemCore | null>(untrack(() => (item ? itemCore(item) : null)));
+  // Seen stored by this dialog: if it is deleted and comes back, everything shows as stored.
+  let seen = untrack(() => loaded !== null);
   // The item was stored once: a later absence means it was deleted.
   let stored = $state(untrack(() => item !== null));
   let text = $state(untrack(() => item?.text ?? ''));
   let picked = $state<string[]>(untrack(() => [...(item?.zones ?? [])]));
   let right = $state(untrack(() => item?.right ?? ''));
   let wrong = $state(untrack(() => item?.wrong ?? ''));
+  // Fields a failed Save tried to change: it may be stored, so the next reload shows them as stored.
+  const touched = new Set<keyof ItemCore>();
   let saving = $state(false);
   let error = $state<string | null>(null);
 
@@ -46,7 +50,9 @@
     right: i.right.trim(), wrong: i.wrong.trim(),
   });
   const value = $derived(tidy({ key, text, zones: picked, right, wrong }));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const empty: ItemCore = { key, text: '', zones: [], right: '', wrong: '' };
+  const ITEM_KEYS = ['text', 'zones', 'right', 'wrong'] as const;
   // A stored item that only differs from its tidy form is unchanged.
   const dirty = $derived(JSON.stringify(value) !== JSON.stringify(tidy(loaded ?? empty)));
   // A published item's zones are its answer key.
@@ -110,14 +116,16 @@
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) textEl()?.focus();
     saving = true;
-    const sent = value;
+    const sent = tidy(value);
+    const from = tidy(loaded ?? empty);
     let r: BoardSaveResult;
     try {
-      r = await save({ part: 'item', before: loaded, value: sent }, { ask: footAsk, own: kq, still: () => d.mounted });
+      r = await save({ part: 'item', before: loaded, value }, { ask: footAsk, own: kq, still: () => d.mounted });
     } finally {
       saving = false;
       if (kq && footAsk.current === kq) footAsk.settle();
     }
+    if (r.kind === 'failed') for (const k of ITEM_KEYS) if (!same(sent[k], from[k])) touched.add(k);
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
@@ -126,7 +134,29 @@
     }
     if (r.kind === 'saved') { if (alive()) onClose(true, key); return; }
     if (r.kind === 'reloaded') {
-      loaded = (() => { const i = board.items.find((x) => x.key === key); return i ? itemCore(i) : null; })();
+      const fresh = board.items.find((x) => x.key === key);
+      const now = fresh ? itemCore(fresh) : null;
+      if (now !== null) {
+        // A field changed since the dialog loaded, or touched, shows the stored value; the others keep the typing. A deleted item stays typed.
+        const was = tidy(loaded ?? empty);
+        const got = tidy(now);
+        // Zones as loaded: a zone deleted since must still count as a change.
+        const sorted = (z: string[]) => [...z].sort();
+        // An item deleted and then back shows all it has stored; a new one compares with empty fields.
+        const changed = (k: keyof ItemCore) =>
+          (seen && loaded === null) || (k === 'zones' ? !same(sorted(loaded?.zones ?? []), sorted(now.zones)) : !same(got[k], was[k]));
+        for (const k of ITEM_KEYS) {
+          if (!changed(k) && !touched.has(k)) continue;
+          if (k === 'text') text = now.text;
+          if (k === 'zones') picked = [...now.zones];
+          if (k === 'right') right = now.right;
+          if (k === 'wrong') wrong = now.wrong;
+        }
+      }
+      // Missing, but a failed Save may have stored it: if it comes back, it shows as stored.
+      if (now !== null || touched.size > 0) seen = true;
+      touched.clear();
+      loaded = now;
       error = STALE_BOARD;
     } else if (r.kind === 'failed') {
       error = r.message;

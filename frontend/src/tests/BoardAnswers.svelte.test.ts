@@ -9,7 +9,7 @@ import {
 import { versionPermissions } from '../lib/versionPermissions';
 import { ANSWER_FIRST } from '../lib/quizEdits.svelte';
 import { navigate } from '../lib/router.svelte';
-import { STALE_BOARD } from '../lib/dnd/boardSave';
+import { STALE_DELETE } from '../lib/dnd/boardSave';
 import boardAnswersSource from '../components/editor/quiz/board/BoardAnswers.svelte?raw';
 import boardPictureSource from '../components/editor/quiz/board/BoardPicture.svelte?raw';
 import type { AuthorBoard, AuthorItem, AuthorZone } from '../lib/dnd/authoring';
@@ -432,7 +432,7 @@ describe('BoardAnswers: zone delete and the published block', () => {
     // Another tab put an item in zone 2 meanwhile: the shown decoys are out of date.
     s.questions[0]!.board!.items = [item('iaaaaaaa9', 'Hawk', [Z2])];
     await click(byName(ask()!, 'Delete'));
-    expect(toastTexts()).toContain(STALE_BOARD);
+    expect(toastTexts()).toContain(STALE_DELETE);
     expect(card().querySelectorAll('.board-zones li')).toHaveLength(2);
     expect(lines()).toEqual(['Hawk → 2']);
     expect(document.activeElement).toBe(byName(card(), 'Delete zone 2'));
