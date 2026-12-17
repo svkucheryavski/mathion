@@ -123,14 +123,19 @@
 
   // After a failed structure write: the server's list, without the loading
   // state, so open cards and their edits stay mounted.
-  async function resync(calm: () => boolean = () => true) {
+  /** The focused element, its card and the card order when a new list landed, or null when none landed. */
+  async function resync(calm: () => boolean = () => true): Promise<{ el: HTMLElement | null; qid: number | null; ids: number[] } | null> {
     const my = ++loadToken;
     const since = patchSeq;
     try {
       const list = await listQuestions(itemId);
       if (my === loadToken && live() && calm()) {
+        const el = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const card = el?.closest<HTMLElement>('[data-q-id]');
+        const at = { el, qid: card && rootEl?.contains(card) ? Number(card.dataset.qId) : null, ids: questions.map((x) => x.id) };
         questions = sorted(list.map((x) => keepSaved(x, since)));
         for (const x of list) lastRead.set(x.id, since);
+        return at;
       }
     } catch {
       if (my === loadToken && live()) {
@@ -138,6 +143,7 @@
         pushToast("Couldn't reload the questions — reload the page to see the latest.", 'info');
       }
     }
+    return null;
   }
 
   // P4: the item window's rebuild (absent when the body is mounted alone).
@@ -282,7 +288,15 @@
       if (!card?.contains(document.activeElement)) fallbackTarget(created.id)?.focus();
     } catch (e) {
       failed(e);                 // 403/409: the tree reloads
-      if (live()) void resync();  // spec: a failed structure write re-fetches the list
+      // spec: a failed structure write re-fetches the list; a late one can take the focused card.
+      if (live()) void resync().then(async (at) => {
+        await tick();
+        // Only focus that was on a card when the list landed can have been taken by it.
+        if (!at || at.qid === null || !live() || !dropped()) return;
+        // A moved card keeps its controls: the same element first, if still shown and usable.
+        if (at.el?.isConnected && !(at.el as HTMLButtonElement).disabled) { at.el.focus(); if (document.activeElement === at.el) return; }
+        fallbackTarget(questions.some((x) => x.id === at.qid) ? at.qid : nearOf(at.qid, at.ids))?.focus();
+      });
       throw e;                   // the modal shows the error inside
     } finally {
       quizLock = false;

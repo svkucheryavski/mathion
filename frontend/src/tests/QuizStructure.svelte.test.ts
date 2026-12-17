@@ -250,6 +250,78 @@ describe('Adding a question (5d T8)', () => {
   });
 });
 
+describe('The list refresh after a failed Add question', () => {
+  // A failed create; its question-list refresh waits until release().
+  async function failedAdd(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    addQ().click();
+    await settle();
+    typeInto(area(), 'Pick one');
+    footBtn('Add question').click();
+    await settle();
+    footBtn('Cancel').click();
+    await settle();
+    footBtn('Discard').click();
+    await settle();
+    expect(isL3Open()).toBe(false);
+    return refresh;
+  }
+
+  it('a late refresh that removes the focused card moves focus to the nearest card', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    await renderQuiz(s);
+    const refresh = await failedAdd(s);
+    byName(cards()[0]!, 'Delete question 1')!.focus();
+    s.questions.splice(0, 1);   // another author deleted question 1
+    refresh.release();
+    await settle();
+    expect(cards()).toHaveLength(1);
+    expect(document.activeElement).toBe(byName(cards()[0]!, 'Edit question 1'));
+  });
+
+  it('focus already off the cards stays there when a late refresh removes a card', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    await renderQuiz(s);
+    const refresh = await failedAdd(s);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    s.questions.splice(0, 1);
+    refresh.release();
+    await settle();
+    expect(cards()).toHaveLength(1);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a late refresh that reorders the cards keeps focus in an open question dialog', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    await renderQuiz(s);
+    const refresh = await failedAdd(s);
+    byName(cards()[0]!, 'Edit question 1')!.click();
+    await settle();
+    const box = area();
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    s.questions[0]!.order = 2; s.questions[1]!.order = 1;   // another author swapped them
+    refresh.release();
+    await settle();
+    expect(box.isConnected).toBe(true);
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('a late refresh that keeps the focused control leaves focus there', async () => {
+    const s = new QuizServer([q({ id: 1 }), q({ id: 2 })]);
+    await renderQuiz(s);
+    const refresh = await failedAdd(s);
+    const trash = byName(cards()[1]!, 'Delete question 2')!;
+    trash.focus();
+    s.questions.splice(0, 1);
+    refresh.release();
+    await settle();
+    expect(document.activeElement).toBe(byName(cards()[0]!, 'Delete question 1'));
+  });
+});
+
 describe('Moving and deleting questions (5d T8)', () => {
   const two = () => new QuizServer([q({ id: 1 }), q({ id: 2 })], [opt(11, 1, 'A', true), opt(21, 2, 'B', true)]);
   // #12: the delete question under a card's head.
