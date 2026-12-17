@@ -49,6 +49,12 @@ student view, and all dialogs.
   arrived from another author meanwhile), focus goes to the line's link. The dialog state
   records which control opened it; the box button lies outside the parts column, so it is found
   from the card, not from that column.
+- A focused box button that a late refresh removes (another author chose a picture) hands focus
+  to the line's link. This runs before the quiz's own repair below, which then finds focus placed
+  and stays out; the BoardSettings late-refresh tests guard that order.
+- Found during review (older code, own commit): the question-list refresh after a failed Add
+  question now repairs focus it takes away: the same control if still shown, else the card's
+  pencil or the nearest card. Focus that was not on a card is left alone.
 - The empty box with a button is a plain centred block (the text, then the button), not the
   scrolling "Picture description" region used for a long description, so the button is never
   announced inside a region with that name.

@@ -121,9 +121,7 @@
     else void focusFallback(questions[0]?.id ?? null);
   }
 
-  // After a failed structure write: the server's list, without the loading
-  // state, so open cards and their edits stay mounted.
-  /** The focused element, its card and the card order when a new list landed, or null when none landed. */
+  // The server's list after a failed write, cards kept mounted; returns where focus was, or null.
   async function resync(calm: () => boolean = () => true): Promise<{ el: HTMLElement | null; qid: number | null; ids: number[] } | null> {
     const my = ++loadToken;
     const since = patchSeq;

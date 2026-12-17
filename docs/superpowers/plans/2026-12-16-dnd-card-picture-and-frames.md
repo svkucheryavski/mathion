@@ -160,3 +160,7 @@ Expected: exit 0, no FAIL/Unhandled line; check 0 errors, 11 warnings.
 - [ ] **Step 5: Browser pass** (scratch course, owner OK first): the button shows in a new question's box and opens the dialog; Cancel and Save focus as tested; zones drawn first stay visible under it; a 1000×150 and a 150×1000 board scroll and Tab reaches the button; an archived version shows no button. Chrome + WebKit screenshots compared; one Safari look to the owner.
 
 - [ ] **Step 6: Review and commit** — Opus, then Codex; owner OK; commit `feat(dnd): a Choose picture button in the empty picture box`.
+
+### Added during review: focus after a failed Add question
+
+Codex found an older gap: `QuizBody.svelte`'s refresh after a failed Add question had no focus repair. Fixed in its own commit (owner): `resync()` returns the focused element, its card and the card order when a list lands; when focus has dropped (on `<body>` or a disabled button) and was on a card, the catch refocuses that element if still connected and enabled, else `fallbackTarget` of the card or `nearOf` it (which ends at Add question or the dialog's Close when no card is left). Tests in `QuizStructure.svelte.test.ts`, "The list refresh after a failed Add question".
