@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
-  QuizServer, q, board, opt, optHtml, mkVersion, renderQuiz, cleanup, settle, cards, rows, topPanel, byName, typeInto, press, text, toastTexts, CHANGED,
+  QuizServer, q, board, opt, optHtml, mkVersion, renderQuiz, cleanup, settle, cards, rows, topPanel, panel, byName, typeInto, press, text, toastTexts, CHANGED,
 } from './support/quizHarness.svelte';
 import { WAIT_TITLE, FORBIDDEN_TITLE, ANSWER_FIRST, DISCARD_PROMPT } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
@@ -533,5 +533,147 @@ describe('BoardItems: the page question and ⌘S from <body>', () => {
     document.body.dispatchEvent(e);
     await settle();
     expect([e.defaultPrevented, boardWrites(s).length, lines()]).toEqual([true, 1, ['Fox two → 1']]);
+  });
+});
+
+describe('BoardItems: an item dialog whose picture went meanwhile', () => {
+  const PICTURE_REMOVED = 'The picture was removed meanwhile. Choose a picture first.';
+  const DELETED = 'This item was deleted meanwhile. Choose a picture first to add it back.';
+  const saveOff = () => { const b = byName(foot(), 'Save')!; return [b.disabled, b.title]; };
+
+  it('a new item, the picture removed elsewhere: after the reload Save is off and says why', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    s.questions[0]!.board!.background = null;
+    await saveDialog();
+    expect(saveOff()).toEqual([true, PICTURE_REMOVED]);
+    expect(text(topPanel().querySelector('.item-err'))).toBe(PICTURE_REMOVED);
+    // Enter submits too; the picture check still holds.
+    press(field('text'), 'Enter');
+    await settle();
+    expect(boardWrites(s)).toHaveLength(1);
+  });
+
+  // A failed Add question, then its question-list refresh held until release().
+  async function lateRefresh(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    await click(byName(panel(), 'Add question'));
+    typeInto(topPanel().querySelector<HTMLTextAreaElement>('textarea')!, 'Pick one');
+    await click([...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Add question'));
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    return refresh;
+  }
+
+  it('a refused Save that turns Save off moves focus from Save to the text', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    s.questions[0]!.board!.background = null;
+    byName(foot(), 'Save')!.focus();
+    await saveDialog();
+    expect(document.activeElement).toBe(field('text'));
+  });
+
+  it('a late refresh that removes the picture: focus leaves Save, and its reason replaces an older alert', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    // An earlier Save failed.
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toContain('Boom');
+    s.questions[0]!.board!.background = null;
+    byName(foot(), 'Save')!.focus();
+    refresh.release();
+    await settle();
+    expect(saveOff()).toEqual([true, PICTURE_REMOVED]);
+    expect(text(topPanel().querySelector('.item-err'))).toBe(PICTURE_REMOVED);
+    expect(document.activeElement).toBe(field('text'));
+  });
+
+  it('an imported item deleted elsewhere while edited: Save is off and says why', async () => {
+    const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null, zones: [zone(Z1, 1000), zone(Z2, 6000)], items: [FOX, OWL] }) })]);
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items = [OWL];
+    await saveDialog();
+    expect(saveOff()).toEqual([true, DELETED]);
+    expect(text(topPanel().querySelector('.item-err'))).toBe(DELETED);
+  });
+
+  it('an imported item deleted by a late refresh: Save is off at once', async () => {
+    const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null, zones: [zone(Z1, 1000), zone(Z2, 6000)], items: [FOX, OWL] }) })]);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    s.questions[0]!.board!.items = [OWL];
+    refresh.release();
+    await settle();
+    expect(saveOff()).toEqual([true, DELETED]);
+    expect(boardWrites(s)).toHaveLength(0);
+  });
+
+  it('a new item stored after all, then deleted with the picture: the deleted-item text', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    // The first Save is stored, but its answer is lost.
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    const sent = (boardWrites(s).at(-1)!.body as { value: AuthorItem }).value;
+    s.questions[0]!.board!.items = [{ ...item(sent.key, 'Bear', []) }];
+    lost.fail(500, 'Boom');
+    await settle();
+    // The retry finds it stored and reloads it.
+    typeInto(field('text'), 'Bear two');
+    await saveDialog();
+    expect(text(topPanel().querySelector('.item-err'))).toBe(STALE);
+    // Elsewhere: the item and the picture go.
+    s.questions[0]!.board!.items = [];
+    s.questions[0]!.board!.background = null;
+    await saveDialog();
+    expect(saveOff()).toEqual([true, DELETED]);
+  });
+
+  it('a new item a late refresh shows stored, then deleted with the picture: the deleted-item text', async () => {
+    const s = server([]);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await openItem('Add item to question 1');
+    typeInto(field('text'), 'Bear');
+    // The first Save is stored, but its answer is lost.
+    const lost = s.hold('PATCH', /\/board$/);
+    await saveDialog();
+    const sent = (boardWrites(s).at(-1)!.body as { value: AuthorItem }).value;
+    s.questions[0]!.board!.items = [{ ...item(sent.key, 'Bear', []) }];
+    lost.fail(500, 'Boom');
+    await settle();
+    refresh.release();
+    await settle();
+    // Elsewhere: the item and the picture go.
+    s.questions[0]!.board!.items = [];
+    s.questions[0]!.board!.background = null;
+    typeInto(field('text'), 'Bear two');
+    await saveDialog();
+    expect(saveOff()).toEqual([true, DELETED]);
+  });
+
+  it('(guard) an imported item still saves while it exists', async () => {
+    const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null, zones: [zone(Z1, 1000)], items: [FOX] }) })]);
+    await renderQuiz(s);
+    await openItem('Edit item "Fox"');
+    typeInto(field('text'), 'Fox two');
+    await saveDialog();
+    expect(lines()).toEqual(['Fox two → 1']);
   });
 });

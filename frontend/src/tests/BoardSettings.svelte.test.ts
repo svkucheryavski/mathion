@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text, applyBoardWrite } from './support/quizHarness.svelte';
+import { STALE_BOARD } from '../lib/dnd/boardSave';
+import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text, applyBoardWrite, OUT_OF_DATE } from './support/quizHarness.svelte';
 import type { AuthorBoard } from '../lib/dnd/authoring';
 import { versionPermissions } from '../lib/versionPermissions';
 import { WAIT_TITLE } from '../lib/quizEdits.svelte';
@@ -687,4 +688,144 @@ describe('BoardSettings: the harness checks a removal as the server does', () =>
     expect(status({ part: 'zones', before: [ZONE], value: [{ ...ZONE, x: 50 }] })).toBe(200);
   });
 
+});
+
+describe('BoardSettings: a refused removal reloads the picture dialog', () => {
+  const ZONE2 = { ...ZONE, key: 'zaaaaaaa2', x: 5000 };
+  const ZONE3 = { ...ZONE, key: 'zaaaaaaa3', x: 7000 };
+  const STORED = { file: 'map.png', description: 'A map' };
+  const removeBtn = () => byName(topPanel(), 'Remove picture');
+  const ask = () => text(topPanel().querySelector('footer.modal-foot'));
+  const values = () => pictures().map((p) => p.value);
+  const desc = () => field<HTMLTextAreaElement>('textarea[name="description"]');
+  // Remove is pressed; another tab adds zones before the confirm is sent.
+  async function refusedRemoval(s: QuizServer) {
+    await click(removeBtn());
+    s.questions[0]!.board!.zones = [ZONE, ZONE2, ZONE3];
+    await click(byName(topPanel(), 'Remove'));
+  }
+
+  it('shows the stored picture and description; a new Remove asks with Its 3 zones', async () => {
+    const s = server({ background: STORED }, ['map.png', 'plan.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    await click(pictures().find((p) => p.value === 'plan.png'));
+    typeInto(desc(), 'Draft');
+    await refusedRemoval(s);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['map.png']);
+    expect(desc().value).toBe('A map');
+    await click(removeBtn());
+    expect(ask()).toContain('Remove the picture map.png? Its 3 zones are removed too');
+    await click(byName(topPanel(), 'Remove'));
+    expect([dialogOpen(), s.questions[0]!.board!.background, s.questions[0]!.board!.zones]).toEqual([false, null, []]);
+  });
+
+  it('"uploaded again" is reset, so Cancel closes without asking', async () => {
+    const s = server({ background: PIC }, []);
+    await renderQuiz(s);
+    await click(changeBtn());
+    await upload('map.png');
+    await refusedRemoval(s);
+    await click(byName(foot(), 'Cancel'));
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('the course-picture list is read again from scratch, and an earlier list error is cleared', async () => {
+    const s = server({ background: PIC }, ['map.png', 'old.png']);
+    s.failNext('GET', /^\/api\/versions\/1\/assets$/, 500, 'Boom');
+    await renderQuiz(s);
+    await click(changeBtn());
+    expect(text(topPanel().querySelector('.bd-err'))).toContain('Boom');
+    await upload('mine.png');
+    await upload('tmp.png');
+    // Elsewhere: old.png and tmp.png are deleted.
+    s.assets = s.assets.filter((a) => a.filename !== 'old.png' && a.filename !== 'tmp.png');
+    await refusedRemoval(s);
+    expect([...topPanel().querySelectorAll('.bd-err')].map((e) => text(e))).toEqual([STALE_BOARD]);
+    expect(values()).toEqual(['map.png', 'mine.png']);
+  });
+
+  it('a picture uploaded while the fresh list loads stays', async () => {
+    const s = server({ background: PIC }, ['map.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    const fresh = s.hold('GET', /^\/api\/versions\/1\/assets$/);
+    await refusedRemoval(s);
+    await upload('mine.png');
+    // The list as it was read before the upload.
+    fresh.fail(200, [{ id: 999, filename: 'map.png' }]);
+    await settle();
+    expect(values()).toEqual(['map.png', 'mine.png']);
+  });
+
+  it('the old list is gone while the fresh one loads, and the fresh one takes focus from an untouched description', async () => {
+    const s = server({ background: PIC }, ['map.png', 'old.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    s.assets = s.assets.filter((a) => a.filename !== 'old.png');
+    const fresh = s.hold('GET', /^\/api\/versions\/1\/assets$/);
+    await refusedRemoval(s);
+    expect([values(), document.activeElement === desc()]).toEqual([[], true]);
+    fresh.release();
+    await settle();
+    expect(values()).toEqual(['map.png']);
+    expect(document.activeElement).toBe(pictures()[0]);
+  });
+
+  it('an upload while the fresh list loads does not call the stored picture missing', async () => {
+    const s = server({ background: PIC }, ['map.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    const fresh = s.hold('GET', /^\/api\/versions\/1\/assets$/);
+    await refusedRemoval(s);
+    await upload('mine.png');
+    expect(text(topPanel())).not.toContain('is not among the course files');
+    fresh.fail(200, [{ id: 999, filename: 'map.png' }]);
+    await settle();
+    expect(text(topPanel())).not.toContain('is not among the course files');
+  });
+
+  it('(guard) a stored picture not among the files is called missing once the list is read', async () => {
+    const s = server({ background: PIC }, ['plan.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    expect(text(topPanel())).toContain('The current picture map.png is not among the course files.');
+  });
+
+  it('a failed fresh read keeps no old file', async () => {
+    const s = server({ background: PIC }, ['map.png', 'old.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    s.failNext('GET', /^\/api\/versions\/1\/assets$/, 500, 'Boom');
+    await refusedRemoval(s);
+    expect(values()).toEqual([]);
+    expect(text(topPanel())).toContain('Boom');
+  });
+
+  it('a slow first read answering after the fresh one cannot undo it', async () => {
+    const s = server({ background: PIC }, ['map.png', 'old.png']);
+    const first = s.hold('GET', /^\/api\/versions\/1\/assets$/);
+    await renderQuiz(s);
+    await click(changeBtn());
+    s.assets = s.assets.filter((a) => a.filename !== 'old.png');
+    await refusedRemoval(s);
+    expect(values()).toEqual(['map.png']);
+    // The first read now answers with a list the fresh one has not seen.
+    s.assets = [...s.assets, { id: 900, filename: 'late.png' }];
+    first.release();
+    await settle();
+    expect(values()).toEqual(['map.png']);
+  });
+
+  it('(guard) the old-page refusal text shows as the dialog\'s error', async () => {
+    const s = server({ background: PIC }, ['map.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    await click(removeBtn());
+    s.failNext('PATCH', /\/board$/, 409, OUT_OF_DATE);
+    await click(byName(topPanel(), 'Remove'));
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain(OUT_OF_DATE);
+    expect(dialogOpen()).toBe(true);
+  });
 });

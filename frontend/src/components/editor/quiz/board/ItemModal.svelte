@@ -31,6 +31,8 @@
 
   // The item as last loaded: the "before" of the next Save.
   let loaded = $state<ItemCore | null>(untrack(() => (item ? itemCore(item) : null)));
+  // The item was stored once: a later absence means it was deleted.
+  let stored = $state(untrack(() => item !== null));
   let text = $state(untrack(() => item?.text ?? ''));
   let picked = $state<string[]>(untrack(() => [...(item?.zones ?? [])]));
   let right = $state(untrack(() => item?.right ?? ''));
@@ -50,7 +52,14 @@
   // A published item's zones are its answer key.
   const keyChanged = $derived(loaded !== null && JSON.stringify(value.zones) !== JSON.stringify(tidy(loaded).zones));
   const waitReason = $derived(busy && !saving ? WAIT_TITLE : null);
-  const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : waitReason);
+  // Seen on the board once: from a reload or a card refresh.
+  $effect.pre(() => { if (!stored && board.items.some((i) => i.key === key)) stored = true; });
+  // An item not on the board cannot be added once the picture is gone.
+  const pictureGone = $derived(board.background === null && !board.items.some((i) => i.key === key)
+    ? (!stored ? 'The picture was removed meanwhile. Choose a picture first.' : 'This item was deleted meanwhile. Choose a picture first to add it back.')
+    : null);
+  const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : waitReason ?? pictureGone);
+  const shownError = $derived(pictureGone ?? error);
 
   const d = useBoardDialog({
     labelId, ctx, id: `qitem-${qid}-${key}`,
@@ -70,6 +79,11 @@
     if (a instanceof HTMLElement && a !== cancelEl && !asking && a.closest('footer.modal-foot') && modalPanel(labelId)?.contains(a)) {
       (textEl() ?? cancelEl)?.focus();
     }
+  });
+
+  // Before the picture's going disables Save, focus moves to the text.
+  $effect.pre(() => {
+    if (pictureGone !== null && saveEl && document.activeElement === saveEl) (textEl() ?? cancelEl)?.focus();
   });
 
   async function submit() {
@@ -157,11 +171,11 @@
   <label class="item-field">
     <span class="item-label">Text</span>
     <input class="item-input" type="text" name="text" maxlength="500" readonly={saving}
-           aria-describedby={error ? errId : undefined} bind:value={text}
+           aria-describedby={shownError ? errId : undefined} bind:value={text}
            onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void submit(); } }} />
   </label>
   <!-- Under the text field, where focus goes after a failed save. -->
-  {#if error}<p class="item-err" id={errId} role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
+  {#if shownError}<p class="item-err" id={errId} role="alert" {@attach scrollIntoSight(shownError)}>{shownError}</p>{/if}
   <fieldset class="item-zones">
     <legend class="item-label">Correct zones</legend>
     {#each board.zones as z, i (z.key)}

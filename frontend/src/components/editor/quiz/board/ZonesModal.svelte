@@ -32,6 +32,7 @@
   const qid = untrack(() => q.id);
 
   const PICTURE_CHANGED = 'The picture changed meanwhile. Check the zones and save again.';
+  const PICTURE_REMOVED = 'The picture was removed meanwhile. Choose a picture first.';
   type Side = 'x' | 'y' | 'w' | 'h';
   const FIELDS: { name: string; label: string; side: Side }[] = [
     { name: 'left', label: 'Left', side: 'x' }, { name: 'top', label: 'Top', side: 'y' },
@@ -78,7 +79,11 @@
   // The selected zone's place in the full list, for edits.
   const zi = $derived(zones.findIndex((z) => z.key === selected));
   const shown = $derived({ ...board, zones: value });
-  const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : null);
+  // A zone drawn here cannot be saved once the picture is gone.
+  const pictureGone = $derived(board.background === null && value.some((z) => !stored(z.key)) ? PICTURE_REMOVED : null);
+  const saveReason = $derived(!ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : pictureGone);
+  // The picture's going says why Save is off, over an older alert.
+  const shownError = $derived(pictureGone ?? error);
   const d = useBoardDialog({
     labelId, ctx, id: `qzones-${qid}`,
     dirty: () => dirty, saving: () => saving, close: (refocus) => onClose(refocus, false),
@@ -219,6 +224,11 @@
   const SLIP = 200;   // a drawn zone under 2 % on both sides was a slip
   const CURSOR: Record<Mode, string> = { draw: 'crosshair', move: 'move', resize: 'nwse-resize', clear: 'default' };
   let press: Press | null = null;
+  // Before the picture's going disables Save, focus moves to the first field.
+  $effect.pre(() => {
+    // A field holds focus even while saving; else Cancel, else the panel (as R10).
+    if (pictureGone !== null && saveEl && document.activeElement === saveEl) (firstEl() ?? firstUsable(cancelEl) ?? modalPanel(labelId))?.focus();
+  });
   // Until the first edit, nothing is drawn yet: a refreshed picture is the one drawn on.
   const followPicture = () => {
     const shown = board.background?.file ?? null;   // read first: the effect always tracks the picture
@@ -227,7 +237,7 @@
   $effect.pre(followPicture);
   let picEl = $state<HTMLElement>();
   let cursor = $state('default');
-  const canDraw = $derived(ctx.canStruct && list.length < MAX_ZONES);
+  const canDraw = $derived(ctx.canStruct && list.length < MAX_ZONES && board.background !== null);
 
   // The picture's inner box as it is now, and the pointer's scale into its space.
   function measure() {
@@ -297,6 +307,8 @@
   function follow(p: Press, e: PointerEvent) {
     if (!p.going) {
       if (p.mode === 'clear' || Math.hypot(e.clientX - p.x, e.clientY - p.y) < TRAVEL) return;
+      // The picture went during the press: nothing is drawn, as after a short press.
+      if (p.mode === 'draw' && board.background === null) { endPress(true); return; }
       p.going = true;
       if (p.mode === 'draw') {
         const z = newZone(zones.map((x) => x.key));
@@ -361,21 +373,28 @@
     unlisten();
     try {
       if (!keep) {
-        if (p.going && p.mode === 'draw') zones = zones.filter((z) => z.key !== p.key);
+        if (p.going && p.mode === 'draw') drop(p.key);
         else if (p.going && p.start) { const i = zones.findIndex((z) => z.key === p.key); if (i >= 0) zones[i] = p.start; }
         choose(p.had);
         return;
       }
       // A zone drawn by a slip of the hand goes: the press counts as a short one.
       const drawn = p.going && p.mode === 'draw' ? zones.find((z) => z.key === p.key) : undefined;
-      const slip = !!drawn && drawn.w < SLIP && drawn.h < SLIP;
-      if (slip) zones = zones.filter((z) => z.key !== p.key);
+      // A zone drawn while the picture went goes too.
+      const slip = !!drawn && ((drawn.w < SLIP && drawn.h < SLIP) || board.background === null);
+      if (slip) drop(p.key);
       // A short press on empty space, or any press where nothing can be drawn, only clears the selection.
       if (slip || (!p.going && (p.mode === 'draw' || p.mode === 'clear'))) { choose(null); note = null; }
     } finally {
       // A press that changed nothing drew nothing: the shown picture is the one drawn on.
       followPicture();
     }
+  }
+  // A dropped zone's radio gives focus to the panel first (never <body>).
+  function drop(key: string | null) {
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement && a.name === 'zone' && a.value === key) modalPanel(labelId)?.focus();
+    zones = zones.filter((z) => z.key !== key);
   }
   // With no zone selected the fields go: focus leaves them first (never <body>).
   function choose(key: string | null) {
@@ -424,12 +443,14 @@
       </div>
       <p class="zones-hint">{canDraw
         ? 'Drag on an empty spot to draw a zone. Drag a zone to move it, and its corner to resize it.'
+        : ctx.canStruct && board.background === null
+          ? 'Choose a picture first to draw new zones. Drag a zone to move it, and its corner to resize it.'
         : ctx.canStruct
           ? `A board takes at most ${MAX_ZONES} zones, so no more can be drawn. Drag a zone to move it, and its corner to resize it.`
           : 'Drag a zone to move it, and its corner to resize it.'}</p>
     </div>
     <div class="zones-side">
-      {#if error}<p class="zones-err" role="alert" {@attach scrollIntoSight(error)}>{error}</p>{/if}
+      {#if shownError}<p class="zones-err" role="alert" {@attach scrollIntoSight(shownError)}>{shownError}</p>{/if}
       {#if leftOut}
         <p class="zones-note zones-left-out" role="status" {@attach scrollIntoSight(leftOut)}>{ctx.canStruct
           ? `Zones were added elsewhere meanwhile and a board takes at most ${MAX_ZONES} zones, so the new zone was left out.`

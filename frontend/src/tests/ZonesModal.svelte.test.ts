@@ -1903,6 +1903,184 @@ describe('ZonesModal: the picture the zones were drawn on', () => {
     expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
   });
 
+  const NO_PICTURE_HINT = 'Choose a picture first to draw new zones. Drag a zone to move it, and its corner to resize it.';
+  const PICTURE_REMOVED = 'The picture was removed meanwhile. Choose a picture first.';
+  const hint = () => text(topPanel().querySelector('.zones-picture .zones-hint'));
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...ZONE1, key: `zaaaaaa${String(i).padStart(2, '0')}` }));
+
+  it('no picture (imported): zones move, the Save names no picture, and the hint asks for a picture', async () => {
+    const s = server({ background: null });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    expect(hint()).toBe(NO_PICTURE_HINT);
+    await drag([60, 30], [100, 50]);
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: null }]);
+    expect(s.questions[0]!.board!.zones[0]!.x).toBe(2000);
+  });
+
+  it('no picture: a drag on empty space draws nothing and clears the selection', async () => {
+    const s = server({ background: null });
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await drag([160, 20], [220, 90]);
+    expect(radios().map((r) => r.checked)).toEqual([false, false]);
+    await save();
+    expect([boardWrites(s).length, dialogOpen()]).toEqual([0, false]);
+  });
+
+  it('the picture removed after the first move, before the release: no new zone is left', async () => {
+    const s = server({ zones: [ZONE1] });
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 160, 20);
+    await pointer(window, 'pointermove', 220, 90);
+    expect(radios()).toHaveLength(2);
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    stub();
+    await pointer(window, 'pointerup', 220, 90);
+    expect(radios().map((r) => r.checked)).toEqual([false]);
+    expect(hint()).toBe(NO_PICTURE_HINT);
+  });
+
+  it('a drawn zone dropped on release takes no focus with it', async () => {
+    const s = server({ zones: [ZONE1] });
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 160, 20);
+    await pointer(window, 'pointermove', 220, 90);
+    radios()[1]!.focus();
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    stub();
+    await pointer(window, 'pointerup', 220, 90);
+    expect(radios()).toHaveLength(1);
+    expect([document.activeElement === document.body, topPanel().contains(document.activeElement)]).toEqual([false, true]);
+  });
+
+  it('the picture removed after the press, before the first move: nothing is drawn', async () => {
+    const s = server({ zones: [ZONE1] });
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 160, 20);
+    // A real removal: the zones go with the picture.
+    s.questions[0]!.board!.background = null;
+    s.questions[0]!.board!.zones = [];
+    refresh.release();
+    await settle();
+    stub();
+    await pointer(window, 'pointermove', 220, 90);
+    expect(radios().map((r) => r.checked)).toEqual([false]);
+    await pointer(window, 'pointerup', 220, 90);
+    expect(radios().map((r) => r.checked)).toEqual([false]);
+    // The press ended: the next one moves zone 1, and its Save is refused as changed.
+    await drag([60, 30], [100, 50]);
+    expect(radios().map((r) => r.checked)).toEqual([true]);
+    await save();
+    expect((boardWrites(s).at(-1)!.body as { value: AuthorZone[] }).value.map((z) => z.x)).toEqual([2000]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+  });
+
+  it('the picture removed while a drawn zone saves: focus never drops to <body>', async () => {
+    const s = server();
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([160, 20], [220, 90]);
+    // No selection: the first field is a zone radio, aria-disabled while saving.
+    await pointer(pic(), 'pointerdown', 150, 10);
+    await pointer(window, 'pointerup', 150, 10);
+    expect(radios().some((r) => r.checked)).toBe(false);
+    const held = s.hold('PATCH', /\/board$/);
+    const saveBtn = byName(foot(), 'Save')!;
+    saveBtn.focus();
+    saveBtn.click();
+    await settle();
+    expect(saveBtn.getAttribute('aria-busy')).toBe('true');
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    // jsdom keeps focus on a disabled button; a browser drops it to <body>.
+    const usable = () => { const a = document.activeElement as HTMLButtonElement; return topPanel().contains(a) && !a.disabled; };
+    expect(usable()).toBe(true);
+    expect([saveBtn.disabled, document.activeElement === radios()[0]]).toEqual([true, true]);
+    held.fail(500, 'Boom');
+    await settle();
+    expect(usable()).toBe(true);
+  });
+
+  it('a late refresh that removes the picture: focus leaves Save, and its reason replaces an older alert', async () => {
+    const s = server();
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    // An earlier Save failed.
+    s.failNext('PATCH', /\/board$/, 500, 'Boom');
+    await save();
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Boom');
+    s.questions[0]!.board!.background = null;
+    const saveBtn = byName(foot(), 'Save')!;
+    saveBtn.focus();
+    refresh.release();
+    await settle();
+    expect([saveBtn.disabled, [...topPanel().querySelectorAll('[role="alert"]')].map((e) => text(e))]).toEqual([true, [PICTURE_REMOVED]]);
+    const a = document.activeElement as HTMLElement;
+    expect([a === saveBtn, topPanel().contains(a)]).toEqual([false, true]);
+  });
+
+  it('(guard) with a picture, drawing the 30th zone keeps it', async () => {
+    const s = server({ zones: many(29) });
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([160, 20], [220, 90]);
+    expect(radios()).toHaveLength(30);
+    await save();
+    expect(s.questions[0]!.board!.zones).toHaveLength(30);
+  });
+
+  it('a new zone, then the picture removed elsewhere: after the reload Save is off and says why', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Add zone to question 1'));
+    s.questions[0]!.board!.background = null;
+    await save();
+    const saveBtn = byName(foot(), 'Save')!;
+    expect([saveBtn.disabled, saveBtn.title]).toEqual([true, PICTURE_REMOVED]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe(PICTURE_REMOVED);
+    expect(boardWrites(s)).toHaveLength(1);
+  });
+
+  it('a zone drawn with the pointer, then the picture removed elsewhere: after the reload Save is off', async () => {
+    const s = server();
+    await renderQuiz(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await drag([160, 20], [220, 90]);
+    expect(radios()).toHaveLength(3);
+    // A real removal: the zones go with the picture.
+    s.questions[0]!.board!.background = null;
+    s.questions[0]!.board!.zones = [];
+    await save();
+    const saveBtn = byName(foot(), 'Save')!;
+    expect([saveBtn.disabled, saveBtn.title]).toEqual([true, PICTURE_REMOVED]);
+    // The drawn zone stays in the dialog, unsaved.
+    expect(radios()).toHaveLength(1);
+    expect(boardWrites(s)).toHaveLength(1);
+  });
+
   it('a press begun on map.png, a refresh to plan.png, then the drawing: Save sends nothing and says so', async () => {
     const s = server({ zones: [] });
     s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];

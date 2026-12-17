@@ -50,7 +50,9 @@
   const saveReason = $derived(
     !ctx.canText ? FORBIDDEN_TITLE : busy && !saving ? WAIT_TITLE : uploading ? UPLOAD_WAIT : picked === null ? PICK_FIRST : null,
   );
-  const missing = $derived(files !== null && listError === null && loaded !== null && !files.includes(loaded.file) ? loaded.file : null);
+  // The stored picture is called missing only from a list read to the end.
+  let listRead = $state(false);
+  const missing = $derived(listRead && files !== null && listError === null && loaded !== null && !files.includes(loaded.file) ? loaded.file : null);
 
   const d = useBoardDialog({
     labelId, ctx, id: `qbackground-${qid}`,
@@ -68,24 +70,30 @@
     ?? panel()?.querySelector<HTMLInputElement>('input[name="picture"]');
   const firstEl = () => pictureEl() ?? descEl();
 
-  onMount(() => {
-    void (async () => {
-      try {
-        const list = await ctx.assetContext.list();
-        if (!d.mounted) return;
-        const names = list.map((a) => a.filename).filter((f) => PICTURE.test(f));
-        // A picture uploaded while the list was loading stays.
-        files = [...names, ...(files ?? []).filter((f) => !names.includes(f))];
-      } catch (e) {
-        // A picture uploaded meanwhile stays listed.
-        if (d.mounted) { files = files ?? []; listError = failureText(e, "Couldn't load the course files"); }
-        return;
-      }
-      // The list came after the dialog opened: focus moves to it only if still on the description, untouched.
-      await tick();
-      if (d.mounted && document.activeElement === descEl() && desc === (loaded?.description ?? '')) pictureEl()?.focus();
-    })();
-  });
+  // Only the newest read sets the list; pictures uploaded since it began stay.
+  let reads = 0;
+  let uploadedSince: string[] = [];
+  async function loadFiles(fresh: boolean) {
+    const mine = ++reads;
+    uploadedSince = [];
+    listRead = false;
+    // A fresh read starts empty: no file deleted meanwhile can be picked.
+    if (fresh) { files = null; listError = null; }
+    try {
+      const list = await ctx.assetContext.list();
+      if (!d.mounted || mine !== reads) return;
+      const names = list.map((a) => a.filename).filter((f) => PICTURE.test(f));
+      files = [...names, ...uploadedSince.filter((f) => !names.includes(f))];
+      listRead = true;
+    } catch (e) {
+      if (d.mounted && mine === reads) { files = files ?? [...uploadedSince]; listError = failureText(e, "Couldn't load the course files"); }
+      return;
+    }
+    // A late list takes focus only from an untouched description.
+    await tick();
+    if (d.mounted && document.activeElement === descEl() && desc === (loaded?.description ?? '')) pictureEl()?.focus();
+  }
+  onMount(() => { void loadFiles(false); });
 
   // R10: before a lost right disables Save or takes Remove picture away, focus moves to the first field.
   $effect.pre(() => {
@@ -95,8 +103,8 @@
     if (ctx.canText ? a === removeEl : a !== cancelEl && !!a.closest('footer.modal-foot')) (firstEl() ?? cancelEl)?.focus();
   });
 
-  // What every save does with its result.
-  function after(r: BoardSaveResult) {
+  // What every save does with its result; a refused removal reloads all.
+  function after(r: BoardSaveResult, removal = false) {
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
       if (r.kind === 'failed') pushToast(r.message, 'error');
@@ -107,6 +115,12 @@
     if (r.kind === 'reloaded') {
       loaded = board.background ? { ...board.background } : null;
       error = STALE_BOARD;
+      if (removal) {
+        picked = loaded?.file ?? null;
+        desc = loaded?.description ?? '';
+        again = false;
+        void loadFiles(true);
+      }
     } else if (r.kind === 'failed') {
       error = r.message;
     }
@@ -165,7 +179,7 @@
       saving = false;
       if (footAsk.current === rq) footAsk.settle();
     }
-    after(r);
+    after(r, true);
   }
   let removeEl = $state<HTMLButtonElement>();
 
@@ -184,6 +198,7 @@
       const a = await ctx.assetContext.upload(f);
       if (!d.mounted) return;
       files = [...(files ?? []).filter((x) => x !== a.filename), a.filename];
+      uploadedSince = [...uploadedSince.filter((x) => x !== a.filename), a.filename];
       if (a.filename === loaded?.file) again = true;
       if (picked !== pickedBefore) return;
       picked = a.filename;
