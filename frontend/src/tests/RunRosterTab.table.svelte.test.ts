@@ -857,3 +857,19 @@ describe('RunRosterTab — the row confirm', () => {
     expect(document.activeElement).toBe(trash(2));
   });
 });
+
+describe('RunRosterTab — column widths', () => {
+  it('Full name takes a share of the table, not a fixed px width', async () => {
+    const src = (await import('../components/runs/RunRosterTab.svelte?raw')).default as string;
+    expect(src).toMatch(/\.ro-col-name\s*\{[^}]*width:\s*\d+%/);
+  });
+
+  it('a long name breaks inside its cell, as an email does, instead of widening the table', async () => {
+    open();
+    const cells = [...target.querySelectorAll('tr[data-user-id] td:nth-child(3)')];
+    expect(cells.length).toBe(3);
+    expect(cells.every((c) => c.classList.contains('ro-name-cell'))).toBe(true);
+    const src = (await import('../components/runs/RunRosterTab.svelte?raw')).default as string;
+    expect(src).toMatch(/\.ro-name-cell\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+});

@@ -921,7 +921,7 @@
                 />
               </td>
               <td class="ro-email-cell">{s.user_email}{#if marked}<span class="vh"> Failed: {reason}</span>{/if}</td>
-              <td>{#if s.user_full_name}{s.user_full_name}{:else}<span class="ro-none">—</span>{/if}</td>
+              <td class="ro-name-cell">{#if s.user_full_name}{s.user_full_name}{:else}<span class="ro-none">—</span>{/if}</td>
               {#if groupsEnabled}
                 <td>
                   <select
@@ -1197,7 +1197,9 @@
     vertical-align: middle;
   }
   .ro-col-check { width: 26px; }
-  .ro-col-name { width: 150px; }
+  .ro-col-name { width: 30%; }
+  /* A long name breaks, as an email does, instead of widening the table. */
+  .ro-name-cell { overflow-wrap: anywhere; }
   .ro-col-group { width: 172px; }
   .ro-col-actions { width: 30px; }
   .ro-actions { text-align: right; }
