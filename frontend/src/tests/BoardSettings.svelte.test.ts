@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, byName, typeInto, text } from './support/quizHarness.svelte';
+import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text } from './support/quizHarness.svelte';
 import type { AuthorBoard } from '../lib/dnd/authoring';
 import { versionPermissions } from '../lib/versionPermissions';
+import { WAIT_TITLE } from '../lib/quizEdits.svelte';
 
 afterEach(cleanup);
 
@@ -22,6 +23,10 @@ const pictures = () => [...topPanel().querySelectorAll<HTMLInputElement>('input[
 const dialogOpen = () => !!document.querySelector('section.modal-panel .board-dialog');
 const click = async (el: HTMLElement | null | undefined) => { el!.click(); await settle(); };
 const save = () => click(byName(topPanel(), 'Save'));
+const box = () => card().querySelector<HTMLElement>('.board-pic')!;
+const pick = () => [...box().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Choose picture…');
+const lineLink = () => card().querySelector<HTMLButtonElement>('button.board-bg-btn')!;
+const foot = () => topPanel().querySelector<HTMLElement>('footer.modal-foot')!;
 
 async function upload(name: string) {
   const input = field('input[name="upload"]');
@@ -224,5 +229,146 @@ describe('BoardSettings: the background dialog', () => {
       part: 'background', before: { file: 'map.png', description: 'Theirs' }, value: { file: 'map.png', description: 'Mine' },
     });
     expect(dialogOpen()).toBe(false);
+  });
+});
+
+describe('BoardSettings: the picture button in the empty box', () => {
+  it('no picture: the box offers Choose picture…, which opens the background dialog', async () => {
+    await renderQuiz(server({}, ['map.png']));
+    const b = pick()!;
+    expect(b.getAttribute('aria-label')).toBe('Choose background for question 1');
+    expect(b.closest('[role="region"], .board-fallback')).toBeNull();
+    expect(text(box().querySelector('.board-empty-pic'))).toBe('No background picture yet Choose picture…');
+    await click(b);
+    expect(pictures().map((p) => p.value)).toEqual(['map.png']);
+  });
+
+  it('Cancel from the box button gives focus back to it; a save moves focus to Change', async () => {
+    await renderQuiz(server({}, ['map.png']));
+    await click(pick());
+    await click(byName(foot(), 'Cancel'));
+    expect(dialogOpen()).toBe(false);
+    expect(document.activeElement).toBe(pick());
+    await click(pick());
+    await click(pictures()[0]);
+    await save();
+    expect(dialogOpen()).toBe(false);
+    expect(pick()).toBeUndefined();
+    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+  });
+
+  it('Cancel after a picture arrived from elsewhere puts focus on the line link', async () => {
+    const s = server({}, ['map.png']);
+    await renderQuiz(s);
+    await click(pick());
+    await click(pictures()[0]);
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    await save();
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(pick()).toBeUndefined();
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    expect(dialogOpen()).toBe(false);
+    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+  });
+
+  it('a save from the line link moves focus to Change', async () => {
+    await renderQuiz(server({}, ['map.png']));
+    await click(lineLink());
+    await click(pictures()[0]);
+    await save();
+    expect(dialogOpen()).toBe(false);
+    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(document.activeElement).toBe(lineLink());
+  });
+
+  // A failed Add question, then its question-list refresh held until release().
+  async function lateRefresh(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    await click(byName(panel(), 'Add question'));
+    typeInto(topPanel().querySelector<HTMLTextAreaElement>('textarea')!, 'Pick one');
+    await click([...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Add question'));
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    expect(document.querySelector('section.modal-panel textarea')).toBeNull();
+    return refresh;
+  }
+
+  it('a focused box button that a late refresh removes hands focus to Change', async () => {
+    const s = server({}, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    pick()!.focus();
+    expect(document.activeElement).toBe(pick());
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    refresh.release();
+    await settle();
+    expect(pick()).toBeUndefined();
+    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+  });
+
+  it('leaving the window with focus on the box button still hands focus to Change', async () => {
+    const s = server({}, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    pick()!.focus();
+    // A window switch: focusout with no target while the button keeps focus.
+    pick()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    await settle();
+    expect(document.activeElement).toBe(pick());
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    refresh.release();
+    await settle();
+    expect(pick()).toBeUndefined();
+    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+  });
+
+  it('focus the author moved off the box button stays where it is when the button goes', async () => {
+    const s = server({}, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    pick()!.focus();
+    pick()!.blur();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
+    refresh.release();
+    await settle();
+    expect(pick()).toBeUndefined();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('the line link still opens the dialog and gets focus back', async () => {
+    await renderQuiz(server({}, ['map.png']));
+    await click(lineLink());
+    expect(dialogOpen()).toBe(true);
+    await click(byName(foot(), 'Cancel'));
+    expect(document.activeElement).toBe(lineLink());
+  });
+
+  it('a picture set, or set but failing, shows no button', async () => {
+    await renderQuiz(server({ background: { file: 'map.png', description: '' } }, ['map.png']));
+    expect(pick()).toBeUndefined();
+    box().querySelector<HTMLImageElement>('img')!.dispatchEvent(new Event('error'));
+    await settle();
+    expect(pick()).toBeUndefined();
+    expect(text(box().querySelector('.board-fallback'))).toBe('The picture map.png cannot be shown');
+  });
+
+  it('the box button is disabled and titled exactly as the line link', async () => {
+    const s = server({}, ['map.png']);
+    const gate = s.hold('PATCH', /\/board$/);
+    await renderQuiz(s);
+    expect([pick()!.disabled, lineLink().disabled]).toEqual([false, false]);
+    await click(byName(card(), 'Edit item "Fox"'));
+    typeInto(field('input[name="text"], textarea[name="text"]'), 'Fox two');
+    byName(topPanel(), 'Save')!.click();
+    await settle();
+    expect([pick()!.disabled, pick()!.title]).toEqual([true, WAIT_TITLE]);
+    expect([lineLink().disabled, lineLink().title]).toEqual([true, WAIT_TITLE]);
+    gate.release();
+    await settle();
+    expect([pick()!.disabled, lineLink().disabled]).toEqual([false, false]);
   });
 });

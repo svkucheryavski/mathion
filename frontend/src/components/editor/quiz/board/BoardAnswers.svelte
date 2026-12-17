@@ -8,6 +8,7 @@
   import BackgroundModal from './BackgroundModal.svelte';
   import ZonesModal from './ZonesModal.svelte';
   import IconButton from '../../../ui/IconButton.svelte';
+  import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
   import { MAX_ZONES, blankText, decoysIfDeleted, itemCore, itemZones, newZone, shownText, zoneCore, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
@@ -33,6 +34,7 @@
   onDestroy(() => { mounted = false; rowAsk.dismiss(); });
   let listEl = $state<HTMLElement>();
   let partsEl = $state<HTMLElement>();
+  let rootEl = $state<HTMLElement>();
 
   // ---- The one save path (spec "Saving"): one save at a time per card ----
   let saving = $state(false);
@@ -93,7 +95,7 @@
   }
 
   // ---- The dialogs: one at a time ----
-  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background' }
+  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background'; from: 'box' | 'line' }
     | { kind: 'zones'; select: string | null; added: AuthorZone | null };
   let dialog = $state<Dialog | null>(null);
   // A delete being sent keeps dialogs shut, so its "Delete anyway?" never hides behind one.
@@ -105,6 +107,28 @@
 
   const settingsBtn = () => partsEl?.querySelector<HTMLElement>('.board-settings button') ?? null;
   const bgBtn = () => partsEl?.querySelector<HTMLElement>('button.board-bg-btn') ?? null;
+  // The box button sits by the preview, outside the parts column.
+  const boxBtn = () => rootEl?.querySelector<HTMLElement>('[data-action="board-pick"]') ?? null;
+  // A focused box button that a refresh removes hands focus to the line's link.
+  function keepPickFocus(node: HTMLElement) {
+    let had = false;
+    const on = () => { had = true; };
+    // Focus that went nowhere from a button still shown (a click on blank space) has left it too.
+    const off = (e: FocusEvent) => {
+      if (e.relatedTarget) had = false;
+      else queueMicrotask(() => { if (node.isConnected && !node.contains(document.activeElement)) had = false; });
+    };
+    node.addEventListener('focusin', on);
+    node.addEventListener('focusout', off);
+    return () => {
+      node.removeEventListener('focusin', on);
+      node.removeEventListener('focusout', off);
+      if (had) void tick().then(() => {
+        const a = document.activeElement;
+        if (alive() && (a === null || a === document.body)) bgBtn()?.focus();
+      });
+    };
+  }
   const arrangeBtn = () => partsEl?.querySelector<HTMLElement>('button.board-arrange') ?? null;
   const addZoneBtn = () => partsEl?.querySelector<HTMLElement>('button.board-add-zone') ?? null;
   const zoneRow = (key: string) => partsEl?.querySelector<HTMLElement>(`li[data-zone="${key}"]`) ?? null;
@@ -133,7 +157,7 @@
     if (!refocus) return;
     await tick();
     if (!alive()) return;
-    const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? bgBtn()
+    const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? (d.from === 'box' ? firstUsable(boxBtn(), bgBtn()) : bgBtn())
       : d.kind === 'zones' ? (d.select ? zoneEdit(d.select) : d.added && saved ? zoneEdit(d.added.key) : d.added ? addZoneBtn() : arrangeBtn())
       : d.key ? rowOf(d.key)?.querySelector<HTMLElement>('button[data-glyph="pencil"]') : null;
     const target = firstUsable(own, d.kind === 'item' ? addBtn() : d.kind === 'zones' ? arrangeBtn() : null);
@@ -208,9 +232,16 @@
 </script>
 
 {#if board}
-  <div class="board-answers">
+  {#snippet pickButton()}
+    <span class="board-pick" {@attach keepPickFocus}>
+      <Button variant="secondary" data-action="board-pick" disabled={openReason !== null} title={openReason ?? undefined}
+              aria-label={`Choose background for question ${n}`}
+              onclick={() => void openDialog({ kind: 'background', from: 'box' })}>Choose picture…</Button>
+    </span>
+  {/snippet}
+  <div class="board-answers" bind:this={rootEl}>
     <div class="board-preview" style="max-width: {previewWidth}px">
-      <BoardPicture {board} src={ctx.assetContext.fileSrc} />
+      <BoardPicture {board} src={ctx.assetContext.fileSrc} empty={ctx.canText ? pickButton : undefined} />
     </div>
     <div class="board-parts" bind:this={partsEl}>
       <p class="board-bg">
@@ -218,7 +249,7 @@
         {#if ctx.canText}
           · <button type="button" class="board-link board-bg-btn" title={openReason ?? undefined} disabled={openReason !== null}
                     aria-label={board.background ? `Change background of question ${n}` : `Choose background for question ${n}`}
-                    onclick={() => void openDialog({ kind: 'background' })}>{board.background ? 'Change' : 'Choose'}</button>
+                    onclick={() => void openDialog({ kind: 'background', from: 'line' })}>{board.background ? 'Change' : 'Choose'}</button>
         {/if}
       </p>
       {#if board.background?.description.trim()}<p class="board-bg-desc">{board.background.description}</p>{/if}
@@ -367,4 +398,5 @@
   .board-name, .board-desc { min-width: 0; }
   .board-desc { color: var(--muted); }
   .board-add, .board-ask { margin-left: 12px; }
+  .board-pick { display: contents; }
 </style>

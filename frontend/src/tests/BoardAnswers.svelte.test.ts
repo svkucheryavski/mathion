@@ -11,6 +11,7 @@ import { ANSWER_FIRST } from '../lib/quizEdits.svelte';
 import { navigate } from '../lib/router.svelte';
 import { STALE_BOARD } from '../lib/dnd/boardSave';
 import boardAnswersSource from '../components/editor/quiz/board/BoardAnswers.svelte?raw';
+import boardPictureSource from '../components/editor/quiz/board/BoardPicture.svelte?raw';
 import type { AuthorBoard, AuthorItem, AuthorZone } from '../lib/dnd/authoring';
 
 afterEach(cleanup);
@@ -220,7 +221,7 @@ describe('BoardAnswers: the card section', () => {
     await settle();
     expect(text(c2!.querySelector('.board-pic .board-fallback'))).toBe('The picture gone.png cannot be shown');
     expect(c3!.querySelector('.board-pic img')).toBeNull();
-    expect(text(c3!.querySelector('.board-pic .board-fallback'))).toBe('No background picture yet');
+    expect(text(c3!.querySelector('.board-pic .board-empty-pic p'))).toBe('No background picture yet');
   });
 
   it('a failed picture is tried again when the board names another file', () => {
@@ -1082,4 +1083,29 @@ describe('review t7 r4/r5: focus never lands on <body> while the question is bus
     await settle3();
   });
 });
+});
+
+describe('BoardAnswers: the empty picture box', () => {
+  it('read-only: an empty box has its text and no button', async () => {
+    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board() })]), { version: { state: 'archived' } });
+    expect(text(cards()[0]!.querySelector('.board-pic'))).toBe('No background picture yet');
+    expect(cards()[0]!.querySelector('.board-pic button')).toBeNull();
+  });
+
+  it('the zones dialog draws the empty box with no button', async () => {
+    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board() })]));
+    byName(cards()[0]!, 'Arrange zones of question 1')!.click();
+    await settle();
+    expect(topPanel().querySelector('.board-pic')).not.toBeNull();
+    expect(topPanel().querySelector('.board-pic button')).toBeNull();
+  });
+
+  it('the empty box sits above the zone outlines and scrolls when small', () => {
+    const css = boardPictureSource.slice(boardPictureSource.indexOf('<style>'));
+    const r = css.match(/\.board-empty-pic\s*\{([^}]*)\}/)?.[1] ?? '';
+    for (const d of ['position: absolute;', 'inset: 0;', 'z-index: 1;', 'overflow: auto;']) expect(r).toContain(d);
+    // The inner pair centres in a roomy box and starts at the top of a small one.
+    const inner = css.match(/\.board-empty-in\s*\{([^}]*)\}/)?.[1] ?? '';
+    for (const d of ['margin: auto;', 'flex-direction: column;', 'gap: 8px;']) expect(inner).toContain(d);
+  });
 });

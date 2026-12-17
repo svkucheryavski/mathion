@@ -87,7 +87,7 @@ Expected: all PASS.
 
 **Interfaces:**
 - Consumes: Task 1's markup (unchanged here).
-- Produces: `BoardPicture` prop `empty?: Snippet` — rendered only while `board.background === null`; when given, the box shows `<div class="board-empty-pic"><p>No background picture yet</p>{@render empty()}</div>` in place of the scrolling `.board-fallback`. Dialog variant becomes `{ kind: 'background'; from: 'box' | 'line' }`.
+- Produces: `BoardPicture` prop `empty?: Snippet` — rendered only while `board.background === null`; when given, the box shows `<div class="board-empty-pic"><div class="board-empty-in"><p>No background picture yet</p>{@render empty()}</div></div>` (the inner wrapper centres the pair: scoped CSS cannot reach the child Button) in place of the scrolling `.board-fallback`. Dialog variant becomes `{ kind: 'background'; from: 'box' | 'line' }`.
 
 - [ ] **Step 1: Write the failing tests** (`BoardSettings.svelte.test.ts`, background describe; `box()` = `card().querySelector('.board-pic')!`, `pick()` = `[...box().querySelectorAll('button')].find((b) => text(b) === 'Choose picture…')`)
 
@@ -148,7 +148,7 @@ Run: `cd frontend && npx vitest run src/tests/BoardSettings.svelte.test.ts src/t
 Expected: the new tests FAIL (no button in the box).
 
 - [ ] **Step 3: Implement**
-  - `BoardPicture`: `empty?: Snippet` prop; when `board.background === null && empty`, render the `.board-empty-pic` block (a centred column, `gap: 8px`, `padding: 8px`, `overflow: auto`, `z-index: 1`, text in the fallback's 12px muted style) instead of the scrollStop `<p>`; without `empty`, today's fallback is unchanged.
+  - `BoardPicture`: `empty?: Snippet` prop; when `board.background === null && empty`, render the `.board-empty-pic` block (`padding: 8px`, `overflow: auto`, `z-index: 1`, text in the fallback's 12px muted style) around a `.board-empty-in` column (`margin: auto`, `gap: 8px`) instead of the scrollStop `<p>`; without `empty`, today's fallback is unchanged.
   - `BoardAnswers`: pass `empty` only when `ctx.canText`; the snippet is `<Button variant="secondary" data-action="board-pick" disabled={openReason !== null} title={openReason ?? undefined} aria-label={…}>Choose picture…</Button>` opening `{ kind: 'background', from: 'box' }`; the line link opens `from: 'line'`. Bind the `.board-answers` element (`rootEl`) and find the box button with `rootEl.querySelector('[data-action="board-pick"]')`. In `closeDialog`, background: `from === 'box' ? firstUsable(boxBtn(), bgBtn()) : bgBtn()`.
   - Fix every other `{ kind: 'background' }` the type check flags.
 

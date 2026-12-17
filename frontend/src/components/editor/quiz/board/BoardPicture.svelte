@@ -1,13 +1,15 @@
 <script lang="ts">
   // The board picture with every zone outlined and numbered; no pointer handlers of its own.
   import type { AuthorBoard } from '../../../../lib/dnd/authoring';
+  import type { Snippet } from 'svelte';
   import { scrollStop } from '../../../../lib/scrollStop';
 
-  let { board, src, selected = null, handle = false }: {
+  let { board, src, selected = null, handle = false, empty }: {
     board: AuthorBoard;
     src: (file: string) => string;
     selected?: string | null;
     handle?: boolean;            // the selected zone shows its resize corner
+    empty?: Snippet;             // drawn under the text while there is no picture
   } = $props();
 
   // The background that failed to load; a saved or reloaded one is tried again.
@@ -24,6 +26,8 @@
 <div class="board-pic" style="aspect-ratio: {board.frame.width} / {board.frame.height}">
   {#if showPicture}
     <img src={url} alt={board.background?.description ?? ''} onerror={() => { failed = board.background; }} />
+  {:else if board.background === null && empty}
+    <div class="board-empty-pic"><div class="board-empty-in"><p>{fallback}</p>{@render empty()}</div></div>
   {:else}
     <p class="board-fallback" {@attach scrollStop('Picture description', fallback)}><span>{fallback}</span></p>
   {/if}
@@ -67,6 +71,21 @@
     font-size: 12px;
     color: var(--muted);
   }
+  /* No picture yet: the text and the caller's button, above the zone outlines. */
+  .board-empty-pic {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: auto;
+    padding: 8px;
+    display: flex;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  /* Auto margins centre the pair in a roomy box; a small box starts at the top and scrolls. */
+  .board-empty-in { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .board-empty-in p { margin: 0; }
   /* Auto margins centre a short text; a long one starts at its first word and scrolls. */
   .board-fallback span { margin: auto; }
   /* A scrolling text is a Tab stop; its ring goes inside the clipped frame. */
