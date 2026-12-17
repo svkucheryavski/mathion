@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The board part of a drag-and-drop card: preview, background, zones, items and settings.
+  // The board part of a drag-and-drop card: preview and picture, zones, items and settings.
   import { getContext, onDestroy, tick } from 'svelte';
   import BoardPicture from './BoardPicture.svelte';
   import ItemModal from './ItemModal.svelte';
@@ -11,7 +11,7 @@
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import { InPlaceAsk, firstUsable, focusAfter, withdraw, type Ask } from '../../../../lib/askInPlace.svelte';
-  import { MAX_ZONES, blankText, decoysIfDeleted, itemCore, itemZones, newZone, shownText, zoneCore, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
+  import { MAX_ZONES, blankText, decoysIfDeleted, itemCore, itemZones, newZone, shownFrame, shownText, zoneCore, type AuthorZone, type BoardWrite } from '../../../../lib/dnd/authoring';
   import { BOARD_UNLOADED, STALE_BOARD, STALE_CLOSED, STALE_UNLOADED, staleBoard, type BoardSaveOpts, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import { scrollStop } from '../../../../lib/scrollStop';
   import { cutName } from '../../../../lib/quizFormat';
@@ -27,7 +27,10 @@
   const ctx = getContext<QuizCtx>(QUIZ_CTX);
   const board = $derived(q.board);
   // At most 320 px wide and 320 px tall.
-  const previewWidth = $derived(board ? Math.min(320, (320 * board.frame.width) / board.frame.height) : 320);
+  const frame = $derived(board ? shownFrame(board) : null);
+  const previewWidth = $derived(frame ? Math.min(320, (320 * frame.width) / frame.height) : 320);
+  // Zones and items are added on a picture only; imported ones stay editable.
+  const hasPicture = $derived(!!board?.background);
   let mounted = true;
   const alive = () => mounted && ctx.live();
   const rowAsk = new InPlaceAsk();
@@ -95,7 +98,7 @@
   }
 
   // ---- The dialogs: one at a time ----
-  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background'; from: 'box' | 'line' }
+  type Dialog = { kind: 'item'; key: string | null } | { kind: 'settings' } | { kind: 'background'; from: 'box' | 'change' }
     | { kind: 'zones'; select: string | null; added: AuthorZone | null };
   let dialog = $state<Dialog | null>(null);
   // A delete being sent keeps dialogs shut, so its "Delete anyway?" never hides behind one.
@@ -106,11 +109,11 @@
   const addBtn = () => partsEl?.querySelector<HTMLButtonElement>('button.board-add-item') ?? null;
 
   const settingsBtn = () => partsEl?.querySelector<HTMLElement>('.board-settings button') ?? null;
-  const bgBtn = () => partsEl?.querySelector<HTMLElement>('button.board-bg-btn') ?? null;
-  // The box button sits by the preview, outside the parts column.
+  // Both picture buttons sit by the preview, outside the parts column.
+  const changeBtn = () => rootEl?.querySelector<HTMLElement>('button.board-change') ?? null;
   const boxBtn = () => rootEl?.querySelector<HTMLElement>('[data-action="board-pick"]') ?? null;
-  // A focused box button that a refresh removes hands focus to the line's link.
-  function keepPickFocus(node: HTMLElement) {
+  // A focused control that a refresh removes hands focus to `to`.
+  const keepFocus = (to: () => HTMLElement | null) => (node: HTMLElement) => {
     let had = false;
     const on = () => { had = true; };
     // Focus that went nowhere from a button still shown (a click on blank space) has left it too.
@@ -125,10 +128,12 @@
       node.removeEventListener('focusout', off);
       if (had) void tick().then(() => {
         const a = document.activeElement;
-        if (alive() && (a === null || a === document.body)) bgBtn()?.focus();
+        if (alive() && (a === null || a === document.body)) to()?.focus();
       });
     };
-  }
+  };
+  const keepPickFocus = keepFocus(changeBtn);
+  const keepBoxFocus = keepFocus(boxBtn);
   const arrangeBtn = () => partsEl?.querySelector<HTMLElement>('button.board-arrange') ?? null;
   const addZoneBtn = () => partsEl?.querySelector<HTMLElement>('button.board-add-zone') ?? null;
   const zoneRow = (key: string) => partsEl?.querySelector<HTMLElement>(`li[data-zone="${key}"]`) ?? null;
@@ -141,14 +146,15 @@
     if (dialog !== null || reason !== null) return;
     // An open delete question is answered first.
     if (deleteWaits) { rowAsk.focusCancel(); return; }
-    // The item or zone it edits must still be on the board.
-    const there = () => d.kind === 'item' ? d.key === null || (board?.items ?? []).some((x) => x.key === d.key)
-      : d.kind === 'zones' ? d.select === null || (board?.zones ?? []).some((z) => z.key === d.select) : true;
+    // The item or zone it edits must still be on the board; adding and Arrange need what showed them.
+    const there = () => d.kind === 'item' ? (d.key === null ? hasPicture : (board?.items ?? []).some((x) => x.key === d.key))
+      : d.kind === 'zones' ? (d.select !== null ? (board?.zones ?? []).some((z) => z.key === d.select)
+        : d.added ? hasPicture : hasPicture || (board?.zones.length ?? 0) > 0) : true;
     const reasonNow = () => d.kind === 'item' && d.key === null ? addReason : d.kind === 'zones' && d.added ? addZoneReason : openReason;
     const still = () => dialog === null && reasonNow() === null && !deleteWaits && alive() && there();
     if (!(await ctx.edits.requestDialog({ still, back: () => void focusAfter(() => ctx.fallbackTarget(q.id)) }))) return;
     // R49: re-checked after the D10 question.
-    if (dialog !== null || openReason !== null || !alive()) return;
+    if (dialog !== null || openReason !== null || !alive() || !there()) return;
     if (deleteWaits) { rowAsk.focusCancel(); return; }
     dialog = d;
   }
@@ -157,10 +163,10 @@
     if (!refocus) return;
     await tick();
     if (!alive()) return;
-    const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? (d.from === 'box' ? firstUsable(boxBtn(), bgBtn()) : bgBtn())
+    const own = d.kind === 'settings' ? settingsBtn() : d.kind === 'background' ? (d.from === 'box' ? firstUsable(boxBtn(), changeBtn()) : firstUsable(changeBtn(), boxBtn()))
       : d.kind === 'zones' ? (d.select ? zoneEdit(d.select) : d.added && saved ? zoneEdit(d.added.key) : d.added ? addZoneBtn() : arrangeBtn())
       : d.key ? rowOf(d.key)?.querySelector<HTMLElement>('button[data-glyph="pencil"]') : null;
-    const target = firstUsable(own, d.kind === 'item' ? addBtn() : d.kind === 'zones' ? arrangeBtn() : null);
+    const target = firstUsable(own, d.kind === 'item' ? addBtn() : d.kind === 'zones' ? arrangeBtn() : null, d.kind === 'settings' ? null : boxBtn());
     if (target) target.focus();
     else ctx.focusFallback(q.id);
   }
@@ -235,29 +241,33 @@
   {#snippet pickButton()}
     <span class="board-pick" {@attach keepPickFocus}>
       <Button variant="secondary" data-action="board-pick" disabled={openReason !== null} title={openReason ?? undefined}
-              aria-label={`Choose background for question ${n}`}
+              aria-label={`Choose picture for question ${n}`}
               onclick={() => void openDialog({ kind: 'background', from: 'box' })}>Choose picture…</Button>
     </span>
   {/snippet}
   <div class="board-answers" bind:this={rootEl}>
-    <div class="board-preview" style="max-width: {previewWidth}px">
-      <BoardPicture {board} src={ctx.assetContext.fileSrc} empty={ctx.canText ? pickButton : undefined} />
+    <!-- The column keeps room for the picture line; the picture keeps its own width cap. -->
+    <div class="board-preview" style="max-width: {Math.max(200, previewWidth)}px">
+      <div class="board-pic-box" style="max-width: {previewWidth}px">
+        <BoardPicture {board} src={ctx.assetContext.fileSrc} empty={ctx.canText ? pickButton : undefined} />
+      </div>
+      {#if board.background}
+        <p class="board-pic-line">
+          {board.background.file}
+          {#if ctx.canText}
+            · <button type="button" class="board-link board-change" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
+                      aria-label={`Change picture of question ${n}`}
+                      onclick={() => void openDialog({ kind: 'background', from: 'change' })}>Change picture…</button>
+          {/if}
+        </p>
+        {#if board.background.description.trim()}<p class="board-pic-desc">{board.background.description}</p>{/if}
+      {/if}
     </div>
     <div class="board-parts" bind:this={partsEl}>
-      <p class="board-bg">
-        Background: {board.background?.file ?? 'none'}
-        {#if ctx.canText}
-          · <button type="button" class="board-link board-bg-btn" title={openReason ?? undefined} disabled={openReason !== null}
-                    aria-label={board.background ? `Change background of question ${n}` : `Choose background for question ${n}`}
-                    onclick={() => void openDialog({ kind: 'background', from: 'line' })}>{board.background ? 'Change' : 'Choose'}</button>
-        {/if}
-      </p>
-      {#if board.background?.description.trim()}<p class="board-bg-desc">{board.background.description}</p>{/if}
-
       <div class="board-head">
         Zones
-        {#if ctx.canText}
-          · <button type="button" class="board-link board-arrange" title={openReason ?? undefined} disabled={openReason !== null}
+        {#if ctx.canText && (hasPicture || board.zones.length > 0)}
+          · <button type="button" class="board-link board-arrange" title={openReason ?? undefined} disabled={openReason !== null} {@attach keepBoxFocus}
                     aria-label={`Arrange zones of question ${n}`}
                     onclick={() => void openDialog({ kind: 'zones', select: null, added: null })}>Arrange zones…</button>
         {/if}
@@ -287,11 +297,11 @@
           {/each}
         </ol>
       {:else}
-        <div class="board-empty"><p class="board-none">None yet</p></div>
+        <div class="board-empty"><p class="board-none">{hasPicture ? 'None yet' : 'Choose a picture first'}</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'zones'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
-      {#if ctx.canStruct}
-        <button type="button" class="board-add board-add-zone" aria-label={`Add zone to question ${n}`}
+      {#if ctx.canStruct && hasPicture}
+        <button type="button" class="board-add board-add-zone" aria-label={`Add zone to question ${n}`} {@attach keepBoxFocus}
                 title={addZoneReason ?? 'Add zone'} disabled={addZoneReason !== null}
                 onclick={() => void openDialog({ kind: 'zones', select: null, added: newZone(board.zones.map((z) => z.key)) })}><span aria-hidden="true">+</span> Add zone</button>
       {/if}
@@ -322,11 +332,11 @@
           {/each}
         </ul>
       {:else}
-        <div class="board-empty"><p class="board-none">None yet</p></div>
+        <div class="board-empty"><p class="board-none">{hasPicture ? 'None yet' : 'Choose a picture first'}</p></div>
       {/if}
       {#if rowAsk.open && askAt === 'items'}<div class="board-ask"><AskSlot ask={rowAsk} /></div>{/if}
-      {#if ctx.canStruct}
-        <button type="button" class="board-add board-add-item" aria-label={`Add item to question ${n}`}
+      {#if ctx.canStruct && hasPicture}
+        <button type="button" class="board-add board-add-item" aria-label={`Add item to question ${n}`} {@attach keepBoxFocus}
                 title={addReason ?? 'Add item'} disabled={addReason !== null} onclick={() => void openDialog({ kind: 'item', key: null })}><span aria-hidden="true">+</span> Add item</button>
       {/if}
 
@@ -366,8 +376,9 @@
   .board-answers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--text-2); }
   .board-preview { flex: 0 1 320px; min-width: 0; }
   .board-parts { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .board-bg, .board-settings, .board-none, .board-bg-desc { margin: 0; overflow-wrap: anywhere; }
-  .board-bg-desc { color: var(--muted); }
+  .board-pic-line, .board-settings, .board-none, .board-pic-desc { margin: 0; overflow-wrap: anywhere; }
+  .board-pic-line { margin-top: 4px; }
+  .board-pic-desc { color: var(--muted); }
   .board-settings { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
   .board-link { border: 0; padding: 0; background: transparent; font: inherit; color: var(--primary); cursor: pointer; }
   .board-link:disabled { color: var(--faint); cursor: default; }

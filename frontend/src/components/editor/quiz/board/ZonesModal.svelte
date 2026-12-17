@@ -1,13 +1,13 @@
 <script lang="ts">
   // The board's zones on the large picture, with fields for the selected zone; Save sends the zone list.
-  import { flushSync, getContext, untrack } from 'svelte';
+  import { flushSync, getContext, tick, untrack } from 'svelte';
   import Modal from '../../../ui/Modal.svelte';
   import { useBoardDialog } from '../../../../lib/dnd/boardDialog.svelte';
   import Button from '../../../ui/Button.svelte';
   import AskSlot from '../../../ui/AskSlot.svelte';
   import BoardPicture from './BoardPicture.svelte';
   import ZoneName from './ZoneName.svelte';
-  import { firstUsable, focusAfter, modalClose, modalPanel } from '../../../../lib/askInPlace.svelte';
+  import { firstUsable, focusIsFree, modalClose, modalPanel } from '../../../../lib/askInPlace.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
   import { MAX_ZONES, drawnZone, fromPercent, movedZone, newZone, normaliseZone, resizedZone, toPercent, zoneCore, type AuthorBoard, type AuthorZone } from '../../../../lib/dnd/authoring';
@@ -31,6 +31,7 @@
   const labelId = `${uid}-title`;
   const qid = untrack(() => q.id);
 
+  const PICTURE_CHANGED = 'The picture changed meanwhile. Check the zones and save again.';
   type Side = 'x' | 'y' | 'w' | 'h';
   const FIELDS: { name: string; label: string; side: Side }[] = [
     { name: 'left', label: 'Left', side: 'x' }, { name: 'top', label: 'Top', side: 'y' },
@@ -43,11 +44,14 @@
 
   // The zones as last loaded: the "before" of the next Save.
   let loaded = $state<AuthorZone[]>(untrack(() => board.zones.map(zoneCore)));
+  // The picture the zones were drawn on: a Save names it.
+  let drawnOn = untrack(() => board.background?.file ?? null);
   let zones = $state<AuthorZone[]>(untrack(() => [...board.zones.map(zoneCore), ...(added ? [zoneCore(added)] : [])]));
   let selected = $state<string | null>(untrack(() => added?.key ?? select));
   // An untouched new zone is no unsaved work: closing does not ask.
   const addedAtOpen = untrack(() => (added ? tidy(zoneCore(added)) : null));
   let saving = $state(false);
+  let saveEl = $state<HTMLButtonElement>();
   let error = $state<string | null>(null);
   let note = $state<string | null>(null);
   // A percent field whose typed text is not applied yet.
@@ -154,6 +158,7 @@
       ...mine.filter((z) => !before.some((b) => b.key === z.key) && !fresh.some((f) => f.key === z.key)),
     ];
     loaded = fresh;
+    drawnOn = board.background?.file ?? null;
     if (!zones.some((z) => z.key === selected)) selected = null;
   }
 
@@ -170,12 +175,21 @@
       return;
     }
     if (!changed) { onClose(true, false); return; }
+    // Another picture came in after these zones were drawn: the author checks them first.
+    const shownFile = board.background?.file ?? null;
+    if (shownFile !== null && shownFile !== drawnOn) {
+      drawnOn = shownFile;
+      error = PICTURE_CHANGED;
+      // Off Save, so a held Enter cannot press it again.
+      firstUsable(firstEl(), cancelEl, modalClose(labelId))?.focus();
+      return;
+    }
     error = null;
     // Cancel and × are disabled while saving: focus leaves them first (never <body>).
     const a = document.activeElement;
     if (a !== null && (a === cancelEl || a === modalClose(labelId))) firstEl()?.focus();
     saving = true;
-    const r = await save({ part: 'zones', before: loaded, value }, { ask: footAsk, still: () => d.mounted });
+    const r = await save({ part: 'zones', before: loaded, value, picture: { file: drawnOn } }, { ask: footAsk, still: () => d.mounted });
     saving = false;
     if (!d.mounted) {
       // The dialog went: the author must still learn it was not saved.
@@ -190,7 +204,10 @@
     } else if (r.kind === 'failed') {
       error = r.message;
     }
-    void focusAfter(() => firstUsable(firstEl(), cancelEl, modalClose(labelId)));
+    // Off Save too, so a held Enter cannot send it again.
+    await tick();
+    if (!d.mounted || !(focusIsFree() || document.activeElement === saveEl)) return;
+    firstUsable(firstEl(), cancelEl, modalClose(labelId))?.focus();
   }
 
   // A press on the large picture draws on empty space, moves a zone, or resizes the selected one by its corner.
@@ -202,6 +219,12 @@
   const SLIP = 200;   // a drawn zone under 2 % on both sides was a slip
   const CURSOR: Record<Mode, string> = { draw: 'crosshair', move: 'move', resize: 'nwse-resize', clear: 'default' };
   let press: Press | null = null;
+  // Until the first edit, nothing is drawn yet: a refreshed picture is the one drawn on.
+  const followPicture = () => {
+    const shown = board.background?.file ?? null;   // read first: the effect always tracks the picture
+    if (!changed && typing === null && press === null) drawnOn = shown;
+  };
+  $effect.pre(followPicture);
   let picEl = $state<HTMLElement>();
   let cursor = $state('default');
   const canDraw = $derived(ctx.canStruct && list.length < MAX_ZONES);
@@ -336,18 +359,23 @@
     if (p === null) return;
     press = null;
     unlisten();
-    if (!keep) {
-      if (p.going && p.mode === 'draw') zones = zones.filter((z) => z.key !== p.key);
-      else if (p.going && p.start) { const i = zones.findIndex((z) => z.key === p.key); if (i >= 0) zones[i] = p.start; }
-      choose(p.had);
-      return;
+    try {
+      if (!keep) {
+        if (p.going && p.mode === 'draw') zones = zones.filter((z) => z.key !== p.key);
+        else if (p.going && p.start) { const i = zones.findIndex((z) => z.key === p.key); if (i >= 0) zones[i] = p.start; }
+        choose(p.had);
+        return;
+      }
+      // A zone drawn by a slip of the hand goes: the press counts as a short one.
+      const drawn = p.going && p.mode === 'draw' ? zones.find((z) => z.key === p.key) : undefined;
+      const slip = !!drawn && drawn.w < SLIP && drawn.h < SLIP;
+      if (slip) zones = zones.filter((z) => z.key !== p.key);
+      // A short press on empty space, or any press where nothing can be drawn, only clears the selection.
+      if (slip || (!p.going && (p.mode === 'draw' || p.mode === 'clear'))) { choose(null); note = null; }
+    } finally {
+      // A press that changed nothing drew nothing: the shown picture is the one drawn on.
+      followPicture();
     }
-    // A zone drawn by a slip of the hand goes: the press counts as a short one.
-    const drawn = p.going && p.mode === 'draw' ? zones.find((z) => z.key === p.key) : undefined;
-    const slip = !!drawn && drawn.w < SLIP && drawn.h < SLIP;
-    if (slip) zones = zones.filter((z) => z.key !== p.key);
-    // A short press on empty space, or any press where nothing can be drawn, only clears the selection.
-    if (slip || (!p.going && (p.mode === 'draw' || p.mode === 'clear'))) { choose(null); note = null; }
   }
   // With no zone selected the fields go: focus leaves them first (never <body>).
   function choose(key: string | null) {
@@ -371,8 +399,9 @@
     <AskSlot ask={page!.ask} />
   {:else}
     <Button variant="ghost" disabled={saving} bind:element={cancelEl} onclick={() => void requestClose('cancel')}>Cancel</Button>
+    <!-- The second click of a double click is no second, deliberate Save. -->
     <Button variant="primary" loading={saving} disabled={saveReason !== null} title={saveReason ?? undefined}
-            onclick={() => void submit()}>Save</Button>
+            bind:element={saveEl} onclick={(e: MouseEvent) => { if (e.detail <= 1) void submit(); }}>Save</Button>
   {/if}
 {/snippet}
 

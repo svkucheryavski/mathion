@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   newKey, normaliseZone, newZone, toPercent, fromPercent, itemCore, zoneCore, shownText, itemLine, itemZones,
-  decoysIfDeleted, oneZoneEach, boardHints, blankText, movedZone, resizedZone, drawnZone,
+  decoysIfDeleted, oneZoneEach, boardHints, blankText, movedZone, resizedZone, drawnZone, shownFrame, removalOf,
   type AuthorBoard, type AuthorItem, type AuthorZone,
 } from '../lib/dnd/authoring';
 
@@ -183,8 +183,16 @@ describe('oneZoneEach', () => {
 describe('boardHints', () => {
   const pic = { file: 'map.png', description: '' };
 
-  it('a new board has no picture, zones or items', () => {
-    expect(boardHints(board())).toEqual(['No background picture yet', 'No zones yet', 'No items yet']);
+  it('a new board asks for its picture only', () => {
+    expect(boardHints(board())).toEqual(['No picture yet']);
+  });
+
+  it('no picture keeps the decoy hint', () => {
+    expect(boardHints(board({ items: [item('iaaaaaaa1', 'A', [])] }))).toEqual(['No picture yet', 'Every item is a decoy']);
+  });
+
+  it('(guard) a picture and empty lists still hint the lists', () => {
+    expect(boardHints(board({ background: pic }))).toEqual(['No zones yet', 'No items yet']);
   });
 
   it('every item a decoy', () => {
@@ -260,12 +268,12 @@ describe('boardHints', () => {
       item('iaaaaaaa3', 'Fox', [Z1, Z2]), item('iaaaaaaa4', 'Owl', [Z1]),
     ];
     expect(boardHints(board({ zones: [...zones, zone(Z3, { x: 5000 })], items, one_per_zone: true }))).toEqual([
-      'No background picture yet', 'Zone 1 is very small', 'Zone 3 has almost the same centre as Zone 2',
+      'No picture yet', 'Zone 1 is very small', 'Zone 3 has almost the same centre as Zone 2',
       'Items with the same text go to different zones',
       'With one item per zone, not every item can get its own zone',
     ]);
     expect(boardHints(board({ zones, items: [item('iaaaaaaa1', 'A', [])] })))
-      .toEqual(['No background picture yet', 'Every item is a decoy', 'Zone 1 is very small']);
+      .toEqual(['No picture yet', 'Every item is a decoy', 'Zone 1 is very small']);
   });
 
   it('one item per zone that cannot work', () => {
@@ -309,5 +317,44 @@ describe('review t6 Fable r1: zones changed with the pointer', () => {
     expect(drawnZone(z, 3000, 4000, 12000, 15000)).toEqual({ ...z, x: 3000, y: 4000, w: 7000, h: 6000 });
     // A line is a 1 % zone.
     expect(drawnZone(z, 3000, 4000, 3000, 4000)).toEqual({ ...z, x: 3000, y: 4000, w: 100, h: 100 });
+  });
+});
+
+describe('shownFrame', () => {
+  it('a board with no picture and no zone shows at 4:3', () => {
+    expect(shownFrame(board({ frame: { width: 300, height: 600 } }))).toEqual({ width: 800, height: 600 });
+  });
+
+  it('a board with zones keeps its frame', () => {
+    expect(shownFrame(board({ frame: { width: 300, height: 600 }, zones: [zone(Z1)] }))).toEqual({ width: 300, height: 600 });
+  });
+
+  it('a board with a picture keeps its frame', () => {
+    const b = board({ frame: { width: 300, height: 600 }, background: { file: 'map.png', description: '' } });
+    expect(shownFrame(b)).toEqual({ width: 300, height: 600 });
+  });
+});
+
+describe('removalOf', () => {
+  it('names the picture, the zones and each item\'s zones as shown', () => {
+    const b = board({
+      background: { file: 'map.png', description: 'd' },
+      zones: [zone(Z1, { label: 'A' }), zone(Z2)],
+      items: [item('iaaaaaaa1', 'Fox', [Z1, Z2]), item('iaaaaaaa2', 'Owl', [])],
+    });
+    expect(removalOf(b)).toEqual({
+      before: { file: 'map.png', description: 'd' },
+      zones: [zoneCore(b.zones[0]!), zoneCore(b.zones[1]!)],
+      items: [{ key: 'iaaaaaaa1', zones: [Z1, Z2] }, { key: 'iaaaaaaa2', zones: [] }],
+    });
+  });
+
+  it('is a copy: later changes to the board do not reach it', () => {
+    const b = board({ background: { file: 'map.png', description: '' }, zones: [zone(Z1)], items: [item('iaaaaaaa1', 'Fox', [Z1])] });
+    const r = removalOf(b);
+    b.zones[0]!.x = 9; b.items[0]!.zones.push(Z2); b.background!.file = 'plan.png';
+    expect(r.zones[0]!.x).not.toBe(9);
+    expect(r.items[0]!.zones).toEqual([Z1]);
+    expect(r.before!.file).toBe('map.png');
   });
 });

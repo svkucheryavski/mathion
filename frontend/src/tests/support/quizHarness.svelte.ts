@@ -10,7 +10,7 @@ import { clearEditorVersion } from '../../stores/currentEditorVersion.svelte';
 import { toasts, clearToasts } from '../../stores/toasts.svelte';
 import type { AdminTreeItem, AdminTreeVersion } from '../../lib/types';
 import type { AuthoringOption, AuthoringQuestion } from '../../lib/quizAuthoring';
-import type { AuthorBoard, AuthorItem, AuthorZone, ItemCore } from '../../lib/dnd/authoring';
+import type { AuthorBoard, AuthorItem, AuthorZone, ItemCore, ItemZones } from '../../lib/dnd/authoring';
 import { normaliseZone, oneZoneEach, zoneCore } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
@@ -34,10 +34,10 @@ export function q(over: Partial<AuthoringQuestion> & { id: number }): AuthoringQ
     ...over,
   };
 }
-/** A made-up board; the defaults are the server's new board. */
+/** A made-up board: the server's new board with map.png as its picture. */
 export function board(over: Partial<AuthorBoard> = {}): AuthorBoard {
   return {
-    frame: { width: 800, height: 600 }, background: null, zones: [], items: [],
+    frame: { width: 800, height: 600 }, background: { file: 'map.png', description: '' }, zones: [], items: [],
     one_per_zone: false, show_labels: true, show_borders: true, ...over,
   };
 }
@@ -85,6 +85,9 @@ const withHtml = (i: ItemCore): AuthorItem => ({
 const even = (v: number) => (Math.abs(v % 1) === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
 const asServer = (z: AuthorZone) => zoneCore(normaliseZone({ ...z, x: even(z.x), y: even(z.y), w: even(z.w), h: even(z.h) }));
 
+export const OUT_OF_DATE = 'This page is out of date. Reload it to remove the picture.';
+const PUBLISHED_PICTURE = 'The picture of a published question cannot be removed, only replaced.';
+
 export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   // eslint-disable-line @typescript-eslint/no-explicit-any
   const stale = { status: 409, detail: 'Someone else changed this meanwhile.' };
   const b = structuredClone(stored);
@@ -92,10 +95,41 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
   if (b.items.some((i) => i.zones.some((z) => !b.zones.some((x) => x.key === z)))) return { status: 422, detail: 'zone no longer exists' };
   const at = (key: string) => b.items.find((i) => i.key === key);
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  // As _Zone's texts: when given, strings within their limits, with no NUL.
+  const textsOk = (z: Record<string, unknown>) => ([['label', 200], ['description', 500]] as const).every(([k, n]) =>
+    !(k in z) || (typeof z[k] === 'string' && [...(z[k] as string)].length <= n && !(z[k] as string).includes('\u0000')));
+  // A request validation error, shaped as FastAPI sends it.
+  const invalid = (msg: string) => ({ status: 422, detail: [{ loc: ['body'], msg, type: 'value_error' }] });
+  // As _Strict: a picture or zones write has its own fields, the required ones present.
+  const OWN: Record<string, string[]> = { background: ['part', 'before', 'value', 'zones', 'items'], zones: ['part', 'before', 'value', 'picture'] };
+  if (OWN[w.part] && (Object.keys(w).some((k) => !OWN[w.part]!.includes(k)) || !('before' in w) || !('value' in w))) return invalid('Field required or extra');
+  if (w.part === 'zones' && (!Array.isArray(w.before) || !Array.isArray(w.value))) return invalid('Input should be a valid list');
   if (w.part === 'background') {
+    // As BackgroundWrite: zones and items together, never null; label and description optional.
+    const has = (k: string) => k in w;
+    const only = (o: object, need: string[], may: string[] = []) =>
+      need.every((k) => k in o) && Object.keys(o).every((k) => need.includes(k) || may.includes(k));
+    const numbers = (z: Record<string, unknown>) => ['x', 'y', 'w', 'h'].every((k) => typeof z[k] === 'number');
+    if ((has('zones') || has('items')) && (!Array.isArray(w.zones) || !Array.isArray(w.items)
+      || !(w.zones as Record<string, unknown>[]).every((z) => only(z, ['key', 'x', 'y', 'w', 'h'], ['label', 'description']) && numbers(z) && textsOk(z))
+      || !(w.items as object[]).every((i) => only(i, ['key', 'zones'])))) {
+      return invalid('A removal names its zones and items together.');
+    }
     if (same(b.background, w.value)) return { board: null };
+    const removal = w.value === null;
+    // As OutOfDate: an old page's removal cannot say which zones it removes.
+    if (removal && w.zones === undefined && b.zones.length > 0) return { status: 409, detail: OUT_OF_DATE };
     if (!same(b.background, w.before)) return stale;
     b.background = w.value;
+    if (removal) {
+      // Compared by value, as Python compares dicts: field order does not count.
+      const pair = (i: ItemZones) => ({ key: i.key, zones: i.zones });
+      const seenZones = () => (w.zones as Partial<AuthorZone>[]).map((z) => asServer({ label: '', description: '', ...z } as AuthorZone));
+      if (w.zones !== undefined && (!same(seenZones(), b.zones.map(asServer)) || !same((w.items as ItemZones[]).map(pair), b.items.map(pair)))) return stale;
+      b.zones = [];
+      b.items = b.items.map((i) => ({ ...i, zones: [] }));
+      b.frame = { width: 800, height: 600 };
+    }
     return { board: b };
   }
   if (w.part === 'settings') {
@@ -109,6 +143,7 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
     const cur = at(w.value.key);
     if (core(cur) === core(w.value)) return { board: null };
     if (core(cur) !== core(w.before)) return stale;
+    if (!cur && b.background === null) return stale;   // a new item needs a picture
     // As check_board: only spaces, control or invisible format characters is no text.
     if (/^[\s\p{Cc}\p{Cf}]*$/u.test(w.value.text)) return { status: 422, detail: "an item's text must not be empty" };
     if ((w.value.zones as string[]).some((z) => !b.zones.some((x) => x.key === z))) {
@@ -120,19 +155,35 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
     return { board: b };
   }
   if (w.part === 'zones') {
+    // As ZonesWrite and _PictureRef: { file } only, a plain name of 1 to 255 characters or null.
+    const badName = (f: unknown) => f !== null && (typeof f !== 'string' || [...f].length < 1 || [...f].length > 255
+      || f.includes('\u0000') || /[/\\]/.test(f) || f === '.' || f === '..');
+    if ('picture' in w && (w.picture === null || typeof w.picture !== 'object' || Object.keys(w.picture).join() !== 'file' || badName(w.picture.file))) {
+      return invalid('picture: a zone write names its picture by file only.');
+    }
+    // As _Zone: its own fields only, geometry a number (never a numeric string).
+    const ZONE_FIELDS = ['key', 'label', 'description', 'x', 'y', 'w', 'h'];
+    if ([...w.before, ...w.value].some((z: Record<string, unknown>) => ['x', 'y', 'w', 'h'].some((k) => typeof z[k] !== 'number')
+      || Object.keys(z).some((k) => !ZONE_FIELDS.includes(k)) || typeof z.key !== 'string' || !/^z[a-z0-9]{8}$/.test(z.key) || !textsOk(z))) {
+      return invalid('zones: a zone has its fields only, with number geometry');
+    }
     // As ZonesWrite: more than 30 in before or value is a request validation error (a list).
     for (const f of ['before', 'value'] as const) {
       const n = (w[f] as AuthorZone[]).length;
       if (n > 30) return { status: 422, detail: [{ loc: ['body', f], msg: `List should have at most 30 items after validation, not ${n}`, type: 'too_long' }] };
     }
     // As _merge_zones: stored order kept, a listed key updates, an unknown key is added last; a repeated key is refused.
-    const sent = (w.value as AuthorZone[]).map(asServer);
+    // As _Zone: label and description default to empty.
+    const full = (z: Partial<AuthorZone>) => asServer({ label: '', description: '', ...z } as AuthorZone);
+    const sent = (w.value as AuthorZone[]).map(full);
     if (new Set(sent.map((z) => z.key)).size !== sent.length) return { status: 422, detail: 'a key appears twice in the board' };
     const have = b.zones.map(asServer);
     const merged = [...have.map((z) => sent.find((x) => x.key === z.key) ?? z),
       ...sent.filter((x) => !have.some((z) => z.key === x.key))];
     if (same(merged, have)) return { board: null };
-    if (!same(have, (w.before as AuthorZone[]).map(asServer))) return stale;
+    if (w.picture !== undefined && w.picture.file !== (b.background?.file ?? null)) return stale;
+    if (!same(have, (w.before as AuthorZone[]).map(full))) return stale;
+    if (b.background === null && merged.some((z) => !have.some((x) => x.key === z.key))) return stale;   // a new zone needs a picture
     if (merged.length > 30) return { status: 422, detail: `zones: List should have at most 30 items after validation, not ${merged.length}` };
     b.zones = merged;
     return { board: b };
@@ -160,15 +211,15 @@ export function applyBoardWrite(stored: AuthorBoard, w: any): BoardAnswer {   //
 /** As published_problem (dnd/write.py): why a published block cannot take this change, or null. */
 export function publishedProblem(old: AuthorBoard, next: AuthorBoard): string | null {
   const keys = (l: { key: string }[]) => l.map((x) => x.key).join(' ');
+  if (old.background !== null && next.background === null) return PUBLISHED_PICTURE;
   if (keys(next.zones) !== keys(old.zones)) return 'Zones can be added, deleted or reordered only in a draft block.';
   if (keys(next.items) !== keys(old.items)) return 'Items can be added, deleted or reordered only in a draft block.';
   if (next.one_per_zone !== old.one_per_zone) return 'Items per zone can be changed only in a draft block.';
-  if (old.background !== null && next.background === null) return 'The background picture of a published question cannot be removed, only replaced.';
   return null;
 }
 /** As publish_problem (dnd/score.py), in the route's sentence: the first publish rule the board breaks, or null. */
 export function publishProblem(b: AuthorBoard, fileExists: boolean): string | null {
-  const phrase = b.background === null ? 'needs a background picture'
+  const phrase = b.background === null ? 'needs a picture'
     : !fileExists ? `needs its picture '${b.background.file}', which is not among the course files`
       : b.zones.length === 0 ? 'needs at least one zone'
         : !b.items.some((i) => i.zones.length > 0) ? 'needs at least one item that belongs in a zone'
@@ -196,8 +247,8 @@ export class QuizServer {
   questions: AuthoringQuestion[];
   options: AuthoringOption[];
   calls: Call[] = [];
-  // The version's course files (made-up names).
-  assets: { id: number; filename: string }[] = [];
+  // The version's course files (made-up names); map.png is the default board's picture.
+  assets: { id: number; filename: string }[] = [{ id: 999, filename: 'map.png' }];
   // Board writes get the route's published checks, or its archived 409; renderQuiz sets both once (a test changing the version mid-way sets them itself).
   published = false;
   archived = false;
@@ -287,7 +338,7 @@ export class QuizServer {
       const created = q({
         id: this.#next++, ...body, order: Math.max(0, ...this.questions.map((x) => x.order)) + 1,
         text_html: html(body.text_md)!, explanation_html: html(body.explanation_md ?? null),
-        board: body.type === 'drag_and_drop' ? board() : null,
+        board: body.type === 'drag_and_drop' ? board({ background: null }) : null,
       });
       this.questions.push(created);
       return resp(structuredClone(created), 201);
@@ -314,12 +365,16 @@ export class QuizServer {
       if (!qq) return resp({ detail: 'Question not found' }, 404);
       if (this.archived) return resp({ detail: 'Cannot edit questions in archived versions' }, 409);
       if (!qq.board) return resp({ detail: 'Only drag-and-drop questions have a board' }, 409);
+      // As the route: a published picture is never removed, whatever page asks.
+      if (this.published && body.part === 'background' && body.value === null && qq.board.background) {
+        return resp({ detail: PUBLISHED_PICTURE }, 422);
+      }
       const r = applyBoardWrite(qq.board, body);
       if ('status' in r) return resp({ detail: r.detail }, r.status);
       // As _new_picture: a newly picked file must be a picture among the course files.
       const file = r.board?.background?.file;
       if (file && file !== qq.board.background?.file) {
-        if (!/\.(png|jpe?g|gif)$/i.test(file)) return resp({ detail: 'The background must be a png, jpg, jpeg or gif course file.' }, 422);
+        if (!/\.(png|jpe?g|gif)$/i.test(file)) return resp({ detail: 'The picture must be a png, jpg, jpeg or gif course file.' }, 422);
         if (!this.assets.some((a) => a.filename === file)) return resp({ detail: `There is no course file named '${file}' in this version.` }, 422);
       }
       // As the route in a published block: published_problem, then publish_problem.

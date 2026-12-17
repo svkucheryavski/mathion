@@ -70,7 +70,8 @@ export function useBoardDialog(o: BoardDialogOptions) {
     onKeydown: (e: KeyboardEvent) => {
       if (!isSaveKey(e, o.labelId)) return;
       e.preventDefault();
-      o.submit();
+      // A held key's repeats are no second, deliberate Save.
+      if (!e.repeat) o.submit();
     },
   };
 }

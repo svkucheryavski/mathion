@@ -396,6 +396,26 @@ describe('item 5: dialog openers wait for a checked write', () => {
     expect(dialogs()).toBe(0);
   });
 
+  it.each(['Add item to question 3', 'Add zone to question 3', 'Arrange zones of question 3'])(
+    'a refresh that removes the picture while %s waits: nothing opens', async (name) => {
+      const s = new QuizServer(
+        [q({ id: 1, type: 'multiple_choice' }), q({ id: 2 }), q({ id: 3, type: 'drag_and_drop', board: board() })],
+        [opt(11, 1, 'A', true), opt(12, 1, 'B'), opt(13, 1, 'C')],
+      );
+      await renderQuiz(s);
+      const gate = await heldMark(s);
+      await tap(byName(cards()[2]!, name));
+      s.questions[2]!.board = board({ background: null });
+      s.failNext('PUT', /\/api\/items\/7\/questions\/reorder$/, 500, 'boom');
+      s.failNext('POST', /\/api\/items\/7\/questions\/reorder$/, 500, 'boom');
+      await tap(byName(cards()[1]!, 'Move question 2 down'));
+      await settle3();
+      expect(byName(cards()[2]!, 'Add item to question 3')).toBeUndefined();
+      gate.release();
+      await settle3();
+      expect(dialogs()).toBe(0);
+    });
+
   it('Codex r3 M2: an answer deleted while another card\'s refusal shows: focus stays in the refusal', async () => {
     const s = new QuizServer(
       [q({ id: 1, type: 'multiple_choice' }), q({ id: 2, type: 'multiple_choice' })],

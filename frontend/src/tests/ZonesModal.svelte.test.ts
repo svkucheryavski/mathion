@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { QuizServer, applyBoardWrite, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, byName, typeInto, press, text, toastTexts, CHANGED } from './support/quizHarness.svelte';
+import { QuizServer, applyBoardWrite, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, press, text, toastTexts, CHANGED } from './support/quizHarness.svelte';
 import { ANSWER_FIRST, FORBIDDEN_TITLE, WAIT_TITLE } from '../lib/quizEdits.svelte';
 import { versionPermissions } from '../lib/versionPermissions';
 import type { AuthorBoard, AuthorZone } from '../lib/dnd/authoring';
@@ -126,7 +126,7 @@ describe('ZonesModal: the zones dialog with fields', () => {
     await save();
     expect(boardWrites(s).map((c) => c.body)).toEqual([{
       part: 'zones', before: [ZONE1, ZONE2],
-      value: [ZONE1, { ...ZONE2, label: 'Heart', description: 'Left of the lungs' }],
+      value: [ZONE1, { ...ZONE2, label: 'Heart', description: 'Left of the lungs' }], picture: { file: 'map.png' },
     }]);
     expect(dialogOpen()).toBe(false);
     expect(text(card().querySelector('.board-zones'))).toContain('2. Heart');
@@ -158,7 +158,7 @@ describe('ZonesModal: the zones dialog with fields', () => {
     await save();
     expect(boardWrites(s).map((c) => c.body)[1]).toEqual({
       part: 'zones', before: [ZONE1, { ...ZONE2, x: 100 }],
-      value: [{ ...ZONE1, label: 'Mine' }, { ...ZONE2, x: 100 }],
+      value: [{ ...ZONE1, label: 'Mine' }, { ...ZONE2, x: 100 }], picture: { file: 'map.png' },
     });
     expect(dialogOpen()).toBe(false);
   });
@@ -289,7 +289,7 @@ describe('ZonesModal: review t5 Opus r1', () => {
     expect(document.activeElement).not.toBe(document.body);
     await save();
     expect(boardWrites(s).map((c) => c.body)).toEqual([{
-      part: 'zones', before: [ZONE1, ZONE2], value: [{ ...ZONE1, label: 'Heart' }, ZONE2],
+      part: 'zones', before: [ZONE1, ZONE2], value: [{ ...ZONE1, label: 'Heart' }, ZONE2], picture: { file: 'map.png' },
     }]);
     expect(dialogOpen()).toBe(false);
   });
@@ -1748,5 +1748,230 @@ describe('ZonesModal: gate Fable, another pointer', () => {
     expect(nums()).toEqual(['30', '10', '20', '20']);
     await pointer(window, 'pointerup', 160, 40, { pointerId: 1 });
     expect(selectStart()).toBe(true);
+  });
+});
+
+describe('ZonesModal: the picture the zones were drawn on', () => {
+  const PLAN = { file: 'plan.png', description: '' };
+  const zoneBodies = (s: QuizServer) => boardWrites(s).map((c) => c.body as { picture?: { file: string | null } });
+  const foot = () => topPanel().querySelector<HTMLElement>('footer.modal-foot')!;
+
+  // A failed Add question, then its question-list refresh held until release().
+  async function lateRefresh(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    await click(byName(panel(), 'Add question'));
+    typeInto(topPanel().querySelector<HTMLTextAreaElement>('textarea')!, 'Pick one');
+    await click([...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Add question'));
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    return refresh;
+  }
+
+  it('a picture replaced elsewhere: the Save names map.png and is refused; the retry names plan.png', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'map.png' }]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'map.png' }, { file: 'plan.png' }]);
+    expect(dialogOpen()).toBe(false);
+    expect(s.questions[0]!.board!.zones[0]!.label).toBe('Mine');
+  });
+
+  it('a late refresh to another picture after an edit: Save sends nothing and says so; the next Save names it', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    await save();
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+    expect(dialogOpen()).toBe(true);
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'plan.png' }]);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('(guard) a late refresh to another picture with no edit closes on Save without a request', async () => {
+    const s = server();
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    expect(topPanel().querySelector('img')!.getAttribute('src')).toContain('plan.png');
+    await save();
+    expect([boardWrites(s).length, dialogOpen()]).toEqual([0, false]);
+  });
+
+  it('the picture warning moves focus from Save to the first field, so a held Enter cannot save', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    const saveBtn = byName(foot(), 'Save')!;
+    saveBtn.focus();
+    await click(saveBtn);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+    expect(document.activeElement).toBe(field('label'));
+    expect(boardWrites(s)).toHaveLength(0);
+  });
+
+  it('a refused Save moves focus from Save to the first field, so a held Enter cannot retry', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    const saveBtn = byName(foot(), 'Save')!;
+    saveBtn.focus();
+    await click(saveBtn);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(document.activeElement).toBe(field('label'));
+    expect(boardWrites(s)).toHaveLength(1);
+  });
+
+  it('a double click on Save after the picture warning: its second click sends nothing', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    const saveBtn = byName(foot(), 'Save')!;
+    saveBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await settle();
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+    saveBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+    await settle();
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(dialogOpen()).toBe(true);
+  });
+
+  it('a held Ctrl+S after the picture warning: its repeats send nothing', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    typeInto(field('label'), 'Mine');
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    await ctrlS(field('label'));
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+    expect((await ctrlS(field('label'), { repeat: true })).defaultPrevented).toBe(true);
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(dialogOpen()).toBe(true);
+  });
+
+  it('a percent typed on map.png, then a refresh to plan.png: Ctrl+S sends nothing and says so', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    const left = field('left');
+    left.focus();
+    typeInto(left, '30');
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    await ctrlS(left);
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+  });
+
+  it('a press begun on map.png, a refresh to plan.png, then the drawing: Save sends nothing and says so', async () => {
+    const s = server({ zones: [] });
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 40, 20);
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    stub();
+    await pointer(window, 'pointermove', 120, 80);
+    await pointer(window, 'pointerup', 120, 80);
+    await save();
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The picture changed meanwhile. Check the zones and save again.');
+  });
+
+  it('(guard) a press that changed nothing across the refresh: the next drawing is on plan.png and saves at once', async () => {
+    const s = server({ zones: [] });
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Arrange zones of question 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 40, 20);
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    await pointer(window, 'pointerup', 40, 20);
+    stub();
+    await drag([40, 20], [120, 80]);
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'plan.png' }]);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a refreshed picture replaces the image element, so the old picture never shows under the new name', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    const before = topPanel().querySelector('img')!;
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    const after = topPanel().querySelector('img')!;
+    expect(after.getAttribute('src')).toContain('plan.png');
+    expect(after).not.toBe(before);
+    // A late error from the old image does not hide the new one.
+    before.dispatchEvent(new Event('error'));
+    await settle();
+    expect(topPanel().querySelector('img')).toBe(after);
+  });
+
+  it('a late refresh to another picture before the first edit: the edit is drawn on it and saves at once', async () => {
+    const s = server();
+    s.assets = [{ id: 1, filename: 'map.png' }, { id: 2, filename: 'plan.png' }];
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Edit zone 1'));
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    typeInto(field('label'), 'Mine');
+    await save();
+    expect(zoneBodies(s).map((b) => b.picture)).toEqual([{ file: 'plan.png' }]);
+    expect(dialogOpen()).toBe(false);
   });
 });

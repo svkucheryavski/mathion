@@ -133,7 +133,7 @@ describe('BoardAnswers: the card section', () => {
     expect(posts.map((c) => c.body)).toEqual([{ text_md: 'Place the animals', type: 'drag_and_drop' }]);
     const card = cards()[0]!;
     expect(text(card.querySelector('.qchip'))).toBe('Drag and drop');
-    expect(hints(card)).toEqual(['No background picture yet', 'No zones yet', 'No items yet']);
+    expect(hints(card)).toEqual(['No picture yet']);
     expect(section(card)).not.toBeNull();
   });
 
@@ -151,8 +151,10 @@ describe('BoardAnswers: the card section', () => {
     });
     await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: b })]));
     const sec = section(cards()[0]!);
-    expect(text(sec.querySelector('.board-bg'))).toBe('Background: map.png · Change');
-    expect(text(sec.querySelector('.board-bg-desc'))).toBe('A map');
+    expect(sec.querySelector('.board-bg')).toBeNull();
+    expect(text(sec.querySelector('.board-preview .board-pic-line'))).toBe('map.png · Change picture…');
+    expect(text(sec.querySelector('.board-preview .board-pic-desc'))).toBe('A map');
+    expect(text(sec.querySelector('.board-parts')!.firstElementChild)).toBe('Zones · Arrange zones…');
     expect([...sec.querySelectorAll('.board-zones li')].map((li) => text(li))).toEqual(['1. no label · Left side', '2. Sea', '3. Sky · The blue sky', '4. no label', '5. Rock']);
     // A no-break space keeps the dot on the description's line.
     expect(sec.querySelector('.board-desc')!.textContent).toBe('·\u00a0Left side');
@@ -176,13 +178,12 @@ describe('BoardAnswers: the card section', () => {
   });
 
   it('settings read Any number per zone and the shown labels', async () => {
-    const b = board({ show_borders: false });
+    const b = board({ background: null, show_borders: false });
     await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: b })]));
     const sec = section(cards()[0]!);
     expect(text(sec.querySelector('.board-settings'))).toBe('Any number per zone · labels shown · borders hidden');
-    expect(text(sec.querySelector('.board-bg'))).toBe('Background: none · Choose');
-    expect(sec.querySelector('.board-bg-desc')).toBeNull();
-    expect([...sec.querySelectorAll('.board-head, .board-none')].map((e) => text(e))).toEqual(['Zones · Arrange zones…', 'None yet', 'Items', 'None yet']);
+    expect(sec.querySelector('.board-pic-line, .board-pic-desc, .board-bg')).toBeNull();
+    expect([...sec.querySelectorAll('.board-head, .board-none')].map((e) => text(e))).toEqual(['Zones', 'Choose a picture first', 'Items', 'Choose a picture first']);
     expect(sec.querySelector('.board-zones, .board-items')).toBeNull();
   });
 
@@ -207,7 +208,7 @@ describe('BoardAnswers: the card section', () => {
     await renderQuiz(new QuizServer([
       q({ id: 1, type: 'drag_and_drop', board: b }),
       q({ id: 2, type: 'drag_and_drop', board: board({ background: { file: 'gone.png', description: '' } }) }),
-      q({ id: 3, type: 'drag_and_drop', board: board() }),
+      q({ id: 3, type: 'drag_and_drop', board: board({ background: null }) }),
     ]));
     const [c1, c2, c3] = cards();
     const img = c1!.querySelector<HTMLImageElement>('.board-pic img')!;
@@ -221,7 +222,7 @@ describe('BoardAnswers: the card section', () => {
     await settle();
     expect(text(c2!.querySelector('.board-pic .board-fallback'))).toBe('The picture gone.png cannot be shown');
     expect(c3!.querySelector('.board-pic img')).toBeNull();
-    expect(text(c3!.querySelector('.board-pic .board-empty-pic p'))).toBe('No background picture yet');
+    expect(text(c3!.querySelector('.board-pic .board-empty-pic p'))).toBe('No picture yet');
   });
 
   it('a failed picture is tried again when the board names another file', () => {
@@ -252,13 +253,17 @@ describe('BoardAnswers: the card section', () => {
       q({ id: 1, type: 'drag_and_drop', board: board({ frame: { width: 300, height: 600 } }) }),
       q({ id: 2, type: 'drag_and_drop', board: board({ frame: { width: 1600, height: 900 } }) }),
     ]));
-    const pre = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-preview')!.style.maxWidth;
+    const pre = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-preview .board-pic-box')!.style.maxWidth;
     expect([pre(cards()[0]!), pre(cards()[1]!)]).toEqual(['160px', '320px']);
+    // The column keeps room for the picture line under a narrow picture.
+    const col = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-preview')!.style.maxWidth;
+    expect([col(cards()[0]!), col(cards()[1]!)]).toEqual(['200px', '320px']);
   });
 
   it('a very tall frame keeps its preview at most 320 px tall', async () => {
     await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ frame: { width: 100, height: 9000 } }) })]));
-    const w = parseFloat(cards()[0]!.querySelector<HTMLElement>('.board-preview')!.style.maxWidth);
+    const w = parseFloat(cards()[0]!.querySelector<HTMLElement>('.board-pic-box')!.style.maxWidth);
+    expect(cards()[0]!.querySelector<HTMLElement>('.board-preview')!.style.maxWidth).toBe('200px');
     expect(w * 9000 / 100).toBeLessThanOrEqual(320.001);
     expect(w * 9000 / 100).toBeGreaterThan(319.9);
   });
@@ -439,7 +444,7 @@ describe('BoardAnswers: zone delete and the published block', () => {
     for (const name of ['Add zone to question 1', 'Add item to question 1', 'Delete zone 1', 'Delete zone 2', 'Delete item "Fox"']) {
       expect(byName(card(), name)).toBeUndefined();
     }
-    for (const name of ['Arrange zones of question 1', 'Edit zone 1', 'Edit item "Fox"', 'Change background of question 1', 'Edit board settings of question 1']) {
+    for (const name of ['Arrange zones of question 1', 'Edit zone 1', 'Edit item "Fox"', 'Change picture of question 1', 'Edit board settings of question 1']) {
       expect(byName(card(), name)).toBeDefined();
     }
     await click(byName(card(), 'Edit item "Fox"'));
@@ -451,12 +456,12 @@ describe('BoardAnswers: zone delete and the published block', () => {
 
   it('a published board the server cannot keep refuses the save, as the server does', async () => {
     // No picture: the real route answers 422 for a published block.
-    const s = server();
+    const s = server({ background: null });
     await renderQuiz(s, { version: { state: 'published' } });
     await click(byName(card(), 'Edit item "Fox"'));
     typeInto(field('text'), 'Fox two');
     await click(byName(topPanel(), 'Save'));
-    expect(text(topPanel().querySelector('.item-err'))).toBe('This question needs a background picture.');
+    expect(text(topPanel().querySelector('.item-err'))).toBe('This question needs a picture.');
     expect(lines()[0]).toBe('Fox → 1');
   });
 
@@ -789,13 +794,14 @@ describe('review t7 Fable r1: the harness answers a zone delete as the server do
       return [r.status, ((await r.json()) as { detail?: string }).detail];
     };
     // No picture: still the structure rule, as published_problem runs first.
-    const bare = server();
+    const bare = server({ background: null });
     bare.published = true;
     expect(await patch(bare, del())).toEqual([422, 'Zones can be added, deleted or reordered only in a draft block.']);
     expect(await patch(bare, { part: 'delete_item', key: FOX.key, before: { key: FOX.key, text: 'Fox', zones: [Z1], right: '', wrong: '' } }))
       .toEqual([422, 'Items can be added, deleted or reordered only in a draft block.']);
     // A picture that is not among the course files.
     const lost = server({ background: { file: 'map.png', description: '' } });
+    lost.assets = [];
     lost.published = true;
     expect(await patch(lost, { part: 'settings', before: { one_per_zone: false, show_labels: true, show_borders: true },
       value: { one_per_zone: false, show_labels: false, show_borders: true } }))
@@ -1087,13 +1093,13 @@ describe('review t7 r4/r5: focus never lands on <body> while the question is bus
 
 describe('BoardAnswers: the empty picture box', () => {
   it('read-only: an empty box has its text and no button', async () => {
-    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board() })]), { version: { state: 'archived' } });
-    expect(text(cards()[0]!.querySelector('.board-pic'))).toBe('No background picture yet');
+    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null }) })]), { version: { state: 'archived' } });
+    expect(text(cards()[0]!.querySelector('.board-pic'))).toBe('No picture yet');
     expect(cards()[0]!.querySelector('.board-pic button')).toBeNull();
   });
 
   it('the zones dialog draws the empty box with no button', async () => {
-    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board() })]));
+    await renderQuiz(new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null, zones: [zone(Z1)] }) })]));
     byName(cards()[0]!, 'Arrange zones of question 1')!.click();
     await settle();
     expect(topPanel().querySelector('.board-pic')).not.toBeNull();
@@ -1107,5 +1113,59 @@ describe('BoardAnswers: the empty picture box', () => {
     // The inner pair centres in a roomy box and starts at the top of a small one.
     const inner = css.match(/\.board-empty-in\s*\{([^}]*)\}/)?.[1] ?? '';
     for (const d of ['margin: auto;', 'flex-direction: column;', 'gap: 8px;']) expect(inner).toContain(d);
+  });
+});
+
+describe('BoardAnswers: the picture comes first', () => {
+  const ZA = zone(Z1);
+  const FOXA = item('iaaaaaaa1', 'Fox', [Z1]);
+  const one = (b: AuthorBoard) => new QuizServer([q({ id: 1, type: 'drag_and_drop', board: b })]);
+  const c = () => cards()[0]!;
+  const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('no picture: no adding, no Arrange, both frames ask for a picture', async () => {
+    await renderQuiz(one(board({ background: null })));
+    for (const name of ['Add zone to question 1', 'Add item to question 1', 'Arrange zones of question 1']) expect(byName(c(), name)).toBeUndefined();
+    expect([...c().querySelectorAll('.board-none')].map((e) => text(e))).toEqual(['Choose a picture first', 'Choose a picture first']);
+    expect(c().querySelector('.board-bg, .board-pic-line')).toBeNull();
+    expect(byName(c(), 'Choose picture for question 1')).toBeDefined();
+  });
+
+  it('no picture with an imported zone and item: they stay editable, Arrange is there, adding is not', async () => {
+    await renderQuiz(one(board({ background: null, zones: [ZA], items: [FOXA] })));
+    for (const name of ['Edit zone 1', 'Delete zone 1', 'Edit item "Fox"', 'Delete item "Fox"', 'Arrange zones of question 1']) {
+      expect(byName(c(), name)).toBeDefined();
+    }
+    for (const name of ['Add zone to question 1', 'Add item to question 1']) expect(byName(c(), name)).toBeUndefined();
+  });
+
+  it('with a picture: the line under the preview, its description, Zones first on the right', async () => {
+    await renderQuiz(one(board({ background: { file: 'map.png', description: 'A map' } })));
+    const sec = section(c());
+    const line = sec.querySelector('.board-preview .board-pic-line')!;
+    expect(text(line)).toBe('map.png · Change picture…');
+    expect(follows(sec.querySelector('.board-preview .board-pic')!, line)).toBe(true);
+    expect(text(line.nextElementSibling)).toBe('A map');
+    expect(byName(c(), 'Change picture of question 1')).toBe(line.querySelector('button.board-change'));
+    expect(text(sec.querySelector('.board-parts .board-head'))).toBe('Zones · Arrange zones…');
+    for (const name of ['Add zone to question 1', 'Add item to question 1']) expect(byName(c(), name)).toBeDefined();
+  });
+
+  it('read-only: the line names the file, with no button', async () => {
+    await renderQuiz(one(board()), { version: { state: 'archived' } });
+    expect(text(c().querySelector('.board-pic-line'))).toBe('map.png');
+    expect(c().querySelector('.board-pic-line button')).toBeNull();
+  });
+
+  it('a no-picture, no-zone board shows at 4:3, up to 320 px wide', async () => {
+    await renderQuiz(one(board({ background: null, frame: { width: 300, height: 600 } })));
+    expect(c().querySelector<HTMLElement>('.board-pic')!.getAttribute('style')).toContain('aspect-ratio: 800 / 600');
+    expect(c().querySelector<HTMLElement>('.board-pic-box')!.style.maxWidth).toBe('320px');
+  });
+
+  it('the box and the line carry their labels', async () => {
+    await renderQuiz(one(board({ background: null })));
+    expect(text(c().querySelector('.board-pic .board-empty-pic p'))).toBe('No picture yet');
+    expect(c().querySelector('[data-action="board-pick"]')!.getAttribute('aria-label')).toBe('Choose picture for question 1');
   });
 });

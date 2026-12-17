@@ -1,6 +1,6 @@
 <script lang="ts">
   // The board picture with every zone outlined and numbered; no pointer handlers of its own.
-  import type { AuthorBoard } from '../../../../lib/dnd/authoring';
+  import { shownFrame, type AuthorBoard } from '../../../../lib/dnd/authoring';
   import type { Snippet } from 'svelte';
   import { scrollStop } from '../../../../lib/scrollStop';
 
@@ -17,15 +17,20 @@
   const url = $derived(board.background ? src(board.background.file) : null);
   const showPicture = $derived(url !== null && failed !== board.background);
   const fallback = $derived(
-    board.background === null ? 'No background picture yet'
+    board.background === null ? 'No picture yet'
       : board.background.description.trim() || `The picture ${board.background.file} cannot be shown`,
   );
   const pct = (n: number) => `${n / 100}%`;
+  const frame = $derived(shownFrame(board));
 </script>
 
-<div class="board-pic" style="aspect-ratio: {board.frame.width} / {board.frame.height}">
+<div class="board-pic" style="aspect-ratio: {frame.width} / {frame.height}">
   {#if showPicture}
-    <img src={url} alt={board.background?.description ?? ''} onerror={() => { failed = board.background; }} />
+    <!-- A new picture gets a new image, so the old one never shows while it loads. -->
+    {#key url}
+      <!-- A replaced image's late error is not the new picture's. -->
+      <img src={url} alt={board.background?.description ?? ''} onerror={(e) => { if (e.currentTarget.isConnected) failed = board.background; }} />
+    {/key}
   {:else if board.background === null && empty}
     <div class="board-empty-pic"><div class="board-empty-in"><p>{fallback}</p>{@render empty()}</div></div>
   {:else}

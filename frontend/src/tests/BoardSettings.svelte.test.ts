@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
-import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text } from './support/quizHarness.svelte';
+import { QuizServer, q, board, mkVersion, renderQuiz, cleanup, settle, cards, topPanel, panel, byName, typeInto, text, applyBoardWrite } from './support/quizHarness.svelte';
 import type { AuthorBoard } from '../lib/dnd/authoring';
 import { versionPermissions } from '../lib/versionPermissions';
 import { WAIT_TITLE } from '../lib/quizEdits.svelte';
+import inlineConfirmSource from '../components/ui/InlineConfirm.svelte?raw';
 
 afterEach(cleanup);
 
@@ -11,7 +12,7 @@ const Z1 = 'zaaaaaaa1';
 const ZONE = { key: Z1, label: '', description: '', x: 1000, y: 1000, w: 2000, h: 2000 };
 const FOX = { key: 'iaaaaaaa1', text: 'Fox', text_html: '<p>Fox</p>', zones: [Z1], right: '', right_html: '', wrong: '', wrong_html: '' };
 const server = (over: Partial<AuthorBoard> = {}, files: string[] = []) => {
-  const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ zones: [ZONE], items: [FOX], ...over }) })]);
+  const s = new QuizServer([q({ id: 1, type: 'drag_and_drop', board: board({ background: null, zones: [ZONE], items: [FOX], ...over }) })]);
   s.assets = files.map((filename, i) => ({ id: 500 + i, filename }));
   return s;
 };
@@ -25,7 +26,8 @@ const click = async (el: HTMLElement | null | undefined) => { el!.click(); await
 const save = () => click(byName(topPanel(), 'Save'));
 const box = () => card().querySelector<HTMLElement>('.board-pic')!;
 const pick = () => [...box().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Choose picture…');
-const lineLink = () => card().querySelector<HTMLButtonElement>('button.board-bg-btn')!;
+const changeBtn = () => card().querySelector<HTMLButtonElement>('button.board-change')!;
+const PIC = { file: 'map.png', description: '' };
 const foot = () => topPanel().querySelector<HTMLElement>('footer.modal-foot')!;
 
 async function upload(name: string) {
@@ -83,7 +85,7 @@ describe('BoardSettings: the background dialog', () => {
   it('the background dialog lists pictures only', async () => {
     const s = server({}, ['map.png', 'Photo.JPG', 'notes.pdf']);
     await renderQuiz(s);
-    await click(byName(card(), 'Choose background for question 1'));
+    await click(byName(card(), 'Choose picture for question 1'));
     expect(pictures().map((p) => p.value)).toEqual(['map.png', 'Photo.JPG']);
     expect(pictures().some((p) => p.checked)).toBe(false);
   });
@@ -91,22 +93,22 @@ describe('BoardSettings: the background dialog', () => {
   it('picking a picture and a description saves the background', async () => {
     const s = server({}, ['map.png', 'Photo.JPG']);
     await renderQuiz(s);
-    expect(text(card().querySelector('.board-bg'))).toBe('Background: none · Choose');
-    await click(byName(card(), 'Choose background for question 1'));
+    expect(card().querySelector('.board-pic-line')).toBeNull();
+    await click(byName(card(), 'Choose picture for question 1'));
     expect(byName(topPanel(), 'Save')!.disabled).toBe(true);
     await click(pictures()[0]);
     typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), '  A map ');
     await save();
     expect(boardWrites(s).map((c) => c.body)).toEqual([{ part: 'background', before: null, value: { file: 'map.png', description: 'A map' } }]);
     expect(dialogOpen()).toBe(false);
-    expect(text(card().querySelector('.board-bg'))).toBe('Background: map.png · Change');
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(text(card().querySelector('.board-pic-line'))).toBe('map.png · Change picture…');
+    expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
 
   it('the current picture is checked and its description loaded', async () => {
     const s = server({ background: { file: 'Photo.JPG', description: 'A photo' } }, ['map.png', 'Photo.JPG']);
     await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['Photo.JPG']);
     expect(field<HTMLTextAreaElement>('textarea[name="description"]').value).toBe('A photo');
   });
@@ -114,7 +116,7 @@ describe('BoardSettings: the background dialog', () => {
   it('an uploaded picture is selected', async () => {
     const s = server({}, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Choose background for question 1'));
+    await click(byName(card(), 'Choose picture for question 1'));
     await upload('made-up.gif');
     expect(s.writes().filter((c) => c.path === '/api/versions/1/assets')).toHaveLength(1);
     expect(pictures().map((p) => p.value)).toEqual(['map.png', 'made-up.gif']);
@@ -124,7 +126,7 @@ describe('BoardSettings: the background dialog', () => {
   it('a file that is not a picture is not uploaded', async () => {
     const s = server({}, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Choose background for question 1'));
+    await click(byName(card(), 'Choose picture for question 1'));
     await upload('notes.pdf');
     expect(s.writes()).toHaveLength(0);
     expect(text(topPanel().querySelector('[role="alert"]'))).toBe('Choose a png, jpg, jpeg or gif picture.');
@@ -133,7 +135,7 @@ describe('BoardSettings: the background dialog', () => {
   it('an upload error shows in the dialog', async () => {
     const s = server({}, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Choose background for question 1'));
+    await click(byName(card(), 'Choose picture for question 1'));
     s.failNext('POST', /\/assets$/, 413, 'The file is too large.');
     await upload('big.png');
     expect(text(topPanel().querySelector('[role="alert"]'))).toBe('The file is too large.');
@@ -143,31 +145,34 @@ describe('BoardSettings: the background dialog', () => {
   it('an unreadable picture keeps the dialog open with the reason', async () => {
     const s = server({}, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Choose background for question 1'));
+    await click(byName(card(), 'Choose picture for question 1'));
     await click(pictures()[0]);
     s.failNext('PATCH', /\/board$/, 422, 'This picture cannot be read.');
     await save();
     expect(dialogOpen()).toBe(true);
     expect(text(topPanel().querySelector('[role="alert"]'))).toBe('This picture cannot be read.');
-    expect(text(card().querySelector('.board-bg'))).toBe('Background: none · Choose');
+    expect(card().querySelector('.board-pic-line')).toBeNull();
   });
 
   it('remove picture asks first and is missing in a published block', async () => {
     const s = server({ background: { file: 'map.png', description: '' } }, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     await click(byName(topPanel(), 'Remove picture'));
-    expect(text(topPanel())).toContain('Remove the background picture?');
+    expect(text(topPanel())).toContain('Remove the picture map.png? Its 1 zone is removed too, and the items lose their zones.');
     expect(boardWrites(s)).toHaveLength(0);
     await click(byName(topPanel(), 'Remove'));
-    expect(boardWrites(s).map((c) => c.body)).toEqual([{ part: 'background', before: { file: 'map.png', description: '' }, value: null }]);
+    expect(boardWrites(s).map((c) => c.body)).toEqual([{
+      part: 'background', before: { file: 'map.png', description: '' }, value: null,
+      zones: [ZONE], items: [{ key: FOX.key, zones: [Z1] }],
+    }]);
     expect(dialogOpen()).toBe(false);
-    expect(text(card().querySelector('.board-bg'))).toBe('Background: none · Choose');
+    expect(card().querySelector('.board-pic-line')).toBeNull();
     cleanup();
 
     const p = server({ background: { file: 'map.png', description: '' } }, ['map.png']);
     await renderQuiz(p, { version: { state: 'published' } });
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     expect(byName(topPanel(), 'Remove picture')).toBeUndefined();
   });
 
@@ -177,7 +182,7 @@ describe('BoardSettings: the background dialog', () => {
     card().querySelector('.board-pic img')!.dispatchEvent(new Event('error'));
     flushSync();
     expect(card().querySelector('.board-pic img')).toBeNull();
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'A new map');
     await save();
     expect(card().querySelector('.board-pic img')).not.toBeNull();
@@ -186,14 +191,14 @@ describe('BoardSettings: the background dialog', () => {
   it('focus starts on the current picture once the list is loaded', async () => {
     const s = server({ background: { file: 'Photo.JPG', description: '' } }, ['map.png', 'Photo.JPG']);
     await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     expect(document.activeElement).toBe(pictures()[1]);
   });
 
   it('Cancel on the remove question keeps the picture and goes back to Remove picture', async () => {
     const s = server({ background: { file: 'map.png', description: '' } }, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     await click(byName(topPanel(), 'Remove picture'));
     await click(byName(topPanel().querySelector('footer.modal-foot')!, 'Cancel'));
     expect(boardWrites(s)).toHaveLength(0);
@@ -203,7 +208,7 @@ describe('BoardSettings: the background dialog', () => {
   it('a block published while the remove question is open sends nothing; focus stays in the dialog', async () => {
     const s = server({ background: { file: 'map.png', description: '' } }, ['map.png']);
     const r = await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     await click(byName(topPanel(), 'Remove picture'));
     r.props.modal.version = mkVersion({ state: 'published' });
     r.props.modal.perms = versionPermissions(r.props.modal.version);
@@ -218,7 +223,7 @@ describe('BoardSettings: the background dialog', () => {
   it('a background changed elsewhere reloads; the next Save sends the latest as before', async () => {
     const s = server({ background: { file: 'map.png', description: 'Old' } }, ['map.png']);
     await renderQuiz(s);
-    await click(byName(card(), 'Change background of question 1'));
+    await click(byName(card(), 'Change picture of question 1'));
     typeInto(field<HTMLTextAreaElement>('textarea[name="description"]'), 'Mine');
     s.questions[0]!.board!.background = { file: 'map.png', description: 'Theirs' };
     await save();
@@ -236,9 +241,9 @@ describe('BoardSettings: the picture button in the empty box', () => {
   it('no picture: the box offers Choose picture…, which opens the background dialog', async () => {
     await renderQuiz(server({}, ['map.png']));
     const b = pick()!;
-    expect(b.getAttribute('aria-label')).toBe('Choose background for question 1');
+    expect(b.getAttribute('aria-label')).toBe('Choose picture for question 1');
     expect(b.closest('[role="region"], .board-fallback')).toBeNull();
-    expect(text(box().querySelector('.board-empty-pic'))).toBe('No background picture yet Choose picture…');
+    expect(text(box().querySelector('.board-empty-pic'))).toBe('No picture yet Choose picture…');
     await click(b);
     expect(pictures().map((p) => p.value)).toEqual(['map.png']);
   });
@@ -254,10 +259,10 @@ describe('BoardSettings: the picture button in the empty box', () => {
     await save();
     expect(dialogOpen()).toBe(false);
     expect(pick()).toBeUndefined();
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
 
-  it('Cancel after a picture arrived from elsewhere puts focus on the line link', async () => {
+  it('Cancel after a picture arrived from elsewhere puts focus on Change', async () => {
     const s = server({}, ['map.png']);
     await renderQuiz(s);
     await click(pick());
@@ -269,17 +274,17 @@ describe('BoardSettings: the picture button in the empty box', () => {
     await click(byName(foot(), 'Cancel'));
     await click(byName(foot(), 'Discard'));
     expect(dialogOpen()).toBe(false);
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
 
-  it('a save from the line link moves focus to Change', async () => {
-    await renderQuiz(server({}, ['map.png']));
-    await click(lineLink());
-    await click(pictures()[0]);
+  it('a save from Change moves focus back to Change', async () => {
+    await renderQuiz(server({ background: PIC }, ['map.png', 'plan.png']));
+    await click(changeBtn());
+    await click(pictures()[1]);
     await save();
     expect(dialogOpen()).toBe(false);
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
-    expect(document.activeElement).toBe(lineLink());
+    expect(text(card().querySelector('.board-pic-line'))).toBe('plan.png · Change picture…');
+    expect(document.activeElement).toBe(changeBtn());
   });
 
   // A failed Add question, then its question-list refresh held until release().
@@ -305,7 +310,7 @@ describe('BoardSettings: the picture button in the empty box', () => {
     refresh.release();
     await settle();
     expect(pick()).toBeUndefined();
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
 
   it('leaving the window with focus on the box button still hands focus to Change', async () => {
@@ -321,7 +326,7 @@ describe('BoardSettings: the picture button in the empty box', () => {
     refresh.release();
     await settle();
     expect(pick()).toBeUndefined();
-    expect(document.activeElement).toBe(byName(card(), 'Change background of question 1'));
+    expect(document.activeElement).toBe(byName(card(), 'Change picture of question 1'));
   });
 
   it('focus the author moved off the box button stays where it is when the button goes', async () => {
@@ -339,12 +344,12 @@ describe('BoardSettings: the picture button in the empty box', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('the line link still opens the dialog and gets focus back', async () => {
-    await renderQuiz(server({}, ['map.png']));
-    await click(lineLink());
+  it('Change opens the dialog and gets focus back', async () => {
+    await renderQuiz(server({ background: PIC }, ['map.png']));
+    await click(changeBtn());
     expect(dialogOpen()).toBe(true);
     await click(byName(foot(), 'Cancel'));
-    expect(document.activeElement).toBe(lineLink());
+    expect(document.activeElement).toBe(changeBtn());
   });
 
   it('a picture set, or set but failing, shows no button', async () => {
@@ -356,19 +361,330 @@ describe('BoardSettings: the picture button in the empty box', () => {
     expect(text(box().querySelector('.board-fallback'))).toBe('The picture map.png cannot be shown');
   });
 
-  it('the box button is disabled and titled exactly as the line link', async () => {
-    const s = server({}, ['map.png']);
-    const gate = s.hold('PATCH', /\/board$/);
-    await renderQuiz(s);
-    expect([pick()!.disabled, lineLink().disabled]).toEqual([false, false]);
-    await click(byName(card(), 'Edit item "Fox"'));
-    typeInto(field('input[name="text"], textarea[name="text"]'), 'Fox two');
-    byName(topPanel(), 'Save')!.click();
-    await settle();
-    expect([pick()!.disabled, pick()!.title]).toEqual([true, WAIT_TITLE]);
-    expect([lineLink().disabled, lineLink().title]).toEqual([true, WAIT_TITLE]);
-    gate.release();
-    await settle();
-    expect([pick()!.disabled, lineLink().disabled]).toEqual([false, false]);
+  it('the box button and Change are disabled and titled while the card saves', async () => {
+    for (const [over, el] of [[{}, () => pick()!], [{ background: PIC }, changeBtn]] as const) {
+      const s = server(over, ['map.png']);
+      const gate = s.hold('PATCH', /\/board$/);
+      await renderQuiz(s);
+      expect(el().disabled).toBe(false);
+      await click(byName(card(), 'Edit item "Fox"'));
+      typeInto(field('input[name="text"], textarea[name="text"]'), 'Fox two');
+      byName(topPanel(), 'Save')!.click();
+      await settle();
+      expect([el().disabled, el().title]).toEqual([true, WAIT_TITLE]);
+      gate.release();
+      await settle();
+      expect(el().disabled).toBe(false);
+      cleanup();
+    }
   });
+});
+
+describe('BoardSettings: removing the picture', () => {
+  const Z2 = 'zaaaaaaa2';
+  const ZONE2 = { ...ZONE, key: Z2, x: 5000 };
+  const ask = () => text(topPanel().querySelector('footer.modal-foot'));
+  const removeBtn = () => byName(topPanel(), 'Remove picture');
+
+  // A failed Add question, then its question-list refresh held until release().
+  async function lateRefresh(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    await click(byName(panel(), 'Add question'));
+    typeInto(topPanel().querySelector<HTMLTextAreaElement>('textarea')!, 'Pick one');
+    await click([...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Add question'));
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    return refresh;
+  }
+
+  it('the dialog is titled Picture', async () => {
+    await renderQuiz(server({ background: PIC }, ['map.png']));
+    await click(changeBtn());
+    expect(text(topPanel().querySelector('h2'))).toBe('Picture · question 1');
+  });
+
+  it('the question counts the zones that go', async () => {
+    for (const [zones, said] of [
+      [[ZONE, ZONE2], 'Remove the picture map.png? Its 2 zones are removed too, and the items lose their zones.'],
+      [[ZONE], 'Remove the picture map.png? Its 1 zone is removed too, and the items lose their zones.'],
+      [[], 'Remove the picture map.png?'],
+    ] as const) {
+      await renderQuiz(server({ background: PIC, zones: [...zones], items: zones.length ? [FOX] : [] }, ['map.png']));
+      await click(changeBtn());
+      await click(removeBtn());
+      expect(ask()).toContain(said);
+      if (zones.length === 0) expect(ask()).not.toContain('Its');
+      cleanup();
+    }
+  });
+
+  it('a long file name shows whole in the question, and may break', async () => {
+    const name = `${'a'.repeat(56)}.png`;
+    await renderQuiz(server({ background: { file: name, description: '' } }, [name]));
+    await click(changeBtn());
+    await click(removeBtn());
+    expect(ask()).toContain(`Remove the picture ${name}?`);
+    expect(text(topPanel().querySelector('footer.modal-foot .warning'))).toContain(name);
+    expect(inlineConfirmSource).toMatch(/\.warning \{[^}]*overflow-wrap: anywhere;/);
+  });
+
+  it('a confirmed removal leaves no zones, every item a decoy, the box at 4:3 and focus on Choose picture', async () => {
+    const s = server({ background: PIC, frame: { width: 300, height: 600 } }, ['map.png']);
+    await renderQuiz(s);
+    await click(changeBtn());
+    await click(removeBtn());
+    await click(byName(topPanel(), 'Remove'));
+    expect(dialogOpen()).toBe(false);
+    expect(card().querySelector('.board-zones')).toBeNull();
+    expect([...card().querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → decoy']);
+    expect(box().getAttribute('style')).toContain('aspect-ratio: 800 / 600');
+    expect(s.questions[0]!.board!.frame).toEqual({ width: 800, height: 600 });
+    expect(document.activeElement).toBe(pick());
+  });
+
+  it('one snapshot: a refresh while the question asks changes neither the question nor the request', async () => {
+    const s = server({ background: PIC, zones: [ZONE, ZONE2] }, ['map.png', 'plan.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    await click(removeBtn());
+    expect(ask()).toContain('Remove the picture map.png? Its 2 zones');
+    const ZONE3 = { ...ZONE, key: 'zaaaaaaa3', y: 5000 };
+    s.questions[0]!.board!.background = { file: 'plan.png', description: '' };
+    s.questions[0]!.board!.zones = [ZONE, ZONE2, ZONE3];
+    refresh.release();
+    await settle();
+    expect(text(card().querySelector('.board-pic-line'))).toBe('plan.png · Change picture…');
+    expect(ask()).toContain('Remove the picture map.png? Its 2 zones');
+    await click(byName(topPanel(), 'Remove'));
+    expect(boardWrites(s).map((c) => c.body)).toEqual([{
+      part: 'background', before: PIC, value: null, zones: [ZONE, ZONE2], items: [{ key: FOX.key, zones: [Z1] }],
+    }]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(s.questions[0]!.board!.background!.file).toBe('plan.png');
+  });
+
+  it('a picture replaced before Remove is pressed: the question and the request name the new one', async () => {
+    const s = server({ background: PIC }, ['map.png', 'plan.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['map.png']);
+    const PLAN = { file: 'plan.png', description: '' };
+    s.questions[0]!.board!.background = PLAN;
+    refresh.release();
+    await settle();
+    // The dialog's own choice stays; the question and the request follow the board.
+    expect(pictures().filter((p) => p.checked).map((p) => p.value)).toEqual(['map.png']);
+    await click(removeBtn());
+    expect(ask()).toContain('Remove the picture plan.png? Its 1 zone');
+    await click(byName(topPanel(), 'Remove'));
+    expect(boardWrites(s).map((c) => c.body)).toEqual([{
+      part: 'background', before: PLAN, value: null, zones: [ZONE], items: [{ key: FOX.key, zones: [Z1] }],
+    }]);
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('a picture already removed elsewhere: Remove asks nothing, goes, and focus moves to the first field', async () => {
+    // map.png is no course file yet, so the upload marks it uploaded again.
+    const s = server({ background: PIC }, []);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    await upload('map.png');
+    expect(byName(topPanel(), 'Save')!.disabled).toBe(false);
+    s.questions[0]!.board!.background = null;
+    s.questions[0]!.board!.zones = [];
+    s.questions[0]!.board!.items = [{ ...FOX, zones: [] }];
+    refresh.release();
+    await settle();
+    removeBtn()!.focus();
+    await click(removeBtn());
+    expect(ask()).not.toContain('Remove the picture');
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(removeBtn()).toBeUndefined();
+    expect(dialogOpen()).toBe(true);
+    expect(document.activeElement).toBe(pictures()[0]);
+    expect(pictures().some((p) => p.checked)).toBe(false);
+    expect(byName(topPanel(), 'Save')!.disabled).toBe(true);
+    // Nothing is left unsaved: "uploaded again" went with the picture.
+    await click(byName(foot(), 'Cancel'));
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('already removed after a failed upload: Remove clears the upload error too', async () => {
+    const s = server({ background: PIC }, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    s.failNext('POST', /\/assets$/, 413, 'The file is too large.');
+    await upload('big.png');
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('The file is too large.');
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    await click(removeBtn());
+    expect(dialogOpen()).toBe(true);
+    expect(topPanel().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('already removed, the checked picture second in the list: focus goes to the first picture', async () => {
+    const s = server({ background: PIC }, ['plan.png', 'map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    expect(pictures().map((p) => p.checked)).toEqual([false, true]);
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    await click(removeBtn());
+    expect(boardWrites(s)).toHaveLength(0);
+    expect(pictures().some((p) => p.checked)).toBe(false);
+    expect(document.activeElement).toBe(pictures()[0]);
+  });
+
+  it('one snapshot of the zones: a zone changed meanwhile, same picture, is refused', async () => {
+    const s = server({ background: PIC, zones: [ZONE, ZONE2] }, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    await click(removeBtn());
+    s.questions[0]!.board!.zones = [ZONE, { ...ZONE2, label: 'Moved' }];
+    refresh.release();
+    await settle();
+    expect(text(card().querySelector('.board-zones'))).toContain('Moved');
+    await click(byName(topPanel(), 'Remove'));
+    expect((boardWrites(s)[0]!.body as { zones: unknown }).zones).toEqual([ZONE, ZONE2]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(s.questions[0]!.board!.background).toEqual(PIC);
+  });
+
+  it('one snapshot of the items: an item zone changed meanwhile, same picture, is refused', async () => {
+    const s = server({ background: PIC, zones: [ZONE, ZONE2] }, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(changeBtn());
+    await click(removeBtn());
+    s.questions[0]!.board!.items = [{ ...FOX, zones: [Z2] }];
+    refresh.release();
+    await settle();
+    expect([...card().querySelectorAll('.board-items li')].map((li) => text(li))).toEqual(['Fox → 2']);
+    await click(byName(topPanel(), 'Remove'));
+    expect((boardWrites(s)[0]!.body as { items: unknown }).items).toEqual([{ key: FOX.key, zones: [Z1] }]);
+    expect(text(topPanel().querySelector('[role="alert"]'))).toContain('Someone else changed this board meanwhile.');
+    expect(s.questions[0]!.board!.background).toEqual(PIC);
+  });
+});
+
+describe('BoardSettings: focus when a late refresh removes the picture', () => {
+  async function lateRefresh(s: QuizServer) {
+    s.failNext('POST', /^\/api\/items\/7\/questions$/, 500, 'Boom');
+    const refresh = s.hold('GET', /^\/api\/items\/7\/questions$/);
+    await click(byName(panel(), 'Add question'));
+    typeInto(topPanel().querySelector<HTMLTextAreaElement>('textarea')!, 'Pick one');
+    await click([...foot().querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === 'Add question'));
+    await click(byName(foot(), 'Cancel'));
+    await click(byName(foot(), 'Discard'));
+    return refresh;
+  }
+
+  it.each(['Change picture of question 1', 'Arrange zones of question 1', 'Add zone to question 1', 'Add item to question 1'])(
+    'focus on %s goes to Choose picture when the picture goes', async (name) => {
+      const s = server({ background: PIC, zones: [] , items: [] }, ['map.png']);
+      await renderQuiz(s);
+      const refresh = await lateRefresh(s);
+      byName(card(), name)!.focus();
+      expect(document.activeElement).toBe(byName(card(), name));
+      s.questions[0]!.board!.background = null;
+      refresh.release();
+      await settle();
+      expect(byName(card(), name)).toBeUndefined();
+      expect(document.activeElement).toBe(pick());
+    });
+
+  it('after a removed picture, a closed add dialog hands focus to Choose picture', async () => {
+    const s = server({ background: PIC, zones: [], items: [] }, ['map.png']);
+    await renderQuiz(s);
+    const refresh = await lateRefresh(s);
+    await click(byName(card(), 'Add item to question 1'));
+    s.questions[0]!.board!.background = null;
+    refresh.release();
+    await settle();
+    expect(document.querySelector('section.modal-panel .item-title')).not.toBeNull();
+    await click(byName(topPanel(), 'Cancel'));
+    expect(document.querySelector('section.modal-panel .item-title')).toBeNull();
+    expect(document.activeElement).toBe(pick());
+  });
+});
+
+describe('BoardSettings: the harness checks a removal as the server does', () => {
+  const stored = () => board({ background: PIC, zones: [ZONE], items: [FOX] });
+  const base = { part: 'background', before: PIC, value: null };
+  const status = (w: object) => { const r = applyBoardWrite(stored(), w); return 'status' in r ? r.status : 200; };
+
+  it('zones and items come together and never null; a zone carries its fields only', () => {
+    expect(status({ ...base, zones: [ZONE], items: [{ key: FOX.key, zones: [Z1] }] })).toBe(200);
+    expect(status({ ...base, zones: [ZONE] })).toBe(422);
+    expect(status({ ...base, items: [{ key: FOX.key, zones: [Z1] }] })).toBe(422);
+    expect(status({ ...base, zones: null, items: null })).toBe(422);
+    expect(status({ ...base, zones: [{ ...ZONE, label_html: '' }], items: [{ key: FOX.key, zones: [Z1] }] })).toBe(422);
+    expect(status({ ...base, zones: [ZONE], items: [{ key: FOX.key, zones: [Z1], text: 'Fox' }] })).toBe(422);
+    // As the server: label and description have defaults; field order does not count.
+    const { label: _l, description: _d, ...bare } = ZONE;
+    expect(status({ ...base, zones: [bare], items: [{ zones: [Z1], key: FOX.key }] })).toBe(200);
+  });
+
+  it("an old page's removal without zones or items goes through when the board has no zones", () => {
+    const r = applyBoardWrite(board({ background: PIC, zones: [], items: [{ ...FOX, zones: [] }] }), { ...base });
+    expect('status' in r ? r.status : 200).toBe(200);
+    expect('board' in r && r.board !== null ? r.board.background : 'kept').toBeNull();
+  });
+
+  it('a picture or zones write needs its own fields, and refusals read as FastAPI validation', () => {
+    const r = applyBoardWrite(board({ background: null }), { part: 'background', value: null });
+    expect('status' in r && r.status).toBe(422);
+    expect('status' in r && Array.isArray(r.detail)).toBe(true);
+    expect(status({ part: 'zones', before: null, value: [ZONE] })).toBe(422);
+    expect(status({ part: 'zones', value: [ZONE] })).toBe(422);
+  });
+
+  it('a picture or zones write has its own fields only', () => {
+    expect(status({ ...base, zones: [ZONE], items: [{ key: FOX.key, zones: [Z1] }], file: 'map.png' })).toBe(422);
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE], file: 'map.png' })).toBe(422);
+  });
+
+  it('a zone write names its picture by file only, never null', () => {
+    const zw = (picture: unknown) => ({ part: 'zones', before: [ZONE], value: [{ ...ZONE, x: 50 }], picture });
+    // As _file_name: a path is refused even when nothing else changes.
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE], picture: { file: '../x.png' } })).toBe(422);
+    // Counted in characters, as Python: 126 emoji and .png are 130, not 256.
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE], picture: { file: `${'😀'.repeat(126)}.png` } })).toBe(200);
+    for (const file of [42, '', 'a\u0000.png', `${'a'.repeat(252)}.png`]) {
+      expect(status({ part: 'zones', before: [ZONE], value: [ZONE], picture: { file } })).toBe(422);
+    }
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE], picture: { file: null } })).toBe(200);
+    // As _Zone: label and description default, so a bare unchanged zone is a no-op.
+    const { label: _l, description: _d, ...bare } = ZONE;
+    expect(status({ part: 'zones', before: [bare], value: [bare], picture: { file: 'old.png' } })).toBe(200);
+    expect(status({ part: 'zones', before: [bare], value: [{ ...ZONE, x: 50 }], picture: { file: 'map.png' } })).toBe(200);
+    // As _Zone: a zone has a key of the zone pattern.
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE, { ...ZONE, key: 'invalid', x: 5000 }], picture: { file: 'map.png' } })).toBe(422);
+    const { key: _k, ...keyless } = { ...ZONE, x: 5000 };
+    expect(status({ part: 'zones', before: [ZONE], value: [ZONE, keyless], picture: { file: 'map.png' } })).toBe(422);
+    // As _Zone's texts: strings within their limits, never null.
+    for (const bad of [{ label: null }, { label: 'a'.repeat(201) }, { description: 'a'.repeat(501) }, { label: 'a\u0000' }]) {
+      expect(status({ part: 'zones', before: [ZONE], value: [{ ...ZONE, ...bad }], picture: { file: 'map.png' } })).toBe(422);
+    }
+    // As _Number: geometry is a number, never a numeric string.
+    expect(status({ part: 'zones', before: [ZONE], value: [{ ...ZONE, x: '50' }], picture: { file: 'map.png' } })).toBe(422);
+    // As _Zone: no other fields, even on a no-op.
+    expect(status({ part: 'zones', before: [ZONE], value: [{ ...ZONE, label_html: '' }], picture: { file: 'map.png' } })).toBe(422);
+    expect(status({ ...base, zones: [{ ...ZONE, x: String(ZONE.x) }], items: [{ key: FOX.key, zones: [Z1] }] })).toBe(422);
+    expect(status(zw({ file: 'map.png' }))).toBe(200);
+    expect(status(zw({ file: 'map.png', description: '' }))).toBe(422);
+    expect(status(zw(null))).toBe(422);
+    expect(status({ part: 'zones', before: [ZONE], value: [{ ...ZONE, x: 50 }] })).toBe(200);
+  });
+
 });

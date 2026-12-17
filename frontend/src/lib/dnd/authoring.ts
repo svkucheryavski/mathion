@@ -25,10 +25,13 @@ export const settingsOf = (b: AuthorBoard): BoardSettings =>
 export type Background = { file: string; description: string };
 
 // One part of the board per save, with the part as the dialog loaded it (server: dnd/write.py).
+export type ItemZones = { key: string; zones: string[] };
 export type BoardWrite =
-  | { part: 'background'; before: Background | null; value: Background | null }
+  // A removal names the zones and item zones it removes, as shown.
+  | { part: 'background'; before: Background | null; value: Background | null; zones?: AuthorZone[]; items?: ItemZones[] }
   | { part: 'settings'; before: BoardSettings; value: BoardSettings }
-  | { part: 'zones'; before: AuthorZone[]; value: AuthorZone[] }
+  // The picture the zones were drawn on.
+  | { part: 'zones'; before: AuthorZone[]; value: AuthorZone[]; picture?: { file: string | null } }
   | { part: 'item'; before: ItemCore | null; value: ItemCore }
   | { part: 'delete_item'; key: string; before: ItemCore }
   | { part: 'delete_zone'; key: string; before: AuthorZone; decoys: string[] };
@@ -106,6 +109,20 @@ export function zoneCore(z: AuthorZone): AuthorZone {
   return { key: z.key, label: z.label, description: z.description, x: z.x, y: z.y, w: z.w, h: z.h };
 }
 
+/** The frame the editor shows: 4:3 while there is no picture and no zone. */
+export function shownFrame(board: AuthorBoard): { width: number; height: number } {
+  return board.background === null && board.zones.length === 0 ? { width: 800, height: 600 } : board.frame;
+}
+
+/** What removing the picture removes, as the board shows it now (a copy). */
+export function removalOf(board: AuthorBoard): { before: Background | null; zones: AuthorZone[]; items: ItemZones[] } {
+  return {
+    before: board.background ? { ...board.background } : null,
+    zones: board.zones.map(zoneCore),
+    items: board.items.map((i) => ({ key: i.key, zones: [...i.zones] })),
+  };
+}
+
 /** An item's zone numbers in board order, "1, 3", or "decoy". */
 export function itemZones(board: AuthorBoard, i: ItemCore): string {
   const numbers = board.zones.flatMap((z, n) => (i.zones.includes(z.key) ? [n + 1] : []));
@@ -146,10 +163,11 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((
 /** The card's light hints, in display order. */
 export function boardHints(board: AuthorBoard): string[] {
   const hints: string[] = [];
-  if (board.background === null) hints.push('No background picture yet');
-  if (board.zones.length === 0) hints.push('No zones yet');
-  if (board.items.length === 0) hints.push('No items yet');
-  else if (board.items.every((i) => i.zones.length === 0)) hints.push('Every item is a decoy');
+  // Without a picture nothing can be added, so the empty lists are not hinted.
+  if (board.background === null) hints.push('No picture yet');
+  if (board.background !== null && board.zones.length === 0) hints.push('No zones yet');
+  if (board.background !== null && board.items.length === 0) hints.push('No items yet');
+  if (board.items.length > 0 && board.items.every((i) => i.zones.length === 0)) hints.push('Every item is a decoy');
   board.zones.forEach((z, n) => {
     if (z.w < 300 || z.h < 300) hints.push(`Zone ${n + 1} is very small`);
   });

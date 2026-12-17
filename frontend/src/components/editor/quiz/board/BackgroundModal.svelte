@@ -8,7 +8,7 @@
   import { firstUsable, focusAfter, focusIsFree, modalClose, modalPanel, type Ask } from '../../../../lib/askInPlace.svelte';
   import { FORBIDDEN_TITLE, WAIT_TITLE } from '../../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../../lib/quizContext';
-  import type { AuthorBoard, Background } from '../../../../lib/dnd/authoring';
+  import { removalOf, type AuthorBoard, type Background } from '../../../../lib/dnd/authoring';
   import { STALE_BOARD, type BoardSave, type BoardSaveResult } from '../../../../lib/dnd/boardSave';
   import type { AuthoringQuestion } from '../../../../lib/quizAuthoring';
   import { ApiError, failureText } from '../../../../lib/api';
@@ -126,9 +126,27 @@
     after(r);
   }
 
+  // The question names the picture the question has now, and what goes with it.
+  function removeWarning(file: string, zones: number): string {
+    const what = zones === 0 ? '' : ` Its ${zones} ${zones === 1 ? 'zone is' : 'zones are'} removed too, and the items lose their zones.`;
+    return `Remove the picture ${file}?${what}`;
+  }
+
   async function removePicture() {
     if (saving || uploading || asking || loaded === null || !ctx.canStruct || (busy && !saving)) return;
-    const rq: Ask = { warning: 'Remove the background picture?', confirmLabel: 'Remove', tone: 'danger', confirmDataAction: 'confirm-remove-picture' };
+    // One snapshot: the question and the write name the same picture and zones.
+    const gone = removalOf(board);
+    if (gone.before === null) {
+      // Removed elsewhere meanwhile: show that, with focus on a field that stays.
+      (panel()?.querySelector<HTMLInputElement>('input[name="picture"]') ?? descEl() ?? cancelEl)?.focus();
+      loaded = null;
+      picked = null;
+      desc = '';
+      again = false;
+      error = null;
+      return;
+    }
+    const rq: Ask = { warning: removeWarning(gone.before.file, gone.zones.length), confirmLabel: 'Remove', tone: 'danger', confirmDataAction: 'confirm-remove-picture' };
     const a = await footAsk.ask(rq);
     if (a === 'cancel') { void focusAfter(() => firstUsable(removeEl, cancelEl)); return; }
     if (a !== 'confirm') return;
@@ -142,7 +160,7 @@
     saving = true;
     let r: BoardSaveResult;
     try {
-      r = await save({ part: 'background', before: loaded, value: null }, { ask: footAsk, own: rq, still: () => d.mounted });
+      r = await save({ part: 'background', value: null, ...gone }, { ask: footAsk, own: rq, still: () => d.mounted });
     } finally {
       saving = false;
       if (footAsk.current === rq) footAsk.settle();
@@ -188,7 +206,7 @@
 <svelte:window onkeydown={d.onKeydown} />
 
 {#snippet head()}
-  <h2 id={labelId} class="bd-title">Background · question {n}</h2>
+  <h2 id={labelId} class="bd-title">Picture · question {n}</h2>
 {/snippet}
 
 {#snippet foot()}
