@@ -342,8 +342,11 @@
     if (i < 0 || p.start === null || m === null || m.box.width <= 0 || m.box.height <= 0) { endPress(true); return; }
     const fx = ((e.clientX * m.k - m.box.left) / m.box.width) * 10000;
     const fy = ((e.clientY * m.k - m.box.top) / m.box.height) * 10000;
-    zones[i] = p.mode === 'draw' ? drawnZone(p.start, p.fx, p.fy, fx, fy)
+    const next = p.mode === 'draw' ? drawnZone(p.start, p.fx, p.fy, fx, fy)
       : p.mode === 'move' ? movedZone(p.start, fx - p.fx, fy - p.fy) : resizedZone(p.start, fx - p.fx, fy - p.fy);
+    // A note about the selected zone's numbers goes once they change.
+    if (p.key === selected && !sameBox(next, zones[i]!)) note = null;
+    zones[i] = next;
   }
 
   function onRelease(e: PointerEvent) {
@@ -388,8 +391,11 @@
     unlisten();
     try {
       if (!keep) {
+        const i = zones.findIndex((z) => z.key === p.key);
+        // A note goes when the zone's numbers or the selected zone change back.
+        if (p.had !== selected || (p.key === selected && p.going && p.start && i >= 0 && !sameBox(p.start, zones[i]!))) note = null;
         if (p.going && p.mode === 'draw') drop(p.key);
-        else if (p.going && p.start) { const i = zones.findIndex((z) => z.key === p.key); if (i >= 0) zones[i] = p.start; }
+        else if (p.going && p.start && i >= 0) zones[i] = p.start;
         choose(p.had);
         return;
       }
@@ -412,6 +418,8 @@
     zones = zones.filter((z) => z.key !== key);
   }
   // With no zone selected the fields go: focus leaves them first (never <body>).
+  const sameBox = (a: AuthorZone, b: AuthorZone) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
   function choose(key: string | null) {
     const a = document.activeElement;
     if (key === null && a instanceof HTMLElement && a.closest('.zones-panel')) modalPanel(labelId)?.focus();

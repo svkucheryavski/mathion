@@ -1258,6 +1258,85 @@ const escape = async () => {
 describe('ZonesModal: draw, move and resize with the pointer', () => {
   afterEach(() => { document.documentElement.style.removeProperty('--app-zoom'); });
 
+  it('moving or resizing the selected zone clears a note about its numbers', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    enter('left', '');
+    expect(note()).toBe('Type a percent such as 12.5. Left stays 10.');
+    stub();
+    // Zone 1 spans 40..120 x 20..60 on the 400 x 200 picture: its middle moves 40 px right.
+    await drag([80, 40], [120, 40]);
+    expect([nums(), note()]).toEqual([['20', '10', '20', '20'], null]);
+    enter('left', '90');
+    expect(note()).toContain('the numbers were adjusted');
+    // Its corner resizes it.
+    await drag([400, 60], [380, 60]);
+    expect(note()).toBeNull();
+  });
+
+  it('a note made during a drag goes when the drag moves on, or when Escape puts the zone back', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 100, 40);
+    enter('left', '20x');
+    expect(note()).toContain('Left stays 15');
+    await pointer(window, 'pointermove', 120, 40);
+    expect(note()).toBeNull();
+    enter('left', '20x');
+    expect(note()).toContain('Left stays 20');
+    await escape();
+    expect([nums(), note()]).toEqual([['10', '10', '20', '20'], null]);
+  });
+
+  it('Escape that gives the selection back to another zone drops a note made meanwhile', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    enter('left', '20x');
+    expect(note()).toContain('Left stays 10');
+    await escape();
+    expect([nums(), note()]).toEqual([['60', '50', '30', '25'], null]);
+  });
+
+  it('a drag keeps a note about another zone selected meanwhile from the keyboard', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 2'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 100, 40);
+    await click(radios()[1]);
+    enter('left', '20x');
+    const said = '"20x" is not a number: type a percent such as 12.5, with a point. Left stays 60.';
+    expect(note()).toBe(said);
+    await pointer(window, 'pointermove', 120, 40);
+    expect([nums(), note()]).toEqual([['60', '50', '30', '25'], said]);
+    await escape();
+    expect([nums(), note()]).toEqual([['60', '50', '30', '25'], said]);
+  });
+
+  it('a release where the zone already is keeps a note that is still true', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    stub();
+    await pointer(pic(), 'pointerdown', 80, 40);
+    await pointer(window, 'pointermove', 100, 40);
+    enter('left', '20x');
+    await pointer(window, 'pointerup', 100, 40);
+    expect([nums(), note()]).toEqual([['15', '10', '20', '20'], '"20x" is not a number: type a percent such as 12.5, with a point. Left stays 15.']);
+  });
+
+  it('a short press on the selected zone, which moves nothing, keeps its note', async () => {
+    await renderQuiz(server());
+    await click(byName(card(), 'Edit zone 1'));
+    enter('left', '');
+    stub();
+    await drag([80, 40], [81, 40]);
+    expect([nums(), note()]).toEqual([['10', '10', '20', '20'], 'Type a percent such as 12.5. Left stays 10.']);
+  });
+
   it('drawing on empty space adds a zone, selected; a second one too', async () => {
     const s = server({ zones: [] });
     await renderQuiz(s);
