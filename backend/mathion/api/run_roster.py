@@ -104,7 +104,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
             content=make_already_active_409_body(conflict_dicts, summary_override=detail),
         )
 
-    rs = enroll_user_in_run(db, target, run, data.group_id)
+    rs = enroll_user_in_run(db, target, run, data.group_id, actor_id=user.id)
     db.commit()
     db.refresh(rs)
     return _to_response(rs)
@@ -254,7 +254,7 @@ def add_students_batch(
                     raise HTTPException(status_code=409, detail=f"Cannot add students to disabled group '{row.group}'")
                 gid = g.id
 
-            rs = enroll_user_in_run(db, target, run, gid)
+            rs = enroll_user_in_run(db, target, run, gid, actor_id=user.id)
             sp.commit()
             results[i] = {"email": row.email, "status": "added", "group_id": rs.group_id}
         except HTTPException as e:

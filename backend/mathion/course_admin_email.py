@@ -34,9 +34,9 @@ def pending(db: Session, user_id: int, course_id: int, kind: str) -> bool:
     return any((p or {}).get("course_id") == course_id for p in rows)
 
 
-def queue(db: Session, target: User, course_id: int, kind: str, changed: bool) -> str:
+def queue(db: Session, target: User, course_id: int, kind: str, changed: bool, actor_id: int) -> str:
     """Add the queue row when the email should go and none is waiting; say what happened."""
     result = outcome(db, target, changed)
     if result == "queued" and not pending(db, target.id, course_id, kind):
-        db.add(NotificationLogEntry(user_id=target.id, kind=kind, payload={"course_id": course_id}))
+        db.add(NotificationLogEntry(user_id=target.id, kind=kind, payload={"course_id": course_id, "actor_id": actor_id}))
     return result

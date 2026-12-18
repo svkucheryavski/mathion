@@ -90,12 +90,12 @@ def _rows(db: Session, courses: list[Course]) -> list[PanelCourse]:
     ]
 
 
-def _assigned(db: Session, course: Course, target: User, changed: bool) -> AdminAssignResult:
+def _assigned(db: Session, course: Course, target: User, changed: bool, actor: User) -> AdminAssignResult:
     """Queue the admin email when it should go, commit, and say what happened (D5, D5a)."""
     try:
         # Reading the saved switch opens a savepoint, which flushes the admin
         # row first, so the outcome sits inside the try too.
-        outcome = queue_admin_email(db, target, course.id, COURSE_ADMIN_ASSIGNED, changed)
+        outcome = queue_admin_email(db, target, course.id, COURSE_ADMIN_ASSIGNED, changed, actor_id=actor.id)
         db.commit()
     except IntegrityError:
         # The course is locked, so the only key this can break is the admin's
@@ -141,7 +141,7 @@ def create_course(data: PanelCourseCreate, _user: User = Depends(require_superus
         raise HTTPException(status_code=409, detail=_SLUG_TAKEN)
     target = get_or_create_user(db, data.admin_email)
     db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
-    return _assigned(db, course, target, changed=True)
+    return _assigned(db, course, target, changed=True, actor=_user)
 
 
 @router.patch("/api/superuser/{token}/courses/{course_id}", response_model=PanelCourse)
@@ -186,7 +186,7 @@ def assign_admin(course_id: int, data: PanelEmail,
         db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
     elif changed:
         main.user_id = target.id
-    return _assigned(db, course, target, changed)
+    return _assigned(db, course, target, changed, actor=_user)
 
 
 @router.delete("/api/superuser/{token}/courses/{course_id}/admin", status_code=204)

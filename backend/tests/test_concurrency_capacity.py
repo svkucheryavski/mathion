@@ -50,7 +50,7 @@ def test_capacity_race_two_adds_overflow_without_lock(
         sess.begin()
         run_obj = sess.get(Run, run["id"])
         user = sess.get(User, uid)
-        enroll_user_in_run(sess, user, run_obj, ga["id"])
+        enroll_user_in_run(sess, user, run_obj, ga["id"], actor_id=None)
         sess.commit()
 
     concurrency.spawn(add, s1, u1.id)
@@ -79,7 +79,7 @@ def test_capacity_lock_prevents_overflow(concurrency, seed_run_with_groups, make
             sess.begin()
             run_obj = sess.get(Run, run["id"])
             user = sess.get(User, uid)
-            enroll_user_in_run(sess, user, run_obj, ga["id"])
+            enroll_user_in_run(sess, user, run_obj, ga["id"], actor_id=None)
             sess.commit()
         except HTTPException as e:
             sess.rollback()
@@ -203,7 +203,7 @@ def test_capacity_wiring_and_ordering(monkeypatch, seed_run_with_groups, make_us
     events = record_lock_calls(monkeypatch)
     read_seen = _scalar_ordering_spy(db, events)
 
-    enroll_user_in_run(db, user, run_obj, ga["id"])
+    enroll_user_in_run(db, user, run_obj, ga["id"], actor_id=None)
     assert ("lock", advisory.LOCK_NS_CAPACITY, (run_obj.id,)) in events
     assert read_seen["after_lock"] is True   # count read happened AFTER the lock
 

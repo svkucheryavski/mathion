@@ -142,7 +142,7 @@ def test_add_queues_the_email(co_admin_course, db, monkeypatch):
     assert add(c.main_client, c, "new@uni.dk").status_code == 201
     new = db.query(User).filter_by(email="new@uni.dk").one()
     assert [(e.user_id, e.payload, e.sent_at, e.error) for e in emails(db)] == [
-        (new.id, {"course_id": c.course.id}, None, None)]
+        (new.id, {"course_id": c.course.id, "actor_id": c.main.id}, None, None)]
 
 
 @pytest.mark.parametrize("mode, disabled, want", [

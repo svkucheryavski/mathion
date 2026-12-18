@@ -8,7 +8,7 @@ from mathion.models import CourseVersion, Run, RunStudent
 STUDENT_ALREADY_ACTIVE_ERROR_CODE = "student_already_active_in_course"
 
 
-def enroll_user_in_run(db: Session, user, run, group_id: int | None):
+def enroll_user_in_run(db: Session, user, run, group_id: int | None, *, actor_id: int | None):
     """Enroll a user in a run.
 
     1. Group capacity check (rejects a full target group if group_id given).
@@ -60,6 +60,7 @@ def enroll_user_in_run(db: Session, user, run, group_id: int | None):
                 "run_id": run.id,
                 "course_slug": version.course.slug,
                 "title": run.title,
+                "actor_id": actor_id,
             },
         ))
     return rs

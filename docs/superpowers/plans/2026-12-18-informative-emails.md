@@ -102,7 +102,7 @@ names and the evaluation's current result into `RenderContext`; the templates st
 - [ ] **Step 3: Implement.** In `_build_render_context`: `actor = db.get(User, payload.get("actor_id"))`
   when the key is present and differs from `row.user_id` (None tolerated; acting on oneself gives no name);
   teacher names from `RunTeacher` joined to `User` for the run, ordered by `RunTeacher.id`, leaving out
-  `RunTeacher.user_id == row.user_id`; result from `db.get(Evaluation, payload["evaluation_id"])`, falling back to
+  `RunTeacher.user_id == row.user_id` and disabled accounts, read only for run_enrolled and run_teacher_assigned; result from `db.get(Evaluation, payload["evaluation_id"])`, falling back to
   `payload.get("result")`. Course kinds get `actor_name` only.
 - [ ] **Step 4: Run the whole backend suite** (one pytest at a time):
   `cd backend && .venv/bin/pytest -q -x > ../.superpowers/sdd/2026-12-18-informative-emails/pytest.log 2>&1; tail -3 …`

@@ -81,7 +81,7 @@ def add_co_admin(course_id: int, data: CoAdminCreate, db: Session = Depends(get_
     try:
         # Reading the email switch flushes the new row, so the add sits inside the try too.
         db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_CO))
-        email_result = queue_email(db, target, course.id, COURSE_CO_ADMIN_ADDED, changed=True)
+        email_result = queue_email(db, target, course.id, COURSE_CO_ADMIN_ADDED, changed=True, actor_id=user.id)
         db.commit()
     except IntegrityError:
         # The course is locked, so the only key this can break is the person's account.

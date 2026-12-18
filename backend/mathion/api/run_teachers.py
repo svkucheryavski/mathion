@@ -45,7 +45,7 @@ def add_teacher(run_id: int, data: RunTeacherCreate, db: Session = Depends(get_d
     db.add(NotificationLogEntry(
         user_id=target.id,
         kind="run_teacher_assigned",
-        payload={"run_id": run_id, "title": run.title},
+        payload={"run_id": run_id, "title": run.title, "actor_id": user.id},
     ))
     db.commit()
     db.refresh(rt)

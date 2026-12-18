@@ -154,6 +154,7 @@ def create_evaluation(
                 "submission_id": sub.id,
                 "evaluation_id": ev.id,
                 "result": result,
+                "actor_id": user.id,
             },
         ))
 

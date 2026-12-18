@@ -201,7 +201,7 @@ def test_new_email_bypass_reproduces_without_reorder(
                     sess.rollback()
                     return
             target = get_or_create_user(sess, NEW_EMAIL)
-            enroll_user_in_run(sess, target, run, None)
+            enroll_user_in_run(sess, target, run, None, actor_id=None)
             sess.commit()
         except Exception as exc:  # surface silent thread failures
             errors.append(repr(exc))

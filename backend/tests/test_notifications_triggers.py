@@ -81,7 +81,7 @@ def test_first_enrollment_writes_log_row(db, seeded_run):
     db.add(new_user)
     db.flush()
 
-    enroll_user_in_run(db, new_user, seeded_run["run"], group_id=None)
+    enroll_user_in_run(db, new_user, seeded_run["run"], group_id=None, actor_id=None)
     db.commit()
 
     rows = db.execute(
@@ -94,7 +94,7 @@ def test_group_move_does_not_write_log_row(db, seeded_run_with_group, seeded_enr
     """A user already enrolled and then moved to a new group must not add a new log row."""
     enroll_user_in_run(
         db, seeded_enrolled_user, seeded_run_with_group["run"],
-        group_id=seeded_run_with_group["group_b"].id,
+        group_id=seeded_run_with_group["group_b"].id, actor_id=None,
     )
     db.commit()
 
@@ -108,7 +108,7 @@ def test_group_unassign_does_not_write_log_row(db, seeded_run_with_group, seeded
     """A user already enrolled and then unassigned from a group must not add a new log row."""
     enroll_user_in_run(
         db, seeded_enrolled_user, seeded_run_with_group["run"],
-        group_id=None,
+        group_id=None, actor_id=None,
     )
     db.commit()
 

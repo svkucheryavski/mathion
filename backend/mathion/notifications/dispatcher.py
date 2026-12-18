@@ -11,7 +11,7 @@ from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 from mathion.branding import load_branding
 from mathion.config import settings
 from mathion.database import SessionLocal
-from mathion.models import ROLE_CO, ROLE_MAIN, Course, CourseAdmin, Run, CourseVersion, MiniProject, Submission
+from mathion.models import ROLE_CO, ROLE_MAIN, Course, CourseAdmin, Evaluation, Run, RunTeacher, CourseVersion, MiniProject, Submission
 from mathion.models_auth import User, NotificationLogEntry, SiteSettings
 
 from mathion.site_settings import get_row, load as load_site
@@ -112,6 +112,29 @@ def _skip_check(db, row: NotificationLogEntry, *, fresh: bool) -> str | None:
     return gone if holds is None else None
 
 
+def _actor_name(db, row: NotificationLogEntry) -> str | None:
+    """Who acted, read now; none for an old row, a deleted account, or the recipient themselves."""
+    actor_id = (row.payload or {}).get("actor_id")
+    if actor_id is None or actor_id == row.user_id:
+        return None
+    actor = db.get(User, actor_id)
+    return actor.full_name if actor is not None else None
+
+
+# The run emails that list the run's teachers.
+_LISTS_TEACHERS = ("run_enrolled", "run_teacher_assigned")
+
+
+def _teacher_names(db, run_id: int, recipient_id: int) -> list[str]:
+    """The run's other active teachers with a name, in the order they were added."""
+    names = db.execute(
+        select(User.full_name).join(RunTeacher, RunTeacher.user_id == User.id)
+        .where(RunTeacher.run_id == run_id, RunTeacher.user_id != recipient_id, User.is_disabled.is_(False))
+        .order_by(RunTeacher.id)
+    ).scalars().all()
+    return [n for n in names if n]
+
+
 def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathion") -> RenderContext:
     payload = row.payload or {}
     if row.kind in COURSE_KINDS:
@@ -121,7 +144,8 @@ def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathi
         user = db.get(User, row.user_id)
         if user is None:
             raise LookupError(f"referent missing: user:{row.user_id}")
-        return RenderContext(user=user, base_url=settings.base_url, course=course, site_name=site_name)
+        return RenderContext(user=user, base_url=settings.base_url, course=course, site_name=site_name,
+                             actor_name=_actor_name(db, row))
     if "run_id" not in payload:
         raise KeyError(f"payload missing run_id for kind={row.kind!r}")
 
@@ -157,7 +181,17 @@ def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathi
         if sub is None:
             raise LookupError(f"referent missing: submission:{payload['submission_id']}")
 
-    return RenderContext(user=user, run=run, base_url=settings.base_url, mp=mp, sub=sub, site_name=site_name)
+    # (5) The run's other teachers, only for the emails that list them.
+    teachers = _teacher_names(db, run.id, row.user_id) if row.kind in _LISTS_TEACHERS else []
+
+    # (6) The evaluation's current result, else the one queued.
+    result = payload.get("result")
+    if "evaluation_id" in payload:
+        result = db.scalar(select(Evaluation.result).where(Evaluation.id == payload["evaluation_id"])) or result
+
+    return RenderContext(user=user, run=run, base_url=settings.base_url, mp=mp, sub=sub, site_name=site_name,
+                         actor_name=_actor_name(db, row), teacher_names=teachers,
+                         result=result)
 
 
 @dataclass

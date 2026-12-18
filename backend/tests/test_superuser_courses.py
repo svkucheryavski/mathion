@@ -91,7 +91,7 @@ def test_list_requires_panel(client, auth_client, db):
 
 # --- create ---------------------------------------------------------------
 
-def test_create_with_new_admin_creates_account_and_queues(panel, db):
+def test_create_with_new_admin_creates_account_and_queues(panel, db, superuser):
     client, base = panel
     r = client.post(f"{base}/courses", json={"name": "Statistics 101", "slug": "stat", "admin_email": "anna@x.dk"})
     assert r.status_code == 201
@@ -102,7 +102,7 @@ def test_create_with_new_admin_creates_account_and_queues(panel, db):
     user = db.query(User).filter_by(email="anna@x.dk").one()
     course = db.query(Course).filter_by(slug="stat").one()
     assert db.query(CourseAdmin).filter_by(course_id=course.id).one().user_id == user.id
-    assert [(row.user_id, row.payload) for row in _log_rows(db)] == [(user.id, {"course_id": course.id})]
+    assert [(row.user_id, row.payload) for row in _log_rows(db)] == [(user.id, {"course_id": course.id, "actor_id": superuser.id})]
 
 
 def test_create_normalises_email(panel, db):

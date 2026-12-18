@@ -62,7 +62,8 @@ added as a teacher on …", "Your submission to the mini-project … in …, has
   reads "Untitled block" (owner, 2026-12-18, after review).
 - The run's dates sit next to the run's title, not after the course name (owner, 2026-12-18, after review).
 - A name in a subject line has its line breaks turned into spaces, so the email cannot fail for good.
-- Teacher list: the run's teachers with a name, in the order they were added; teachers without a name are
+- Teacher list: the run's teachers with a name and an account that is not disabled (my call after review:
+  a disabled account no longer teaches), in the order they were added; teachers without a name are
   left out; the line goes when none has a name. "Other teachers" leaves out the recipient by
   account, not by name.
 - The evaluation email shows the result in the app's words (Accepted, Minor revision, Major revision,
