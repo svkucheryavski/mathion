@@ -23,6 +23,7 @@
   import CourseAdminsModal from '../../components/editor/CourseAdminsModal.svelte';
   import { InPlaceAsk, DISCARD_ASK, DISCARD_NAV_ASK, refused, focusAfter, firstUsable, settleTo, moveOn, withdraw, repairFocus, type Ask, type GuardAsk } from '../../lib/askInPlace.svelte';
   import type { Version } from '../../lib/types';
+  import { disableWarning, type DisableImpact } from '../../lib/disableImpact';
   import {
     loadVersionsPage,
     versionsPageState,
@@ -141,6 +142,7 @@
     untrack(() => {
       if (seenSlug !== undefined && seenSlug !== slug) switched = true;
       seenSlug = slug;
+      rowActionNo++;
       createAsk.dismiss();
       resetCreateForm();
       creating = false;
@@ -186,6 +188,7 @@
 
   async function openCreate() {
     if (busy || creating) return;
+    rowActionNo++;
     creating = true;
     await tick();
     newLabelEl?.focus();
@@ -285,13 +288,50 @@
     }
   }
 
+  // Bumped by every action, form or dialog: disable counts that come back after one are dropped.
+  let rowActionNo = 0;
+
+  // Who loses access, for the disable question; null when the person moved on meanwhile.
+  async function disableCounts(id: number, no: number): Promise<DisableImpact | null> {
+    const before = rowAsk.current;
+    // The forms and dialogs open now, and focus; any change means the person moved on.
+    const opened = () => [duplicatingId, creating, adminsOpen, importOpen].join();
+    const openedBefore = opened();
+    const focusBefore = document.activeElement;
+    try {
+      const impact = await api.get<DisableImpact>(`/api/versions/${id}/disable-impact`);
+      const live = versions.find((x) => x.id === id);
+      const moved = no !== rowActionNo || gone || rowAsk.current !== before || opened() !== openedBefore
+        || document.activeElement !== focusBefore || busy || mainReason !== null;
+      return moved || !live || live.is_disabled ? null : impact;
+    } catch (e) {
+      if (no !== rowActionNo || gone) return null;
+      pushToast(failureText(e, 'Could not count who uses this version'), 'error');
+      if (refusedAsNotMain(e)) {
+        const moved = focusedId();
+        await load();
+        if (!gone) void repairFocus(byId(moved), toggleBtn(id), rowTitle(id), h1El);
+      }
+      return null;
+    }
+  }
+
   async function transition(v: Version, action: 'disable' | 'enable') {
     if (busy || mainReason !== null) return;
     // Spec §8: confirm → POST → refetch / toast. The question asks under the row (#17).
     const verb = action === 'disable' ? 'Disable' : 'Enable';
     const id = v.id;
+    const no = ++rowActionNo;
+    let warning = `Enable version ${id}?`;
+    if (action === 'disable') {
+      // R53: this row's question is open; bring it back, as ask() would, without new counts.
+      if (rowAsk.current?.key === id) { rowAsk.focusCancel(); return; }
+      const impact = await disableCounts(id, no);
+      if (!impact) return;
+      warning = disableWarning(id, impact);   // April §2: the impact, in red
+    }
     const q: Ask = {
-      warning: `${verb} version ${id}?`, confirmLabel: verb, tone: 'primary', layout: 'row', align: 'end',
+      warning, confirmLabel: verb, tone: action === 'disable' ? 'danger' : 'primary', layout: 'row', align: 'end',
       confirmDataAction: `confirm-${action}-version`, key: id,
     };
     const a = await rowAsk.ask(q);
@@ -347,6 +387,7 @@
   }
 
   async function download(v: Version) {
+    rowActionNo++;
     if (checking.has(v.id)) return;
     checking.add(v.id);
     try {
@@ -377,6 +418,7 @@
 
   async function deleteVersion(v: Version) {
     if (busy || mainReason !== null || deleteVersionReason(v) !== null) return;
+    rowActionNo++;
     const id = v.id;
     const base = v.tree_change?.no ?? 0;   // the list this confirm opened on (Rule 2)
     const q: Ask = {
@@ -442,6 +484,7 @@
   let dupInputEl = $state<HTMLInputElement>();
 
   async function openDuplicate(v: Version) {
+    rowActionNo++;
     duplicatingId = v.id;
     dupLabel = ('Copy of ' + (v.label || 'v' + v.id)).slice(0, 200);
     await tick();
@@ -493,7 +536,7 @@
         <span class="heading-act">
           <!-- Not over an open create form: its leave question would open under the dialog. -->
           <Button variant="secondary" bind:element={adminsBtn} disabled={busy || creating} title={creating ? CREATE_OPEN_FIRST : undefined}
-            onclick={() => { adminsOpen = true; }}>Course admins</Button>
+            onclick={() => { rowActionNo++; adminsOpen = true; }}>Course admins</Button>
         </span>
       {/if}
     </div>
@@ -557,7 +600,7 @@
               <form class="dup" onsubmit={(e) => { e.preventDefault(); duplicateVersion(v); }}>
                 <label>New draft label
                   <!-- F1: readonly, not disabled, so Enter keeps focus here. -->
-                  <input class="dup-label" type="text" maxlength="200" required bind:value={dupLabel} bind:this={dupInputEl} readonly={busy} />
+                  <input class="dup-label" id={`v-${v.id}-dup-label`} type="text" maxlength="200" required bind:value={dupLabel} bind:this={dupInputEl} readonly={busy} />
                 </label>
                 <Button type="submit" disabled={!dupLabel.trim()} loading={dupBusy} aria-disabled={busy && !dupBusy} bind:element={copyBtn}>Create copy</Button>
                 <!-- F1: Cancel unmounts itself; focus goes back to the row's Duplicate. -->
@@ -594,8 +637,8 @@
       <div class="add-lines">
         <button bind:this={addLineEl} type="button" class="add-line" disabled={busy} onclick={() => void openCreate()}><span aria-hidden="true">+</span> <span class="text-action-label">Add version</span></button>
         {#if course.is_admin}
-          <button bind:this={importBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { importOpen = 'olx'; }}>Import from Open edX</button>
-          <button bind:this={archiveBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { importOpen = 'archive'; }}>Import a Mathion archive</button>
+          <button bind:this={importBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { rowActionNo++; importOpen = 'olx'; }}>Import from Open edX</button>
+          <button bind:this={archiveBtn} type="button" class="add-line text-action" disabled={busy} onclick={() => { rowActionNo++; importOpen = 'archive'; }}>Import a Mathion archive</button>
         {/if}
       </div>
     {/if}

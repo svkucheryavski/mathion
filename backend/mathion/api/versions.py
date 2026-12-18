@@ -29,7 +29,7 @@ from mathion.models import (
     AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, MiniProject, Question, Run, RunTeacher, Sequence,
 )
 from mathion.models_auth import StudentEnrollment, User, UserItemState
-from mathion.schemas import ChangeMark, VersionCreate, VersionDuplicateRequest, VersionRenderRequest, VersionRenderResponse, VersionResponse, VersionUpdate
+from mathion.schemas import ChangeMark, DisableImpactResponse, VersionCreate, VersionDuplicateRequest, VersionRenderRequest, VersionRenderResponse, VersionResponse, VersionUpdate
 from mathion.site_settings import copy_over_limit, load as load_site
 
 router = APIRouter(tags=["versions"])
@@ -569,6 +569,20 @@ def delete_version(version_id: int, db: Session = Depends(get_db), user: User = 
     db.delete(version)
     db.commit()
     shutil.rmtree(os.path.join(settings.asset_path, "courses", str(version_id)), ignore_errors=True)
+
+
+@router.get("/api/versions/{version_id}/disable-impact", response_model=DisableImpactResponse)
+def disable_impact(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The students who lose access if this version is disabled, for the confirm."""
+    version = get_or_404(db, CourseVersion, version_id)
+    require_main_admin(db, user, version.course_id)
+    return DisableImpactResponse(
+        students=db.scalar(select(func.count(func.distinct(StudentEnrollment.user_id)))
+                           .join(User, User.id == StudentEnrollment.user_id)
+                           .where(StudentEnrollment.version_id == version_id, User.is_disabled.is_(False))),
+        runs=db.scalar(select(func.count()).where(Run.version_id == version_id)),
+        ended_runs=db.scalar(select(func.count()).where(Run.version_id == version_id, Run.end_date < date.today())),
+    )
 
 
 @router.post("/api/versions/{version_id}/disable", response_model=VersionResponse)

@@ -11,7 +11,7 @@ vi.mock('../lib/router.svelte', async (importOriginal) => {
 });
 vi.mock('../lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../lib/api')>();
-  return { ...real, api: { ...real.api, post: vi.fn() } };
+  return { ...real, api: { ...real.api, post: vi.fn(), get: vi.fn() } };
 });
 // Stub the loader so the page's onMount $effect doesn't hit the network; we
 // seed versionsPageState directly.
@@ -25,12 +25,17 @@ vi.mock('../stores/toasts.svelte', async (importOriginal) => {
 });
 
 import { navigate } from '../lib/router.svelte';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { MAIN_ADMIN_ONLY } from '../lib/editorReasons';
+import { loadVersionsPage } from '../lib/versionsPageLoader.svelte';
 import { versionsPageState } from '../lib/versionsPageLoader.svelte';
 import { pushToast } from '../stores/toasts.svelte';
 import VersionsPage from '../pages/editor/VersionsPage.svelte';
 import type { Version } from '../lib/types';
 import { settle } from './support/settle';
+import { routeImpact } from './support/disableImpact';
+const realGet = (await vi.importActual<typeof import('../lib/api')>('../lib/api')).api.get;
+beforeEach(() => routeImpact(realGet));
 
 // Typed handles to the already-hoisted mock fns (used in assertions + reset).
 const navigateMock = vi.mocked(navigate);
@@ -361,6 +366,25 @@ describe('VersionsPage — focus after an action (F1, F12)', () => {
     const h1 = target.querySelector('h1')!;
     expect(h1.textContent).toBe('D');
     expect(document.activeElement).toBe(h1);
+  });
+
+  it('F12: disable counts refused after a course switch: no toast, no reload for the old course', async () => {
+    let refuse!: (e: unknown) => void;
+    routeImpact(realGet, () => new Promise((_, rej) => { refuse = rej; }));
+    versionsPageState.versions = [mkVersion({ id: 7, label: 'Fall' })];
+    const props = $state({ courseSlug: 'c' });
+    component = mount(VersionsPage, { target, props });
+    await settle();
+    clickByLabel(target, 'Disable v7');
+    await settle();
+    switchTo(props, 'd', 'D', [mkVersion({ id: 9, course_id: 2, label: 'Winter' })]);
+    await settle();
+    pushToastMock.mockClear();
+    vi.mocked(loadVersionsPage).mockClear();
+    refuse(new ApiError(403, MAIN_ADMIN_ONLY));
+    await settle();
+    expect(pushToastMock).not.toHaveBeenCalled();
+    expect(vi.mocked(loadVersionsPage)).not.toHaveBeenCalled();
   });
 
   it('F12: a course switch dismisses the create question, resets the form and closes it', async () => {

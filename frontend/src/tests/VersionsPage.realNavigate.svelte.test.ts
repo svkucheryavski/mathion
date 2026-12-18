@@ -13,7 +13,7 @@ vi.mock('../lib/olx/readExport', async (importOriginal) => {
 });
 vi.mock('../lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../lib/api')>();
-  return { ...real, api: { ...real.api, post: vi.fn(), delete: vi.fn() } };
+  return { ...real, api: { ...real.api, post: vi.fn(), delete: vi.fn(), get: vi.fn() } };
 });
 
 import { navigate, currentRoute, __resetGuardsForTests } from '../lib/router.svelte';
@@ -24,6 +24,9 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { Version } from '../lib/types';
 import { readExport } from '../lib/olx/readExport';
 import { settle } from './support/settle';
+import { routeImpact } from './support/disableImpact';
+const realGet = (await vi.importActual<typeof import('../lib/api')>('../lib/api')).api.get;
+beforeEach(() => routeImpact(realGet));
 
 const postMock = vi.mocked(api.post);
 

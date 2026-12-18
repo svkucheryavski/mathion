@@ -108,6 +108,12 @@ class ChangeMark(BaseModel):
     at: datetime | None
 
 
+class DisableImpactResponse(BaseModel):
+    students: int
+    runs: int
+    ended_runs: int
+
+
 class VersionResponse(BaseModel):
     id: int
     course_id: int

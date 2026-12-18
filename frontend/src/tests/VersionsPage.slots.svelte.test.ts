@@ -12,7 +12,7 @@ vi.mock('../lib/versionsPageLoader.svelte', async (importOriginal) => {
 });
 vi.mock('../lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../lib/api')>();
-  return { ...real, api: { ...real.api, post: vi.fn(), delete: vi.fn() } };
+  return { ...real, api: { ...real.api, post: vi.fn(), delete: vi.fn(), get: vi.fn() } };
 });
 
 import { navigate } from '../lib/router.svelte';
@@ -25,6 +25,10 @@ import { toasts, clearToasts } from '../stores/toasts.svelte';
 import type { Version } from '../lib/types';
 import { settle } from './support/settle';
 import { session } from '../stores/session.svelte';
+import { routeImpact } from './support/disableImpact';
+import { MAIN_ADMIN_ONLY } from '../lib/editorReasons';
+const realGet = (await vi.importActual<typeof import('../lib/api')>('../lib/api')).api.get;
+beforeEach(() => routeImpact(realGet));
 
 const navigateMock = vi.mocked(navigate);
 
@@ -443,6 +447,220 @@ describe('VersionsPage — row actions through the slots', () => {
     expect(loadMock).toHaveBeenCalledWith('c');
   });
 
+  it('Disable asks in red with who loses access', async () => {
+    routeImpact(realGet, () => Promise.resolve({ students: 34, runs: 3, ended_runs: 3 }));
+    versionsPageState.versions = [mkVersion({ id: 7, state: 'archived' })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/versions/7/disable-impact');
+    expect(askRow()!.querySelector('.warning')!.textContent!.trim())
+      .toBe('This will suspend access for 34 students. Its 3 runs have ended. Disable version 7?');
+    expect(rowBtn('confirm').classList.contains('danger')).toBe(true);
+    expect(document.activeElement).toBe(rowBtn('cancel'));
+  });
+
+  it('Enable keeps its plain question and asks for no counts', async () => {
+    versionsPageState.versions = [mkVersion({ id: 3, state: 'archived', is_disabled: true })];
+    await render();
+    byLabel('Enable v3')!.click();
+    await settle();
+    expect(askRow()!.querySelector('.warning')!.textContent!.trim()).toBe('Enable version 3?');
+    expect(rowBtn('confirm').classList.contains('primary')).toBe(true);
+    expect(vi.mocked(api.get)).not.toHaveBeenCalledWith('/api/versions/3/disable-impact');
+  });
+
+  it('counts that cannot load: an error toast, no question, nothing sent', async () => {
+    clearToasts();
+    routeImpact(realGet, () => Promise.reject(new TypeError('Failed to fetch')));
+    versionsPageState.versions = [mkVersion({ id: 7 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    expect(askRow()).toBeNull();
+    expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([['Could not reach server. Check your connection.', 'error']]);
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('another question opened while the counts load: the disable question does not take its place', async () => {
+    let release!: () => void;
+    routeImpact(realGet, () => new Promise((r) => { release = () => r({ students: 1, runs: 1, ended_runs: 1 }); }));
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    byLabel('Delete v8')!.click();
+    await settle();
+    release();
+    await settle();
+    expect(target.querySelectorAll('.ask-row')).toHaveLength(1);
+    expect(askRow()!.querySelector('.warning')!.textContent!.trim()).toBe('Delete draft version 8? This cannot be undone.');
+  });
+
+  it('a second Disable click while the counts load asks once, with the newest counts', async () => {
+    const answers: Array<() => void> = [];
+    let n = 0;
+    routeImpact(realGet, () => new Promise((r) => { const k = ++n; answers.push(() => r({ students: k, runs: 0, ended_runs: 0 })); }));
+    versionsPageState.versions = [mkVersion({ id: 7 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    byLabel('Disable v7')!.click();
+    await settle();
+    answers[0]();                     // the older answer first: it opens nothing
+    await settle();
+    expect(askRow()).toBeNull();
+    answers[1]();
+    await settle();
+    expect(target.querySelectorAll('.ask-row')).toHaveLength(1);
+    expect(askRow()!.querySelector('.warning')!.textContent!.trim()).toBe('This will suspend access for 2 students. Disable version 7?');
+  });
+
+  it('Disable again while its question is open brings it back without asking the server again', async () => {
+    versionsPageState.versions = [mkVersion({ id: 7 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    byLabel('Disable v7')!.focus();
+    const calls = vi.mocked(api.get).mock.calls.length;
+    byLabel('Disable v7')!.click();
+    await settle();
+    expect(vi.mocked(api.get).mock.calls.length).toBe(calls);
+    expect(document.activeElement).toBe(rowBtn('cancel'));
+  });
+
+  it('focus moved elsewhere while the counts load (an open form): no question', async () => {
+    let release!: () => void;
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    byLabel('Duplicate v8')!.click();       // a form already open
+    await settle();
+    const field = document.activeElement as HTMLInputElement;
+    routeImpact(realGet, () => new Promise((r) => { release = () => r({ students: 1, runs: 0, ended_runs: 0 }); }));
+    byLabel('Disable v7')!.focus();
+    byLabel('Disable v7')!.click();
+    await settle();
+    field.focus();                          // back to typing the label
+    release();
+    await settle();
+    expect(askRow()).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a refused count reload keeps focus where the person moved it', async () => {
+    let refuse!: (e: unknown) => void;
+    routeImpact(realGet, () => new Promise((_, rej) => { refuse = rej; }));
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    loadMock.mockClear();
+    loadMock.mockImplementationOnce(async () => {
+      versionsPageState.loading = true;          // the Skeleton replaces the rows
+      flushSync();
+      versionsPageState.loading = false;
+    });
+    clearToasts();
+    byLabel('Disable v7')!.click();
+    await settle();
+    document.getElementById('v-8-title')!.focus();
+    refuse(new ApiError(403, MAIN_ADMIN_ONLY));
+    await settle();
+    await settle();
+    expect(loadMock).toHaveBeenCalledTimes(1);   // the refusal reloads the rows
+    expect(document.activeElement).toBe(document.getElementById('v-8-title'));
+    clearToasts();
+  });
+
+  it('a refusal that comes back after the person opened Duplicate: no reload, focus stays in the field', async () => {
+    let refuse!: (e: unknown) => void;
+    routeImpact(realGet, () => new Promise((_, rej) => { refuse = rej; }));
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    loadMock.mockClear();
+    clearToasts();
+    byLabel('Disable v7')!.click();
+    await settle();
+    byLabel('Duplicate v8')!.click();
+    await settle();
+    const field = document.activeElement;
+    refuse(new ApiError(403, MAIN_ADMIN_ONLY));
+    await settle();
+    expect(loadMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a refusal while focus is back in a Duplicate form that was already open: focus returns to that field', async () => {
+    let refuse!: (e: unknown) => void;
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    byLabel('Duplicate v8')!.click();
+    await settle();
+    routeImpact(realGet, () => new Promise((_, rej) => { refuse = rej; }));
+    loadMock.mockClear();
+    loadMock.mockImplementationOnce(async () => {
+      versionsPageState.loading = true;          // the Skeleton replaces the rows
+      flushSync();
+      versionsPageState.loading = false;
+    });
+    clearToasts();
+    byLabel('Disable v7')!.click();
+    await settle();
+    target.querySelector<HTMLInputElement>('input.dup-label')!.focus();
+    refuse(new ApiError(403, MAIN_ADMIN_ONLY));
+    await settle();
+    await settle();
+    expect(loadMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(target.querySelector('input.dup-label'));
+    clearToasts();
+  });
+
+  it('Download clicked while the counts load: no question (focus unchanged, as in Safari)', async () => {
+    let release!: () => void;
+    routeImpact(realGet, () => new Promise((r) => { release = () => r({ students: 1, runs: 0, ended_runs: 0 }); }));
+    versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    byLabel('Download v8')!.click();
+    await settle();
+    release();
+    await settle();
+    expect(askRow()).toBeNull();
+    clearToasts();
+  });
+
+  for (const opener of ['Duplicate v8', '+ Add version'] as const) {
+    it(`${opener} opened while the counts load: no question, focus stays in the form`, async () => {
+      let release!: () => void;
+      routeImpact(realGet, () => new Promise((r) => { release = () => r({ students: 1, runs: 0, ended_runs: 0 }); }));
+      versionsPageState.versions = [mkVersion({ id: 7 }), mkVersion({ id: 8 })];
+      await render();
+      byLabel('Disable v7')!.click();
+      await settle();
+      if (opener === '+ Add version') target.querySelector<HTMLButtonElement>('button.add-line')!.click();
+      else byLabel(opener)!.click();
+      await settle();
+      const field = document.activeElement;
+      expect(field?.tagName).toBe('INPUT');
+      release();
+      await settle();
+      expect(askRow()).toBeNull();
+      expect(document.activeElement).toBe(field);
+    });
+  }
+
+  it('a version disabled elsewhere while the counts load: no question', async () => {
+    let release!: () => void;
+    routeImpact(realGet, () => new Promise((r) => { release = () => r({ students: 1, runs: 0, ended_runs: 0 }); }));
+    versionsPageState.versions = [mkVersion({ id: 7 })];
+    await render();
+    byLabel('Disable v7')!.click();
+    await settle();
+    versionsPageState.versions = [mkVersion({ id: 7, is_disabled: true })];
+    await settle();
+    release();
+    await settle();
+    expect(askRow()).toBeNull();
+  });
+
   for (const [label, mockKey] of [['Disable v7', 'post'], ['Delete v7', 'delete']] as const) {
     it(`an offline ${label.split(' ')[0]} says OFFLINE_MESSAGE (VR-B)`, async () => {
       clearToasts();
@@ -497,9 +715,9 @@ describe('VersionsPage — row actions through the slots', () => {
     expect(askRow()!.previousElementSibling!.classList.contains('vline')).toBe(true);
     expect(target.querySelectorAll('ul.vlist > li')).toHaveLength(1);
     expect(askRow()!.querySelector('.inline-confirm')!.classList.contains('end')).toBe(true);   // D42
-    expect(askRow()!.querySelector('.warning')!.textContent!.trim()).toBe('Disable version 7?');
+    expect(askRow()!.querySelector('.warning')!.textContent!.trim()).toBe('No students use version 7. Disable it?');
     expect(rowBtn('confirm').textContent!.trim()).toBe('Disable');
-    expect(rowBtn('confirm').classList.contains('primary')).toBe(true);
+    expect(rowBtn('confirm').classList.contains('danger')).toBe(true);
     expect(document.activeElement).toBe(rowBtn('cancel'));
     rowBtn('cancel').click();
     await settle();
@@ -778,7 +996,7 @@ describe('VersionsPage — Course admins and the main-only buttons (co-admins R5
   const btn = (sel: string) => target.querySelector<HTMLButtonElement>(sel)!;
   const askRow = () => target.querySelector('li.vrow > .ask-row');
   const rowBtn = (k: 'confirm' | 'cancel') => target.querySelector<HTMLButtonElement>(`li.vrow > .ask-row .inline-confirm button.${k}`)!;
-  // The dialog's requests go through fetch (api.get is not mocked here).
+  // The dialog's requests reach fetch: the api.get mock passes them through.
   function stubAdmins(status = 200, body: unknown = ADMINS) {
     const f = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', f);
