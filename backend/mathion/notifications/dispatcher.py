@@ -9,6 +9,7 @@ from sqlalchemy.exc import (DBAPIError, InterfaceError, NoResultFound, Operation
 from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
+from mathion import auth_cleanup
 from mathion.branding import load_branding
 from mathion.config import settings
 from mathion.database import SessionLocal
@@ -691,6 +692,12 @@ SHUTDOWN_TIMEOUT_SECONDS = 30
 TICK_SLEEP_SECONDS = 30
 
 
+def _cleanup_unless_stopping(app_state, shutdown) -> None:
+    # Checked again in the worker: shutdown may come while it waits for a thread.
+    if not shutdown.is_set():
+        auth_cleanup.cleanup_if_due(app_state, datetime.now(timezone.utc))
+
+
 async def run_forever(app):
     """Lifespan-launched loop. Wraps the sync tick() in asyncio.to_thread so
     smtplib does not block the FastAPI event loop."""
@@ -700,6 +707,9 @@ async def run_forever(app):
             await asyncio.to_thread(_tick_once, app.state, datetime.now(timezone.utc))
         except Exception:
             logger.exception("dispatcher tick failed; continuing")
+        # Expired sign-ins, PINs and rate-limit rows, once an hour.
+        if not shutdown.is_set():
+            await asyncio.to_thread(_cleanup_unless_stopping, app.state, shutdown)
         try:
             await asyncio.wait_for(shutdown.wait(), timeout=TICK_SLEEP_SECONDS)
         except asyncio.TimeoutError:

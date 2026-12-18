@@ -15,7 +15,7 @@ from mathion.superuser import service as panel_service
 router = APIRouter(tags=["superuser"])
 
 _ACTIVE_24H = timedelta(hours=24)
-_ACTIVE_7D = timedelta(days=7)
+_ACTIVE_7D = timedelta(days=7)  # auth_cleanup.SESSIONS_KEPT must stay longer
 
 
 def require_superuser_panel(

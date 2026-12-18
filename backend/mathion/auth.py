@@ -56,11 +56,12 @@ def request_pin(db: DBSession, email: str, *, operator: bool = False) -> str | N
         if request_count >= site.pin_requests_per_hour:
             return None
 
-    # Invalidate any existing unused PINs for this user
+    # Invalidate this user's live PINs; expired ones are the cleanup's (auth_cleanup).
     existing_pins = db.execute(
         select(LoginPIN).where(
             LoginPIN.user_id == user.id,
             LoginPIN.is_used == False,  # noqa: E712
+            LoginPIN.expires_at > datetime.now(timezone.utc),
         )
     ).scalars().all()
     for p in existing_pins:
