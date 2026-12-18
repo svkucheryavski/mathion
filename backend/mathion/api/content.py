@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -7,6 +8,7 @@ from mathion.api.dnd_files import picture_url
 from mathion.database import get_db
 from mathion.dnd.score import student_board
 from mathion.dependencies import get_current_user
+from mathion.http_cache import body_etag, matches
 from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Run, Sequence
 from mathion.models_auth import StudentEnrollment, User
 
@@ -14,7 +16,8 @@ router = APIRouter(tags=["content"])
 
 
 @router.get("/api/versions/{version_id}/content")
-def get_content_json(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_content_json(version_id: int, request: Request, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
     # C5: eager-load version.course using select() style
     version = db.execute(
         select(CourseVersion)
@@ -53,7 +56,14 @@ def get_content_json(version_id: int, db: Session = Depends(get_db), user: User 
             if not is_enrolled:
                 raise HTTPException(status_code=403, detail="Access denied")
 
-    return build_version_content(db, version)
+    # Same for everyone who may read it; checked again on every load, 304 when unchanged.
+    response = JSONResponse(build_version_content(db, version))
+    headers = {"ETag": body_etag(response.body), "Cache-Control": "private, no-cache",
+               "Vary": "Accept-Encoding"}
+    if matches(request, headers["ETag"]):
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return response
 
 
 def build_version_content(db: Session, version: CourseVersion, published_only: bool = True) -> dict:

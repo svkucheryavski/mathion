@@ -6,6 +6,7 @@ from mathion.branding import (
     BrandingUnavailable, ImageMeta, kept_copy, last_good, load_branding, read_image, short_hash,
 )
 from mathion.branding_defaults import ICON_32_PNG, ICON_180_PNG, ICON_SVG
+from mathion.http_cache import matches as _matches
 
 # Files, not JSON: kept out of the OpenAPI schema.
 router = APIRouter(prefix="/api/branding", tags=["branding"], include_in_schema=False)
@@ -13,21 +14,14 @@ router = APIRouter(prefix="/api/branding", tags=["branding"], include_in_schema=
 _YEAR = "public, max-age=31536000, immutable"
 # Never sniffed as another type; an SVG opened on its own runs nothing.
 _SAFE = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
-
-
-def _matches(request: Request, etag: str) -> bool:
-    """If-None-Match names this ETag (weak or strong), or is "*"."""
-    sent = request.headers.get("if-none-match")
-    if not sent:
-        return False
-    tags = [t.strip().removeprefix("W/") for t in sent.split(",")]
-    return "*" in tags or etag in tags
+# Weak: theme.css may be sent gzipped or plain under the same tag.
+_VARIES = {"Vary": "Accept-Encoding"}
 
 
 def _answer(request: Request, data: bytes, media_type: str) -> Response:
     # The bytes come from the database, so the ETag and 304 are worked out here.
     version = short_hash(data)
-    headers = {**_SAFE, "ETag": f'"{version}"',
+    headers = {**_SAFE, **_VARIES, "ETag": f'W/"{version}"',
                "Cache-Control": _YEAR if request.query_params.get("v") == version else "no-cache"}
     if _matches(request, headers["ETag"]):
         return Response(status_code=304, headers=headers)
@@ -39,7 +33,8 @@ def _unavailable(request: Request, kept: ImageMeta | None) -> Response:
     keeps it (304); anything else is told to ask again (503), never 404 or
     cached."""
     if kept is not None and _matches(request, f'"{kept.hash}"'):
-        return Response(status_code=304, headers={**_SAFE, "ETag": f'"{kept.hash}"', "Cache-Control": "no-cache"})
+        return Response(status_code=304, headers={**_SAFE, **_VARIES, "ETag": f'W/"{kept.hash}"',
+                                                  "Cache-Control": "no-cache"})
     return Response(status_code=503, headers={"Cache-Control": "no-store"})
 
 

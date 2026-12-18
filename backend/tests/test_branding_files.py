@@ -40,7 +40,7 @@ def test_upload_served(client, db, kind, data):
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["content-security-policy"] == "sandbox"
     assert r.headers["cache-control"] == "no-cache"
-    assert r.headers["etag"] == f'"{short_hash(data)}"'
+    assert r.headers["etag"] == f'W/"{short_hash(data)}"'
 
 
 @pytest.mark.parametrize("kind,data", [("logo", LOGO), ("icon", ICON)])
@@ -50,13 +50,13 @@ def test_upload_versions(client, db, kind, data):
     assert current.status_code == 200 and current.headers["cache-control"] == YEAR
     old = client.get(f"/api/branding/{kind}.png?v=0123456789abcdef")
     assert old.status_code == 200 and old.headers["cache-control"] == "no-cache"
-    assert old.headers["etag"] == f'"{short_hash(data)}"'
+    assert old.headers["etag"] == f'W/"{short_hash(data)}"'
 
 
 def test_upload_revalidates_with_304(client, db):
     _upload(db, "logo", LOGO)
-    etag = f'"{short_hash(LOGO)}"'
-    for sent in (etag, f"W/{etag}", f'"other", {etag}', "*"):
+    etag = f'W/"{short_hash(LOGO)}"'
+    for sent in (etag, etag.removeprefix("W/"), f'"other", {etag}', "*"):
         r = client.get("/api/branding/logo.png", headers={"If-None-Match": sent})
         assert r.status_code == 304 and r.content == b""
         assert r.headers["etag"] == etag and r.headers["cache-control"] == "no-cache"
@@ -68,7 +68,7 @@ def test_upload_head(client, db):
     r = client.head("/api/branding/icon.png")
     assert r.status_code == 200 and r.content == b""
     assert r.headers["content-type"] == "image/png"
-    assert r.headers["etag"] == f'"{short_hash(ICON)}"'
+    assert r.headers["etag"] == f'W/"{short_hash(ICON)}"'
 
 
 def test_version_is_hash_of_bytes_served(client, db):
@@ -77,7 +77,7 @@ def test_version_is_hash_of_bytes_served(client, db):
     db.add(SiteBrandingImage(kind="logo", data=LOGO))
     db.commit()
     assert client.get(f"/api/branding/logo.png?v={'f' * 16}").headers["cache-control"] == "no-cache"
-    assert client.get("/api/branding/logo.png").headers["etag"] == f'"{short_hash(LOGO)}"'
+    assert client.get("/api/branding/logo.png").headers["etag"] == f'W/"{short_hash(LOGO)}"'
 
 
 @pytest.mark.parametrize("path,data,media", [
@@ -92,7 +92,7 @@ def test_default_icons_always_answer(client, db, path, data, media):
     assert r.headers["content-type"] == media
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["content-security-policy"] == "sandbox"
-    assert r.headers["etag"] == f'"{short_hash(data)}"'
+    assert r.headers["etag"] == f'W/"{short_hash(data)}"'
     assert client.get(f"/api/branding/{path}?v={short_hash(data)}").headers["cache-control"] == YEAR
     assert client.get(f"/api/branding/{path}", headers={"If-None-Match": f'"{short_hash(data)}"'}).status_code == 304
 
@@ -111,7 +111,7 @@ def test_theme_css_served_and_versioned(client, db):
     r = client.get("/api/branding/theme.css")
     assert r.text == text and r.headers["cache-control"] == "no-cache"
     version = short_hash(text.encode())
-    assert r.headers["etag"] == f'"{version}"'
+    assert r.headers["etag"] == f'W/"{version}"'
     assert client.get(f"/api/branding/theme.css?v={version}").headers["cache-control"] == YEAR
     assert client.get("/api/branding/theme.css", headers={"If-None-Match": f'"{version}"'}).status_code == 304
 
@@ -218,3 +218,17 @@ def test_favicon_before_any_read_during_an_outage_is_503_unless_default(client, 
     assert client.get("/favicon.ico", headers={"If-None-Match": default}).status_code == 304
     r = client.get("/favicon.ico")
     assert r.status_code == 200 and r.content == ICON_32_PNG
+
+
+def test_a_compressed_theme_says_it_varies(client, db):
+    # Over 1 KB, so GZipMiddleware compresses it; both forms share a weak ETag.
+    from mathion.theme_css import THEME_VARS
+    names = [v.name for v in THEME_VARS][:60]
+    db.add(SiteBranding(id=1, theme_changes={n: f"#{i:06x}" for i, n in enumerate(names, 1)}))
+    db.commit()
+    r = client.get("/api/branding/theme.css", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    assert r.headers["etag"].startswith('W/"')
+    assert "accept-encoding" in r.headers["vary"].lower()
+    r304 = client.get("/api/branding/theme.css", headers={"If-None-Match": r.headers["etag"]})
+    assert r304.status_code == 304 and "accept-encoding" in r304.headers["vary"].lower()

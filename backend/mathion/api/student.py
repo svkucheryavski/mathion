@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -57,8 +57,10 @@ def _check_version_access(db: Session, user: User, version_id: int) -> CourseVer
 
 
 @router.get("/api/versions/{version_id}/state", response_model=StateJsonResponse)
-def get_state_json(version_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_state_json(version_id: int, response: Response, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
     version = _check_version_access(db, user, version_id)
+    response.headers["Cache-Control"] = "private, no-store"
 
     # Get all item IDs for this version
     item_ids = db.execute(
