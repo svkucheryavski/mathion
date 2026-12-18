@@ -125,7 +125,7 @@ def list_courses(_user: User = Depends(require_superuser_panel), db: Session = D
 
 
 @router.post("/api/superuser/{token}/courses", status_code=201, response_model=AdminAssignResult)
-def create_course(data: PanelCourseCreate, _user: User = Depends(require_superuser_panel_write),
+def create_course(data: PanelCourseCreate, user: User = Depends(require_superuser_panel_write),
                   db: Session = Depends(get_db)):
     # D8: one transaction. The slug check runs first, and the insert sits in its
     # own SAVEPOINT, so a slug race is never confused with get_or_create_user's
@@ -141,7 +141,7 @@ def create_course(data: PanelCourseCreate, _user: User = Depends(require_superus
         raise HTTPException(status_code=409, detail=_SLUG_TAKEN)
     target = get_or_create_user(db, data.admin_email)
     db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
-    return _assigned(db, course, target, changed=True, actor=_user)
+    return _assigned(db, course, target, changed=True, actor=user)
 
 
 @router.patch("/api/superuser/{token}/courses/{course_id}", response_model=PanelCourse)
@@ -165,7 +165,7 @@ def update_course(course_id: int, data: PanelCourseUpdate,
 
 @router.put("/api/superuser/{token}/courses/{course_id}/admin", response_model=AdminAssignResult)
 def assign_admin(course_id: int, data: PanelEmail,
-                 _user: User = Depends(require_superuser_panel_write), db: Session = Depends(get_db)):
+                 user: User = Depends(require_superuser_panel_write), db: Session = Depends(get_db)):
     # D6: the course row lock comes before get_or_create_user (lock before
     # index), so two assigns serialise. The main row is updated in place: a
     # delete plus add in one flush would INSERT first and hit the unique key.
@@ -186,7 +186,7 @@ def assign_admin(course_id: int, data: PanelEmail,
         db.add(CourseAdmin(course_id=course.id, user_id=target.id, role=ROLE_MAIN))
     elif changed:
         main.user_id = target.id
-    return _assigned(db, course, target, changed, actor=_user)
+    return _assigned(db, course, target, changed, actor=user)
 
 
 @router.delete("/api/superuser/{token}/courses/{course_id}/admin", status_code=204)

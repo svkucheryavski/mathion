@@ -105,6 +105,11 @@ def _names(names) -> list[str]:
     return [n for n in (_named(x) for x in names) if n]
 
 
+def _listed(label: str, names: list[str]) -> str:
+    """ "Your teacher: A." or "Your teachers: A, B." """
+    return f" {label}{'s' if len(names) > 1 else ''}: {', '.join(names)}."
+
+
 def _email(ctx, sentence: str, url: str, link: str = "Open it") -> str:
     return (f"{_greeting(ctx.user)}\n\n{sentence}\n\n{link}: {url}\n\n— {ctx.site_name}\n")
 
@@ -125,7 +130,7 @@ def _run_enrolled(ctx):
     sentence = f"{actor} enrolled you in {where}" if actor else f"You've been enrolled in {where}"
     teachers = _names(ctx.teacher_names)
     if teachers:
-        sentence += f" Your teachers: {', '.join(teachers)}."
+        sentence += _listed("Your teacher", teachers)
     return f'You\'ve been enrolled in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx))
 
 
@@ -136,7 +141,7 @@ def _run_teacher_assigned(ctx):
                 else f"You've been added as a teacher on {where}")
     others = _names(ctx.teacher_names)
     if others:
-        sentence += f" Other teachers: {', '.join(others)}."
+        sentence += _listed("Other teacher", others)
     return f'You\'re teaching "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _staff_url(ctx))
 
 

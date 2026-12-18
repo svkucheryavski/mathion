@@ -206,15 +206,15 @@ def test_enrolled_names_actor_course_dates_and_teachers():
 def test_enrolled_without_actor_or_teachers():
     s, b = render("run_enrolled", _ctx())
     assert f"You've been enrolled in {RUN_OF}." in b
-    assert "teachers" not in b
+    assert "teacher:" not in b and "teachers:" not in b
 
 
 def test_blank_names_count_as_no_name():
     _s, b = render("run_enrolled", _ctx(actor_name="  ", teacher_names=["", "  ", "Ole Hansen "]))
     assert f"You've been enrolled in {RUN_OF}" in b
-    assert "Your teachers: Ole Hansen." in b
+    assert "Your teacher: Ole Hansen." in b
     _s, b = render("run_enrolled", _ctx(teacher_names=["", " "]))
-    assert "teachers" not in b
+    assert "teacher:" not in b and "teachers:" not in b
 
 
 def test_teacher_assigned_lists_other_teachers():
@@ -228,7 +228,7 @@ def test_teacher_assigned_lists_other_teachers():
 def test_teacher_assigned_alone_and_without_actor():
     _s, b = render("run_teacher_assigned", _ctx())
     assert f"You've been added as a teacher on {RUN_OF}." in b
-    assert "teachers:" not in b
+    assert "teacher:" not in b and "teachers:" not in b
 
 
 def test_evaluation_names_evaluator_and_result():

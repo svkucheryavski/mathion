@@ -114,7 +114,7 @@ def test_enrolled_reads_actor_and_teachers(named_run, superuser, db):
     _s, body = _render(db, NotificationLogEntry(user_id=alice.id, kind="run_enrolled",
                                                 payload={"run_id": named_run.id, "actor_id": superuser.id}))
     assert "Anna Berg enrolled you in" in body
-    assert "Your teachers: Ole Hansen." in body
+    assert "Your teacher: Ole Hansen." in body
 
 
 def test_a_row_from_before_has_no_by(named_run, db):
@@ -130,7 +130,7 @@ def test_acting_on_oneself_gives_no_name(named_run, superuser, db):
                                                 payload={"run_id": named_run.id, "actor_id": superuser.id}))
     assert "You've been added as a teacher on" in body
     assert "Anna Berg added" not in body
-    assert "Other teachers: Ole Hansen." in body
+    assert "Other teacher: Ole Hansen." in body
 
 
 def test_other_teachers_leave_out_the_recipient(named_run, superuser, db):
@@ -138,7 +138,7 @@ def test_other_teachers_leave_out_the_recipient(named_run, superuser, db):
     _s, body = _render(db, NotificationLogEntry(user_id=teacher.id, kind="run_teacher_assigned",
                                                 payload={"run_id": named_run.id, "actor_id": superuser.id}))
     assert "Anna Berg added you as a teacher on" in body
-    assert "Other teachers" not in body
+    assert "Other teacher" not in body
 
 
 def test_a_deleted_actor_still_sends(named_run, db):
@@ -178,6 +178,7 @@ def _teacher(db, run, email, name, disabled=False):
 def test_teachers_in_the_order_added_and_without_disabled_accounts(named_run, db):
     _teacher(db, named_run, "zed@example.com", "Zed Ahl")
     _teacher(db, named_run, "gone@example.com", "Gone Person", disabled=True)
+    _teacher(db, named_run, "noname@example.com", None)
     _teacher(db, named_run, "amy@example.com", "Amy Berg")
     alice = db.query(User).filter_by(email="alice@example.com").one()
     _s, body = _render(db, NotificationLogEntry(user_id=alice.id, kind="run_enrolled",
@@ -236,7 +237,7 @@ def test_a_removed_or_disabled_teacher_is_still_named_as_actor(named_run, db):
         _s, body = _render(db, NotificationLogEntry(user_id=alice.id, kind="run_enrolled",
                                                     payload={"run_id": named_run.id, "actor_id": actor.id}))
         assert f"{actor.full_name} enrolled you in" in body
-        assert "Your teachers: Ole Hansen." in body
+        assert "Your teacher: Ole Hansen." in body
 
 
 def test_a_waiting_course_email_keeps_its_first_actor(db, make_user, monkeypatch):

@@ -41,7 +41,7 @@ Bodies keep the "Hi <name>," greeting, the "Open it:"/"View it:" link and the "�
 | Email | Subject | Body sentence |
 |---|---|---|
 | Enrolled | You've been enrolled in "Linear Algebra" | Anna Berg enrolled you in "Spring 2027" (1 Feb – 30 Jun 2027), a run of the course "Linear Algebra". Your teachers: Anna Berg, Ole Hansen. |
-| Made teacher | You're teaching "Linear Algebra" | Anna Berg added you as a teacher on "Spring 2027" (1 Feb – 30 Jun 2027), a run of the course "Linear Algebra". Other teachers: Ole Hansen. |
+| Made teacher | You're teaching "Linear Algebra" | Anna Berg added you as a teacher on "Spring 2027" (1 Feb – 30 Jun 2027), a run of the course "Linear Algebra". Other teacher: Ole Hansen. |
 | Evaluation | New evaluation in "Linear Algebra" | Anna Berg evaluated your submission to the mini-project "Vectors" in "Spring 2027", a run of the course "Linear Algebra". Result: Minor revision. |
 | Mini-project | New mini-project in "Linear Algebra" | A new mini-project "Vectors" is available in "Spring 2027", a run of the course "Linear Algebra". |
 | Course admin | You are now the admin of "Linear Algebra" | Sergey Kucheryavskiy made you the admin of the course "Linear Algebra" on Mathion. You can work on it in the course editor. |
@@ -64,7 +64,8 @@ added as a teacher on …", "Your submission to the mini-project … in …, has
 - A name in a subject line has its line breaks turned into spaces, so the email cannot fail for good.
 - Teacher list: the run's teachers with a name and an account that is not disabled (my call after review:
   a disabled account no longer teaches), in the order they were added; teachers without a name are
-  left out; the line goes when none has a name. "Other teachers" leaves out the recipient by
+  left out; the line goes when none has a name. One name reads "Your teacher: …" / "Other teacher: …"
+  (owner, 2026-12-18, after the whole-branch review). "Other teachers" leaves out the recipient by
   account, not by name.
 - The evaluation email shows the result in the app's words (Accepted, Minor revision, Major revision,
   Rejected), read from the evaluation when sent; not the score or the feedback.
