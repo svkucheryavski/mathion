@@ -17,7 +17,7 @@ def test_create_user(db):
     assert user.full_name == "Alice Smith"
     assert user.is_superuser is False
     assert user.is_disabled is False
-    assert user.photo_url is None
+    assert user.photo_hash is None
 
 
 def test_user_email_unique(db):
@@ -160,8 +160,8 @@ def test_api_logout(auth_client, db):
     assert db.query(Session).count() == 0
 
 
-def test_api_update_profile(auth_client):
-    response = auth_client.patch("/api/auth/me", json={"full_name": "New Name"},
+def test_api_update_profile(auth_client, test_user):
+    response = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": "New Name"},
                                  headers={"X-Requested-With": "mathion"})
     assert response.status_code == 200
     assert response.json()["full_name"] == "New Name"
@@ -173,7 +173,7 @@ def _stored_name(db, user):
 
 
 def test_own_name_saved_trimmed(auth_client, db, test_user):
-    r = auth_client.patch("/api/auth/me", json={"full_name": "  Anna Berg  "})
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": "  Anna Berg  "})
     assert r.status_code == 200
     body = r.json()
     assert body["full_name"] == "Anna Berg"
@@ -186,7 +186,7 @@ def test_own_name_answer_has_flags(teacher_client, teacher_user, seed_publishabl
     course, _ = seed_publishable_version()
     db.add(CourseAdmin(user_id=teacher_user.id, course_id=course["id"], role="co"))
     db.commit()
-    r = teacher_client.patch("/api/auth/me", json={"full_name": "Co Admin"})
+    r = teacher_client.patch(f"/api/auth/me?for={teacher_user.id}", json={"full_name": "Co Admin"})
     assert r.status_code == 200
     assert r.json()["has_course_admin"] is True
     assert r.json()["has_main_admin"] is False
@@ -194,7 +194,7 @@ def test_own_name_answer_has_flags(teacher_client, teacher_user, seed_publishabl
 
 @pytest.mark.parametrize("name", ["", "   ", "\u200b", " \u200b\u200d ", "-"])
 def test_own_name_refuses_empty(auth_client, db, test_user, name):
-    r = auth_client.patch("/api/auth/me", json={"full_name": name})
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": name})
     assert r.status_code == 422
     assert r.json()["detail"][0]["msg"] == "Value error, Enter your name"
     assert _stored_name(db, test_user) == "Test User"
@@ -205,7 +205,7 @@ def test_own_name_refuses_empty(auth_client, db, test_user, name):
     ("A\tB", "Value error, A name can't contain line breaks or tabs"),
 ])
 def test_own_name_refuses_long_and_control(auth_client, db, test_user, name, msg):
-    r = auth_client.patch("/api/auth/me", json={"full_name": name})
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": name})
     assert r.status_code == 422
     assert r.json()["detail"][0]["msg"] == msg
     assert _stored_name(db, test_user) == "Test User"
@@ -213,13 +213,26 @@ def test_own_name_refuses_long_and_control(auth_client, db, test_user, name, msg
 
 @pytest.mark.parametrize("body", [{}, {"full_name": "X", "email": "x@y.z"}, {"full_name": None}])
 def test_own_name_body_strict(auth_client, db, test_user, body):
-    r = auth_client.patch("/api/auth/me", json=body)
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json=body)
     assert r.status_code == 422
     assert _stored_name(db, test_user) == "Test User"
 
 
+def test_own_name_needs_for(auth_client, db, test_user):
+    r = auth_client.patch("/api/auth/me", json={"full_name": "Anna"})
+    assert r.status_code == 422
+    assert _stored_name(db, test_user) == "Test User"
+
+
+def test_own_name_for_another_account(auth_client, db, test_user):
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id + 1}", json={"full_name": "Anna"})
+    assert r.status_code == 409
+    assert r.json() == {"detail": "You are signed in as someone else now.", "error_code": "other_account"}
+    assert _stored_name(db, test_user) == "Test User"
+
+
 def test_own_name_needs_csrf(auth_client, db, test_user):
-    r = auth_client.patch("/api/auth/me", json={"full_name": "Anna"},
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": "Anna"},
                           headers={"X-Requested-With": ""})
     assert r.status_code == 403
     assert _stored_name(db, test_user) == "Test User"
@@ -352,7 +365,7 @@ class TestMeRoleFlags:
         r = teacher_client.get("/api/auth/me")
         assert r.status_code == 200
         body = r.json()
-        for key in ("id", "email", "full_name", "is_superuser", "is_disabled", "photo_url"):
+        for key in ("id", "email", "full_name", "is_superuser", "is_disabled", "photo"):
             assert key in body, f"missing {key!r} in /me response"
 
 
@@ -384,7 +397,7 @@ class TestVerifyPinFlags:
         assert "user" in body
         assert body["user"]["has_run_teacher"] is True
         assert body["user"]["has_course_admin"] is False
-        for key in ("id", "email", "full_name", "is_superuser", "is_disabled", "photo_url"):
+        for key in ("id", "email", "full_name", "is_superuser", "is_disabled", "photo"):
             assert key in body["user"]
 
 
@@ -455,3 +468,75 @@ def test_typo_in_ignored_key_does_not_stop_startup(monkeypatch):
     monkeypatch.setenv("MATHION_PIN_EXPIRY_MINUTES", "ten")
     s = Settings()
     assert not hasattr(s, "max_file_size") and not hasattr(s, "pin_expiry_minutes")
+
+
+def test_session_check_is_signed_out_when_the_session_goes_during_its_bump(db, test_user):
+    """The throttled bump finds its session deleted meanwhile: signed out, not an error."""
+    from datetime import timedelta
+    from sqlalchemy import delete, event
+    from mathion.auth import request_pin, validate_session, verify_pin
+    from mathion.database import SessionLocal
+    token = verify_pin(db, test_user.email, request_pin(db, test_user.email), duration_days=7)
+    s = db.query(Session).one()
+    s.last_active_at = s.last_active_at - timedelta(minutes=10)
+    db.commit()
+
+    def end_elsewhere(_session):
+        with SessionLocal() as other:
+            other.execute(delete(Session).where(Session.user_id == test_user.id))
+            other.commit()
+    event.listen(db, "before_commit", end_elsewhere, once=True)
+    assert validate_session(db, token) is None
+
+
+def test_session_check_is_signed_out_when_the_account_goes_right_after_its_bump(db, test_user):
+    """The account is deleted just after the bump commits: signed out, and the caller can still read the id."""
+    from datetime import timedelta
+    from sqlalchemy import delete, event
+    from mathion.auth import request_pin, validate_session, verify_pin
+    from mathion.database import SessionLocal
+    token = verify_pin(db, test_user.email, request_pin(db, test_user.email), duration_days=7)
+    s = db.query(Session).one()
+    s.last_active_at = s.last_active_at - timedelta(minutes=10)
+    db.commit()
+    uid = test_user.id
+
+    def delete_elsewhere(_session):
+        with SessionLocal() as other:
+            other.execute(delete(User).where(User.id == uid))
+            other.commit()
+    event.listen(db, "after_commit", delete_elsewhere, once=True)
+    assert validate_session(db, token) is None
+
+
+def test_session_check_after_bump_leaves_the_account_loaded(db, test_user):
+    """After the bump commits, the returned account is loaded, so a deletion later cannot fail reading it."""
+    from datetime import timedelta
+    from sqlalchemy import inspect
+    from mathion.auth import request_pin, validate_session, verify_pin
+    token = verify_pin(db, test_user.email, request_pin(db, test_user.email), duration_days=7)
+    s = db.query(Session).one()
+    s.last_active_at = s.last_active_at - timedelta(minutes=10)
+    db.commit()
+    user = validate_session(db, token)
+    assert user is not None
+    columns = {c.key for c in inspect(User).column_attrs}
+    assert not inspect(user).expired_attributes & columns
+
+
+def test_session_check_does_not_hide_a_broken_session_as_signed_out(db, test_user, monkeypatch):
+    """A misuse error from the bump's commit is a bug, not a sign-out."""
+    from datetime import timedelta
+    import pytest
+    from sqlalchemy.exc import InvalidRequestError
+    from mathion.auth import request_pin, validate_session, verify_pin
+    token = verify_pin(db, test_user.email, request_pin(db, test_user.email), duration_days=7)
+    s = db.query(Session).one()
+    s.last_active_at = s.last_active_at - timedelta(minutes=10)
+    db.commit()
+
+    def broken():
+        raise InvalidRequestError("misuse")
+    monkeypatch.setattr(db, "commit", broken)
+    with pytest.raises(InvalidRequestError):
+        validate_session(db, token)

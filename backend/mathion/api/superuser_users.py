@@ -17,7 +17,8 @@ from mathion.models import (
     ROLE_MAIN, Asset, Course, CourseAdmin, CourseVersion, Evaluation, Run, RunAsset, RunStudent, RunTeacher,
     Submission,
 )
-from mathion.models_auth import LoginPIN, Session, StudentEnrollment, User, UserItemState
+from mathion.models_auth import LoginPIN, Session, StudentEnrollment, User, UserItemState, UserPhoto
+from mathion.profile_photos import drop_photo, jpeg_response
 from mathion.schemas import (
     PanelCourseRef, PanelRunRef, PanelUser, PanelUserCounts, PanelUserCreate, PanelUserList, PanelUserRole,
     PanelUserUpdate,
@@ -106,7 +107,9 @@ def _locked_user(db: DBSession, user_id: int) -> User:
     # or waits behind it. After an email change the waiting sign-in finds its
     # PIN gone and fails; after a disable it may still add a session, which
     # validate_session rejects and deletes because the account is disabled.
-    user = db.execute(select(User).where(User.id == user_id).with_for_update()).scalar_one_or_none()
+    # populate_existing: the panel's own account may already sit in the session with older values.
+    user = db.execute(select(User).where(User.id == user_id).with_for_update()
+                      .execution_options(populate_existing=True)).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=409, detail=_GONE)
     return user
@@ -216,6 +219,26 @@ def enable_user(user_id: int, _user: User = Depends(require_superuser_panel_writ
     user.is_disabled = False
     db.commit()
     return _rows(db, [user])[0]
+
+
+@router.get("/api/superuser/{token}/users/{user_id}/photo", include_in_schema=False)
+def user_photo(user_id: int, _user: User = Depends(require_superuser_panel), db: DBSession = Depends(get_db)):
+    # Caching is left to the panel middleware (no-store).
+    data = db.scalar(select(UserPhoto.data).where(UserPhoto.user_id == user_id))
+    if data is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return jpeg_response(data)
+
+
+@router.delete("/api/superuser/{token}/users/{user_id}/photo", response_model=PanelUser)
+def remove_user_photo(user_id: int, _user: User = Depends(require_superuser_panel_write),
+                      db: DBSession = Depends(get_db)):
+    user = _locked_user(db, user_id)
+    drop_photo(db, user)
+    db.flush()
+    row = _rows(db, [user])[0]                           # before the commit, so a deletion right after cannot fail it
+    db.commit()
+    return row
 
 
 @router.delete("/api/superuser/{token}/users/{user_id}", status_code=204)

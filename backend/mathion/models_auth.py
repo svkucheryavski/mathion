@@ -15,12 +15,21 @@ class User(Base):
     full_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    photo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # The short hash of the stored photo; null without one.
+    photo_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     # D22: survives logout (sessions don't); set at sign-in and on the throttled session bump.
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     sessions: Mapped[list["Session"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class UserPhoto(Base):
+    """A person's profile photo: a cleaned 64-512 px square JPEG."""
+    __tablename__ = "user_photos"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
 class Session(Base):

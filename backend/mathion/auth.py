@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from mathion.config import settings
 from mathion.models_auth import LoginPIN, RateLimitEntry, Session, User
@@ -165,7 +166,14 @@ def validate_session(db: DBSession, raw_token: str) -> User | None:
     if last_active is None or (now - last_active).total_seconds() > 300:
         session.last_active_at = now
         user.last_seen_at = now
-        db.commit()
+        uid = user.id
+        try:
+            db.commit()
+        except StaleDataError:                           # the session or account went meanwhile: signed out
+            db.rollback()
+            return None
+        # Loaded again, so callers never read a row deleted after the commit.
+        user = db.scalar(select(User).where(User.id == uid).execution_options(populate_existing=True))
 
     return user
 

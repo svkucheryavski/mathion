@@ -99,6 +99,17 @@ describe('OwnNameDialog', () => {
     expect(button('Save').getAttribute('aria-disabled')).not.toBe('true');
   });
 
+  it('names the account it opened for, even if another one signed in meanwhile', async () => {
+    open('Anna');
+    session.user = { ...user('Bo'), id: 2 };
+    flushSync();
+    fetchMock.mockResolvedValue(answer(200, user('Anna Berg')));
+    type('Anna Berg');
+    button('Save').click();
+    await settle();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me?for=1');
+  });
+
   it('saves the trimmed name and takes the server answer as the session user', async () => {
     open(null);
     fetchMock.mockResolvedValue(answer(200, user('Anna Berg')));
@@ -107,7 +118,7 @@ describe('OwnNameDialog', () => {
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [path, init] = fetchMock.mock.calls[0];
-    expect(path).toBe('/api/auth/me');
+    expect(path).toBe('/api/auth/me?for=1');
     expect(init.method).toBe('PATCH');
     expect(JSON.parse(init.body)).toEqual({ full_name: 'Anna Berg' });
     expect(session.user?.full_name).toBe('Anna Berg');

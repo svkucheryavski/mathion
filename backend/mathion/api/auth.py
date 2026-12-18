@@ -3,7 +3,7 @@ import smtplib
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import exists, select
 
@@ -20,6 +20,7 @@ from mathion.notifications.mailer import DEV_MODES, build_mailer, logs_in
 from mathion.notifications.smtp_errors import SMTP_FAILURES, closed_after, describe, stops_the_batch
 from mathion.notifications.templates import build_login_pin_message
 from mathion.page_fill import branding_public
+from mathion.profile_photos import check_for, photo_address
 from mathion.schemas import AuthConfigResponse, PinRequestSchema, PinVerifySchema, UserResponse, OwnNameUpdate
 from mathion.site_settings import load as load_site, password_is_readable
 from mathion.superuser import service as panel_service
@@ -45,7 +46,8 @@ def _user_response_with_flags(db: Session, user: User) -> UserResponse:
         select(exists().where(RunTeacher.user_id == user.id))
     ))
     return UserResponse.model_validate(user).model_copy(
-        update={"has_course_admin": has_admin, "has_main_admin": has_main, "has_run_teacher": has_teacher}
+        update={"has_course_admin": has_admin, "has_main_admin": has_main, "has_run_teacher": has_teacher,
+                "photo": photo_address(user)}
     )
 
 
@@ -208,7 +210,9 @@ def get_profile(
 
 
 @router.patch("/me", response_model=UserResponse)
-def update_profile(data: OwnNameUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_profile(data: OwnNameUpdate, for_: int = Query(alias="for"),
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_for(user, for_)
     user.full_name = data.full_name
     db.commit()
     db.refresh(user)

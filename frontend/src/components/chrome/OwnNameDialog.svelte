@@ -15,6 +15,8 @@
   const errId = `${uid}-err`;
 
   const current = session.user?.full_name ?? '';
+  // The account this dialog opened for; a save names it, so a switch in between is refused.
+  const forId = session.user?.id;
   let value = $state(current);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -35,7 +37,7 @@
     error = null;
     busy = true;
     try {
-      session.user = await api.patch<User>('/api/auth/me', { full_name: trimmed });
+      session.user = await api.patch<User>(`/api/auth/me?for=${forId}`, { full_name: trimmed });
       onClose();
     } catch (e) {
       error = refusalText(e);

@@ -4,7 +4,6 @@ import os
 import shutil
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from starlette.requests import ClientDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import exists, func, select
@@ -19,6 +18,7 @@ from mathion.api.authz import require_course_admin
 from mathion.api.lookups import get_or_404
 from mathion.config import settings
 from mathion.database import get_db
+from mathion.http_body import capped_body
 from mathion.dependencies import get_current_user
 from mathion.models import Asset, Block, Course, CourseVersion
 from mathion.api.change_marks import TREE, changed_after, mark_json, names_for, person_name
@@ -33,6 +33,7 @@ from mathion.schemas import OlxBuildResponse, OlxCheckResponse
 router = APIRouter(tags=["olx-import"])
 
 MAX_BODY = 45 * 1024 * 1024
+TOO_LARGE = "The import request is too large"
 KEPT = "This import finished; the draft was kept."
 LOCK_NOT_AVAILABLE = "55P03"
 UNFINISHED_PREFIXES = (UNFINISHED, ARCHIVE_UNFINISHED)
@@ -61,29 +62,12 @@ def olx_version_admin(version_id: int, user: User = Depends(get_current_user), d
         db.rollback()
 
 
-async def capped_body(request: Request) -> bytes:
-    length = request.headers.get("content-length")
-    if length is not None and not (length.isascii() and length.isdigit()):
-        raise HTTPException(status_code=400, detail="Bad Content-Length")
-    if length is not None and int(length) > MAX_BODY:
-        raise HTTPException(status_code=413, detail="The import request is too large")
-    data = bytearray()
-    try:
-        async for chunk in request.stream():
-            data += chunk
-            if len(data) > MAX_BODY:
-                raise HTTPException(status_code=413, detail="The import request is too large")
-    except ClientDisconnect:
-        raise HTTPException(status_code=400, detail="The request ended early") from None
-    return bytes(data)
-
-
 async def course_body(request: Request, course: Course = Depends(olx_course_admin)) -> bytes:
-    return await capped_body(request)                    # runs only after the admin check passed
+    return await capped_body(request, MAX_BODY, TOO_LARGE)   # runs only after the admin check passed
 
 
 async def version_body(request: Request, version_id: int = Depends(olx_version_admin)) -> tuple[int, bytes]:
-    return version_id, await capped_body(request)
+    return version_id, await capped_body(request, MAX_BODY, TOO_LARGE)
 
 
 def _parse(model: type[BaseModel], raw: bytes):

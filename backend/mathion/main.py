@@ -41,6 +41,8 @@ from mathion.api.superuser import router as superuser_router
 from mathion.api.superuser_courses import router as superuser_courses_router
 from mathion.api.superuser_branding import router as superuser_branding_router
 from mathion.api.olx_import import router as olx_import_router
+from mathion.api.photos import router as photos_router
+from mathion.profile_photos import OTHER_ACCOUNT, OtherAccount
 from mathion.api.version_archive import router as version_archive_router
 from mathion.api.archive_import import router as archive_import_router
 from mathion.api.superuser_setup import router as superuser_setup_router
@@ -207,6 +209,12 @@ async def _validation_error(request: Request, exc: RequestValidationError):
     })
 
 
+@app.exception_handler(OtherAccount)
+async def _other_account(request: Request, exc: OtherAccount):
+    """An own-profile write named another account (the browser switched sign-ins)."""
+    return JSONResponse(status_code=409, content={"detail": OTHER_ACCOUNT, "error_code": "other_account"})
+
+
 @app.exception_handler(ChangedElsewhere)
 async def _changed_elsewhere(request: Request, exc: ChangedElsewhere):
     """Overwrite protection P3: someone else changed the unit after the request's base."""
@@ -217,6 +225,7 @@ async def _changed_elsewhere(request: Request, exc: ChangedElsewhere):
 
 
 app.include_router(auth_router)
+app.include_router(photos_router)
 app.include_router(courses_router)
 app.include_router(course_admins_router)
 app.include_router(versions_router)
