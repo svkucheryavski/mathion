@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Callable
 
 from email.message import EmailMessage
@@ -24,6 +24,9 @@ class RenderContext:
     mp: Optional[MiniProject] = None
     sub: Optional[Submission] = None
     site_name: str = "Mathion"  # superuser Branding D3: read once per batch
+    actor_name: Optional[str] = None  # who did it, read at send time
+    teacher_names: list[str] = field(default_factory=list)  # the run's other teachers, recipient left out
+    result: Optional[str] = None  # the evaluation's current result
 
     @property
     def course_slug(self) -> str:
@@ -50,68 +53,113 @@ def _staff_url(ctx) -> str:
     return f"{ctx.base_url}/teaching/{ctx.course_slug}/runs/{ctx.run.id}"
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+RESULT_LABEL = {
+    "accepted": "Accepted",
+    "minor_revision": "Minor revision",
+    "major_revision": "Major revision",
+    "rejected": "Rejected",
+}
+
+
+def _named(name) -> Optional[str]:
+    """A name to show, or None for a missing or blank one."""
+    name = (name or "").strip()
+    return name or None
+
+
+def _course_name(ctx) -> str:
+    return (ctx.course.name if ctx.run is None else ctx.run.version.course.name).strip()
+
+
+def _one_line(name: str) -> str:
+    """A name for a subject line: a line break there would fail the email for good."""
+    return " ".join(name.split())
+
+
+def _mp_name(ctx) -> str:
+    # Students see "Mini-project: <block title>".
+    return (ctx.mp.block.title or "").strip() or "Untitled block"
+
+
+def _run_dates(run) -> str:
+    a, b = run.start_date, run.end_date
+    start = f"{a.day} {_MONTHS[a.month - 1]}" + ("" if a.year == b.year else f" {a.year}")
+    return f"{start} – {b.day} {_MONTHS[b.month - 1]} {b.year}"
+
+
+def _result_label(result: str) -> str:
+    return RESULT_LABEL.get(result, result)
+
+
+def _in_run(ctx) -> str:
+    return f'"{ctx.run.title.strip()}", a run of the course "{_course_name(ctx)}"'
+
+
+def _dated_run(ctx) -> str:
+    return f'"{ctx.run.title.strip()}" ({_run_dates(ctx.run)}), a run of the course "{_course_name(ctx)}"'
+
+
+def _names(names) -> list[str]:
+    return [n for n in (_named(x) for x in names) if n]
+
+
+def _email(ctx, sentence: str, url: str, link: str = "Open it") -> str:
+    return (f"{_greeting(ctx.user)}\n\n{sentence}\n\n{link}: {url}\n\n— {ctx.site_name}\n")
+
+
 def _evaluation_received(ctx):
-    from mathion.api.mini_projects import mini_project_title
-    subject = f"New evaluation in {ctx.run.title}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'Your submission to "{mini_project_title(ctx.mp.block)}" has been evaluated.\n\n'
-        f"View it: {_student_url(ctx)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    actor = _named(ctx.actor_name)
+    mp = f'the mini-project "{_mp_name(ctx)}" in {_in_run(ctx)}'
+    sentence = (f"{actor} evaluated your submission to {mp}." if actor
+                else f"Your submission to {mp}, has been evaluated.")
+    if ctx.result:
+        sentence += f" Result: {_result_label(ctx.result)}."
+    return f'New evaluation in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx), "View it")
 
 
 def _run_enrolled(ctx):
-    subject = f"You've been enrolled in {ctx.run.title}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'You\'ve been enrolled in "{ctx.run.title}".\n\n'
-        f"Open it: {_student_url(ctx)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    actor = _named(ctx.actor_name)
+    where = f"{_dated_run(ctx)}."
+    sentence = f"{actor} enrolled you in {where}" if actor else f"You've been enrolled in {where}"
+    teachers = _names(ctx.teacher_names)
+    if teachers:
+        sentence += f" Your teachers: {', '.join(teachers)}."
+    return f'You\'ve been enrolled in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx))
 
 
 def _run_teacher_assigned(ctx):
-    subject = f"You're teaching {ctx.run.title}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'You\'ve been assigned as a teacher on "{ctx.run.title}".\n\n'
-        f"Open it: {_staff_url(ctx)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    actor = _named(ctx.actor_name)
+    where = f"{_dated_run(ctx)}."
+    sentence = (f"{actor} added you as a teacher on {where}" if actor
+                else f"You've been added as a teacher on {where}")
+    others = _names(ctx.teacher_names)
+    if others:
+        sentence += f" Other teachers: {', '.join(others)}."
+    return f'You\'re teaching "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _staff_url(ctx))
 
 
 def _mini_project_published(ctx):
-    from mathion.api.mini_projects import mini_project_title
-    subject = f"New mini-project in {ctx.run.title}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'A new mini-project "{mini_project_title(ctx.mp.block)}" is available in "{ctx.run.title}".\n\n'
-        f"Open it: {_student_url(ctx)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    sentence = f'A new mini-project "{_mp_name(ctx)}" is available in {_in_run(ctx)}.'
+    return f'New mini-project in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx))
+
+
+def _course_role(ctx, subject_role: str, by_actor: str, plain: str):
+    actor = _named(ctx.actor_name)
+    course = f'the course "{_course_name(ctx)}" on {ctx.site_name}.'
+    sentence = (f"{actor} {by_actor} {course}" if actor else f"{plain} {course}")
+    sentence += " You can work on it in the course editor."
+    url = course_sign_in_url(ctx.course_slug, ctx.base_url)
+    return f'You are now {subject_role} "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, url)
 
 
 def _course_admin_assigned(ctx):
-    subject = f"You are now the admin of {ctx.course.name}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'You are now the admin of "{ctx.course.name}" on {ctx.site_name}. '
-        "You can work on it in the course editor.\n\n"
-        f"Open it: {course_sign_in_url(ctx.course_slug, ctx.base_url)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    return _course_role(ctx, "the admin of", "made you the admin of", "You are now the admin of")
 
 
 def _course_co_admin_added(ctx):
-    subject = f"You are now a co-admin of {ctx.course.name}"
-    body = (
-        f"{_greeting(ctx.user)}\n\n"
-        f'You are now a co-admin of "{ctx.course.name}" on {ctx.site_name}. '
-        "You can work on it in the course editor.\n\n"
-        f"Open it: {course_sign_in_url(ctx.course_slug, ctx.base_url)}\n\n"
-        f"— {ctx.site_name}\n")
-    return subject, body
+    return _course_role(ctx, "a co-admin of", "added you as a co-admin of", "You are now a co-admin of")
 
 
 TEMPLATES: dict[str, Callable[[RenderContext], tuple[str, str]]] = {

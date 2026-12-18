@@ -399,7 +399,7 @@ def test_course_admin_assigned_is_sent(db, admin_row):
     db.refresh(admin_row["row"])
     assert admin_row["row"].sent_at is not None
     assert [m["To"] for m in mailer.sent] == ["anna@x"]
-    assert mailer.sent[0]["Subject"] == "You are now the admin of Statistics 101"
+    assert mailer.sent[0]["Subject"] == 'You are now the admin of "Statistics 101"'
 
 
 def _assert_skipped(db, row, reason):

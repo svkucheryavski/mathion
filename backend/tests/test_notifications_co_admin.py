@@ -52,8 +52,8 @@ def test_template_text():
     ctx = RenderContext(user=SimpleNamespace(full_name=None, email="bo@x"), base_url="https://m.x",
                         course=SimpleNamespace(name="Stats", slug="stats"), site_name="Mathion")
     subject, body = render(KIND, ctx)
-    assert subject == "You are now a co-admin of Stats"
-    assert body == ('Hi,\n\nYou are now a co-admin of "Stats" on Mathion. '
+    assert subject == 'You are now a co-admin of "Stats"'
+    assert body == ('Hi,\n\nYou are now a co-admin of the course "Stats" on Mathion. '
                     "You can work on it in the course editor.\n\n"
                     "Open it: https://m.x/courses/stats/edit\n\n"
                     "— Mathion\n")
@@ -65,7 +65,7 @@ def test_sent_while_still_co_admin(db, co_row):
     assert tick(db, mailer, now=datetime.now(timezone.utc)) == 1
     db.refresh(co_row.row)
     assert co_row.row.sent_at is not None and co_row.row.error is None
-    assert [(m["To"], m["Subject"]) for m in mailer.sent] == [("bo@x", "You are now a co-admin of Stats")]
+    assert [(m["To"], m["Subject"]) for m in mailer.sent] == [("bo@x", 'You are now a co-admin of "Stats"')]
 
 
 def test_skipped_after_removal(db, co_row):
