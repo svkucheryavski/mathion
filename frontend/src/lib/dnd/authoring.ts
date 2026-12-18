@@ -1,4 +1,5 @@
 // Board rules for the editor: keys, geometry, names, hints and the parts a save sends.
+import { shownBoardFrame } from './board';
 
 // Geometry is in hundredths of a percent of the picture (0 to 10000).
 export type AuthorZone = { key: string; label: string; description: string; x: number; y: number; w: number; h: number };
@@ -111,11 +112,7 @@ export function zoneCore(z: AuthorZone): AuthorZone {
 
 /** The frame the editor shows: 4:3 while there is no picture and no zone. */
 export function shownFrame(board: AuthorBoard): { width: number; height: number } {
-  if (board.background !== null) return board.frame;
-  if (board.zones.length === 0) return { width: 800, height: 600 };
-  // No picture: an extreme stored frame shows between 1:2 and 3:1, so the box stays usable.
-  const r = board.frame.width / board.frame.height;
-  return r > 3 ? { width: 3, height: 1 } : r < 0.5 ? { width: 1, height: 2 } : board.frame;
+  return shownBoardFrame(board);
 }
 
 /** What removing the picture removes, as the board shows it now (a copy). */

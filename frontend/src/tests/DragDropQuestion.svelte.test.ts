@@ -238,6 +238,21 @@ describe('DragDropQuestion: odd boards and values', () => {
     expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
   });
 
+  it('a board without picture shows an extreme frame between 1:2 and 3:1', () => {
+    render({ question: question(board({ background: null, frame: { width: 10000, height: 10 } })) });
+    expect(one<HTMLElement>('.dnd-board')!.style.aspectRatio).toBe('3 / 1');
+  });
+
+  it('a board with a picture keeps even an extreme frame', () => {
+    render({ question: question(board({ frame: { width: 10000, height: 10 } })) });
+    expect(one<HTMLElement>('.dnd-board')!.style.aspectRatio).toBe('10000 / 10');
+  });
+
+  it('a board without picture or zones shows 4:3, as the editor does', () => {
+    render({ question: question(board({ background: null, zones: [], frame: { width: 300, height: 900 } })) });
+    expect(one<HTMLElement>('.dnd-board')!.style.aspectRatio).toBe('800 / 600');
+  });
+
   it('a board without picture or zones draws and keeps every item in the list', () => {
     render({ question: question(board({ background: null, zones: [] })) });
     expect(all('.dnd-item')).toHaveLength(2);

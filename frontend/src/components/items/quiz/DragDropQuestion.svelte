@@ -9,7 +9,7 @@
   import { DRAG_THRESHOLD, edgeScroll, innerBox } from '../../../lib/dnd/drag';
   import {
     type Placements, type RevealState, knownPlacements, place, unplace, itemsIn, zoneAt, pointToBoard, zoneName,
-    zoneSpoken, revealState,
+    zoneSpoken, revealState, shownBoardFrame,
   } from '../../../lib/dnd/board';
 
   let { question, value, onanswer, disabled = false, boardKey = null }: {
@@ -22,6 +22,8 @@
 
   const uid = $props.id();
   const board = $derived(question.board);
+  // The editor's shape: a draft without a picture (Live preview) stays usable.
+  const shownFrame = $derived(shownBoardFrame(board));
   const placements = $derived(knownPlacements(value, board));
   const zones = $derived([...board.zones].sort((a, b) => a.number - b.number));
   const unplaced = $derived(board.items.filter((i) => placements[i.key] === undefined));
@@ -319,7 +321,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class={['dnd-board', { picking: picked !== null }]}
-    style="aspect-ratio: {board.frame.width} / {board.frame.height}"
+    style="aspect-ratio: {shownFrame.width} / {shownFrame.height}"
     bind:this={boardEl}
     onclick={onBoardClick}
     onkeydown={onButtonKey}

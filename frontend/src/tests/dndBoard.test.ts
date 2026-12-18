@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pointToBoard, zoneAt, knownPlacements, place, unplace, itemsIn, zoneName, zoneSpoken, revealState,
+  pointToBoard, zoneAt, knownPlacements, place, unplace, itemsIn, zoneName, zoneSpoken, revealState, shownBoardFrame,
 } from '../lib/dnd/board';
 import type { BoardKeyItem, StudentBoard, StudentZone } from '../lib/types';
 
@@ -33,6 +33,22 @@ const board: StudentBoard = {
   show_labels: true,
   show_borders: true,
 };
+
+describe('shownBoardFrame', () => {
+  const zone = [{ key: 'z' }];
+  it('a picture keeps its frame, however extreme', () => {
+    expect(shownBoardFrame({ background: {}, zones: zone, frame: { width: 10000, height: 10 } })).toEqual({ width: 10000, height: 10 });
+  });
+  it('no picture and no zone shows 4:3, whatever is stored', () => {
+    expect(shownBoardFrame({ background: null, zones: [], frame: { width: 300, height: 900 } })).toEqual({ width: 800, height: 600 });
+  });
+  it('no picture keeps a frame between 1:2 and 3:1 and brings an extreme one to that range', () => {
+    const at = (width: number, height: number) => shownBoardFrame({ background: null, zones: zone, frame: { width, height } });
+    expect([at(10000, 10), at(10, 10000), at(3000, 1000), at(500, 1000), at(800, 600)]).toEqual([
+      { width: 3, height: 1 }, { width: 1, height: 2 }, { width: 3000, height: 1000 }, { width: 500, height: 1000 }, { width: 800, height: 600 },
+    ]);
+  });
+});
 
 describe('pointToBoard', () => {
   const rect = { left: 100, top: 50, width: 200, height: 100 };

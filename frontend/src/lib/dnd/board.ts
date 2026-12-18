@@ -9,6 +9,16 @@ export type RevealState = 'right' | 'wrong' | 'left_out' | 'decoy_out' | 'decoy_
 type Rect = { left: number; top: number; width: number; height: number };
 type ZoneBox = Pick<StudentZone, 'key' | 'x' | 'y' | 'w' | 'h'>;
 
+type Frame = { width: number; height: number };
+
+/** The frame a board shows, in the editor and to a student: 4:3 with no picture and no zone; else no picture keeps it within 1:2..3:1. */
+export function shownBoardFrame(board: { background: unknown; zones: readonly unknown[]; frame: Frame }): Frame {
+  if (board.background !== null) return board.frame;
+  if (board.zones.length === 0) return { width: 800, height: 600 };
+  const r = board.frame.width / board.frame.height;
+  return r > 3 ? { width: 3, height: 1 } : r < 0.5 ? { width: 1, height: 2 } : board.frame;
+}
+
 /** A point in hundredths of a percent of the rect, or null outside it. */
 export function pointToBoard(clientX: number, clientY: number, rect: Rect): { fx: number; fy: number } | null {
   if (rect.width <= 0 || rect.height <= 0) return null;
