@@ -4,7 +4,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 from sqlalchemy import and_, not_, select, update
-from sqlalchemy.exc import SQLAlchemyError, PendingRollbackError, NoResultFound
+from sqlalchemy.exc import (DBAPIError, InterfaceError, NoResultFound, OperationalError, PendingRollbackError,
+                            SQLAlchemyError, TimeoutError as PoolTimeout)
 from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
@@ -240,6 +241,15 @@ def _passed_over(row_id: int) -> None:
     logger.info("notification id=%s is gone; passed over", row_id)
 
 
+def _database_trouble(exc: BaseException) -> str | None:
+    """"stop" for a lost connection or a full pool, "wait" for a passing database error, else None."""
+    if isinstance(exc, PoolTimeout) or (isinstance(exc, DBAPIError) and exc.connection_invalidated):
+        return "stop"
+    if isinstance(exc, (OperationalError, InterfaceError)):
+        return "wait"
+    return None
+
+
 def _charge(db, row_id: int, send_exc: BaseException, failure: SmtpFailure | None,
             now: datetime) -> None:
     """Charge one failed message: a retry with its back-off, or a permanent
@@ -428,6 +438,14 @@ def _run(db, mailer, *, now: datetime, off_interval=None, log_failures: bool = T
                 reached = True
                 mailer.send(msg)
             except Exception as exc:
+                trouble = _database_trouble(exc)
+                if trouble is not None:
+                    # The database, not the message: left for the next tick.
+                    logger.exception("building the email failed (will retry): id=%s", row_id)
+                    db.rollback()
+                    if trouble == "stop":
+                        break
+                    continue
                 send_exc = exc
                 if isinstance(exc, smtplib.SMTPNotSupportedError) or not isinstance(exc, SMTP_FAILURES):
                     # smtplib stopped it, or it broke while being built.

@@ -807,3 +807,179 @@ def test_non_smtp_failure_in_charge_logs_class_only(db, seeded_run, caplog):
     assert all(r.exc_info is None for r in caplog.records)
     assert any(r.levelname == "ERROR" and r.getMessage().endswith(": UnicodeEncodeError")
                for r in caplog.records)
+
+
+def _db_error():
+    from sqlalchemy.exc import OperationalError
+    return OperationalError("SELECT 1", None, Exception("server closed the connection"))
+
+
+@pytest.mark.parametrize("step", ["_build_render_context", "render", "_build_email_message"])
+def test_a_database_error_while_building_leaves_the_email_waiting(db, seeded_run, monkeypatch, step):
+    from mathion.notifications import dispatcher
+    entry = NotificationLogEntry(
+        user_id=seeded_run["student_user"].id, kind="run_enrolled",
+        payload={"run_id": seeded_run["run"].id})
+    db.add(entry); db.commit()
+    real = getattr(dispatcher, step)
+    calls = []
+
+    def fails_once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise _db_error()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dispatcher, step, fails_once)
+    mailer = MemoryMailer()
+    tick(db, mailer, now=datetime.now(timezone.utc))
+    db.refresh(entry)
+    assert (entry.error, entry.retry_count, entry.sent_at) == (None, 0, None)
+    assert mailer.sent == []
+    tick(db, mailer, now=datetime.now(timezone.utc))
+    db.refresh(entry)
+    assert entry.sent_at is not None and entry.error is None
+    assert len(mailer.sent) == 1
+
+
+def test_a_database_error_on_one_email_still_sends_the_next(db, seeded_run, monkeypatch):
+    from mathion.notifications import dispatcher
+    first = NotificationLogEntry(
+        user_id=seeded_run["student_user"].id, kind="run_enrolled",
+        payload={"run_id": seeded_run["run"].id})
+    db.add(first); db.commit()
+    second = NotificationLogEntry(
+        user_id=seeded_run["student_user"].id, kind="run_enrolled",
+        payload={"run_id": seeded_run["run"].id})
+    db.add(second); db.commit()
+    first_id = first.id
+    real = dispatcher._build_render_context
+
+    def fails_for_first(session, row, site_name):
+        if row.id == first_id:
+            raise _db_error()
+        return real(session, row, site_name)
+
+    monkeypatch.setattr(dispatcher, "_build_render_context", fails_for_first)
+    mailer = MemoryMailer()
+    tick(db, mailer, now=datetime.now(timezone.utc))
+    db.refresh(first); db.refresh(second)
+    assert (first.error, first.sent_at) == (None, None)
+    assert second.sent_at is not None
+    assert len(mailer.sent) == 1
+
+
+def test_a_full_pool_stops_the_batch(db, seeded_run, monkeypatch):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from mathion.notifications import dispatcher
+    rows = [NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                                 payload={"run_id": seeded_run["run"].id}) for _ in range(2)]
+    db.add_all(rows); db.commit()
+    calls = []
+
+    def pool_full(*args, **kwargs):
+        calls.append(1)
+        raise PoolTimeout("QueuePool limit reached")
+
+    monkeypatch.setattr(dispatcher, "_build_render_context", pool_full)
+    tick(db, MemoryMailer(), now=datetime.now(timezone.utc))
+    assert len(calls) == 1
+    for r in rows:
+        db.refresh(r)
+        assert (r.error, r.retry_count) == (None, 0)
+
+
+def test_a_data_error_while_building_fails_for_good(db, seeded_run, monkeypatch):
+    from sqlalchemy.exc import DataError
+    from mathion.notifications import dispatcher
+
+    def bad_value(*args, **kwargs):
+        raise DataError("SELECT 1", None, Exception("invalid input"))
+
+    entry = NotificationLogEntry(
+        user_id=seeded_run["student_user"].id, kind="run_enrolled",
+        payload={"run_id": seeded_run["run"].id})
+    db.add(entry); db.commit()
+    monkeypatch.setattr(dispatcher, "_build_render_context", bad_value)
+    tick(db, MemoryMailer(), now=datetime.now(timezone.utc))
+    db.refresh(entry)
+    assert entry.error and entry.sent_at is None
+
+
+def test_a_lost_connection_stops_the_batch(db, seeded_run, monkeypatch):
+    from mathion.notifications import dispatcher
+    rows = [NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                                 payload={"run_id": seeded_run["run"].id}) for _ in range(3)]
+    db.add_all(rows); db.commit()
+    calls = []
+
+    def connection_gone(*args, **kwargs):
+        calls.append(1)
+        exc = _db_error()
+        exc.connection_invalidated = True
+        raise exc
+
+    monkeypatch.setattr(dispatcher, "_build_render_context", connection_gone)
+    tick(db, MemoryMailer(), now=datetime.now(timezone.utc))
+    assert len(calls) == 1
+    for r in rows:
+        db.refresh(r)
+        assert (r.error, r.retry_count, r.sent_at) == (None, 0, None)
+
+
+def test_a_missing_referent_still_fails_for_good(db, seeded_run):
+    entry = NotificationLogEntry(
+        user_id=seeded_run["student_user"].id, kind="run_enrolled",
+        payload={"run_id": 999999})
+    db.add(entry); db.commit()
+    tick(db, MemoryMailer(), now=datetime.now(timezone.utc))
+    db.refresh(entry)
+    assert entry.error and "referent missing" in entry.error
+
+
+def test_a_dropped_connection_of_another_kind_stops_the_batch(db, seeded_run, monkeypatch):
+    from sqlalchemy.exc import InternalError
+    from mathion.notifications import dispatcher
+    rows = [NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                                 payload={"run_id": seeded_run["run"].id}) for _ in range(2)]
+    db.add_all(rows); db.commit()
+    calls = []
+
+    def idle_timeout(*args, **kwargs):
+        calls.append(1)
+        exc = InternalError("SELECT 1", None, Exception("idle-in-transaction timeout"))
+        exc.connection_invalidated = True
+        raise exc
+
+    monkeypatch.setattr(dispatcher, "_build_render_context", idle_timeout)
+    tick(db, MemoryMailer(), now=datetime.now(timezone.utc))
+    assert len(calls) == 1
+    for r in rows:
+        db.refresh(r)
+        assert (r.error, r.retry_count) == (None, 0)
+
+
+def test_a_real_deadlock_waits_and_the_next_email_goes(db, seeded_run, monkeypatch):
+    from sqlalchemy import text
+    from mathion.notifications import dispatcher
+    first = NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                                 payload={"run_id": seeded_run["run"].id})
+    db.add(first); db.commit()
+    second = NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                                  payload={"run_id": seeded_run["run"].id})
+    db.add(second); db.commit()
+    first_id = first.id
+    real = dispatcher._build_render_context
+
+    def deadlock_on_first(session, row, site_name):
+        if row.id == first_id:
+            # Postgres aborts the transaction, as a real deadlock does.
+            session.execute(text("DO $$ BEGIN RAISE SQLSTATE '40P01'; END $$"))
+        return real(session, row, site_name)
+
+    monkeypatch.setattr(dispatcher, "_build_render_context", deadlock_on_first)
+    mailer = MemoryMailer()
+    tick(db, mailer, now=datetime.now(timezone.utc))
+    db.refresh(first); db.refresh(second)
+    assert (first.error, first.retry_count, first.sent_at) == (None, 0, None)
+    assert second.sent_at is not None and len(mailer.sent) == 1
