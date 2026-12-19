@@ -452,7 +452,7 @@ describe('RunDetailPage — a co-admin who teaches the run (co-admins R5)', () =
   function open(course: Record<string, unknown>, run: Record<string, unknown>) {
     session.user = {
       id: 5, email: 'co@x', full_name: 'Co', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: true, has_main_admin: false, has_run_teacher: true,
+      photo: null, has_course_admin: true, has_main_admin: false, has_run_teacher: true,
     };
     mockHappyPath();
     const happy = fetchSpy.getMockImplementation()!;
@@ -505,7 +505,7 @@ describe('RunDetailPage — isThisRunTeacher derivation', () => {
   it.each(NOT_MAIN)('TD1: derives canWrite=true on RunSubmissionTab when session.user.id is in teachers list (%s)', async (_who, flags) => {
     session.user = {
       id: 5, email: 'teach@x', full_name: 'T', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: true,
+      photo: null, has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
       if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, ...flags });
@@ -544,7 +544,7 @@ describe('RunDetailPage — isThisRunTeacher derivation', () => {
   ] as const)('TD1-neg: canWrite=false when teachers list does not contain session.user.id (%s)', async (_who, flags) => {
     session.user = {
       id: 5, email: 'student@x', full_name: 'S', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
+      photo: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
     };
     fetchSpy.mockImplementation((url: string) => {
       if (url.includes('/courses/by-slug/')) return jres({ ...courseFixture, ...flags });

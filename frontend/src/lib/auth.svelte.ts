@@ -3,6 +3,8 @@ import { session, clearSession } from '../stores/session.svelte';
 import { clearCourse } from '../stores/currentCourse.svelte';
 import { clearToasts } from '../stores/toasts.svelte';
 import { clearAllDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
+import { bumpSession, setSessionBusy } from './events';
+import { navigate } from './router.svelte';
 import type { User } from './types';
 import type { BrandingPublic } from './branding.svelte';
 
@@ -40,6 +42,7 @@ export async function verifyPin(
     { email, pin, duration_days },
     { skipAuthRedirect: true },
   );
+  bumpSession();
   session.user = user;
   dropDraftsNotOwnedBy(user.id);
   return user;
@@ -56,13 +59,25 @@ export async function getAuthConfig(): Promise<AuthConfig> {
   return api.get<AuthConfig>('/api/auth/config');
 }
 
+/** The one Log out: block the app, send the request, clean up whatever its outcome, then show /login. */
 export async function logout(): Promise<void> {
+  if (session.loggingOut) return;
+  session.loggingOut = true;
+  setSessionBusy(true);
+  bumpSession();
   try {
-    await api.post('/api/auth/logout');
-  } finally {
+    await api.post('/api/auth/logout', undefined, { skipAuthRedirect: true });
+  } catch {
+    // The local clean-up below runs anyway.
+  }
+  try {
     clearSession();
     clearCourse();
     clearToasts();
     clearAllDrafts();
+    await navigate('/login', { replace: true, force: true });
+  } finally {
+    setSessionBusy(false);
+    session.loggingOut = false;
   }
 }

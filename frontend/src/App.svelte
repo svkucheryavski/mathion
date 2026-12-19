@@ -46,7 +46,7 @@
   const matched = $derived(matchRoute(routes, currentRoute.path));
   // Branding D11: the footer on every page but the item player (its bottom bar
   // is fixed and see-through), and not while the session loads.
-  const showFooter = $derived(!session.loading && matched?.route.component !== 'SequencePlayer');
+  const showFooter = $derived(!session.loading && !session.loggingOut && matched?.route.component !== 'SequencePlayer');
   const onPreview = $derived(isPreviewPath(currentRoute.path));
   // A preview document leaves the preview by a full page load; sign-in is the one in-app exit.
   const leavePreview = $derived(isPreviewDocument() && !onPreview && currentRoute.path !== '/login');
@@ -68,7 +68,7 @@
 
   // Path-level guard. Hash-only changes do not re-evaluate (intentional).
   $effect(() => {
-    if (session.loading) return;
+    if (session.loading || session.loggingOut) return;
 
     // 1. Default route: '/' redirects based on session role flags.
     if (currentRoute.path === '/') {
@@ -95,12 +95,12 @@
      scrolling. No overflow on either: the window stays the scroller (sticky
      table headers, the player's scroll padding). -->
 <div class="shell">
-  {#if !session.loading && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser') && !onPreview && !leavePreview}
+  {#if !session.loading && !session.loggingOut && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser') && !onPreview && !leavePreview}
     <AppHeader />
   {/if}
 
   <div class="app-page">
-    {#if session.loading}
+    {#if session.loading || session.loggingOut}
       <div class="loading"><Spinner /></div>
     {:else if leavePreview}
       <div class="loading"><a class="text-action" href={leaveTo} onclick={leaveClick}>Continue to {leaveTo}</a></div>
@@ -114,7 +114,7 @@
 
   {#if showFooter && !onPreview && !leavePreview}<PoweredBy />{/if}
 </div>
-<Toaster />
+{#if !session.loggingOut}<Toaster />{/if}
 
 <style>
   .shell {

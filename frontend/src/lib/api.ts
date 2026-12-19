@@ -1,5 +1,5 @@
 import type { ValidationErrorDetail } from './types';
-import { emitUnauthorized } from './events';
+import { emitUnauthorized, sessionNumber } from './events';
 
 // The server's busy answer while a publish or copy holds the version (draft_lock.DRAFT_BUSY).
 export const DRAFT_BUSY = 'This version is being published or copied — try again in a moment.';
@@ -92,11 +92,12 @@ async function send<T>(path: string, opts: RequestOpts): Promise<T> {
   const headers = new Headers(callerHeaders ?? {});
   headers.set('X-Requested-With', 'mathion');
 
+  const startNo = sessionNumber();
   const res = await fetch(path, { credentials: 'include', ...init, headers });
 
   if (res.status === 401 && !skipAuthRedirect) {
     // Preserve hash so e.g. /courses/foo/seq/12#item=87 survives the bounce.
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!res.ok) {

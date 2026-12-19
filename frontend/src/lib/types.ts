@@ -8,7 +8,7 @@ export type User = {
   full_name: string | null;
   is_superuser: boolean;
   is_disabled: boolean;
-  photo_url: string | null;
+  photo: string | null;
   has_course_admin: boolean;   // backend always populates via _user_response_with_flags
   has_main_admin: boolean;     // main admin of at least one course, or a superuser
   has_run_teacher: boolean;

@@ -9,16 +9,16 @@ describe('lib/events', () => {
   });
 
   it('replays a pre-wire emit when the handler wires up', () => {
-    events.emitUnauthorized('/courses/foo');
+    events.emitUnauthorized('/courses/foo', events.sessionNumber());
     const calls: string[] = [];
     events.onUnauthorized((p) => calls.push(p));
     expect(calls).toEqual(['/courses/foo']);
   });
 
   it('coalesces multiple pre-wire emits to the most recent path', () => {
-    events.emitUnauthorized('/first');
-    events.emitUnauthorized('/second');
-    events.emitUnauthorized('/third');
+    events.emitUnauthorized('/first', events.sessionNumber());
+    events.emitUnauthorized('/second', events.sessionNumber());
+    events.emitUnauthorized('/third', events.sessionNumber());
     const calls: string[] = [];
     events.onUnauthorized((p) => calls.push(p));
     expect(calls).toEqual(['/third']);
@@ -27,13 +27,21 @@ describe('lib/events', () => {
   it('routes post-wire emits straight to the handler', () => {
     const calls: string[] = [];
     events.onUnauthorized((p) => calls.push(p));
-    events.emitUnauthorized('/a');
-    events.emitUnauthorized('/b');
+    events.emitUnauthorized('/a', events.sessionNumber());
+    events.emitUnauthorized('/b', events.sessionNumber());
     expect(calls).toEqual(['/a', '/b']);
   });
 
+  it('drops a pre-wire emit whose session ended before the handler wires up', () => {
+    events.emitUnauthorized('/old', events.sessionNumber());
+    events.bumpSession();
+    const calls: string[] = [];
+    events.onUnauthorized((p) => calls.push(p));
+    expect(calls).toEqual([]);
+  });
+
   it('clears the pending slot after replay so re-wiring doesnt re-fire', () => {
-    events.emitUnauthorized('/once');
+    events.emitUnauthorized('/once', events.sessionNumber());
     const a: string[] = [];
     events.onUnauthorized((p) => a.push(p));
     expect(a).toEqual(['/once']);

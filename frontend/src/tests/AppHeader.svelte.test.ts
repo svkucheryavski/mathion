@@ -24,7 +24,7 @@ const userBase = {
   full_name: 'Sergey' as string | null,
   is_superuser: false,
   is_disabled: false,
-  photo_url: null,
+  photo: null,
 };
 
 function setSession(extra: Partial<typeof userBase> & {
@@ -279,30 +279,16 @@ describe('AppHeader', () => {
     document.body.removeChild(target3);
   });
 
-  it('logout button awaits logout() BEFORE navigating to /login', async () => {
-    // Lock the ordering: navigate must NOT be called until logout() resolves.
-    // Without `await`, a `logout(); navigate('/login')` regression would
-    // call navigate synchronously and this test would catch it.
+  it('Logout calls the shared logout(), which does the navigation', async () => {
     setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
-    let resolveLogout: () => void = () => {};
-    const logoutPromise = new Promise<void>((res) => { resolveLogout = res; });
-    vi.mocked(logout).mockImplementationOnce(() => logoutPromise);
     const navSpy = vi.spyOn(router, 'navigate').mockImplementation(() => Promise.resolve(true));
     component = mount(AppHeader, { target });
     flushSync();
     const buttons = Array.from(target.querySelectorAll('button')) as HTMLButtonElement[];
-    const logoutBtn = buttons.find((b) => (b.textContent ?? '').trim() === 'Logout');
-    expect(logoutBtn).toBeDefined();
-    logoutBtn!.click();
-    // Drain any synchronous microtasks; logout has NOT resolved yet, so
-    // navigate must not have fired if the component is awaiting.
+    buttons.find((b) => (b.textContent ?? '').trim() === 'Logout')!.click();
     await settle();
-    expect(logout).toHaveBeenCalled();
-    expect(navSpy).not.toHaveBeenCalled();
-    // Now resolve logout and drain again; navigate should fire after the await.
-    resolveLogout();
-    await settle();
-    expect(navSpy).toHaveBeenCalledWith('/login');
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(navSpy).not.toHaveBeenCalled(); // logout.svelte.test.ts covers the address
   });
 
   it('Logout is a ghost button without the text-action underline', () => {

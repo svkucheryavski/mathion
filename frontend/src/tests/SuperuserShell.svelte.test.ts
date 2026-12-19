@@ -83,7 +83,7 @@ function pillTexts(): string[] {
 function signIn() {
   session.user = {
     id: 1, email: 'su@x.com', full_name: null, is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    is_disabled: false, photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
 }
 
@@ -143,7 +143,7 @@ it('with no session (an expired link is checked before the session) the bar has 
   expect(target.querySelector('.dashboard')).toBeNull();
 });
 
-it('sign-out logs out then navigates to /login (not the panel path)', async () => {
+it('Sign out calls the shared logout(), which leaves the dead token URL for /login', async () => {
   const auth = await import('../lib/auth.svelte');
   const navSpy = vi.spyOn(router, 'navigate').mockImplementation(() => Promise.resolve(true));
   vi.stubGlobal('fetch', dispatchFetch());
@@ -153,21 +153,7 @@ it('sign-out logs out then navigates to /login (not the panel path)', async () =
   buttonByText(target, 'Sign out')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await settle();
   expect(auth.logout).toHaveBeenCalled();
-  expect(navSpy).toHaveBeenCalledWith('/login', { replace: true, force: true });
-});
-
-it('navigates to /login even when logout() rejects (token URL never lingers)', async () => {
-  const auth = await import('../lib/auth.svelte');
-  (auth.logout as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network'));
-  const navSpy = vi.spyOn(router, 'navigate').mockImplementation(() => Promise.resolve(true));
-  vi.stubGlobal('fetch', dispatchFetch());
-  signIn();
-  component = mount(SuperuserShell, { target, props: { token: 'tok' } });
-  await settle();
-  buttonByText(target, 'Sign out')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  await settle();
-  expect(auth.logout).toHaveBeenCalled();
-  expect(navSpy).toHaveBeenCalledWith('/login', { replace: true, force: true });
+  expect(navSpy).not.toHaveBeenCalled(); // logout.svelte.test.ts covers the address
 });
 
 it('suppresses AppHeader on /superuser paths but shows it on /courses', async () => {
@@ -175,7 +161,7 @@ it('suppresses AppHeader on /superuser paths but shows it on /courses', async ()
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'z@x.com', full_name: 'ZED_HEADER_NAME', is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    is_disabled: false, photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   session.loading = false;
 
@@ -201,7 +187,7 @@ it('the bar is the main site look: logo + wordmark, the five pills, the name, a 
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'su@x.com', full_name: 'Sue Perr', is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    is_disabled: false, photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   component = mount(SuperuserShell, { target, props: { token: 'tok' } });
   await settle();
@@ -220,7 +206,7 @@ it('the bar shows the email when the superuser has no full name', async () => {
   vi.stubGlobal('fetch', dispatchFetch());
   session.user = {
     id: 1, email: 'su@x.com', full_name: null, is_superuser: true,
-    is_disabled: false, photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    is_disabled: false, photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   component = mount(SuperuserShell, { target, props: { token: 'tok' } });
   await settle();
@@ -633,7 +619,7 @@ it('sign out asks when dirty, and clears the mark', async () => {
   await settle();
   expect(discard).toHaveBeenCalled();
   expect(auth.logout).toHaveBeenCalled();
-  expect(navSpy).toHaveBeenCalledWith('/login', { replace: true, force: true });
+  expect(navSpy).not.toHaveBeenCalled();
   expect(sessionStorage.getItem(SETUP_MARK)).toBeNull();
 });
 

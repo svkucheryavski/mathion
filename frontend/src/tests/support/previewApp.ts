@@ -16,7 +16,7 @@ import { settle } from './settle';
 import type { PreviewContent } from '../../lib/types';
 
 export const ADMIN = {
-  id: 1, email: 'a@x', full_name: 'A', is_superuser: false, is_disabled: false, photo_url: null,
+  id: 1, email: 'a@x', full_name: 'A', is_superuser: false, is_disabled: false, photo: null,
   has_course_admin: true, has_main_admin: true, has_run_teacher: false,
 };
 

@@ -62,7 +62,7 @@ describe('lib/api', () => {
     const emitSpy = vi.spyOn(events, 'emitUnauthorized');
     fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 401 }));
     await expect(api.get('/api/foo')).rejects.toBeInstanceOf(ApiError);
-    expect(emitSpy).toHaveBeenCalledWith('/courses/foo');
+    expect(emitSpy).toHaveBeenCalledWith('/courses/foo', events.sessionNumber());
   });
 
   it('skipAuthRedirect=true does not emit on 401', async () => {

@@ -14,7 +14,7 @@ import type { User } from '../lib/types';
 
 function user(over: Partial<User> = {}): User {
   return {
-    id: 1, email: 'u@x', full_name: 'U', is_superuser: false, is_disabled: false, photo_url: null,
+    id: 1, email: 'u@x', full_name: 'U', is_superuser: false, is_disabled: false, photo: null,
     has_course_admin: false, has_main_admin: false, has_run_teacher: false, ...over,
   };
 }

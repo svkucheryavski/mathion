@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../../stores/session.svelte';
-  import { currentRoute, navigate, defaultLandingPath } from '../../lib/router.svelte';
+  import { currentRoute, defaultLandingPath } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { logout } from '../../lib/auth.svelte';
   import SiteLogo from './SiteLogo.svelte';
@@ -13,9 +13,8 @@
   const displayName = $derived(session.user?.full_name ?? session.user?.email ?? '');
   let naming = $state(false);
 
-  async function onLogout() {
-    await logout();
-    navigate('/login');
+  function onLogout(): void {
+    void logout();
   }
 </script>
 

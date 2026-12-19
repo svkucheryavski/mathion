@@ -12,7 +12,7 @@
 // `StudentMiniProjectDetail.can_submit_reason_if_not` (see ./types.ts).
 
 import { api, ApiError, REQUEST_ERROR_MESSAGE, errorDetail } from './api';
-import { emitUnauthorized } from './events';
+import { emitUnauthorized, sessionNumber } from './events';
 import type { StudentMiniProjectListItem, StudentMiniProjectDetail, LatestStatus } from './types';
 
 // Re-export so consumers (StatusPill.svelte and neighbors) can import the
@@ -97,6 +97,7 @@ export function fetchDetail(
 export async function submit(mpId: number, file: File): Promise<void> {
   const fd = new FormData();
   fd.append('file', file);
+  const startNo = sessionNumber();
   const r = await fetch(`/api/mini-projects/${mpId}/submissions`, {
     method: 'POST',
     body: fd,
@@ -104,7 +105,7 @@ export async function submit(mpId: number, file: File): Promise<void> {
     headers: { 'X-Requested-With': 'mathion' },
   });
   if (r.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!r.ok) {

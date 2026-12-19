@@ -454,7 +454,7 @@ describe('landingLabel (Polish 3)', () => {
 describe('defaultLandingPath', () => {
   const base = {
     id: 1, email: 'x', full_name: null,
-    is_superuser: false, is_disabled: false, photo_url: null,
+    is_superuser: false, is_disabled: false, photo: null,
   };
 
   it('returns /courses for admin', () => {

@@ -77,7 +77,7 @@ beforeEach(() => {
   fetchSpy.mockReset();
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   session.user = {
-    id: 1, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
+    id: 1, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo: null,
     has_course_admin: true, has_main_admin: true, has_run_teacher: true,
   };
   mockRun();

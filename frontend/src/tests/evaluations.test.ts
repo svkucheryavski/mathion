@@ -116,7 +116,7 @@ describe('createEvaluation (multipart POST)', () => {
       status: 401,
       detail: 'Not authenticated',
     });
-    expect(spy).toHaveBeenCalledWith('/runs/42?tab=submission#focus');
+    expect(spy).toHaveBeenCalledWith('/runs/42?tab=submission#focus', events.sessionNumber());
   });
 });
 

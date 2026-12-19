@@ -6,7 +6,7 @@ import { session } from '../stores/session.svelte';
 import { settle } from './support/settle';
 
 const user = (full_name: string | null) => ({
-  id: 1, email: 'u@x', full_name, is_superuser: false, is_disabled: false, photo_url: null,
+  id: 1, email: 'u@x', full_name, is_superuser: false, is_disabled: false, photo: null,
   has_course_admin: true, has_main_admin: false, has_run_teacher: true,
 });
 

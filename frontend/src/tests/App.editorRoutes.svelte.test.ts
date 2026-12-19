@@ -79,7 +79,7 @@ beforeEach(async () => {
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   session.user = {
     id: 1, email: 'a@example.org', full_name: 'Admin', is_superuser: false, is_disabled: false,
-    photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+    photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
   };
   session.loading = false;
   await navigate(SEQ, { force: true });

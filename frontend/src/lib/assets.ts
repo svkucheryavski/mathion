@@ -14,7 +14,7 @@
 // they don't carry multipart concerns.
 
 import { api, ApiError, OFFLINE_MESSAGE, REQUEST_ERROR_MESSAGE, errorDetail } from './api';
-import { emitUnauthorized } from './events';
+import { emitUnauthorized, sessionNumber } from './events';
 
 export type AssetResponse = {
   id: number;
@@ -38,6 +38,7 @@ export async function uploadAsset(
   const formData = new FormData();
   formData.append('file', file);
 
+  const startNo = sessionNumber();
   let res: Response;
   try {
     res = await fetch(`/api/versions/${versionId}/${path}`, {
@@ -59,7 +60,7 @@ export async function uploadAsset(
   }
 
   if (res.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!res.ok) {
@@ -89,6 +90,7 @@ export async function fetchAssetSource(
   filename: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  const startNo = sessionNumber();
   let res: Response;
   try {
     // encodeURIComponent is defensive: the endpoint only ever stores sanitized
@@ -100,7 +102,7 @@ export async function fetchAssetSource(
     throw new ApiError(0, OFFLINE_MESSAGE);
   }
   if (res.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!res.ok) {

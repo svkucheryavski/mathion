@@ -354,7 +354,7 @@ describe('RunListPage', () => {
 
     at('/teaching/algebra');
     session.user = {
-      id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
+      id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo: null,
       has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {
@@ -380,7 +380,7 @@ describe('RunListPage', () => {
 
   it.each(NOT_MAIN)('not the main admin: a read-only list of their runs of this course; no + and no 🗑 (R5) (%s)', async (_who, flags) => {
     session.user = {
-      id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo_url: null,
+      id: 5, email: 't@x', full_name: 'T', is_superuser: false, is_disabled: false, photo: null,
       has_course_admin: false, has_main_admin: false, has_run_teacher: true,
     };
     fetchSpy.mockImplementation((url: string) => {

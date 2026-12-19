@@ -169,7 +169,7 @@ describe('lib/assets', () => {
       const file = new File(['x'], 'foo.png', { type: 'image/png' });
       await expect(uploadAsset(42, file)).rejects.toBeInstanceOf(ApiError);
       expect(emitSpy).toHaveBeenCalledTimes(1);
-      expect(emitSpy).toHaveBeenCalledWith('/courses/foo/edit?tab=meta#item=87');
+      expect(emitSpy).toHaveBeenCalledWith('/courses/foo/edit?tab=meta#item=87', events.sessionNumber());
     });
   });
 

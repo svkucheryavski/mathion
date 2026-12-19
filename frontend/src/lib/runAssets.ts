@@ -1,5 +1,5 @@
 import { api, ApiError, OFFLINE_MESSAGE, REQUEST_ERROR_MESSAGE, errorDetail } from './api';
-import { emitUnauthorized } from './events';
+import { emitUnauthorized, sessionNumber } from './events';
 import type { RunAssetResponse } from './types';
 
 // The size limit and a 413's sentence are the panel's (lib/uploadLimit.svelte.ts, Settings D11a/b).
@@ -31,6 +31,7 @@ export async function uploadRunAsset(
 ): Promise<RunAssetResponse> {
   const fd = new FormData();
   fd.append('file', file);
+  const startNo = sessionNumber();
   let r: Response;
   try {
     r = await fetch(`/api/runs/${runId}/assets`, {
@@ -46,7 +47,7 @@ export async function uploadRunAsset(
     throw new ApiError(0, OFFLINE_MESSAGE);
   }
   if (r.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!r.ok) {
@@ -78,6 +79,7 @@ export async function replaceRunAsset(
 ): Promise<RunAssetResponse> {
   const fd = new FormData();
   fd.append('file', file);
+  const startNo = sessionNumber();
   let r: Response;
   try {
     r = await fetch(`/api/runs/${runId}/assets/${assetId}`, {
@@ -92,7 +94,7 @@ export async function replaceRunAsset(
     throw new ApiError(0, OFFLINE_MESSAGE);
   }
   if (r.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!r.ok) {

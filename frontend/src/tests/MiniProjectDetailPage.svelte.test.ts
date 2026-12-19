@@ -33,6 +33,9 @@ vi.mock('../lib/events', () => {
   return {
     emitUnauthorized: vi.fn(),
     onUnauthorized: vi.fn(),
+    sessionNumber: () => 0,
+    bumpSession: vi.fn(),
+    setSessionBusy: vi.fn(),
   };
 });
 
@@ -468,7 +471,7 @@ describe('MiniProjectDetailPage (D6 — submit flow)', () => {
     vi.mocked(fetchDetail).mockResolvedValue(makeDetail({ latest_status: 'not_submitted', can_submit: true }));
     // Mirror the real wire-layer behavior: emit auth event THEN throw ApiError(401).
     vi.mocked(submit).mockImplementation(async () => {
-      emitUnauthorized('/test-path');
+      emitUnauthorized('/test-path', 0);
       throw new ApiError(401, 'auth');
     });
 

@@ -973,7 +973,7 @@ describe('SequenceAccordion — the row delete names the last other writer (over
   beforeEach(() => {
     session.user = {
       id: 1, email: 'me@example.org', full_name: 'Me', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
+      photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: false,
     };
   });
   afterEach(() => { session.user = null; });

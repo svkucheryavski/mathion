@@ -1,5 +1,5 @@
 import { api, ApiError, OFFLINE_MESSAGE, REQUEST_ERROR_MESSAGE, errorDetail } from './api';
-import { emitUnauthorized } from './events';
+import { emitUnauthorized, sessionNumber } from './events';
 
 export type EvaluationResult = 'rejected' | 'major_revision' | 'minor_revision' | 'accepted';
 
@@ -43,6 +43,7 @@ export async function createEvaluation(
   if (input.feedback_text != null) fd.append('feedback_text', input.feedback_text);
   if (input.feedback_file) fd.append('file', input.feedback_file);
 
+  const startNo = sessionNumber();
   let r: Response;
   try {
     r = await fetch(`/api/submissions/${input.submission_id}/evaluation`, {
@@ -58,7 +59,7 @@ export async function createEvaluation(
     throw new ApiError(0, OFFLINE_MESSAGE);
   }
   if (r.status === 401) {
-    emitUnauthorized(location.pathname + location.search + location.hash);
+    emitUnauthorized(location.pathname + location.search + location.hash, startNo);
     throw new ApiError(401, 'Not authenticated');
   }
   if (!r.ok) {

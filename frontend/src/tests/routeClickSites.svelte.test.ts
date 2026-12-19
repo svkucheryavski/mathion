@@ -93,7 +93,7 @@ describe('click-helper sites (C6)', () => {
   it('AppHeader: the brand, Authoring and Teaching', async () => {
     const user: User = {
       id: 1, email: 'a@x.test', full_name: 'A', is_superuser: false, is_disabled: false,
-      photo_url: null, has_course_admin: true, has_main_admin: true, has_run_teacher: true,
+      photo: null, has_course_admin: true, has_main_admin: true, has_run_teacher: true,
     };
     session.user = user;
     component = mount(AppHeader, { target });
