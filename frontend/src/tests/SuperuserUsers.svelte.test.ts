@@ -1,4 +1,4 @@
-import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import SuperuserUsers from '../pages/superuser/SuperuserUsers.svelte';
 import { rect, stubZoom } from './support/zoomStubs';
@@ -13,7 +13,7 @@ function jsonResponse(status: number, body: unknown) {
 const HOUR = 3_600_000;
 function u(over: Partial<PanelUser>): PanelUser {
   return {
-    id: 1, email: 'x@uni.dk', full_name: null, is_superuser: false, is_disabled: false,
+    id: 1, email: 'x@uni.dk', full_name: null, photo: null, is_superuser: false, is_disabled: false,
     created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], co_admin_of: [], teacher_runs: [], student_runs: [],
     has_data: true, ...over,
   };
@@ -902,4 +902,81 @@ it('Disable names the courses a person is a co-admin of', async () => {
   act(row('lars@uni.dk'), 'disable')!.click(); await settle();
   const strip = row('lars@uni.dk').nextElementSibling as HTMLElement;
   expect(strip.textContent).toContain("Disable Lars Holm? Lars Holm is a co-admin of Stats. They'll be signed out");
+});
+
+it('rows show the photo, or the silhouette, before the name', async () => {
+  const photo = '/api/superuser/T/users/9/photo?v=a';
+  routes['GET /users'] = () => [200, page([{ ...ANNA, photo }, NEW])];
+  await render();
+  expect(row('aho@uni.dk').querySelector('.u-name .avatar img')?.getAttribute('src')).toBe(photo);
+  expect(row('new.colleague@uni.dk').querySelector('.u-name .avatar svg')).not.toBeNull();
+});
+
+it('Remove photo in Edit clears the dialog and the row at once, even when the reload fails, and keeps typed edits', async () => {
+  const photo = '/api/superuser/T/users/9/photo?v=a';
+  const other = '/api/superuser/T/users/12/photo?v=b';
+  routes['GET /users'] = () => [200, page([{ ...ANNA, photo }, { ...NEW, photo: other }])];
+  // The answer's other fields (a name changed elsewhere) do not touch the form.
+  routes['DELETE /users/9/photo'] = () => [200, { ...ANNA, full_name: 'Changed Elsewhere', photo: null }];
+  await render();
+  routes['GET /users'] = () => [500, { detail: 'x' }];
+  act(row('aho@uni.dk'), 'edit')!.click(); await settle();
+  type(field('Email'), 'anna@uni.dk');
+  const press = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === label)!.click();
+  press('Remove photo'); await settle();
+  press('Remove'); await settle();
+  expect(calls).toContain('DELETE /users/9/photo');
+  expect(panel()!.querySelector('.avatar img')).toBeNull();
+  expect(field('Email').value).toBe('anna@uni.dk');
+  expect(row('aho@uni.dk').querySelector('.avatar img')).toBeNull();
+  expect(row('new.colleague@uni.dk').querySelector('.avatar img')?.getAttribute('src')).toBe(other);
+  let sent: unknown;
+  routes['PATCH /users/9'] = (b) => { sent = b; return [200, ANNA]; };
+  footButton('Save').click(); await settle();
+  expect(sent).toEqual({ email: 'anna@uni.dk' });
+});
+
+describe('a photo removal whose answer is lost reads the account again', () => {
+  const photo = '/api/superuser/T/users/9/photo?v=a';
+  const alert = () => panel()!.querySelector('[role="alert"]');
+  const press = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === label)!.click();
+  async function removeWith(answer: Handler, now: string | null) {
+    routes['GET /users'] = () => [200, page([{ ...ANNA, photo }, NEW])];
+    routes['DELETE /users/9/photo'] = answer;
+    await render();
+    act(row('aho@uni.dk'), 'edit')!.click(); await settle();
+    type(field('Email'), 'anna@uni.dk');
+    routes['GET /users'] = () => [200, page([{ ...ANNA, photo: now }, NEW])];
+    press('Remove photo'); await settle();
+    press('Remove'); await settle();
+  }
+
+  it.each([
+    ['no answer', () => Promise.reject(new TypeError('offline'))],
+    ['a 502', () => [502, {}] as Reply],
+  ] as [string, Handler][])('%s, and the photo is gone: it counts as removed', async (_name, answer) => {
+    await removeWith(answer, null);
+    expect(alert()).toBeNull();
+    expect(panel()!.querySelector('[role="status"]')?.textContent).toBe('Photo removed.');
+    expect(panel()!.querySelector('.avatar img')).toBeNull();
+    expect(row('aho@uni.dk').querySelector('.avatar img')).toBeNull();
+    expect(field('Email').value).toBe('anna@uni.dk');
+  });
+
+  it('a newer photo is there: the dialog shows it, and Remove asks again', async () => {
+    const newer = '/api/superuser/T/users/9/photo?v=c';
+    await removeWith(() => Promise.reject(new TypeError('offline')), newer);
+    expect(alert()?.textContent?.trim()).toBeTruthy();
+    expect(panel()!.querySelector('.avatar img')?.getAttribute('src')).toBe(newer);
+    expect(field('Email').value).toBe('anna@uni.dk');
+    press('Remove photo'); await settle();
+    expect(panel()!.textContent).toContain('Remove this photo?');
+    expect(calls.filter((c) => c === 'DELETE /users/9/photo')).toHaveLength(1);
+  });
+
+  it('a refusal is clear: nothing is read again', async () => {
+    await removeWith(() => [422, { detail: 'No.' }], null);
+    expect(alert()?.textContent?.trim()).toBe('No.');
+    expect(gets()).toBe(1);
+  });
 });

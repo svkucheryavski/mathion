@@ -16,14 +16,14 @@ afterEach(() => {
 function sub(o: Partial<ThreadSubmissionBase> = {}): ThreadSubmissionBase {
   return {
     id: 42, submission_number: 3, submitted_at: '2026-06-01T10:00:00Z',
-    submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' },
+    submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null },
     is_late: false, is_resubmission: false, file_size: 2_400_000, ...o,
   };
 }
 
 function ev(o: Partial<ThreadEvaluation> = {}): ThreadEvaluation {
   return {
-    id: 11, evaluated_at: '2026-06-02T09:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' },
+    id: 11, evaluated_at: '2026-06-02T09:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com', photo: null },
     result: 'minor_revision', score: 72, feedback_text: 'Line 1\nLine 2', has_feedback_file: true, ...o,
   };
 }
@@ -73,7 +73,7 @@ describe('SubmissionCards — submissionContent', () => {
     expect(emailOf(part('sub'), 'By')).toBe('alice@example.com');
   });
   it('By shows the email once when there is no name, then "—"', () => {
-    render({ sub: sub({ submitted_by: { user_id: 5, full_name: null, email: 's5@example.com' } }) });
+    render({ sub: sub({ submitted_by: { user_id: 5, full_name: null, email: 's5@example.com', photo: null } }) });
     expect(rows(part('sub'))[1]).toEqual(['By', 's5@example.com']);
     expect(emailOf(part('sub'), 'By')).toBeNull();
     unmount(component!); component = null; host.remove();
@@ -130,9 +130,28 @@ describe('SubmissionCards — evaluationContent', () => {
   });
   it('evaluatedLine: the name with the email apart; the email once without a name; "—" when missing', () => {
     const when = formatLocalWithTz('2026-06-02T09:00:00Z');
-    expect(evaluatedLine(ev())).toEqual({ text: `Prof · ${when}`, email: 'prof@example.com' });
-    expect(evaluatedLine(ev({ evaluated_by: { user_id: 3, full_name: null, email: 'p3@example.com' }, evaluated_at: null })))
-      .toEqual({ text: 'p3@example.com · —', email: null });
+    expect(evaluatedLine(ev())).toEqual({ text: `Prof · ${when}`, email: 'prof@example.com', photo: null });
+    expect(evaluatedLine(ev({ evaluated_by: { user_id: 3, full_name: null, email: 'p3@example.com', photo: null }, evaluated_at: null })))
+      .toEqual({ text: 'p3@example.com · —', email: null, photo: null });
     expect(evaluatedLine(ev({ evaluated_by: null }))).toEqual({ text: `— · ${when}`, email: null });
+  });
+  it('photos: the submitter and the evaluator, the silhouette without one, nothing when nobody is named', () => {
+    const avatarOf = (id: string, key: string) =>
+      Array.from(part(id).querySelectorAll('dt')).find((dt) => dt.textContent === key)!.nextElementSibling!.querySelector('.avatar');
+    const prof = { user_id: 3, full_name: 'Prof', email: 'prof@example.com', photo: '/api/users/3/photo?v=b' };
+    render({
+      sub: sub({ submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: '/api/users/5/photo?v=a' } }),
+      ev: ev(), evaluated: evaluatedLine(ev({ evaluated_by: prof })),
+    });
+    expect(avatarOf('sub', 'By')!.querySelector('img')?.getAttribute('src')).toBe('/api/users/5/photo?v=a');
+    expect(avatarOf('ev', 'Evaluated')!.querySelector('img')?.getAttribute('src')).toBe('/api/users/3/photo?v=b');
+    unmount(component!); component = null; host.remove();
+    render({ sub: sub(), ev: ev(), evaluated: evaluatedLine(ev()) });
+    expect(avatarOf('sub', 'By')!.querySelector('svg')).not.toBeNull();
+    expect(avatarOf('ev', 'Evaluated')!.querySelector('svg')).not.toBeNull();
+    unmount(component!); component = null; host.remove();
+    render({ sub: sub({ submitted_by: null }), ev: ev(), evaluated: evaluatedLine(ev({ evaluated_by: null })) });
+    expect(avatarOf('sub', 'By')).toBeNull();
+    expect(avatarOf('ev', 'Evaluated')).toBeNull();
   });
 });

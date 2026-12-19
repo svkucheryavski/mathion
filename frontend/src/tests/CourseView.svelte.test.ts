@@ -482,7 +482,7 @@ describe('CourseView side cards (D80)', () => {
     // D81: the server sends the one deadline (never the hidden hard one).
     deadline: d.at, deadline_kind: d.kind ?? 'due', deadline_open: d.open ?? true, latest_status,
   });
-  function seed(mps: StudentMiniProjectListItem[], teachers: string[], info_html = '<p>Info</p>') {
+  function seed(mps: StudentMiniProjectListItem[], teachers: { full_name: string; photo?: string | null }[], info_html = '<p>Info</p>') {
     __test__setSlots({
       slug: 'course-x', versionId: 1,
       course: { id: 1, slug: 'course-x', name: 'Course X' },
@@ -490,7 +490,7 @@ describe('CourseView side cards (D80)', () => {
       blocks: [block(1, 'Intro'), block(2, 'Practice'), block(3, 'Modelling')] as never,
       state: { version_id: 1, items: {} },
       miniProjectsByBlockId: Object.fromEntries(mps.map((m) => [String(m.block_id), m])),
-      teachers,
+      teachers: teachers.map((t, i) => ({ user_id: i + 1, photo: null, ...t })),
     });
   }
   async function mountIt() {
@@ -504,7 +504,7 @@ describe('CourseView side cards (D80)', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('DOM order: progress, deadlines, phone row, blocks, teachers, info (D92)', async () => {
-    seed([mp(2, 'Practice', 'not_submitted', { at: at(40) })], ['Anna Larsen']);
+    seed([mp(2, 'Practice', 'not_submitted', { at: at(40) })], [{ full_name: 'Anna Larsen' }]);
     await mountIt();
     expect(kids()).toEqual(['cv-prog', 'cv-dl', 'cv-strip', 'cv-blocks', 'cv-tch', 'info']);
   });
@@ -555,10 +555,13 @@ describe('CourseView side cards (D80)', () => {
   });
 
   it('the Teachers card lists the names, in the order given', async () => {
-    seed([], ['Anna Larsen', 'Zed Olsen']);
+    seed([], [{ full_name: 'Anna Larsen', photo: '/api/users/1/photo?v=a' }, { full_name: 'Zed Olsen' }]);
     await mountIt();
     const card = target.querySelector('.cv-tch') as HTMLElement;
     expect(text(card.querySelector('h2'))).toBe('Teachers');
-    expect(Array.from(card.querySelectorAll('li')).map(text)).toEqual(['Anna Larsen', 'Zed Olsen']);
+    const items = Array.from(card.querySelectorAll('li'));
+    expect(items.map(text)).toEqual(['Anna Larsen', 'Zed Olsen']);
+    expect(items.map((li) => li.querySelector('.avatar img')?.getAttribute('src') ?? null)).toEqual(['/api/users/1/photo?v=a', null]);
+    expect(items[1].querySelector('.avatar svg')).not.toBeNull();
   });
 });

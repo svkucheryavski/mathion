@@ -157,7 +157,7 @@ it("queued with Email's reason: the reason follows after one space; other outcom
 
 function user(over: Partial<PanelUser> = {}): PanelUser {
   return {
-    id: 1, email: 'aho@uni.dk', full_name: 'Anna Holm', is_superuser: false, is_disabled: false,
+    id: 1, email: 'aho@uni.dk', full_name: 'Anna Holm', photo: null, is_superuser: false, is_disabled: false,
     created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], co_admin_of: [], teacher_runs: [], student_runs: [],
     has_data: false, ...over,
   };

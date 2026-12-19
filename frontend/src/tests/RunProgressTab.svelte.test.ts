@@ -431,6 +431,17 @@ describe('RunProgressTab', () => {
   });
 
   // T16 – Disabled user
+  it('the Student cell shows a 20px photo before the name', async () => {
+    const body = progressMock();
+    (body.students as Record<string, unknown>[])[0].photo = '/api/users/100/photo?v=a';
+    vi.stubGlobal('fetch', mockFetch(200, body));
+    mountTab();
+    await settle();
+    const avatars = [...host.querySelectorAll('tbody .name-box > .avatar.small')];
+    expect(avatars).toHaveLength(2);
+    expect(avatars.map((a) => a.querySelector('img')?.getAttribute('src') ?? null)).toEqual(['/api/users/100/photo?v=a', null]);
+  });
+
   it('the Student cell holds its name and chip in a fixed-width box (sticky Group never covers a long name)', async () => {
     const body = progressMock({
       students: [
@@ -473,7 +484,7 @@ describe('RunProgressTab', () => {
     const name = box.querySelector('.pg-name') as HTMLElement;
     expect(name.textContent).toBe('Anna Berg');
     expect(name.getAttribute('title')).toBe('anna@example.com');
-    const hidden = box.querySelector(':scope > .sr-only') as HTMLElement;
+    const hidden = box.querySelector(':scope > .name-text > .sr-only') as HTMLElement;
     expect(hidden.textContent).toBe(' anna@example.com');
     expect(name.nextElementSibling).toBe(hidden);
     expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')?.startsWith('Anna Berg, anna@example.com, ')).toBe(true);

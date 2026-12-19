@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from '../ui/Avatar.svelte';
   import { tick, untrack } from 'svelte';
   import { SvelteSet, SvelteMap } from 'svelte/reactivity';
   import { ApiError, failureText, REQUEST_ERROR_MESSAGE, SERVER_ERROR_MESSAGE } from '../../lib/api';
@@ -921,7 +922,7 @@
                 />
               </td>
               <td class="ro-email-cell">{s.user_email}{#if marked}<span class="vh"> Failed: {reason}</span>{/if}</td>
-              <td class="ro-name-cell">{#if s.user_full_name}{s.user_full_name}{:else}<span class="ro-none">—</span>{/if}</td>
+              <td class="ro-name-cell"><span class="person"><Avatar src={s.photo} />{#if s.user_full_name}<span>{s.user_full_name}</span>{:else}<span class="ro-none">—</span>{/if}</span></td>
               {#if groupsEnabled}
                 <td>
                   <select

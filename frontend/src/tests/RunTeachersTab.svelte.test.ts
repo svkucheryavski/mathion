@@ -44,7 +44,7 @@ describe('RunTeachersTab', () => {
     // no submit happens. The badge must render purely from prop state.
     const invitedTeacher: RunTeacherResponse = {
       id: 50, run_id: 10, user_id: 7,
-      user_email: 'newteacher@nowhere.test', user_full_name: null,
+      user_email: 'newteacher@nowhere.test', user_full_name: null, photo: null,
       created_at: '2026-05-22T00:00:00Z',
     };
     const target = document.createElement('div');
@@ -61,6 +61,17 @@ describe('RunTeachersTab', () => {
     unmount(cmp);
   });
 
+  it('a row shows the teacher\'s photo', async () => {
+    const t: RunTeacherResponse = { id: 1, run_id: 10, user_id: 1, user_email: 'a@x.com', user_full_name: 'Ann',
+      photo: '/api/users/1/photo?v=a', created_at: '2026-05-22T00:00:00Z' };
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RunTeachersTab, { target, props: { runId: 10, teachers: [t], onRefetch: vi.fn(), course: baseCourse } });
+    await settle();
+    expect(target.querySelector('.t-row .avatar img')?.getAttribute('src')).toBe('/api/users/1/photo?v=a');
+    unmount(cmp);
+  });
+
   it('adds teacher, prepends row, shows (invited) when user_full_name === null', async () => {
     fetchSpy.mockImplementation(() =>
       jres({
@@ -68,7 +79,7 @@ describe('RunTeachersTab', () => {
         run_id: 10,
         user_id: 7,
         user_email: 'new@x.com',
-        user_full_name: null,
+        user_full_name: null, photo: null,
         created_at: '2026-05-22T00:00:00Z',
       }),
     );
@@ -83,7 +94,7 @@ describe('RunTeachersTab', () => {
             run_id: 10,
             user_id: 7,
             user_email: 'new@x.com',
-            user_full_name: null,
+            user_full_name: null, photo: null,
             created_at: '2026-05-22T00:00:00Z',
           },
         ];
@@ -111,12 +122,12 @@ describe('RunTeachersTab', () => {
     // back LAST. Spec §4.2:455 says "prepend the new row" — component sorts DESC.
     const newTeacher: RunTeacherResponse = {
       id: 50, run_id: 10, user_id: 7,
-      user_email: 'new@x.com', user_full_name: 'New Teach',
+      user_email: 'new@x.com', user_full_name: 'New Teach', photo: null,
       created_at: '2026-05-22T00:00:00Z',
     };
     const oldTeacher: RunTeacherResponse = {
       id: 1, run_id: 10, user_id: 1,
-      user_email: 'old@x.com', user_full_name: 'Old',
+      user_email: 'old@x.com', user_full_name: 'Old', photo: null,
       created_at: '2026-01-01T00:00:00Z',
     };
     fetchSpy.mockImplementation(() => jres(newTeacher));
@@ -177,7 +188,7 @@ describe('RunTeachersTab', () => {
         run_id: 10,
         user_id: 1,
         user_email: 't@x.com',
-        user_full_name: 'T One',
+        user_full_name: 'T One', photo: null,
         created_at: '2026-05-22T00:00:00Z',
       },
     ];
@@ -204,7 +215,7 @@ describe('RunTeachersTab', () => {
         run_id: 10,
         user_id: 1,
         user_email: 't@x.com',
-        user_full_name: 'T One',
+        user_full_name: 'T One', photo: null,
         created_at: '2026-05-22T00:00:00Z',
       },
     ];
@@ -261,7 +272,7 @@ describe('RunTeachersTab', () => {
         run_id: 10,
         user_id: 1,
         user_email: 't@x.com',
-        user_full_name: 'T One',
+        user_full_name: 'T One', photo: null,
         created_at: '2026-05-22T00:00:00Z',
       },
     ];
@@ -282,8 +293,8 @@ describe('RunTeachersTab', () => {
     unmount(cmp);
   });
 
-  const tA: RunTeacherResponse = { id: 1, run_id: 10, user_id: 1, user_email: 'a@x.com', user_full_name: 'Ann', created_at: '2026-05-22T00:00:00Z' };
-  const tB: RunTeacherResponse = { id: 2, run_id: 10, user_id: 2, user_email: 'b@x.com', user_full_name: null, created_at: '2026-05-21T00:00:00Z' };
+  const tA: RunTeacherResponse = { id: 1, run_id: 10, user_id: 1, user_email: 'a@x.com', user_full_name: 'Ann', photo: null, created_at: '2026-05-22T00:00:00Z' };
+  const tB: RunTeacherResponse = { id: 2, run_id: 10, user_id: 2, user_email: 'b@x.com', user_full_name: null, photo: null, created_at: '2026-05-21T00:00:00Z' };
 
   it('rows: avatar (aria-hidden), name or "—" + invited chip, mono email, 🗑 named by email', async () => {
     const target = document.createElement('div');
@@ -473,7 +484,7 @@ describe('RunTeachersTab', () => {
     let release!: (r: Response) => void;
     fetchSpy.mockImplementation(() => new Promise<Response>((r) => { release = r; }));
     const teacher: RunTeacherResponse = {
-      id: 1, run_id: 10, user_id: 1, user_email: 't@x.com', user_full_name: 'T One', created_at: '2026-05-22T00:00:00Z',
+      id: 1, run_id: 10, user_id: 1, user_email: 't@x.com', user_full_name: 'T One', photo: null, created_at: '2026-05-22T00:00:00Z',
     };
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -504,7 +515,7 @@ describe('RunTeachersTab', () => {
 // Polish 3 §Behaviour "Offline failures say so".
 describe('RunTeachersTab — offline failures', () => {
   const teacher: RunTeacherResponse = {
-    id: 1, run_id: 10, user_id: 1, user_email: 't@x.com', user_full_name: 'T One', created_at: '2026-05-22T00:00:00Z',
+    id: 1, run_id: 10, user_id: 1, user_email: 't@x.com', user_full_name: 'T One', photo: null, created_at: '2026-05-22T00:00:00Z',
   };
   function mountTab(teachers: RunTeacherResponse[] = []) {
     const target = document.createElement('div');
@@ -547,7 +558,7 @@ describe('RunTeachersTab — offline failures', () => {
 // Whole-branch review fix pass.
 describe('RunTeachersTab — Remove (whole-branch review)', () => {
   const T = (n: number): RunTeacherResponse => ({
-    id: n, run_id: 10, user_id: n, user_email: `t${n}@x.com`, user_full_name: `T ${n}`, created_at: '2026-05-22T00:00:00Z',
+    id: n, run_id: 10, user_id: n, user_email: `t${n}@x.com`, user_full_name: `T ${n}`, photo: null, created_at: '2026-05-22T00:00:00Z',
   });
   function mountTab(teachers: RunTeacherResponse[], onRefetch = vi.fn().mockResolvedValue(undefined)) {
     const target = document.createElement('div');
@@ -603,7 +614,7 @@ describe('RunTeachersTab — Remove (whole-branch review)', () => {
 
 describe('RunTeachersTab — Remove (fix-pass review)', () => {
   const T = (n: number): RunTeacherResponse => ({
-    id: n, run_id: 10, user_id: n, user_email: `t${n}@x.com`, user_full_name: `T ${n}`, created_at: '2026-05-22T00:00:00Z',
+    id: n, run_id: 10, user_id: n, user_email: `t${n}@x.com`, user_full_name: `T ${n}`, photo: null, created_at: '2026-05-22T00:00:00Z',
   });
   const trash = (root: HTMLElement, n: number) =>
     root.querySelector(`button[aria-label="Remove t${n}@x.com"]`) as HTMLButtonElement;
@@ -651,7 +662,7 @@ describe('RunTeachersTab — failed Remove focus (fix-pass review r2)', () => {
   it('a slow Remove that fails does not pull focus from the e-mail field', async () => {
     let finish: (r: Response) => void = () => {};
     fetchSpy.mockImplementation(() => new Promise<Response>((r) => { finish = r; }));
-    const t1: RunTeacherResponse = { id: 1, run_id: 10, user_id: 1, user_email: 't1@x.com', user_full_name: 'T 1', created_at: '2026-05-22T00:00:00Z' };
+    const t1: RunTeacherResponse = { id: 1, run_id: 10, user_id: 1, user_email: 't1@x.com', user_full_name: 'T 1', photo: null, created_at: '2026-05-22T00:00:00Z' };
     const target = document.body.appendChild(document.createElement('div'));
     const cmp = mount(RunTeachersTab, { target, props: { runId: 10, teachers: [t1], onRefetch: vi.fn().mockResolvedValue(undefined), course: baseCourse } });
     await settle();

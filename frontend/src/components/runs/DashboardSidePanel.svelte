@@ -6,6 +6,8 @@
   evaluationForm snippet serves create and edit (R43).
 -->
 <script lang="ts">
+  import Avatar from '../ui/Avatar.svelte';
+  import { session } from '../../stores/session.svelte';
   import {
     getSequenceItemState,
     getSubmissionThread,
@@ -116,6 +118,8 @@
   const SUBMIT_TIMEOUT_MS = 60_000;
 
   let stateLatestEvaluation = $state<Evaluation | null>(null);
+  // The evaluation an edit changed: an edit keeps its evaluator.
+  let editedEvaluation = $state.raw<ThreadSubmission['evaluation']>(null);
   let submitting = $state(false);
   let serverError = $state<string | null>(null);
   let submitController: AbortController | null = null;
@@ -463,6 +467,7 @@
     submitController = new AbortController();
     timeoutHandle = setTimeout(() => submitController?.abort('timeout'), SUBMIT_TIMEOUT_MS);
     let outcome: 'saved' | 'race' | 'failed' = 'failed';
+    const before = newest?.evaluation ?? null;
     try {
       let result: Evaluation;
       if (effectiveEvaluation == null) {
@@ -482,6 +487,7 @@
         }, { signal: submitController.signal });
       }
       stateLatestEvaluation = result;
+      if (before) editedEvaluation = before;
       editing = false;
       // Reset form/dirty state so a later × or Esc doesn't trip the dirty
       // check against stale post-save values. Edit re-prefills from the bridge.
@@ -645,9 +651,12 @@
     abortCtl = ctl;
     loading = true; error = null; data = null;
     getSequenceItemState(target.runId, target.user_id, target.sequence_id, { signal: ctl.signal })
-      .then((res) => { data = res; loading = false; })
+      .then((res) => {
+        if (ctl.signal.aborted) return;
+        data = res; loading = false;
+      })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
+        if (ctl.signal.aborted || err.name === 'AbortError') return;
         // One message for every fetch error, 404 included.
         error = 'Item details unavailable. The dashboard may be out of date — close this panel and refresh the table.';
         loading = false;
@@ -710,6 +719,7 @@
 </script>
 
 {#snippet head()}
+  {#if target.kind === 'progress' && data}<Avatar src={data.student.photo} />{/if}
   <div class="sp-titles">
     <h2 class="sp-title" id={titleId} tabindex="-1" bind:this={titleEl}>{title}</h2>
     {#if studentEmail}<p class="sp-email" id={emailId}>{studentEmail}</p>{/if}
@@ -937,7 +947,9 @@
     {:else if effectiveEvaluation && !editing}
       {@render evaluationCard(
         effectiveEvaluation,
-        sub.evaluation ? evaluatedLine(sub.evaluation) : { text: 'You · Just now', email: null },
+        sub.evaluation ? evaluatedLine(sub.evaluation)
+          : editedEvaluation?.id === effectiveEvaluation.id ? evaluatedLine(editedEvaluation)
+          : { text: 'You · Just now', email: null, photo: session.user?.photo ?? null },
         canWrite,
       )}
     {:else if effectiveEvaluation && canWrite}

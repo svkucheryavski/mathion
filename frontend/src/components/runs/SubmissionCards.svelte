@@ -2,6 +2,7 @@
   // Read-only submission and evaluation content (9b), shared by the side
   // panel's cards and its earlier-submission rows (6c R43). The caller draws
   // the frame around it: a card, or a row's indented body.
+  import Avatar from '../ui/Avatar.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
   import {
@@ -17,12 +18,13 @@
   // just-saved one (lib/evaluations' Evaluation) before the refetch.
   export type EvaluationView = Pick<ThreadEvaluation, 'id' | 'result' | 'score' | 'feedback_text' | 'has_feedback_file'>;
 
-  // The Evaluated row: "{by} · {when}", and the email apart when the evaluator has a name.
-  export type EvaluatedLine = { text: string; email: string | null };
+  // The Evaluated row: "{by} · {when}", the email apart when the evaluator has a name,
+  // and their photo (null: the silhouette; absent: nobody is named).
+  export type EvaluatedLine = { text: string; email: string | null; photo?: string | null };
   export function evaluatedLine(ev: ThreadEvaluation): EvaluatedLine {
     const by = ev.evaluated_by?.full_name ?? ev.evaluated_by?.email ?? '—';
     const when = ev.evaluated_at ? formatLocalWithTz(ev.evaluated_at) : '—';
-    return { text: `${by} · ${when}`, email: ev.evaluated_by?.full_name ? ev.evaluated_by.email : null };
+    return { text: `${by} · ${when}`, email: ev.evaluated_by?.full_name ? ev.evaluated_by.email : null, photo: ev.evaluated_by?.photo };
   }
 
   export { submissionChips, submissionContent, evaluationContent };
@@ -39,8 +41,15 @@
     <dd class="sc-v">{sub.submitted_at ? formatLocalWithTz(sub.submitted_at) : '—'}</dd>
     <dt class="sc-k">By</dt>
     <dd class="sc-v">
-      {sub.submitted_by?.full_name ?? sub.submitted_by?.email ?? '—'}
-      {#if sub.submitted_by?.full_name}<span class="sc-email">{sub.submitted_by.email}</span>{/if}
+      {#if sub.submitted_by}
+        <span class="person">
+          <Avatar src={sub.submitted_by.photo} />
+          <span>
+            {sub.submitted_by.full_name ?? sub.submitted_by.email}
+            {#if sub.submitted_by.full_name}<span class="sc-email">{sub.submitted_by.email}</span>{/if}
+          </span>
+        </span>
+      {:else}—{/if}
     </dd>
     <dt class="sc-k">Number</dt>
     <dd class="sc-v sc-mono">{sub.submission_number}</dd>
@@ -72,8 +81,13 @@
     <dd class="sc-v sc-pre">{ev.feedback_text || '—'}</dd>
     <dt class="sc-k">Evaluated</dt>
     <dd class="sc-v">
-      {evaluated.text}
-      {#if evaluated.email}<span class="sc-email">{evaluated.email}</span>{/if}
+      <span class="person">
+        {#if evaluated.photo !== undefined}<Avatar src={evaluated.photo} />{/if}
+        <span>
+          {evaluated.text}
+          {#if evaluated.email}<span class="sc-email">{evaluated.email}</span>{/if}
+        </span>
+      </span>
     </dd>
   </dl>
   {#if ev.has_feedback_file}

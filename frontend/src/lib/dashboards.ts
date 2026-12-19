@@ -103,6 +103,7 @@ export interface DashboardStudent {
   user_id: number;
   email: string;
   full_name: string | null;
+  photo: string | null;
   user_is_disabled: boolean;
   group_id: number | null;
   group_name: string | null;
@@ -119,11 +120,13 @@ export interface DashboardProgressResponse {
 
 // ---- Mini-projects dashboard ----
 
+export interface DashboardPerson { user_id: number; full_name: string | null; email: string; photo: string | null }
+
 export interface ThreadSubmissionBase {
   id: number;
   submission_number: number;
   submitted_at: string | null;
-  submitted_by: { user_id: number; full_name: string | null; email: string } | null;
+  submitted_by: DashboardPerson | null;
   is_late: boolean;
   is_resubmission: boolean;
   file_size: number;
@@ -132,7 +135,7 @@ export interface ThreadSubmissionBase {
 export interface ThreadEvaluation {
   id: number;
   evaluated_at: string | null;
-  evaluated_by: { user_id: number; full_name: string | null; email: string } | null;
+  evaluated_by: DashboardPerson | null;
   result: string;
   score: number | null;
   feedback_text: string | null;
@@ -197,7 +200,7 @@ export interface SequenceItemState {
 
 export interface SequenceItemStateResponse {
   sequence: { sequence_id: number; sequence_title: string; block_id: number; block_title: string };
-  student: { user_id: number; full_name: string | null; email: string };
+  student: DashboardPerson;
   items: SequenceItemState[];
 }
 

@@ -71,7 +71,7 @@ export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewC
     blocks: c.blocks,
     state: { version_id: VID, items },
     miniProjectsByBlockId: {},
-    teachers: [] as string[],
+    teachers: [],
   };
 }
 

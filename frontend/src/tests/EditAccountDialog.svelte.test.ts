@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 const ANNA: PanelUser = {
-  id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', is_superuser: false, is_disabled: false,
+  id: 9, email: 'aho@uni.dk', full_name: 'Anna Holm', photo: null, is_superuser: false, is_disabled: false,
   created_at: '2026-11-01T10:00:00Z', last_seen_at: null, admin_of: [], co_admin_of: [], teacher_runs: [{ id: 1, title: 'R1', course_name: 'Stat' }, { id: 2, title: 'R2', course_name: 'Stat' }], student_runs: [], has_data: true,
 };
 
@@ -22,7 +22,7 @@ const ANNA: PanelUser = {
 function render(over: Record<string, any> = {}) {
   target = document.createElement('div');
   document.body.appendChild(target);
-  const props = { user: ANNA, onSave: vi.fn(() => Promise.resolve()), onClose: vi.fn(), onAuth: vi.fn(), ...over };
+  const props = { user: ANNA, onSave: vi.fn(() => Promise.resolve()), onRemovePhoto: vi.fn(() => Promise.resolve()), onClose: vi.fn(), onAuth: vi.fn(), ...over };
   cmp = mount(EditAccountDialog, { target, props });
   flushSync();
   return props;
@@ -119,4 +119,82 @@ it('a 422 naming the name marks that field invalid and ties the sentence to it',
   expect(field('Name').getAttribute('aria-describedby')).toBe(err.id);
   expect(field('Email').hasAttribute('aria-invalid')).toBe(false);
   expect(panel().querySelector('form')!.hasAttribute('aria-describedby')).toBe(false);
+});
+
+const PHOTO = '/api/superuser/T/users/9/photo?v=a';
+const press = (label: string) => {
+  [...panel().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === label)!.click();
+  flushSync();
+};
+const has = (label: string) => [...panel().querySelectorAll('button')].some((b) => b.textContent!.trim() === label);
+
+it('shows the photo with Remove photo; without a photo, the silhouette alone', async () => {
+  render({ user: { ...ANNA, photo: PHOTO } }); await settle();
+  expect(panel().querySelector('.avatar img')?.getAttribute('src')).toBe(PHOTO);
+  expect(has('Remove photo')).toBe(true);
+  unmount(cmp!); cmp = null; target.remove();
+  render(); await settle();
+  expect(panel().querySelector('.avatar svg')).not.toBeNull();
+  expect(panel().querySelector('.avatar img')).toBeNull();
+  expect(has('Remove photo')).toBe(false);
+});
+
+it('Remove photo asks first; Cancel goes back to its button', async () => {
+  const onRemovePhoto = vi.fn(() => Promise.resolve());
+  render({ user: { ...ANNA, photo: PHOTO }, onRemovePhoto }); await settle();
+  press('Remove photo'); await settle();
+  expect(panel().textContent).toContain('Remove this photo?');
+  [...panel().querySelectorAll<HTMLButtonElement>('.inline-confirm button')].find((b) => b.textContent!.trim() === 'Cancel')!.click();
+  await settle();
+  expect(onRemovePhoto).not.toHaveBeenCalled();
+  expect((document.activeElement as HTMLElement).textContent?.trim()).toBe('Remove photo');
+});
+
+it('a removal keeps what was typed, and Save waits for it', async () => {
+  let finish!: () => void;
+  const props = $state({ user: { ...ANNA, photo: PHOTO as string | null }, onSave: vi.fn(() => Promise.resolve()), onClose: vi.fn(), onAuth: vi.fn(),
+    onRemovePhoto: vi.fn(() => new Promise<void>((r) => { finish = r; })) });
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  cmp = mount(EditAccountDialog, { target, props });
+  await settle();
+  type(field('Name'), 'Anna B'); type(field('Email'), 'b@uni.dk');
+  press('Remove photo'); await settle();
+  press('Remove'); await settle();
+  expect(props.onRemovePhoto).toHaveBeenCalledTimes(1);
+  save().click(); await settle();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
+  props.user = { ...props.user, photo: null };
+  finish(); await settle();
+  expect(has('Remove photo')).toBe(false);
+  expect(panel().querySelector('[role="status"]')?.textContent).toBe('Photo removed.');
+  expect(field('Name').value).toBe('Anna B');
+  expect(field('Email').value).toBe('b@uni.dk');
+  expect(document.activeElement).toBe(field('Name'));
+  save().click(); await settle();
+  expect(props.onSave).toHaveBeenCalledWith({ full_name: 'Anna B', email: 'b@uni.dk' });
+});
+
+it('a removal that ends while the person types elsewhere leaves the focus there', async () => {
+  let finish!: () => void;
+  render({ user: { ...ANNA, photo: PHOTO }, onRemovePhoto: vi.fn(() => new Promise<void>((r) => { finish = r; })) }); await settle();
+  press('Remove photo'); await settle();
+  press('Remove'); await settle();
+  field('Email').focus();
+  finish(); await settle();
+  expect(panel().querySelector('[role="status"]')?.textContent).toBe('Photo removed.');
+  expect(document.activeElement).toBe(field('Email'));
+});
+
+it('a failed removal says why and keeps the photo', async () => {
+  render({ user: { ...ANNA, photo: PHOTO }, onRemovePhoto: vi.fn(() => Promise.reject(new ApiError(500, 'Boom'))) }); await settle();
+  press('Remove photo'); await settle();
+  press('Remove'); await settle();
+  expect(panel().querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
+  expect(panel().querySelector('.avatar img')).not.toBeNull();
+  expect(has('Remove photo')).toBe(true);
+  expect((document.activeElement as HTMLElement).textContent?.trim()).toBe('Remove photo');
+  expect(panel().querySelector('[role="status"]')?.textContent).toBe('');
 });

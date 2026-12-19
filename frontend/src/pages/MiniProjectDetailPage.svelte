@@ -19,6 +19,7 @@
   //
   // Spec: docs/superpowers/specs/2026-06-15-mp-in-blocks-design.md §6.
 
+  import Avatar from '../components/ui/Avatar.svelte';
   import { ApiError } from '../lib/api';
   import {
     fetchDetail,
@@ -550,11 +551,11 @@
                 <p class="members">You're not yet assigned to a group. Once your teacher assigns you, you'll be able to submit.</p>
               {:else if data.group.members.length === 1}
                 {@const me = data.group.members[0]}
-                <p class="members">Group {data.group.name} — <strong>{me.full_name} (you)</strong> — you're the only member so far.</p>
+                <p class="members">Group {data.group.name} — <span class="person-inline"><Avatar src={me.photo} size={20} /><strong>{me.full_name} (you)</strong></span> — you're the only member so far.</p>
               {:else}
                 <p class="members">
                   Group {data.group.name} —
-                  {#each orderedMembers as m, i (m.user_id)}{#if i > 0}{', '}{/if}{#if m.is_me}<strong>{m.full_name} (you)</strong>{:else}{m.full_name}{/if}{/each}
+                  {#each orderedMembers as m, i (m.user_id)}{#if i > 0}{' '}{/if}<!-- The comma stays with its name. --><span class="person-inline"><Avatar src={m.photo} size={20} /><span>{#if m.is_me}<strong>{m.full_name} (you)</strong>{:else}{m.full_name}{/if}{i < orderedMembers.length - 1 ? ',' : ''}</span></span>{/each}
                 </p>
               {/if}
               {#if data.group?.is_disabled}
@@ -620,7 +621,7 @@
                        its parent is .pills, the h3's sibling. -->
                   <div class="history-entry-header">
                     <h3>Submission <span class="mono">{entry.submission_number}</span></h3>
-                    <span class="entry-meta mono">{formatLocalWithTz(entry.submitted_at)} · {entry.submitted_by_full_name}{entry.submitter_is_me ? ' (you)' : ''}</span>
+                    <span class="entry-meta mono">{formatLocalWithTz(entry.submitted_at)} · <span class="person-inline"><Avatar src={entry.submitted_by_photo} size={20} /><span>{entry.submitted_by_full_name}{entry.submitter_is_me ? ' (you)' : ''}</span></span></span>
                     <span class="pills">
                       <!-- D80 (user): a resubmission is bound only by its resubmission
                            deadline, past which the server refuses it, so it is never late
@@ -650,7 +651,7 @@
                       <div class="feedback {ev.result === 'rejected' ? 'rejected' : ev.result === 'accepted' ? 'accepted' : 'needs-revision'}">
                         <!-- Separators as string expressions: Svelte trims whitespace at block edges, and a
                              bare " · score " as the first node of the {#if} would lose its leading space. -->
-                        <p class="feedback-meta">{evaluationResultLabel(ev.result)}{#if ev.score !== null}{' · score '}<span class="mono">{ev.score}/100</span>{/if}{' · '}{ev.evaluated_by_full_name}, <span class="mono">{formatLocalWithTz(ev.evaluated_at)}</span></p>
+                        <p class="feedback-meta">{evaluationResultLabel(ev.result)}{#if ev.score !== null}{' · score '}<span class="mono">{ev.score}/100</span>{/if}{' · '}<span class="person-inline"><Avatar src={ev.evaluated_by_photo} size={20} /><span>{ev.evaluated_by_full_name},</span></span>{' '}<span class="mono">{formatLocalWithTz(ev.evaluated_at)}</span></p>
                         <p class="feedback-text">{ev.feedback_text || 'No written feedback'}</p>
                         {#if ev.has_feedback_file}
                           <a class="feedback-file text-action" href="/api/evaluations/{ev.eval_id}/feedback-file" download>Download feedback</a>

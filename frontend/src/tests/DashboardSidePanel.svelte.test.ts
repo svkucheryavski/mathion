@@ -16,6 +16,8 @@ vi.mock('../stores/toasts.svelte', async (importOriginal) => {
 });
 
 import { pushToast } from '../stores/toasts.svelte';
+import { session } from '../stores/session.svelte';
+import type { User } from '../lib/types';
 
 let host: HTMLDivElement;
 let component: ReturnType<typeof mount> | null = null;
@@ -128,7 +130,7 @@ async function typeFeedback(text: string) {
 }
 
 const NEEDS_REVISION_EVAL = {
-  id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' },
+  id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null },
   result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true,
 };
 
@@ -207,7 +209,7 @@ function makeItemsResponse(items: unknown[] = [
 ]) {
   return {
     sequence: { sequence_id: 10, sequence_title: 'S1', sequence_order: 1, block_id: 5, block_title: 'B1' },
-    student: { user_id: 100, full_name: 'Alice', email: 'alice@test.com' },
+    student: { user_id: 100, full_name: 'Alice', email: 'alice@test.com', photo: null },
     items,
   };
 }
@@ -233,7 +235,7 @@ function makeEntry(overrides: Partial<DashboardMpGroupEntry> = {}): DashboardMpG
       id: 42,
       submission_number: 2,
       submitted_at: '2026-03-01T10:00:00Z',
-      submitted_by: { user_id: 200, full_name: 'Bob', email: 'bob@example.com' },
+      submitted_by: { user_id: 200, full_name: 'Bob', email: 'bob@example.com', photo: null },
       is_late: false,
       is_resubmission: true,
       file_size: 2048,
@@ -241,7 +243,7 @@ function makeEntry(overrides: Partial<DashboardMpGroupEntry> = {}): DashboardMpG
     latest_evaluation: {
       id: 99,
       evaluated_at: '2026-03-02T09:00:00Z',
-      evaluated_by: { user_id: 300, full_name: 'Prof C', email: 'prof.c@example.com' },
+      evaluated_by: { user_id: 300, full_name: 'Prof C', email: 'prof.c@example.com', photo: null },
       result: 'accepted',
       score: 95,
       feedback_text: 'Great work',
@@ -263,7 +265,7 @@ function submissionTarget(opts: {
       id: opts.submissionId ?? 100,
       submission_number: opts.is_resubmission ? 2 : 1,
       submitted_at: '2026-06-04T10:00:00Z',
-      submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' },
+      submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null },
       is_late: false,
       is_resubmission: opts.is_resubmission ?? false,
       file_size: 12345,
@@ -295,6 +297,25 @@ describe('DashboardSidePanel', () => {
   });
 
   // 3. Progress variant: fetch race — assert old signal aborted on target prop change
+  it('progress variant: a late answer for the previous student changes nothing', async () => {
+    const answers: ((r: Response) => void)[] = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { answers.push(r); })));
+    const box = $state({ target: makeProgressTarget({ user_id: 100 }), onClose: vi.fn() });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    component = mount(DashboardSidePanel, { target: host, props: box });
+    flushSync();
+    box.target = makeProgressTarget({ user_id: 101 });
+    await settle();
+    const body = makeItemsResponse();
+    const reply = (id: number, name: string) => new Response(JSON.stringify({ ...body, student: { ...body.student, user_id: id, full_name: name, photo: `/p/${id}` } }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
+    answers[1]!(reply(101, 'Bo')); await settle();
+    answers[0]!(reply(100, 'Alice')); await settle();
+    expect(host.querySelector('.modal-head')?.textContent).toContain('Bo');
+    expect(host.querySelector('.modal-head .avatar img')?.getAttribute('src')).toBe('/p/101');
+  });
+
   it('progress variant: fetch race — first signal aborted when target prop changes', async () => {
     // Slow fetch that never resolves; capture signals from each call
     const signals: AbortSignal[] = [];
@@ -519,7 +540,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         is_resubmission: true,
         latest_evaluation: {
-          id: 99, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: { user_id: 1, full_name: 'AutoAccept', email: 'autoaccept@example.com' },
+          id: 99, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: { user_id: 1, full_name: 'AutoAccept', email: 'autoaccept@example.com', photo: null },
           result: 'accepted', score: null, feedback_text: null, has_feedback_file: false,
         },
       }),
@@ -792,7 +813,7 @@ describe('DashboardSidePanel', () => {
 
   // T26b: onRefetch invoked once on PATCH success (parallel to T26 for POST)
   it('T26b: onRefetch invoked exactly once on PATCH success', async () => {
-    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
+    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
     const updatedEval = { id: 42, submission_id: 100, result: 'accepted', score: 95, feedback_text: 'Good', has_feedback_file: true, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: 1 };
     vi.stubGlobal('fetch', routedFetch({ evalResponse: { status: 200, body: updatedEval } }));
     const onRefetch = vi.fn();
@@ -836,7 +857,7 @@ describe('DashboardSidePanel', () => {
   });
 
   it('an offline evaluation edit says OFFLINE_MESSAGE (fix-pass review r2)', async () => {
-    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
+    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
     const base = routedFetch();
     vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) =>
       ((init?.method ?? 'GET').toUpperCase() === 'PATCH' ? Promise.reject(new TypeError('Failed to fetch')) : base(url, init))));
@@ -857,7 +878,7 @@ describe('DashboardSidePanel', () => {
 
   // T22: PATCH happy — JSON body, no file key, URL
   it('T22: PATCH happy — JSON body, no file key, URL /api/evaluations/{eid}', async () => {
-    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
+    const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
     const updatedEval = { id: 42, submission_id: 100, result: 'accepted', score: 90, feedback_text: 'OK now', has_feedback_file: true, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: 1 };
     const fetchMock = routedFetch({ evalResponse: { status: 200, body: updatedEval } });
     vi.stubGlobal('fetch', fetchMock);
@@ -949,7 +970,7 @@ describe('DashboardSidePanel', () => {
   it('T31b: 409 → post-409 thread refetch surfaces the winning eval read-only', async () => {
     const start = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const winning = { submissions: [{ ...start.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Winner', has_feedback_file: false } }] };
     vi.stubGlobal('fetch', sequencedThreadFetch(
       [echoThread(start), winning],
@@ -973,7 +994,7 @@ describe('DashboardSidePanel', () => {
   it('after a 409 race replaces the form, × closes the panel; nothing is left inert', async () => {
     const start = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const winning = { submissions: [{ ...start.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Winner', has_feedback_file: false } }] };
     vi.stubGlobal('fetch', sequencedThreadFetch(
       [echoThread(start), winning],
@@ -1012,7 +1033,7 @@ describe('DashboardSidePanel', () => {
     flushSync();
     expect(discardCancel()).not.toBeNull();
     release({ submissions: [{ ...start.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Winner', has_feedback_file: false } }] });
     await settle();
     expect(host.querySelector('form[aria-label="Write evaluation"]')).toBeNull();
@@ -1028,7 +1049,7 @@ describe('DashboardSidePanel', () => {
   it('after a 409 race, a later resubmission opens an empty create form', async () => {
     const start = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const winning = { submissions: [{ ...start.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Winner', has_feedback_file: false } }] };
     const next = submissionTarget({ status: 'awaiting_eval', submissionId: 101 });
     const resubmitted = { submissions: [
@@ -1169,7 +1190,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1185,7 +1206,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'accepted',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'accepted', score: 95, feedback_text: 'Good', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'accepted', score: 95, feedback_text: 'Good', has_feedback_file: true },
       }),
     });
     await settle();
@@ -1200,7 +1221,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'rejected',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'rejected', score: null, feedback_text: null, has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'rejected', score: null, feedback_text: null, has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1221,7 +1242,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1237,7 +1258,7 @@ describe('DashboardSidePanel', () => {
   // Polish 3 C18 (slice6c T6): a grid Refresh hands in a fresh target whose
   // evaluation is a new object with the same id; the edit in progress stays.
   it('a refresh during an edit keeps the text and the focus; a new evaluation id re-fills', async () => {
-    const ev = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision' as const, score: 60, feedback_text: 'Needs work', has_feedback_file: true };
+    const ev = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision' as const, score: 60, feedback_text: 'Needs work', has_feedback_file: true };
     const t = () => submissionTarget({ status: 'needs_revision', is_resubmission: false, latest_evaluation: { ...ev } });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -1266,7 +1287,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'accepted',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'accepted', score: 85, feedback_text: null, has_feedback_file: false },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'accepted', score: 85, feedback_text: null, has_feedback_file: false },
       }),
       isAdmin: true,
     });
@@ -1295,7 +1316,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1312,7 +1333,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1369,7 +1390,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1463,7 +1484,7 @@ describe('DashboardSidePanel', () => {
       target: submissionTarget({
         status: 'needs_revision',
         is_resubmission: false,
-        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
+        latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true },
       }),
       isAdmin: true,
     });
@@ -1510,9 +1531,9 @@ describe('DashboardSidePanel', () => {
       submissions: [
         { ...t.entry.latest_submission!, evaluation: t.entry.latest_evaluation },
         { id: 55, submission_number: 1, submitted_at: '2026-06-01T09:00:00Z',
-          submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+          submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
           file_size: 500,
-          evaluation: { id: 7, evaluated_at: '2026-06-01T12:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' },
+          evaluation: { id: 7, evaluated_at: '2026-06-01T12:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com', photo: null },
             result: 'rejected', score: 10, feedback_text: 'Redo', has_feedback_file: false } },
       ],
     };
@@ -1569,7 +1590,7 @@ describe('DashboardSidePanel', () => {
       // (DashboardSidePanel `{#if sub.is_resubmission}` at ~:417) instead of the write form,
       // so the create form would be absent and the submit dispatch would find nothing to submit.
       { id: 200, submission_number: 3, submitted_at: '2026-06-05T10:00:00Z',
-        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
         file_size: 999, evaluation: null },
     ] };
     const fetchMock = routedFetch({ thread, evalResponse: { status: 201, body: { id: 9, submission_id: 200, result: 'accepted', score: null, feedback_text: null, has_feedback_file: false, evaluated_at: '2026-06-05T11:00:00Z', evaluated_by: 1 } } });
@@ -1626,9 +1647,9 @@ describe('DashboardSidePanel', () => {
     const thread = { submissions: [
       { ...t.entry.latest_submission!, is_resubmission: false, evaluation: null }, // newest: write form
       { id: 55, submission_number: 1, submitted_at: '2026-06-01T09:00:00Z',
-        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
         file_size: 500,
-        evaluation: { id: 7, evaluated_at: '2026-06-01T12:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' },
+        evaluation: { id: 7, evaluated_at: '2026-06-01T12:00:00Z', evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com', photo: null },
           result: 'rejected', score: 10, feedback_text: 'Redo', has_feedback_file: false } },
     ] };
     vi.stubGlobal('fetch', routedFetch({ thread, evalResponse: { status: 201, body: { id: 9, submission_id: 100, result: 'accepted', score: null, feedback_text: null, has_feedback_file: false, evaluated_at: '2026-06-05T11:00:00Z', evaluated_by: 1 } } }));
@@ -1641,7 +1662,7 @@ describe('DashboardSidePanel', () => {
         // grid reload lands the just-created evaluation on THIS cell → cell eval id null→9,
         // which makes submissionLatestEvalId change and the thread effect refire.
         box.target = { ...t, entry: { ...t.entry, status: 'accepted', latest_evaluation: {
-          id: 9, evaluated_at: '2026-06-05T11:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' },
+          id: 9, evaluated_at: '2026-06-05T11:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null },
           result: 'accepted', score: null, feedback_text: null, has_feedback_file: false } } };
       },
     });
@@ -1675,7 +1696,7 @@ describe('DashboardSidePanel', () => {
     const b: PanelTarget = { kind: 'submission', runId: 1, mp: makeMp(), entry: makeEntry({
       group_id: 8, group_name: 'G8', status: 'awaiting_eval', latest_evaluation: null,
       latest_submission: { id: 200, submission_number: 1, submitted_at: '2026-06-05T10:00:00Z',
-        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false, file_size: 999 },
+        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false, file_size: 999 },
     }) };
     const box = $state<{ target: PanelTarget; onClose: () => void; isAdmin: boolean; isTeacher: boolean; onRefetch: () => void }>({
       target: a, onClose: vi.fn(), isAdmin: true, isTeacher: false, onRefetch: vi.fn(),
@@ -1740,7 +1761,7 @@ describe('DashboardSidePanel', () => {
     // thread #2 (post-write refetch): a NEWER unevaluated submission 200 landed (resubmission race).
     const newerUneval = { submissions: [
       { id: 200, submission_number: 3, submitted_at: '2026-06-06T10:00:00Z',
-        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
         file_size: 777, evaluation: null },
     ] };
     // The create POST for submission 100 returns an eval carrying submission_id 100.
@@ -1782,12 +1803,12 @@ describe('DashboardSidePanel', () => {
     const t = submissionTarget({
       status: 'needs_revision',
       submissionId: 100,
-      latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com' },
+      latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null },
         result: 'major_revision', score: 40, feedback_text: 'Redo', has_feedback_file: true },
     });
     const thread = { submissions: [
       { id: 200, submission_number: 3, submitted_at: '2026-06-06T10:00:00Z',
-        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+        submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
         file_size: 777, evaluation: null },
     ] };
     vi.stubGlobal('fetch', routedFetch({ thread }));
@@ -1846,6 +1867,20 @@ describe('DashboardSidePanel — drawer frame (6c T5)', () => {
     expect(host.querySelector('.modal-head .sp-email')!.textContent).toBe('alice@test.com');
     expect(panelName()).toBe('Alice alice@test.com');
     expect(host.querySelector('.modal-head .sp-sub')!.textContent).toBe('B1 — S1');
+  });
+
+  it('progress header: the photo beside the title once loaded; none for a submission', async () => {
+    const body = makeItemsResponse();
+    vi.stubGlobal('fetch', mockFetch(200, { ...body, student: { ...body.student, photo: '/api/users/100/photo?v=a' } }));
+    mountPanel({ target: makeProgressTarget() });
+    expect(host.querySelector('.modal-head .avatar')).toBeNull();
+    await settle();
+    expect(host.querySelector('.modal-head .avatar img')?.getAttribute('src')).toBe('/api/users/100/photo?v=a');
+    unmount(component!);
+    component = null;
+    mountPanel({ target: submissionTarget({}) });
+    await settle();
+    expect(host.querySelector('.modal-head .avatar')).toBeNull();
   });
 
   it('progress header: the e-mail when the student has no name', async () => {
@@ -2095,9 +2130,58 @@ describe('DashboardSidePanel — submission cards (6c T6)', () => {
     expect(edit.getAttribute('data-variant')).toBe('secondary');
   });
 
+  it("an edit of a colleague's evaluation keeps their name and photo while the thread is away", async () => {
+    const alice = { user_id: 5, email: 'alice@example.com', full_name: 'Alice', photo: '/api/users/5/photo?v=al' };
+    const target = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
+    const ev = { id: 8, result: 'accepted', score: 60, feedback_text: null, has_feedback_file: false, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: alice };
+    // The grid has no evaluation yet, the first thread brings Alice's, the next one never comes.
+    const first = { submissions: [{ ...(target as { entry: DashboardMpGroupEntry }).entry.latest_submission!, evaluation: ev }] };
+    const answer = routedFetch({ thread: first, evalResponse: { status: 200, body: { ...ev, submission_id: 100, score: 70, evaluated_by: 5 } } });
+    let threads = 0;
+    let finish!: (r: Response) => void;
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/submissions') && threads++ > 0) return new Promise<Response>((r) => { finish = r; });
+      if (init?.method === 'POST') return Promise.resolve(json({ ...ev, id: 9, submission_id: 101, evaluated_by: 1 }));
+      return answer(url, init);
+    }));
+    session.user = { photo: '/api/users/1/photo?v=me' } as User;
+    const box = $state({ target, onClose: vi.fn(), onRefetch: vi.fn(), isAdmin: true, isTeacher: false });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    component = mount(DashboardSidePanel, { target: host, props: box });
+    await settle();
+    (host.querySelector('button[data-test="edit-evaluation"]') as HTMLButtonElement).click();
+    await settle();
+    const score = host.querySelector('#evaluation-score') as HTMLInputElement;
+    score.value = '70'; score.dispatchEvent(new Event('input', { bubbles: true }));
+    score.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(threads).toBe(2);
+    const card = host.querySelector('[data-test="evaluation-card"]') as HTMLElement;
+    const dds = Array.from(card.querySelectorAll('dd')).map((d) => d.textContent?.trim());
+    expect(dds[1]).toBe('70');
+    expect(dds[3]).toBe(`Alice · ${formatLocalWithTz('2026-06-04T12:00:00Z')} alice@example.com`);
+    expect(card.querySelector('.avatar img')?.getAttribute('src')).toBe(alice.photo);
+    // The group resubmitted: an evaluation of the new submission is mine, not Alice's.
+    box.target = submissionTarget({ status: 'awaiting_eval', submissionId: 101 });
+    await settle();
+    finish(json({ submissions: [{ ...first.submissions[0], id: 101, submission_number: 2, evaluation: null }] }));
+    await settle();
+    pickResult('accepted');
+    (host.querySelector('form[aria-label="Write evaluation"]') as HTMLFormElement)
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(threads).toBe(4);
+    expect(host.querySelector('[data-test="evaluation-card"] dd:last-of-type')?.textContent?.trim()).toBe('You · Just now');
+    expect(host.querySelector('[data-test="evaluation-card"] .avatar img')?.getAttribute('src')).toBe('/api/users/1/photo?v=me');
+    session.user = null;
+  });
+
   it('after a save the card reads "You · Just now" until the refetch brings the evaluation', async () => {
     const evalResp = { id: 8, submission_id: 100, result: 'accepted', score: null, feedback_text: null, has_feedback_file: false, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: 1 };
     vi.stubGlobal('fetch', routedFetch({ evalResponse: { status: 201, body: evalResp } }));
+    session.user = { photo: '/api/users/1/photo?v=me' } as User;
     mountPanel({ target: submissionTarget({ status: 'awaiting_eval', submissionId: 100 }), isAdmin: true });
     await settle();
     pickResult('accepted');
@@ -2107,6 +2191,8 @@ describe('DashboardSidePanel — submission cards (6c T6)', () => {
     const dds = Array.from(host.querySelectorAll('[data-test="evaluation-card"] dd')).map((d) => d.textContent?.trim());
     expect(dds[0]).toBe('Accepted');
     expect(dds[3]).toBe('You · Just now');
+    expect(host.querySelector('[data-test="evaluation-card"] .avatar img')?.getAttribute('src')).toBe('/api/users/1/photo?v=me');
+    session.user = null;
   });
 });
 
@@ -2323,7 +2409,7 @@ describe('DashboardSidePanel — the Evaluate form (6c T6, R37, R44)', () => {
   it('a 409 → focus on the winning Evaluation card\'s <h3> once it renders', async () => {
     const start = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const winning = { submissions: [{ ...start.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Winner', has_feedback_file: false } }] };
     vi.stubGlobal('fetch', sequencedThreadFetch(
       [echoThread(start), winning],
@@ -2435,13 +2521,13 @@ describe('DashboardSidePanel — earlier submissions and Retry (6c T6)', () => {
     const t = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const older = (id: number, n: number, extra: Record<string, unknown> = {}) => ({
       id, submission_number: n, submitted_at: '2026-06-01T09:00:00Z',
-      submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com' }, is_late: false, is_resubmission: false,
+      submitted_by: { user_id: 5, full_name: 'Alice', email: 'alice@example.com', photo: null }, is_late: false, is_resubmission: false,
       file_size: 500, evaluation: null, ...extra,
     });
     const thread = { submissions: [
       { ...t.entry.latest_submission!, evaluation: null },
       older(56, 2, { is_resubmission: true, evaluation: { id: 8, evaluated_at: '2026-06-02T09:00:00Z',
-        evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com' }, result: 'accepted', score: null, feedback_text: null,
+        evaluated_by: { user_id: 3, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'accepted', score: null, feedback_text: null,
         has_feedback_file: false } }),
       older(55, 1),
     ] };
@@ -2471,7 +2557,7 @@ describe('DashboardSidePanel — earlier submissions and Retry (6c T6)', () => {
   it('the first thread load moves focus to the Evaluation heading, else ×', async () => {
     const t = submissionTarget({ status: 'awaiting_eval', submissionId: 100 });
     const evaluated = { submissions: [{ ...t.entry.latest_submission!, evaluation: {
-      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com' },
+      id: 77, evaluated_at: '2026-06-05T12:00:00Z', evaluated_by: { user_id: 9, full_name: 'Other Prof', email: 'other.prof@example.com', photo: null },
       result: 'accepted', score: 88, feedback_text: 'Done', has_feedback_file: false } }] };
     let resolveThread!: (r: Response) => void;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { resolveThread = r; })));

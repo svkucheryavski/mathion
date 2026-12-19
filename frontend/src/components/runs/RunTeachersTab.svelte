@@ -132,7 +132,7 @@
     <ul class="t-list">
       {#each sortedTeachers as t (t.user_id)}
         <li class="t-row">
-          <Avatar />
+          <Avatar src={t.photo} />
           <span class="t-who">
             <span class="t-name">{t.user_full_name || '—'}{#if t.user_full_name === null}{' '}<span class="chip-invited">invited</span>{/if}</span>
             <span class="t-email">{t.user_email}</span>

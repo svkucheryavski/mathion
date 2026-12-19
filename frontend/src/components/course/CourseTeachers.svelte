@@ -1,16 +1,18 @@
 <script lang="ts">
-  // D80 (user): the course page's "Teachers" card -- the names of the teachers
-  // of the student's run, names only (a teacher's email is their sign-in
+  // D80 (user): the course page's "Teachers" card -- the teachers of the
+  // student's run, photo and name only (a teacher's email is their sign-in
   // name; the endpoint never sends it). The caller renders it only when there
-  // is a name.
-  let { names }: { names: string[] } = $props();
+  // is a teacher.
+  import Avatar from '../ui/Avatar.svelte';
+  import type { CourseTeacher } from '../../lib/types';
+  let { teachers }: { teachers: CourseTeacher[] } = $props();
 </script>
 
 <section class="ctch" aria-labelledby="cv-tch-h">
   <h2 id="cv-tch-h">Teachers</h2>
   <ul>
-    {#each names as name, i (i)}
-      <li>{name}</li>
+    {#each teachers as t (t.user_id)}
+      <li class="person"><Avatar src={t.photo} /><span>{t.full_name}</span></li>
     {/each}
   </ul>
 </section>
@@ -32,5 +34,5 @@
   }
   ul { list-style: none; margin: 0; padding: 0; }
   li { font-size: 13px; overflow-wrap: anywhere; }
-  li + li { margin-top: 4px; }
+  li + li { margin-top: 6px; }
 </style>

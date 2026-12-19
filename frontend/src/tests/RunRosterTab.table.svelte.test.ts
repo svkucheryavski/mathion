@@ -873,3 +873,16 @@ describe('RunRosterTab — column widths', () => {
     expect(src).toMatch(/\.ro-name-cell\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 });
+
+describe('RunRosterTab: photos', () => {
+  it('a row shows the photo before the name, or the silhouette', async () => {
+    open({ students: [student(1, { photo: '/api/users/1/photo?v=a' }), student(2, { photo: null }), student(3, { user_full_name: null, photo: null })] });
+    await settleAll();
+    const cell = (id: number) => row(id)!.querySelector('.ro-name-cell')!;
+    expect(cell(1).querySelector('.avatar img')?.getAttribute('src')).toBe('/api/users/1/photo?v=a');
+    expect(text(cell(1))).toBe('S1');
+    expect(cell(2).querySelector('.avatar svg')).not.toBeNull();
+    expect(cell(3).querySelector('.avatar svg')).not.toBeNull();
+    expect(text(cell(3))).toBe('—');
+  });
+});

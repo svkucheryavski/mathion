@@ -154,7 +154,7 @@
           {/each}
         </div>
         {#if currentCourse.value.teachers.length > 0}
-          <div class="cv-tch"><CourseTeachers names={currentCourse.value.teachers} /></div>
+          <div class="cv-tch"><CourseTeachers teachers={currentCourse.value.teachers} /></div>
         {/if}
         {#if currentCourse.value.version.info_html}
           <div class="info prose compact" {@attach externalLinks(currentCourse.value.version.info_html)}>{@html currentCourse.value.version.info_html}</div>

@@ -376,8 +376,12 @@ export type RunTeacherResponse = {
   user_id: number;
   user_email: string;
   user_full_name: string | null;
+  photo: string | null;
   created_at: string;
 };
+
+/** A teacher of the student's run, for the course page (D80): never the email. */
+export type CourseTeacher = { user_id: number; full_name: string; photo: string | null };
 
 export type GroupResponse = {
   id: number;
@@ -393,6 +397,7 @@ export type RunStudentResponse = {
   user_id: number;
   user_email: string;
   user_full_name: string | null;
+  photo: string | null;
   group_id: number | null;
   created_at: string;
 };
@@ -556,6 +561,7 @@ export type StudentGroupMember = {
   user_id: number;
   full_name: string;
   is_me: boolean;
+  photo: string | null;
 };
 
 export type StudentGroupSummary = {
@@ -572,6 +578,7 @@ export type StudentSubmissionHistoryEvaluation = {
   feedback_text: string | null;
   has_feedback_file: boolean;
   evaluated_by_full_name: string;
+  evaluated_by_photo: string | null;
   evaluated_at: string;  // ISO datetime
 };
 
@@ -580,6 +587,7 @@ export type StudentSubmissionHistoryEntry = {
   submission_number: number;
   filename: string;
   submitted_by_full_name: string;
+  submitted_by_photo: string | null;
   submitter_is_me: boolean;
   submitted_at: string;
   file_size: number;

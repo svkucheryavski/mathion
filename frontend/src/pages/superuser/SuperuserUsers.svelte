@@ -4,11 +4,12 @@
   // row's last cell holds Edit (one dialog, D24 rev 6), Disable or Enable, and
   // the trash for an account with no data. Disable, Enable and Delete ask in a
   // strip under the row. A superuser row has only Edit (D21).
+  import Avatar from '../../components/ui/Avatar.svelte';
   import { tick, untrack } from 'svelte';
   import { ApiError } from '../../lib/api';
   import {
     countLine, createUser, deleteUser, disableUser, disableWarning, enableUser, formatCount, listUsers, panelError, personName,
-    roleChips, updateUser, type PanelOnAuth, type PanelUser, type PanelUserList, type PanelUserRole,
+    removeUserPhoto, roleChips, updateUser, type PanelOnAuth, type PanelUser, type PanelUserList, type PanelUserRole,
   } from '../../lib/superuser';
   import { lastActiveText } from '../../lib/relativeTime';
   import { HoverList } from '../../lib/hoverList.svelte';
@@ -133,6 +134,31 @@
     void load(true);
   }
 
+  // Applied at once: the row and the open dialog take only the photo from the answer, so typed edits stay.
+  async function dropPhoto(u: PanelUser): Promise<void> {
+    const show = (photo: string | null) => {
+      if (dialog?.kind === 'edit' && dialog.user.id === u.id) dialog = { kind: 'edit', user: { ...dialog.user, photo } };
+    };
+    let photo: string | null;
+    try {
+      ({ photo } = await guarded(() => removeUserPhoto(token, u.id)));
+    } catch (err) {
+      if (err instanceof ApiError && err.status < 500) throw err;
+      // The answer is lost: show what the account has now.
+      await load(true);
+      const now = shown?.list.users.find((x) => x.id === u.id);
+      if (now) show(now.photo);
+      if (now?.photo === null) return;
+      throw err;
+    }
+    show(photo);
+    if (shown) {
+      const users = shown.list.users.map((x) => (x.id === u.id ? { ...x, photo } : x));
+      shown = { ...shown, list: { ...shown.list, users } };
+    }
+    void load(true);
+  }
+
   const askKey = (a: Ask) => `${a.id}-${a.kind}`;
 
   function cancelAsk(): void {
@@ -229,7 +255,7 @@
             {@const who = personName(u)}
             <!-- D14 rev 8: a disabled account's row is greyed; the icons are not. -->
             <tr class={['u-row', u.is_disabled && 'u-disabled']}>
-              <td class={['u-name', !u.full_name && 'u-noname']}>{u.full_name ?? '(no name yet)'}{#if u.is_disabled}<span class="vh">{' (disabled)'}</span>{/if}</td>
+              <td class={['u-name', !u.full_name && 'u-noname']}><span class="person"><Avatar src={u.photo} /><span>{u.full_name ?? '(no name yet)'}{#if u.is_disabled}<span class="vh">{' (disabled)'}</span>{/if}</span></span></td>
               <td class="u-email">{u.email}</td>
               <td class="u-roles">
                 {#if chips.length === 0}
@@ -300,7 +326,7 @@
   <NewAccountDialog {onAuth} onSave={saveNew} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === 'edit'}
   {@const u = dialog.user}
-  <EditAccountDialog user={u} {onAuth} onSave={(body) => saveEdit(u, body)} onClose={() => (dialog = null)} />
+  <EditAccountDialog user={u} {onAuth} onSave={(body) => saveEdit(u, body)} onRemovePhoto={() => dropPhoto(u)} onClose={() => (dialog = null)} />
 {/if}
 
 <style>

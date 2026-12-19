@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from '../ui/Avatar.svelte';
   import { getProgressDashboard, heatToken,
            type DashboardProgressResponse } from '../../lib/dashboards';
   import { toCSV, downloadCSV, sanitizeTitle } from '../../lib/csvWrite';
@@ -472,9 +473,12 @@
             <tr>
               <th scope="row" class="sticky-name">
                 <div class="name-box">
-                  <span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>
-                  {#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}
-                  {#if s.user_is_disabled}<span class="chip-disabled">disabled</span>{/if}
+                  <Avatar src={s.photo} size={20} />
+                  <div class="name-text">
+                    <span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>
+                    {#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}
+                    {#if s.user_is_disabled}<span class="chip-disabled">disabled</span>{/if}
+                  </div>
                 </div>
               </th>
               <td class="sticky-group">
@@ -645,7 +649,8 @@
      under the table's max-content width: a long name or email wraps here
      instead of widening the column under the Group cell. 25px = the cell's
      12px side paddings + its 1px right border. */
-  .name-box { width: calc(14rem - 25px); white-space: normal; overflow-wrap: anywhere; }
+  .name-box { display: flex; align-items: flex-start; gap: 6px; width: calc(14rem - 25px); white-space: normal; overflow-wrap: anywhere; }
+  .name-text { flex: 1; min-width: 0; }
   /* C4: the same for the Group column (6rem): a long group name wraps instead of
      widening the column, so the 20rem scroll padding (D73) holds. */
   .group-box { width: calc(6rem - 25px); overflow-wrap: anywhere; }

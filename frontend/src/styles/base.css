@@ -94,9 +94,9 @@ button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) .text-actio
    --------------------------------------------------------------------------- */
 
 /* ---------------------------------------------------------------------------
-   Teacher avatar
-   Circle at --avatar, --avatar-bg fill, 1px --border-strong ring, leading each
-   teacher row before the name/email column. With a photo on file it holds the
+   Person avatar
+   Circle at --avatar, --avatar-bg fill, 1px --border-strong ring, before the
+   person's name. With a photo on file it holds the
    image (object-fit: cover). With none it holds a DRAWN silhouette — inline
    SVG, not an image request — so a missing photo can never render a broken
    tile or a network error:
@@ -109,3 +109,6 @@ button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) .text-actio
 
    No initials fallback: an invited teacher has no name yet.
    --------------------------------------------------------------------------- */
+/* A person's photo before their name (photos §6): in a row or cell, and inside a sentence. */
+.person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.person-inline { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow-wrap: anywhere; vertical-align: middle; }

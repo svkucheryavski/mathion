@@ -4,7 +4,7 @@ import { ApiError } from '../lib/api';
 import type { RunTeacherResponse } from '../lib/types';
 
 const t: RunTeacherResponse = {
-  id: 1, run_id: 1, user_id: 5, user_email: 't@x.com', user_full_name: 'T', created_at: 'z',
+  id: 1, run_id: 1, user_id: 5, user_email: 't@x.com', user_full_name: 'T', photo: null, created_at: 'z',
 };
 
 function mockFetch(status: number, body: unknown) {

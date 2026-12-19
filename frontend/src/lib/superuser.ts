@@ -160,6 +160,8 @@ export type PanelUser = {
   id: number;
   email: string;
   full_name: string | null;
+  /** The panel's own photo address. */
+  photo: string | null;
   is_superuser: boolean;
   is_disabled: boolean;
   created_at: string;
@@ -196,6 +198,11 @@ export function disableUser(token: string, id: number): Promise<PanelUser> {
 
 export function enableUser(token: string, id: number): Promise<PanelUser> {
   return api.post<PanelUser>(`${base(token)}/users/${id}/enable`, undefined, opts);
+}
+
+/** Answers the account without its photo. */
+export function removeUserPhoto(token: string, id: number): Promise<PanelUser> {
+  return api.delete<PanelUser>(`${base(token)}/users/${id}/photo`, opts);
 }
 
 export function deleteUser(token: string, id: number): Promise<void> {

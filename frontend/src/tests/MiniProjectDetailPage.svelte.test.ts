@@ -110,11 +110,13 @@ const ME: StudentGroupSummary['members'][number] = {
   user_id: 1,
   full_name: 'Alice Student',
   is_me: true,
+  photo: null,
 };
 const TEAMMATE: StudentGroupSummary['members'][number] = {
   user_id: 2,
   full_name: 'Bob Other',
   is_me: false,
+  photo: null,
 };
 
 function makeGroup(overrides: Partial<StudentGroupSummary> = {}): StudentGroupSummary {
@@ -135,6 +137,7 @@ function makeEval(overrides: Partial<StudentSubmissionHistoryEvaluation> = {}): 
     feedback_text: 'Nice work.',
     has_feedback_file: false,
     evaluated_by_full_name: 'Prof Smith',
+    evaluated_by_photo: null,
     evaluated_at: '2026-06-15T10:00:00Z',
     ...overrides,
   };
@@ -146,6 +149,7 @@ function makeEntry(overrides: Partial<StudentSubmissionHistoryEntry> = {}): Stud
     submission_number: 1,
     filename: 'project.pdf',
     submitted_by_full_name: 'Alice Student',
+    submitted_by_photo: null,
     submitter_is_me: true,
     submitted_at: '2026-06-10T12:00:00Z',
     file_size: 2_350_000,
@@ -203,6 +207,30 @@ describe('MiniProjectDetailPage (D5 scope)', () => {
     expect(group.textContent).toContain('Bob Other');
     expect(target.querySelector('[data-testid="fetch-error-banner"]')).toBeNull();
     expect(target.querySelector('[data-testid="assignment-html"]')).not.toBeNull();
+  });
+
+  it('photos: 20px ones before the group members, the submitter and the evaluator', async () => {
+    const src = (n: number) => `/api/users/${n}/photo?v=a`;
+    vi.mocked(fetchDetail).mockResolvedValue(makeDetail({
+      group: makeGroup({ members: [{ ...ME, photo: src(1) }, TEAMMATE] }),
+      submission_history: [makeEntry({ submitted_by_photo: src(1), evaluation: makeEval({ evaluated_by_photo: src(3) }) })],
+    }));
+    await mountPage();
+    const at = (sel: string) => [...target.querySelectorAll(`${sel} .avatar.small`)].map((a) => a.querySelector('img')?.getAttribute('src') ?? null);
+    expect(at('.members')).toEqual([src(1), null]);
+    expect(target.querySelector('.members')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Group Team Alpha — Alice Student (you), Bob Other');
+    expect(at('.entry-meta')).toEqual([src(1)]);
+    expect(target.querySelector('.entry-meta')!.textContent!.replace(/\s+/g, ' ')).toMatch(/ · Alice Student \(you\)$/);
+    expect(at('.feedback-meta')).toEqual([src(3)]);
+    expect(target.querySelector('.feedback-meta')!.textContent!.replace(/\s+/g, ' ')).toMatch(/ · Prof Smith, /);
+  });
+
+  it('photos: the only member of a group has one too', async () => {
+    vi.mocked(fetchDetail).mockResolvedValue(makeDetail({ group: makeGroup({ members: [{ ...ME, photo: '/api/users/1/photo?v=a' }] }) }));
+    await mountPage();
+    expect(target.querySelector('.members .avatar.small img')?.getAttribute('src')).toBe('/api/users/1/photo?v=a');
+    expect(target.querySelector('.members')!.textContent!.replace(/\s+/g, ' ').trim())
+      .toBe("Group Team Alpha — Alice Student (you) — you're the only member so far.");
   });
 
   it('scenario 2 — pending evaluation: pill shows "Awaiting evaluation" + history has 1 entry without eval block', async () => {

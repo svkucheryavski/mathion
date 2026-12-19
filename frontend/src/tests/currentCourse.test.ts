@@ -475,13 +475,14 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     });
   }
 
-  it('D80: loads the run\'s teacher names with the course', async () => {
-    const fetchMock = teachersFetch(() => Promise.resolve(jres([{ full_name: 'Anna Larsen' }, { full_name: 'Zed Olsen' }])));
+  const TEACHERS = [{ user_id: 1, full_name: 'Anna Larsen', photo: '/api/users/1/photo?v=a' }, { user_id: 2, full_name: 'Zed Olsen', photo: null }];
+  it('D80: loads the run\'s teachers with the course', async () => {
+    const fetchMock = teachersFetch(() => Promise.resolve(jres(TEACHERS)));
     vi.stubGlobal('fetch', fetchMock);
 
     await loadCourse('algebra');
 
-    expect(currentCourse.value?.teachers).toEqual(['Anna Larsen', 'Zed Olsen']);
+    expect(currentCourse.value?.teachers).toEqual(TEACHERS);
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/courses/algebra/my-teachers'))).toHaveLength(1);
   });
 
