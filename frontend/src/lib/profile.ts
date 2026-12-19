@@ -1,6 +1,6 @@
 // Own-profile writes (spec §4): each names its account, and every answer is checked against the gate.
 import { tick } from 'svelte';
-import { api, ApiError } from './api';
+import { api, ApiError, failureText } from './api';
 import { emitUnauthorized, sessionNumber, setSessionBusy } from './events';
 import { session } from '../stores/session.svelte';
 import { clearAllDrafts } from '../stores/quizDrafts.svelte';
@@ -18,6 +18,12 @@ export function savePhoto(forId: number, blob: Blob): Promise<User> {
 
 export function removePhoto(forId: number): Promise<User> {
   return api.delete<User>(`/api/auth/me/photo?for=${forId}`, own);
+}
+
+/** A refused name's sentence: the 422's first message, else the usual failure text. */
+export function nameRefusal(e: unknown): string {
+  const first = e instanceof ApiError ? e.validationErrors()?.[0]?.msg : undefined;
+  return first ? first.replace(/^Value error, /, '') : failureText(e, 'Could not save your name.');
 }
 
 /** What a page or dialog opened with: the session number, and whether it is still on screen. */

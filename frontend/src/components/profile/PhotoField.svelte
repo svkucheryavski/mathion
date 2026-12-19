@@ -108,7 +108,7 @@
 
 <style>
   .photo-field { display: flex; flex-direction: column; gap: 8px; }
-  .photo-label { font-weight: 600; font-size: 13px; }
+  .photo-label { font-weight: 500; font-size: 12.5px; color: var(--text-3); }
   .photo-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .photo-preview { --avatar: 72px; display: inline-flex; }
   .photo-actions { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { requestPin, verifyPin, getAuthConfig } from '../lib/auth.svelte';
   import { failureText } from '../lib/api';
-  import { navigate, safeNext, defaultLandingPath } from '../lib/router.svelte';
+  import { navigate } from '../lib/router.svelte';
+  import { nextPath } from '../lib/nextPath';
   import type { User } from '../lib/types';
   import Button from '../components/ui/Button.svelte';
   import Input from '../components/ui/Input.svelte';
@@ -55,10 +56,7 @@
 
   function afterLogin(user: User): void {
     if (returnPath !== null) { void navigate(returnPath, { replace: true }); return; }   // precedence over ?next=
-    const rawNext = new URLSearchParams(location.search).get('next');
-    const fallback = defaultLandingPath(user);
-    const dest = (rawNext === null || rawNext === '/') ? fallback : safeNext(rawNext, location.origin, fallback);
-    void navigate(dest, { replace: true });
+    void navigate(nextPath(new URLSearchParams(location.search).get('next'), user), { replace: true });
   }
 
   async function onSubmitEmail(e: SubmitEvent): Promise<void> {

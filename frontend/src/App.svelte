@@ -9,6 +9,7 @@
   import PoweredBy from './components/chrome/PoweredBy.svelte';
   import Spinner from './components/ui/Spinner.svelte';
   import Login from './pages/Login.svelte';
+  import Welcome from './pages/Welcome.svelte';
   import CourseList from './pages/CourseList.svelte';
   import CourseView from './pages/CourseView.svelte';
   import SequencePlayer from './pages/SequencePlayer.svelte';
@@ -28,6 +29,7 @@
 
   const componentMap: Record<string, Component<Record<string, string>>> = {
     Login: Login as Component<Record<string, string>>,
+    Welcome: Welcome as Component<Record<string, string>>,
     CourseList: CourseList as Component<Record<string, string>>,
     CourseView: CourseView as Component<Record<string, string>>,
     SequencePlayer: SequencePlayer as Component<Record<string, string>>,
@@ -51,6 +53,13 @@
   // A preview document leaves the preview by a full page load; sign-in is the one in-app exit.
   const leavePreview = $derived(isPreviewDocument() && !onPreview && currentRoute.path !== '/login');
   const leaveTo = $derived(currentRoute.path + currentRoute.search + currentRoute.hash);
+  const blocked = $derived(session.loading || session.loggingOut || session.switching);
+  // Spec §4: a signed-in person without a name goes to the welcome step first; the page asked for never mounts.
+  const nameStepDue = $derived(
+    !blocked && session.user !== null && !session.user.full_name?.trim() && !!matched?.route.auth
+      && !isPreviewDocument() && matched?.route.component !== 'Welcome',
+  );
+  const onWelcome = $derived(matched?.route.component === 'Welcome');
 
   $effect(() => {
     if (leavePreview) fullLoad(leaveTo);
@@ -86,6 +95,13 @@
         currentRoute.path + currentRoute.search + currentRoute.hash
       );
       navigate(`/login?next=${next}`, { replace: true, force: true });
+      return;
+    }
+
+    // 3. The name step.
+    if (nameStepDue) {
+      const next = encodeURIComponent(currentRoute.path + currentRoute.search + currentRoute.hash);
+      navigate(`/welcome?next=${next}`, { replace: true, force: true });
     }
   });
 </script>
@@ -95,12 +111,12 @@
      scrolling. No overflow on either: the window stays the scroller (sticky
      table headers, the player's scroll padding). -->
 <div class="shell">
-  {#if !session.loading && !(session.loggingOut || session.switching) && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser') && !onPreview && !leavePreview}
+  {#if !blocked && !nameStepDue && !onWelcome && session.user && currentRoute.path !== '/login' && !currentRoute.path.startsWith('/superuser') && !onPreview && !leavePreview}
     <AppHeader />
   {/if}
 
   <div class="app-page">
-    {#if session.loading || session.loggingOut || session.switching}
+    {#if blocked || nameStepDue}
       <div class="loading"><Spinner /></div>
     {:else if leavePreview}
       <div class="loading"><a class="text-action" href={leaveTo} onclick={leaveClick}>Continue to {leaveTo}</a></div>

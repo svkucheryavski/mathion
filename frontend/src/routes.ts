@@ -2,6 +2,7 @@ import type { Route } from './lib/router.svelte';
 
 export const routes: Route[] = [
   { path: '/login', component: 'Login', auth: false },
+  { path: '/welcome', component: 'Welcome', auth: true },
   { path: '/courses', component: 'CourseList', auth: true },
   { path: '/teaching', component: 'TeacherRunListPage', auth: true },
   { path: '/courses/:courseSlug', component: 'CourseView', auth: true },

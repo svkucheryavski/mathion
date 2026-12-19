@@ -278,3 +278,22 @@ it('an offline PIN check says OFFLINE_MESSAGE (whole-branch review)', async () =
   await settle();
   expect(target.textContent).toContain('Could not reach server. Check your connection.');
 });
+
+it('a next that normalises to //y goes to the landing page (spec §4; vitest fails the run on an unhandled error)', async () => {
+  history.replaceState(null, '', '/login?next=%2Fx%2F..%2F%2Fy');
+  const f = vi.fn((url: string) => {
+    const s = String(url);
+    if (s.includes('/api/auth/config')) return Promise.resolve(jsonResponse(200, { send_pin_enabled: false, longest_sign_in_days: 30 }));
+    if (s.includes('/verify-pin')) return Promise.resolve(jsonResponse(200, { user: FAKE_USER }));
+    return Promise.resolve(jsonResponse(200, {}));
+  });
+  vi.stubGlobal('fetch', f);
+  component = mount(Login, { target });
+  await settle();
+  setValue(target.querySelector('input[name="email"]')!, 'a@b.com');
+  setValue(target.querySelector('input[name="pin"]')!, '123456');
+  await settle();
+  submitForm(target);
+  await settle();
+  expect(location.pathname + location.search).toBe('/courses');
+});
