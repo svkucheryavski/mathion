@@ -540,7 +540,7 @@
   .zones-name { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }
   .zones-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .zones-label { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
-  .zones-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  .zones-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-field); border-radius: var(--radius);
                  background: var(--surface); font: inherit; font-size: 13.5px; color: var(--text); }
   textarea.zones-input { resize: vertical; }
   .zones-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

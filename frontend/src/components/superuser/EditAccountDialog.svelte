@@ -93,7 +93,7 @@
     width: 100%;
     height: var(--control-h);
     padding: 0 var(--control-pad-x);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
@@ -101,6 +101,7 @@
     caret-color: var(--primary);
   }
   .ea-input:focus-visible { outline: none; border: 1.5px solid var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .ea-input[aria-invalid='true'] { border: 1.5px solid var(--danger); }
   .ea-locked { background: var(--surface-2); color: var(--text-2); }
   .ea-note { margin: 0; font-size: 12.5px; color: var(--text-2); }
   .ea-err { margin: 6px 0 0; font-size: 12px; color: var(--danger); }

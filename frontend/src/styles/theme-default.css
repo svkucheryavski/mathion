@@ -31,6 +31,7 @@
   /* --- lines --- */
   --border: #E3E5EA;          /* card and section borders */
   --border-strong: #DDE1E9;   /* interactive controls */
+  --border-field: #B9C2CF;    /* text fields: an empty one must be easy to find (owner 2026-12-19) */
   --border-soft: #F0F1F4;     /* row separators inside a card */
   --border-faint: #EDEFF2;    /* disabled control borders */
   --border-ground: #C9CED7;   /* structural lines drawn on the page ground (--bg), e.g. under the run tabs (D71); the editor's focus-by-depth shades use --focus-line instead */

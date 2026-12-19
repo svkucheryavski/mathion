@@ -30,7 +30,7 @@
     padding: 0 var(--control-pad-x);
     font-size: var(--control-font);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     width: 100%;
   }

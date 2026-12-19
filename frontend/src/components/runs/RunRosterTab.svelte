@@ -1045,7 +1045,7 @@
     box-sizing: border-box;
     height: var(--control-h-sm);
     padding: 0 var(--control-pad-x);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
@@ -1060,7 +1060,7 @@
     height: 26px;
     max-width: 100%;
     padding: 0 8px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);

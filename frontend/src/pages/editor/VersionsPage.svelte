@@ -703,7 +703,7 @@
   .dup input {
     box-sizing: border-box;
     width: 100%;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);

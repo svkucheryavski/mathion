@@ -235,7 +235,7 @@
   .item-gap { flex: 1; }
   .item-field { display: flex; flex-direction: column; gap: 4px; }
   .item-label { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
-  .item-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  .item-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-field); border-radius: var(--radius);
                 background: var(--surface); font: inherit; font-size: 13.5px; color: var(--text); }
   textarea.item-input { resize: vertical; }
   .item-zones legend { padding: 0; }

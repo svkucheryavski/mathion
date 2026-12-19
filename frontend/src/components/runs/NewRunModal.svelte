@@ -233,9 +233,10 @@
     font-size: var(--control-font);
     color: var(--text);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
   }
+  .nr-input[aria-invalid='true'] { border-color: var(--danger); }
   .nr-input.nr-invalid {
     border-color: var(--danger);
   }

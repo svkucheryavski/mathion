@@ -346,7 +346,7 @@
   .bd-upload { align-self: flex-start; }
   .bd-file { display: none; }
   .bd-field { display: flex; flex-direction: column; gap: 4px; }
-  .bd-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  .bd-input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-field); border-radius: var(--radius);
               background: var(--surface); font: inherit; font-size: 13.5px; color: var(--text); resize: vertical; }
   .bd-note { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .bd-err { margin: 0; font-size: 12px; color: var(--danger); scroll-margin-top: 100px; }

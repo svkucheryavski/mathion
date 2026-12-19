@@ -544,7 +544,7 @@
     padding: 0 8px;
     font-size: 12px;
     background: var(--surface);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     width: 100%;
   }

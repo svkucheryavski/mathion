@@ -427,7 +427,7 @@
     line-height: 1.7;
     color: var(--text-2);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
   }
   .ri-card { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -517,7 +517,7 @@
     padding: 8px 10px;
     font-family: var(--font-mono);
     font-size: 12px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
   }
   .ri-foot-note { flex: 1; font-size: 12.5px; color: var(--muted); }

@@ -287,7 +287,7 @@
     min-width: 0;
     height: var(--control-h);
     padding: 0 var(--control-pad-x);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);

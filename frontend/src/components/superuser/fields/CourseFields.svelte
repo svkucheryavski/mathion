@@ -32,7 +32,7 @@
     width: 100%;
     height: var(--control-h);
     padding: 0 var(--control-pad-x);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
@@ -40,5 +40,6 @@
     caret-color: var(--primary);
   }
   .nc-input:focus-visible { outline: none; border: 1.5px solid var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .nc-input[aria-invalid='true'] { border: 1.5px solid var(--danger); }
   .nc-mono { font-family: var(--font-mono); }
 </style>

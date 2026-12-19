@@ -1124,7 +1124,7 @@
     width: 100%;
     min-height: 54px;
     padding: var(--control-pad-textarea);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     font-family: var(--font-mono);
@@ -1139,7 +1139,7 @@
     width: 100%;
     height: var(--control-h);
     padding: 0 var(--control-pad-x);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     font-family: var(--font-mono);

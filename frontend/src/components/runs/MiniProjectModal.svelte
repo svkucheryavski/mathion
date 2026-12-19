@@ -744,12 +744,13 @@
     width: 100%;
     height: var(--control-h);
     padding: 0 8px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
     font-size: 13px;
   }
+  .mpm-input[aria-invalid='true'] { border-color: var(--danger); }
   .mpm-date { font-family: var(--font-mono); font-size: 12.5px; }
   .mpm-input.mpm-invalid {
     border-color: var(--danger);
