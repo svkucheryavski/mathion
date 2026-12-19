@@ -30,7 +30,7 @@
   let busy = $state(false);
   let continued = false;                      // a write was sent: its answer is newer than the opening read
   let savedName: string | null = null;        // saved unchanged by an earlier Continue
-  let choice: PhotoChoice | null = null;
+  let choice = $state.raw<PhotoChoice | null>(null);
   let photoUnsure = false;                    // a failed photo write may still have been saved
   let preparing: Promise<boolean> | null = null;
 
@@ -149,7 +149,8 @@
                aria-describedby={nameError ? nameErrId : undefined} oninput={() => { nameError = null; }} />
         {#if nameError}<p id={nameErrId} class="err" role="alert">{nameError}</p>{/if}
       </div>
-      <PhotoField photo={session.user?.photo ?? null} disabled={busy} onchange={onPhotoChange}
+      <!-- A removal still to be saved stays out of the preview. -->
+      <PhotoField photo={choice?.kind === 'remove' ? null : session.user?.photo ?? null} disabled={busy} onchange={onPhotoChange}
                   onpreparing={(p) => { preparing = p; }} />
       {#if photoError}<p class="err" role="alert">{photoError}</p>{/if}
       <div class="actions">

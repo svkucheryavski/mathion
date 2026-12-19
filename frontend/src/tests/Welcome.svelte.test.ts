@@ -340,6 +340,26 @@ describe('after a failed photo', () => {
     expect(here()).toBe('/courses/alg');
   });
 
+  it('a removal still to be saved keeps the photo out of the preview when the name save brings it back', async () => {
+    answer('PATCH /api/auth/me', async () => json(200, named('Nina')));
+    answer('POST /api/auth/me/photo', async () => { throw new TypeError('Failed to fetch'); });
+    answer('PATCH /api/auth/me', async () => json(200, named('Mina', { photo: '/api/users/5/photo?v=b' })));
+    answer('DELETE /api/auth/me/photo', async () => json(500, { detail: 'x' }));
+    show();
+    await settle();
+    type('Nina');
+    await pick();
+    button('Continue').click();
+    await settle();
+    button('Remove').click();
+    type('Mina');
+    button('Continue').click();
+    await settle();
+    expect(writes().at(-1)).toBe('DELETE /api/auth/me/photo?for=5');
+    expect(session.user).toMatchObject({ full_name: 'Mina', photo: '/api/users/5/photo?v=b' });
+    expect(target.querySelector('.photo-preview img')).toBeNull();
+  });
+
   it('a name edited after the photo failed is saved by Skip photo', async () => {
     answer('PATCH /api/auth/me', async () => json(200, named('Nina')));
     answer('POST /api/auth/me/photo', async () => json(413, { detail: 'This photo is too large.' }));

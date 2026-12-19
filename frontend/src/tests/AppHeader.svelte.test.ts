@@ -24,7 +24,7 @@ const userBase = {
   full_name: 'Sergey' as string | null,
   is_superuser: false,
   is_disabled: false,
-  photo: null,
+  photo: null as string | null,
 };
 
 function setSession(extra: Partial<typeof userBase> & {
@@ -205,24 +205,37 @@ describe('AppHeader', () => {
     expect(nodeByText(target, 'u@x')).not.toBeNull();
   });
 
-  it('the name is a button that says it changes your name', () => {
+  it('the name is a button that says it opens your profile', () => {
     setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
     const btn = target.querySelector<HTMLButtonElement>('button.name')!;
     expect(btn.type).toBe('button');
-    expect(btn.textContent).toBe('Sergey, change your name');
-    expect(btn.querySelector('.vh')?.textContent).toBe(', change your name');
+    expect(btn.textContent).toBe('Sergey, your profile');
+    expect(btn.querySelector('.vh')?.textContent).toBe(', your profile');
+  });
+
+  it('shows the person\'s photo before the name, and the silhouette without one', () => {
+    setSession({ photo: '/api/users/1/photo?v=a', has_course_admin: true, has_main_admin: true, has_run_teacher: false });
+    component = mount(AppHeader, { target });
+    flushSync();
+    const btn = target.querySelector<HTMLButtonElement>('button.name')!;
+    expect(btn.firstElementChild?.classList.contains('avatar')).toBe(true);
+    expect(btn.querySelector('.avatar img')?.getAttribute('src')).toBe('/api/users/1/photo?v=a');
+    session.user = { ...session.user!, photo: null };
+    flushSync();
+    expect(btn.querySelector('.avatar img')).toBeNull();
+    expect(btn.querySelector('.avatar svg')).not.toBeNull();
   });
 
   it('the email is the button when there is no name', () => {
     setSession({ full_name: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false });
     component = mount(AppHeader, { target });
     flushSync();
-    expect(target.querySelector('button.name')?.textContent).toBe('u@x, change your name');
+    expect(target.querySelector('button.name')?.textContent).toBe('u@x, your profile');
   });
 
-  it('the name button opens Your name; Save updates the header and focus returns', async () => {
+  it('the name button opens Your profile; Save updates the header and focus returns', async () => {
     setSession({ has_course_admin: true, has_main_admin: true, has_run_teacher: false });
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({
       ...userBase, full_name: 'Anna Berg', has_course_admin: true, has_main_admin: true, has_run_teacher: false,
@@ -236,15 +249,16 @@ describe('AppHeader', () => {
       btn.click();
       flushSync();
       const dialog = target.querySelector('[role="dialog"]')!;
-      expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Your name');
+      expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Your profile');
       const input = dialog.querySelector<HTMLInputElement>('input')!;
+      await vi.waitFor(() => expect(document.activeElement).toBe(input));
       input.value = 'Anna Berg';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       flushSync();
       [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Save')!.click();
       await settle();
       expect(target.querySelector('[role="dialog"]')).toBeNull();
-      expect(target.querySelector('button.name')?.textContent).toBe('Anna Berg, change your name');
+      expect(target.querySelector('button.name')?.textContent).toBe('Anna Berg, your profile');
       expect(nodeByText(target, 'Authoring')).not.toBeNull();
       expect(document.activeElement).toBe(target.querySelector('button.name'));
     } finally {

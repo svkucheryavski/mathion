@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 const fs = process.getBuiltinModule('node:fs');
 const theme = fs.readFileSync('src/styles/theme-default.css', 'utf8');
 const FIELDS: [string, number][] = [
-  ['components/chrome/OwnNameDialog.svelte', 1],
+  ['components/chrome/ProfileDialog.svelte', 1],
   ['components/editor/AssetSidebar.svelte', 1],
   ['components/editor/CourseAdminsModal.svelte', 1],
   ['components/editor/ItemEditorModal.svelte', 1],

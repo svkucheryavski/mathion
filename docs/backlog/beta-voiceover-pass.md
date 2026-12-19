@@ -26,7 +26,7 @@ Only what VoiceOver in Safari must confirm. The code fixes from the beta backlog
 - Re-test: a question input or legend named by a prompt with a new-tab link reads sensibly, with the note once.
 - Re-test: the strip's current item is announced as current (`aria-current="step"`).
 - CHECK: the 404 announces itself once, title then message, and not again on re-render.
-- CHECK: the header name reads "Anna Berg, change your name, button" (any page, any role). Chrome's tree shows a space before the comma; is the pause natural? Its "Your name" dialog reads the Name field as required, and a refused name's message.
+- CHECK: the header name reads "Anna Berg, your profile, button" (any page, any role). Chrome's tree shows a space before the comma; is the pause natural? Its "Your profile" dialog reads the Name field as required, and a refused name's message.
 
 ## Authoring
 
