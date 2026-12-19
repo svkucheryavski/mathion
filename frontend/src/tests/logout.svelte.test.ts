@@ -80,6 +80,7 @@ afterEach(() => {
   session.user = null;
   session.loading = false;
   session.loggingOut = false;
+  session.switching = false;
   setSessionBusy(false);
 });
 
@@ -145,5 +146,26 @@ describe.each([
     quizAnswers[1](new Response('{}', { status: 401 }));
     await fresh;
     expect(signedOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an account switch', () => {
+  it('shows only the loading state until the reload', async () => {
+    const { switchAccount, pageReload } = await import('../lib/profile');
+    let atReload = false;
+    const reload = vi.spyOn(pageReload, 'reload').mockImplementation(() => {
+      onlyLoading();
+      atReload = true;
+    });
+    go('/courses');
+    component = mount(App, { target });
+    await settle();
+    pushToast('Saved');
+    await switchAccount();
+    await settle();
+    onlyLoading();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(atReload).toBe(true);
+    expect(session.user).not.toBeNull();
   });
 });

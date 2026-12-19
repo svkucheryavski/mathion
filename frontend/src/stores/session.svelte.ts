@@ -7,10 +7,13 @@ export const session = $state<{
   loading: boolean;
   /** On while Log out runs: the app shows only its loading state. */
   loggingOut: boolean;
+  /** On while an account switch reloads the app: the same loading state. */
+  switching: boolean;
 }>({
   user: null,
   loading: true,
   loggingOut: false,
+  switching: false,
 });
 
 export function clearSession(): void {

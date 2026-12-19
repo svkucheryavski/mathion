@@ -143,4 +143,14 @@ describe('DirtyGuard — the owner asks in place (Polish 1 D37)', () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(onDiscard).not.toHaveBeenCalled();
   });
+
+  it('asks nothing on beforeunload once it is gone (an account switch unmounts the page first)', () => {
+    const { ask } = fakeOwner();
+    render(() => true, vi.fn(), ask);
+    unmount(component!);
+    component = null;
+    const ev = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
 });

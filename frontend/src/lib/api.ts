@@ -140,8 +140,16 @@ export const api = {
       body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', ...(opts?.headers ?? {}) },
     }),
-  delete: (path: string, opts?: RequestOpts) =>
-    request<void>(path, { ...opts, method: 'DELETE' }),
+  delete: <T = void>(path: string, opts?: RequestOpts) =>
+    request<T>(path, { ...opts, method: 'DELETE' }),
+  /** A raw-body POST (a photo's JPEG bytes); Content-Type is the blob's. */
+  postBlob: <T>(path: string, blob: Blob, opts?: RequestOpts) =>
+    request<T>(path, {
+      ...opts,
+      method: 'POST',
+      body: blob,
+      headers: { 'Content-Type': blob.type, ...(opts?.headers ?? {}) },
+    }),
   /** A multipart POST; no Content-Type, so the browser sets the boundary. */
   postForm: <T>(path: string, form: FormData, opts?: RequestOpts) =>
     request<T>(path, { ...opts, method: 'POST', body: form }),

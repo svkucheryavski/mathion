@@ -99,7 +99,7 @@
   --font-size-base: 14px;
 
   /* --- avatars --- */
-  --avatar: 28px;             /* teacher rows */
+  --avatar: 24px;             /* people beside their names */
   --avatar-bg: #EAEFF4;
   --avatar-fig: #8FA3B5;      /* the silhouette glyph */
 
