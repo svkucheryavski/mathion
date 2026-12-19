@@ -556,21 +556,21 @@ def test_panel_lock_holds_the_account(db, test_user, concurrency):
     a.rollback()
 
 
-def test_send_answers_304_when_the_new_photo_is_the_one_the_browser_has(auth_client, db, test_user, monkeypatch):
+def test_send_reads_one_snapshot(auth_client, db, test_user, monkeypatch):
+    """An upload committed mid-request is not seen: the answer is the photo as the request began."""
     _upload(auth_client, test_user.id, WEBKIT)
+    older = clean_jpeg(WEBKIT)[0]
     newer = clean_jpeg(CHROME)[0]
     real = photos.matches
-    done = []
 
     def upload_meanwhile(request, etag):
-        if not done:
-            def act(other):
-                other.get(UserPhoto, test_user.id).data = newer
-                other.get(User, test_user.id).photo_hash = short_hash(newer)
-            _elsewhere(act)
-            done.append(1)
+        def act(other):
+            other.get(UserPhoto, test_user.id).data = newer
+            other.get(User, test_user.id).photo_hash = short_hash(newer)
+        _elsewhere(act)
         return real(request, etag)
     monkeypatch.setattr(photos, "matches", upload_meanwhile)
     r = auth_client.get(f"/api/users/{test_user.id}/photo", headers={"If-None-Match": f'W/"{short_hash(newer)}"'})
-    assert r.status_code == 304
-    assert r.headers["etag"] == f'W/"{short_hash(newer)}"'
+    assert r.status_code == 200
+    assert r.content == older
+    assert r.headers["etag"] == f'W/"{short_hash(older)}"'

@@ -8,7 +8,6 @@ Router is included in `mathion.main`. Exposes:
 
 from __future__ import annotations
 
-import logging
 import os
 from datetime import datetime, timezone
 
@@ -23,7 +22,6 @@ from mathion.dependencies import get_current_user
 from mathion.models import (
     Block,
     Course,
-    CourseVersion,
     Evaluation,
     Group,
     MiniProject,
@@ -32,7 +30,8 @@ from mathion.models import (
     RunTeacher,
     Submission,
 )
-from mathion.models_auth import StudentEnrollment, User
+from mathion.models_auth import User
+from mathion.student_runs import current_run_ids, has_name, is_enrolled, open_block
 from mathion.schemas import (
     StudentGroupMember,
     StudentGroupSummary,
@@ -43,7 +42,6 @@ from mathion.schemas import (
     StudentSubmissionHistoryEvaluation,
 )
 
-logger = logging.getLogger(__name__)
 router = APIRouter(tags=["student-mini-projects"])
 
 
@@ -68,43 +66,15 @@ def _resolve_student_run(db: Session, user: User, course_slug: str) -> Run:
     ).scalar_one_or_none()
     if course is None:
         raise HTTPException(status_code=404, detail="Course not found")
-
-    enrolled_versions = db.execute(
-        select(CourseVersion.id)
-        .join(StudentEnrollment, StudentEnrollment.version_id == CourseVersion.id)
-        .where(
-            CourseVersion.course_id == course.id,
-            CourseVersion.is_disabled == False,  # noqa: E712 — SQL boolean comparison
-            StudentEnrollment.user_id == user.id,
-            StudentEnrollment.is_active == True,  # noqa: E712
-        )
-    ).scalars().all()
-    if not enrolled_versions:
+    if not is_enrolled(db, user.id, course.id):
         raise HTTPException(status_code=404, detail="Not enrolled in this course")
-
-    runs = db.execute(
-        select(Run)
-        .join(CourseVersion, CourseVersion.id == Run.version_id)
-        .join(RunStudent, RunStudent.run_id == Run.id)
-        .where(
-            CourseVersion.course_id == course.id,
-            CourseVersion.is_disabled == False,  # noqa: E712 — SQL boolean comparison
-            Run.is_published == True,  # noqa: E712
-            RunStudent.user_id == user.id,
-        )
-        .order_by(Run.start_date.desc(), Run.id.desc())
-    ).scalars().all()
-    if not runs:
+    run_id = current_run_ids(db, user.id, course.id, warn=True).get(course.id)
+    run = db.get(Run, run_id) if run_id is not None else None   # None also when deleted just now
+    if run is None:
         raise HTTPException(
             status_code=403, detail="No active run for this course"
         )
-    if len(runs) > 1:
-        logger.warning(
-            "Multiple active RunStudent rows for user=%s course_slug=%s "
-            "(legacy data); picking most recent by start_date.",
-            user.id, course_slug,
-        )
-    return runs[0]
+    return run
 
 
 def _derive_latest_status(db: Session, mp: MiniProject, group) -> str:
@@ -290,7 +260,7 @@ def list_my_teachers(
             User.is_disabled == False,  # noqa: E712 — SQL boolean comparison
         )
     ).scalars().all()
-    names = [n for n in ((t.full_name or "").strip() for t in teachers) if n]
+    names = [t.full_name.strip() for t in teachers if has_name(t.full_name)]
     return [StudentRunTeacher(full_name=n) for n in sorted(names, key=str.casefold)]
 
 
@@ -323,9 +293,8 @@ def _resolve_block(db: Session, run: Run, block_slug: str) -> Block:
     """
     block = db.execute(
         select(Block).where(
-            Block.version_id == run.version_id,
+            open_block(run.version_id),                # an unpublished block answers as a made-up slug
             Block.slug == block_slug,
-            Block.published_at.is_not(None),           # an unpublished block answers as a made-up slug
         )
     ).scalar_one_or_none()
     if block is None:

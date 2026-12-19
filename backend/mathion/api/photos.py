@@ -12,6 +12,7 @@ from mathion.dependencies import get_current_user
 from mathion.http_body import capped_body
 from mathion.http_cache import matches
 from mathion.models_auth import Session as DBSession, User, UserPhoto
+from mathion.photo_access import begin_snapshot, may_see_photo
 from mathion.photo_jpeg import PhotoRefused, clean_jpeg
 from mathion.profile_photos import SAFE, check_for, drop_photo, jpeg_response, store_photo
 from mathion.schemas import UserResponse
@@ -24,14 +25,19 @@ NOT_FOUND = {"Cache-Control": "no-store"}
 router = APIRouter(tags=["photos"])
 
 
+def _signed_in(user_id: int, token: str | None):
+    """The sign-in row for this cookie and account, if it has not ended."""
+    return select(DBSession.id).where(
+        DBSession.token_hash == hash_token(token or ""), DBSession.user_id == user_id,
+        DBSession.expires_at > datetime.now(timezone.utc))
+
+
 def _locked(db: Session, user_id: int, token: str | None) -> User:
     """The account row, locked and read again; 401 if it is gone or disabled, or the sign-in ended meanwhile."""
     user = db.execute(select(User).where(User.id == user_id).with_for_update()
                       .execution_options(populate_existing=True)).scalar_one_or_none()
     # Panel writes end sessions under this same row lock; a sign-out waits on the share lock until the commit.
-    signed_in = token is not None and db.scalar(select(DBSession.id).where(
-        DBSession.token_hash == hash_token(token), DBSession.user_id == user_id,
-        DBSession.expires_at > datetime.now(timezone.utc)).with_for_update(read=True))
+    signed_in = token is not None and db.scalar(_signed_in(user_id, token).with_for_update(read=True))
     if user is None or user.is_disabled or not signed_in:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     return user
@@ -87,14 +93,17 @@ def remove_own_photo(for_: int = Query(alias="for"), user: User = Depends(get_cu
     return _answer(db, user)
 
 
-def _may_see(viewer: User, person_id: int) -> bool:
-    return viewer.id == person_id
-
-
 @router.get("/api/users/{person_id}/photo", include_in_schema=False)
 def send_photo(person_id: int, request: Request, viewer: User = Depends(get_current_user),
+               session_token: str | None = Cookie(default=None, alias="session_token"),
                db: Session = Depends(get_db)) -> Response:
-    photo_hash = db.scalar(select(User.photo_hash).where(User.id == person_id)) if _may_see(viewer, person_id) else None
+    viewer_id = viewer.id
+    begin_snapshot(db)
+    # Account and sign-in read again inside the snapshot, so the right and the sign-in hold at one moment.
+    viewer = db.get(User, viewer_id)
+    if viewer is None or viewer.is_disabled or db.scalar(_signed_in(viewer_id, session_token)) is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    photo_hash = db.scalar(select(User.photo_hash).where(User.id == person_id)) if may_see_photo(db, viewer, person_id) else None
     if not photo_hash:
         raise HTTPException(status_code=404, detail="Not Found", headers=NOT_FOUND)
     # A browser keeps a copy but asks each time, so a lost right refuses the next request.
@@ -105,8 +114,6 @@ def send_photo(person_id: int, request: Request, viewer: User = Depends(get_curr
                      .where(User.id == person_id)).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Not Found", headers=NOT_FOUND)
-    if row.photo_hash != photo_hash and matches(request, _etag(row.photo_hash)):
-        return Response(status_code=304, headers={**SAFE, **_cache(row.photo_hash), "Content-Type": "image/jpeg"})
     return jpeg_response(row.data, _cache(row.photo_hash))
 
 
