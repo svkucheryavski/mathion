@@ -21,7 +21,7 @@ Backlog round 4, item 5 (backlog items `profile-photos` and `first-sign-in-name-
 - The superuser can remove anyone's photo.
 
 **Non-goals**
-- No course admins on the student's course page **(owner)**; a backlog item keeps April's line (section 9).
+- No course admins on the student's course page **(owner)**.
 - No photos in the course admins dialog, the superuser's Courses page or own panel header, CSV exports or
   import dialogs.
 - No drag-to-frame cropping **(owner)**: the middle square is used.
@@ -296,10 +296,10 @@ references from the answer.
   only the photo changed; a new photo or a Remove is saved at Save; a photo failure after the name saved keeps the dialog open
   with the error. The header button's hidden label becomes ", your profile".
 - Accounts the superuser deletes lose their photo with them. The photo table does not block a deletion.
-- New backlog item `late-auth-answers-outside-the-app-rule`: the superuser panel's own 401 callback and a PIN
-  verification that outlives Log out, both older and rare, left out of this item **(my call)**.
-- New backlog item `course-admins-on-student-course-page` (worth: later): April's course admin names and photos
-  on the student's course page, left out by the owner on 2026-12-18.
+- Two older late answers follow the session rule too: the superuser panel ignores a 401 or 404 from an earlier
+  sign-in, and Log out cancels a PIN check that is still running.
+- April's course admin names and photos on the student's course page: left out by the owner on 2026-12-18, with
+  no backlog item (owner rule of 2026-12-19: a backlog round files no new items).
 - The backlog items `profile-photos` and `first-sign-in-name-prompt` are removed in the commits that land them.
 
 ## 10. Tests and checks

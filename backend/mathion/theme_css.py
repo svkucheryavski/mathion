@@ -465,7 +465,7 @@ def changes_in_use(stored: dict[str, str]) -> dict[str, str]:
 
 
 def resolve(changes: dict[str, str]) -> dict[str, RGBA]:
-    """All 73 colours as RGBA, the changes over the defaults, var() followed.
+    """All the colours as RGBA, the changes over the defaults, var() followed.
     A loop or an unreadable value falls back to the default's colour."""
     merged = _merged(changes)
     defaults = _merged({})

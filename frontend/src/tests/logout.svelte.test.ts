@@ -3,7 +3,7 @@ import { mount, unmount } from 'svelte';
 import App from '../App.svelte';
 import { session } from '../stores/session.svelte';
 import { onUnauthorized, setSessionBusy, sessionNumber } from '../lib/events';
-import { verifyPin } from '../lib/auth.svelte';
+import { logout, verifyPin } from '../lib/auth.svelte';
 import { pushToast } from '../stores/toasts.svelte';
 import { api } from '../lib/api';
 import { currentRoute, __resetGuardsForTests } from '../lib/router.svelte';
@@ -167,5 +167,36 @@ describe('an account switch', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     expect(atReload).toBe(true);
     expect(session.user).not.toBeNull();
+  });
+});
+
+describe('Log out while PINs are being checked', () => {
+  it('cancels every check, signs out at once, and a late answer restores nothing', async () => {
+    const sent: string[] = [];
+    const answers: ((r: Response) => void)[] = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, '/api');
+      sent.push(path);
+      if (path !== '/api/auth/verify-pin') return fakeFetch(input);
+      signals.push(init?.signal);
+      return new Promise<Response>((r) => { answers.push(r); });
+    }) as unknown as typeof fetch;
+    const checks = [verifyPin('a@x', '123456', 7), verifyPin('b@x', '123456', 7)].map((c) => c.then(() => 'in', () => 'cancelled'));
+    const out = logout();
+    await settle();
+    expect(signals.map((x) => x?.aborted)).toEqual([true, true]);
+    expect(sent.at(-1)).toBe('/api/auth/logout');
+    endLogout.ok();
+    await out;
+    // Answers already on their way when the checks were cancelled.
+    answers.forEach((a) => a(new Response(JSON.stringify({ user: { ...USER, id: 2 } }), { status: 200 })));
+    expect(await Promise.all(checks)).toEqual(['cancelled', 'cancelled']);
+    expect(session.user).toBeNull();
+    expect(location.pathname).toBe('/login');
+    // The next sign-in is not cancelled.
+    const next = verifyPin('c@x', '123456', 7);
+    answers.at(-1)!(new Response(JSON.stringify({ user: { ...USER, id: 3 } }), { status: 200 }));
+    expect((await next).id).toBe(3);
   });
 });

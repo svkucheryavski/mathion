@@ -268,7 +268,7 @@ def test_changes_in_use_logs_once(monkeypatch, caplog):
 
 def test_resolve():
     defaults = resolve({})
-    assert len(defaults) == 73
+    assert len(defaults) == 74
     assert defaults["--focus-0"] == defaults["--surface"] == RGBA(255, 255, 255, 1)
     assert resolve({"--surface": "#000"})["--focus-0"] == RGBA(0, 0, 0, 1)
     assert resolve({"--cancel-hover": "var(--danger)"})["--cancel-hover"] == parse_colour("#C8102E")

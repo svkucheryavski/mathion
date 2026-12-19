@@ -3,6 +3,7 @@ import { mount, unmount, flushSync } from 'svelte';
 import SuperuserShell from '../pages/superuser/SuperuserShell.svelte';
 import App from '../App.svelte';
 import * as router from '../lib/router.svelte';
+import { bumpSession } from '../lib/events';
 import { session } from '../stores/session.svelte';
 import * as dirtyMod from '../lib/dirtyRegistry.svelte';
 import { SETUP_MARK, type PanelSetup } from '../lib/setup';
@@ -327,6 +328,46 @@ it('a 401 keeps the panel path for after sign-in and goes to /login', async () =
   expect(sessionStorage.getItem('superuser_return_path')).toBe('/superuser/T401');
   expect(navSpy).toHaveBeenCalledWith('/login', { replace: true, force: true });
   expect(String(navSpy.mock.calls[0][0])).toBe('/login');
+});
+
+it('of two 401s only the first counts: the path to come back to stays the panel', async () => {
+  const navSpy = vi.spyOn(router, 'navigate').mockImplementation((to) => { router.currentRoute.path = String(to); return Promise.resolve(true); });
+  sessionStorage.clear();
+  router.currentRoute.path = '/superuser/Ttwo/users';
+  const answers: (() => void)[] = [];
+  vi.stubGlobal('fetch', vi.fn((url: string) => String(url).endsWith('/setup')
+    ? Promise.resolve(jsonResponse(200, setupOf(false)))
+    : new Promise<Response>((r) => { answers.push(() => r(jsonResponse(401, { detail: 'x' }))); })));
+  component = mount(SuperuserShell, { target, props: { token: 'Ttwo' } });
+  await settle();
+  const input = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+  expect(input).not.toBeNull();
+  const buttons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter((b) => /^(Admins|Teachers)/.test(b.textContent!.trim()));
+  buttons.forEach((b) => b.click());
+  await settle();
+  for (const a of answers) { a(); await settle(); }
+  expect(sessionStorage.getItem('superuser_return_path')).toBe('/superuser/Ttwo/users');
+  expect(navSpy.mock.calls.filter(([to]) => to === '/login')).toHaveLength(1);
+});
+
+it.each([401, 404])('a late %i from an earlier sign-in changes nothing', async (status) => {
+  const navSpy = vi.spyOn(router, 'navigate').mockImplementation(() => Promise.resolve(true));
+  sessionStorage.clear();
+  router.currentRoute.path = '/superuser/Told';
+  const answers: (() => void)[] = [];
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => {
+    answers.push(() => r(jsonResponse(status, { detail: 'x' })));
+  })));
+  component = mount(SuperuserShell, { target, props: { token: 'Told' } });
+  await settle();
+  expect(answers.length).toBeGreaterThan(0);
+  bumpSession();
+  sessionStorage.setItem(SETUP_MARK, 'Tnew');
+  answers.forEach((a) => a());
+  await settle();
+  expect(sessionStorage.getItem('superuser_return_path')).toBeNull();
+  expect(sessionStorage.getItem(SETUP_MARK)).toBe('Tnew');
+  expect(navSpy).not.toHaveBeenCalledWith('/login', expect.anything());
 });
 
 // --- Set up D1, D2, D3, D13 ---

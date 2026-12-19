@@ -12,7 +12,7 @@ from mathion.auth import destroy_session, request_pin, validate_session, verify_
 from mathion.branding import load_branding
 from mathion.config import settings
 from mathion.database import SessionLocal, get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, locked_account
 from mathion.models import CourseAdmin, RunTeacher
 from mathion.models_auth import User
 from mathion.notifications.dispatcher import record_connected, record_send_outcome, refusal_on_card
@@ -201,6 +201,14 @@ def api_verify_pin(request: Request, data: PinVerifySchema, response: Response, 
     return {"user": _user_response_with_flags(db, user)}
 
 
+def saved_answer(db: Session, user: User) -> UserResponse:
+    """Built before the commit releases the lock, so a deletion right after cannot fail it."""
+    db.flush()
+    answer = _user_response_with_flags(db, user)
+    db.commit()
+    return answer
+
+
 @router.get("/me", response_model=UserResponse)
 def get_profile(
     db: Session = Depends(get_db),
@@ -211,12 +219,13 @@ def get_profile(
 
 @router.patch("/me", response_model=UserResponse)
 def update_profile(data: OwnNameUpdate, for_: int = Query(alias="for"),
-                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+                   user: User = Depends(get_current_user),
+                   session_token: str | None = Cookie(default=None, alias="session_token"),
+                   db: Session = Depends(get_db)):
     check_for(user, for_)
+    user = locked_account(db, user.id, session_token)
     user.full_name = data.full_name
-    db.commit()
-    db.refresh(user)
-    return _user_response_with_flags(db, user)
+    return saved_answer(db, user)
 
 
 @router.post("/logout")

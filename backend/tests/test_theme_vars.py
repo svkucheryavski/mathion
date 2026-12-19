@@ -31,7 +31,7 @@ def test_theme_vars_match_css():
 
 
 def test_counts():
-    assert len(THEME_VARS) == 73
+    assert len(THEME_VARS) == 74
     assert len(NON_COLOUR_NAMES) == 24
     assert "--focus-shadow" in NON_COLOUR_NAMES
     assert "--app-zoom" in NON_COLOUR_NAMES

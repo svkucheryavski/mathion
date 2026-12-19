@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, setContext, untrack } from 'svelte';
   import { logout } from '../../lib/auth.svelte';
+  import { sessionNumber } from '../../lib/events';
   import { navigate, currentRoute } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { session } from '../../stores/session.svelte';
@@ -52,13 +53,17 @@
   // D25: the guard's answers, handled once for every page. 404 means only that
   // the link expired; a 401 goes to sign in and comes back here after.
   let expired = $state(false);
+  const startNo = sessionNumber();
+  let left = false;
   function onAuth(kind: 'signin' | 'expired'): void {
+    if (left || startNo !== sessionNumber()) return;   // the shell has gone to sign in, or the answer is an earlier sign-in's
     if (kind === 'expired') {
       expired = true;
       clearMark();   // Set up D2: a new link opened in this tab lands on Set up
       navAsk.dismiss();   // its slot goes with the page; a pending guard must not stay pending
       return;
     }
+    left = true;
     sessionStorage.setItem('superuser_return_path', currentRoute.path);
     void navigate('/login', { replace: true, force: true });
   }

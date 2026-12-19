@@ -247,7 +247,7 @@ describe('the preview (D10)', () => {
     expect(preview().querySelector('a')).not.toBeNull();
   });
 
-  it("declares all 73 merged colours with style.setProperty, the 4 var() defaults again; never the raw file", async () => {
+  it("declares all 74 merged colours with style.setProperty, the 4 var() defaults again; never the raw file", async () => {
     await render();
     const set = vi.spyOn(CSSStyleDeclaration.prototype, 'setProperty');
     const css = '/* RAW-SENTINEL */ :root { --primary: #7a1f2b; }';

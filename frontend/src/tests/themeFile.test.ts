@@ -18,8 +18,8 @@ function blobText(b: Blob): Promise<string> {
 }
 
 describe('themeFileText (D9)', () => {
-  it('the fixture is the real list: 73 colours, 14 headings', () => {
-    expect(THEME_VARS).toHaveLength(73);
+  it('the fixture is the real list: 74 colours, 14 headings', () => {
+    expect(THEME_VARS).toHaveLength(74);
     expect(new Set(THEME_VARS.map((v) => v.heading)).size).toBe(14);
   });
 
@@ -30,7 +30,7 @@ describe('themeFileText (D9)', () => {
     expect(text).not.toContain("Don't");
   });
 
-  it('writes one :root block: the 73 colours in order at their defaults, each family under its heading', () => {
+  it('writes one :root block: the 74 colours in order at their defaults, each family under its heading', () => {
     const text = themeFileText(colours());
     expect((text.match(/:root\s*\{/g) ?? [])).toHaveLength(1);
     expect(text.trimEnd().endsWith('}')).toBe(true);
@@ -54,12 +54,12 @@ describe('themeFileText (D9)', () => {
     expect(d).toContain('--focus-0: var(--surface-2);');
     expect(d).toContain('--bg: white;');
     expect(d).toContain('--text: #16181D;');
-    expect(d).toHaveLength(73);
+    expect(d).toHaveLength(74);
   });
 
   it('a dead stored value is written as the default: a name no longer a theme colour, a var() to one', () => {
     const d = declarations(themeFileText(colours({ '--gone': '#123456', '--primary': 'var(--radius)' })));
-    expect(d).toHaveLength(73);
+    expect(d).toHaveLength(74);
     expect(d.some((l) => l.startsWith('--gone'))).toBe(false);
     const primary = THEME_VARS.find((v) => v.name === '--primary')!;
     expect(d).toContain(`--primary: ${primary.default};`);

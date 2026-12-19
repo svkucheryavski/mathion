@@ -1,5 +1,6 @@
 """Profile photos: upload, remove and send (spec section 8)."""
 import asyncio
+import threading
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from mathion import http_body
 from mathion.api import photos
 from mathion.branding import short_hash
 from mathion.database import SessionLocal
+from mathion.dependencies import locked_account
 from mathion.models_auth import Session, User, UserPhoto
 from mathion.photo_jpeg import clean_jpeg
 from mathion.superuser import service as panel_service
@@ -175,6 +177,36 @@ def test_remove_signed_out_after_session_check(auth_client, db, test_user, monke
     assert r.status_code == 401
     db.expire_all()
     assert db.get(UserPhoto, test_user.id) is not None
+
+
+@pytest.mark.parametrize("act", [_sign_out, _disable])
+def test_name_refused_when_the_sign_in_ends_after_the_check(auth_client, db, test_user, monkeypatch, act):
+    from mathion import dependencies
+    _after_session_check(monkeypatch, dependencies, act(test_user.id))
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": "Late Name"})
+    assert r.status_code == 401
+    assert _fresh(db, test_user).full_name == "Test User"
+
+
+def test_name_waits_for_the_panel_and_is_then_refused(auth_client, db, test_user, monkeypatch, concurrency):
+    """The panel holds the account, renames it and ends its sign-ins: the late name must not win."""
+    from sqlalchemy import text
+    from mathion import dependencies
+    from mathion.api import superuser_users
+    panel = concurrency.make_sessions(1)[0]
+    superuser_users._locked_user(panel, test_user.id).full_name = "Set By Panel"
+    panel.execute(delete(Session).where(Session.user_id == test_user.id))
+    panel.flush()
+    real = dependencies.locked_account
+
+    def panel_commits_while_waiting(session, user_id, token):
+        session.execute(text("SET LOCAL lock_timeout = '10s'"))
+        threading.Timer(0.3, panel.commit).start()
+        return real(session, user_id, token)
+    monkeypatch.setattr("mathion.api.auth.locked_account", panel_commits_while_waiting)
+    r = auth_client.patch(f"/api/auth/me?for={test_user.id}", json={"full_name": "Late Name"})
+    assert r.status_code == 401
+    assert _fresh(db, test_user).full_name == "Set By Panel"
 
 
 def test_upload_account_deleted_after_commit(auth_client, db, test_user, monkeypatch):
@@ -538,7 +570,7 @@ def test_write_holds_account_and_session_locks(db, test_user, concurrency):
     from mathion.auth import hash_token
     token = _token(db, test_user)
     a, b = concurrency.make_sessions(2)
-    photos._locked(a, test_user.id, token)
+    locked_account(a, test_user.id, token)
     # the account lock is exclusive: even a shared lock waits
     assert _refused_now(b, "SELECT id FROM users WHERE id = :u FOR SHARE NOWAIT", u=test_user.id)
     # the session lock is shared: a sign-out (delete) waits until the photo write commits

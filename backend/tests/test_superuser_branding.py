@@ -95,7 +95,7 @@ def test_read_defaults(panel):
     assert body["public"] == {"name": "Mathion", "logo": None, "icon": None, "theme": None}
     colours = body["colours"]
     assert colours["changes"] == {} and colours["warnings"] == []
-    assert len(colours["vars"]) == 73
+    assert len(colours["vars"]) == 74
     assert colours["vars"] == [{"name": v.name, "default": v.default, "heading": v.heading} for v in THEME_VARS]
     assert colours["vars"][0]["heading"] == "Page and surfaces"
 

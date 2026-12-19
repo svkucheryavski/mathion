@@ -32,16 +32,21 @@ export async function requestPin(email: string): Promise<void> {
   await api.post('/api/auth/request-pin', { email });
 }
 
+// Cancels the PIN checks still running when a Log out starts.
+let pinChecks = new AbortController();
+
 export async function verifyPin(
   email: string,
   pin: string,
   duration_days: 1 | 7 | 30,
 ): Promise<User> {
+  const { signal } = pinChecks;
   const { user } = await api.post<{ user: User }>(
     '/api/auth/verify-pin',
     { email, pin, duration_days },
-    { skipAuthRedirect: true },
+    { skipAuthRedirect: true, signal },
   );
+  signal.throwIfAborted();
   bumpSession();
   session.user = user;
   dropDraftsNotOwnedBy(user.id);
@@ -65,6 +70,8 @@ export async function logout(): Promise<void> {
   session.loggingOut = true;
   setSessionBusy(true);
   bumpSession();
+  pinChecks.abort();
+  pinChecks = new AbortController();
   try {
     await api.post('/api/auth/logout', undefined, { skipAuthRedirect: true });
   } catch {

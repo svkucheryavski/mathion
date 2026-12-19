@@ -183,6 +183,6 @@
 
 ### Task 10: Backlog and wrap-up
 
-**Files:** `docs/backlog/profile-photos.md`, `docs/backlog/first-sign-in-name-prompt.md` (`git rm`), `docs/backlog/course-admins-on-student-course-page.md` (new, worth: later), `docs/backlog/late-auth-answers-outside-the-app-rule.md` (already written), the spec and this plan (added).
+**Files:** `docs/backlog/profile-photos.md`, `docs/backlog/first-sign-in-name-prompt.md` (`git rm`), `docs/backlog/late-auth-answers-outside-the-app-rule.md` (`git rm`, both cases fixed here), `site/learning.html`, `site/running.html`, `docs/release-notes/profile-photos.md` (new). No new backlog items (owner rule of 2026-12-19).
 
 - [ ] Full backend suite and `npm test` green; whole-branch review (Opus + Codex); owner OK; merge locally.

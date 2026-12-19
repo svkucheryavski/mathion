@@ -33,6 +33,7 @@ THEME_VARS: tuple[ThemeVar, ...] = (
     ThemeVar('--ordinal', '#959BA7', 'Text'),
     ThemeVar('--border', '#E3E5EA', 'Borders'),
     ThemeVar('--border-strong', '#DDE1E9', 'Borders'),
+    ThemeVar('--border-field', '#B9C2CF', 'Borders'),
     ThemeVar('--border-soft', '#F0F1F4', 'Borders'),
     ThemeVar('--border-faint', '#EDEFF2', 'Borders'),
     ThemeVar('--border-ground', '#C9CED7', 'Borders'),

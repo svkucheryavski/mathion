@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// The 73 overridable colours as the panel's Branding read sends them (D8),
+// The overridable colours as the panel's Branding read sends them (D8),
 // taken from the generated backend list, so the tests use the real names,
 // order, defaults and headings.
 import source from '../../../../backend/mathion/theme_vars.py?raw';
