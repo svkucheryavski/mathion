@@ -20,8 +20,12 @@ def check_for(user: User, for_id: int) -> None:
         raise OtherAccount()
 
 
+def photo_path(user_id: int, photo_hash: str | None) -> str | None:
+    return f"/api/users/{user_id}/photo?v={photo_hash}" if photo_hash else None
+
+
 def photo_address(user: User) -> str | None:
-    return f"/api/users/{user.id}/photo?v={user.photo_hash}" if user.photo_hash else None
+    return photo_path(user.id, user.photo_hash)
 
 
 def panel_photo_address(token: str, user: User) -> str | None:

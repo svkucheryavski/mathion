@@ -1,8 +1,8 @@
 """D80 (Polish 2): GET /api/courses/{slug}/my-teachers — the names of the
 teachers of the student's own run, for the course page's Teachers card.
 
-Names only: a teacher's email is their PIN sign-in name, so it never leaves
-the server. Disabled teachers and teachers without a name are skipped.
+Name, account id and photo address; never the email: a teacher's email is
+their PIN sign-in name, so it never leaves the server. Disabled teachers and teachers without a name are skipped.
 The run lookup is `_resolve_student_run` (the mini-project endpoints'), so
 401 / 404 / 403 mirror the mini-project list.
 """
@@ -12,6 +12,12 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from mathion.models_auth import User
+
+
+def _names(resp) -> list[str]:
+    """The names in order; every entry has exactly the three public fields."""
+    assert all(set(t) == {"user_id", "full_name", "photo"} for t in resp.json())
+    return [t["full_name"] for t in resp.json()]
 
 from tests.conftest import RUN_END_DATE_FAR
 from tests.publishing import new_run
@@ -51,7 +57,7 @@ def test_names_only_sorted_by_name(admin_client, student_client_for, db, seed_pu
     resp = student_client_for("alice@example.com").get(_url(course))
 
     assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"full_name": "anna Larsen"}, {"full_name": "Zed Olsen"}]
+    assert _names(resp) == ["anna Larsen", "Zed Olsen"]
     assert "example.com" not in resp.text
 
 
@@ -70,7 +76,7 @@ def test_skips_disabled_and_nameless_teachers(admin_client, student_client_for, 
     resp = student_client_for("alice@example.com").get(_url(course))
 
     assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"full_name": "Named Teacher"}]
+    assert _names(resp) == ["Named Teacher"]
 
 
 def test_only_the_students_own_run(admin_client, student_client_for, db, seed_publishable_version):
@@ -84,7 +90,7 @@ def test_only_the_students_own_run(admin_client, student_client_for, db, seed_pu
     resp = student_client_for("alice@example.com").get(_url(course))
 
     assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"full_name": "My Teacher"}]
+    assert _names(resp) == ["My Teacher"]
 
 
 def test_empty_list_when_no_named_teacher(admin_client, student_client_for, db, seed_publishable_version):

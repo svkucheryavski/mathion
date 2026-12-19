@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.submission_files import get_submitter_group, mini_project_visible_to_student
-from mathion.database import get_db
+from mathion.database import begin_snapshot, get_db
 from mathion.dependencies import get_current_user
 from mathion.models import (
     Block,
@@ -31,6 +31,7 @@ from mathion.models import (
     Submission,
 )
 from mathion.models_auth import User
+from mathion.profile_photos import photo_address
 from mathion.student_runs import current_run_ids, has_name, is_enrolled, open_block
 from mathion.schemas import (
     StudentGroupMember,
@@ -242,10 +243,10 @@ def list_my_teachers(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[StudentRunTeacher]:
-    """D80: the names of the teachers of the student's own run, sorted by
-    name (case-insensitive), for the course page's Teachers card.
+    """D80: the teachers of the student's own run (id, name, photo address),
+    sorted by name (case-insensitive), for the course page's Teachers card.
 
-    Names only -- a teacher's email is their PIN sign-in name, so it never
+    Never the email -- a teacher's email is their PIN sign-in name, so it never
     leaves the server, not even as `_display_name`'s local-part fallback:
     a teacher without a name is skipped, as is a disabled one.
 
@@ -260,8 +261,8 @@ def list_my_teachers(
             User.is_disabled == False,  # noqa: E712 — SQL boolean comparison
         )
     ).scalars().all()
-    names = [t.full_name.strip() for t in teachers if has_name(t.full_name)]
-    return [StudentRunTeacher(full_name=n) for n in sorted(names, key=str.casefold)]
+    named = sorted((t for t in teachers if has_name(t.full_name)), key=lambda t: t.full_name.strip().casefold())
+    return [StudentRunTeacher(user_id=t.id, full_name=t.full_name.strip(), photo=photo_address(t)) for t in named]
 
 
 # ============================================================================
@@ -359,6 +360,7 @@ def _serialize_member(db: Session, rs: RunStudent, me_id: int) -> StudentGroupMe
         user_id=user.id,
         full_name=_display_name(user),
         is_me=(user.id == me_id),
+        photo=photo_address(user),
     )
 
 
@@ -400,6 +402,7 @@ def _serialize_history_entry(
             feedback_text=ev.feedback_text,
             has_feedback_file=ev.feedback_file is not None,
             evaluated_by_full_name=_display_name(evaluator),
+            evaluated_by_photo=photo_address(evaluator),
             evaluated_at=ev.evaluated_at,
         )
     return StudentSubmissionHistoryEntry(
@@ -407,6 +410,7 @@ def _serialize_history_entry(
         submission_number=sub.submission_number,
         filename=os.path.basename(sub.file_path),
         submitted_by_full_name=_display_name(submitter),
+        submitted_by_photo=photo_address(submitter),
         submitter_is_me=(sub.submitted_by == me_id),
         submitted_at=sub.submitted_at,
         file_size=sub.file_size,
@@ -448,6 +452,12 @@ def get_student_mini_project_detail(
     Errors: 401 (no session, via dependency), 403 (no active run, via
     resolver), 404 (course/block/MP missing or unpublished).
     """
+    # One snapshot: a roster change while the page loads cannot mix two groups.
+    user_id = user.id
+    begin_snapshot(db)
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
     run = _resolve_student_run(db, user, slug)
     block = _resolve_block(db, run, block_slug)
 

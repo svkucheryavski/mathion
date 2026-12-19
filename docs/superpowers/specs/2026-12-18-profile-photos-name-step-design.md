@@ -200,7 +200,8 @@ screen.
 | superuser | Users page rows; Edit dialog | panel users |
 
 Each person object gains `photo: string | null`: `/api/users/{id}/photo?v=<hash>` (on the panel's Users page,
-the panel address) when the person has a photo and the viewer may see it under section 5, else null. `UserResponse` replaces `photo_url` with `photo`. Where a
+the panel address) whenever the person has a photo, else null. Every surface names only people section 5 allows;
+the one exception (a thread URL opened directly on an unpublished block) answers 404, so the silhouette shows. `UserResponse` replaces `photo_url` with `photo`. Where a
 name is a joined string today (the evaluator line on the teacher's cards), it is split so the photo can sit
 before the name. An evaluation just saved, before the list reloads, uses the session user's own photo.
 

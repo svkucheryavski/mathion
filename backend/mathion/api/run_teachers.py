@@ -8,6 +8,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Run, RunTeacher
 from mathion.models_auth import NotificationLogEntry, User
+from mathion.profile_photos import photo_address
 from mathion.schemas import BAD_EMAIL, RunTeacherCreate, RunTeacherResponse, email_shape_ok
 
 router = APIRouter(tags=["run_teachers"])
@@ -20,6 +21,7 @@ def _to_response(rt: RunTeacher) -> dict:
         "user_id": rt.user_id,
         "user_email": rt.user.email,
         "user_full_name": rt.user.full_name,
+        "photo": photo_address(rt.user),
         "created_at": rt.created_at,
     }
 

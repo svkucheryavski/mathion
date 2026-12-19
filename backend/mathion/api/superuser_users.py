@@ -18,7 +18,7 @@ from mathion.models import (
     Submission,
 )
 from mathion.models_auth import LoginPIN, Session, StudentEnrollment, User, UserItemState, UserPhoto
-from mathion.profile_photos import drop_photo, jpeg_response
+from mathion.profile_photos import drop_photo, jpeg_response, panel_photo_address
 from mathion.schemas import (
     PanelCourseRef, PanelRunRef, PanelUser, PanelUserCounts, PanelUserCreate, PanelUserList, PanelUserRole,
     PanelUserUpdate,
@@ -61,7 +61,7 @@ def _has_data(db: DBSession, user_id: int) -> bool:
     return user_id in _users_with_data(db, [user_id])
 
 
-def _rows(db: DBSession, users: list[User]) -> list[PanelUser]:
+def _rows(db: DBSession, users: list[User], token: str) -> list[PanelUser]:
     """One PanelUser per account, with grouped queries (no per-row queries)."""
     ids = [u.id for u in users]
     admin_of: dict[int, list[PanelCourseRef]] = {i: [] for i in ids}
@@ -93,7 +93,7 @@ def _rows(db: DBSession, users: list[User]) -> list[PanelUser]:
             id=u.id, email=u.email, full_name=u.full_name, is_superuser=u.is_superuser,
             is_disabled=u.is_disabled, created_at=u.created_at, last_seen_at=u.last_seen_at,
             admin_of=admin_of[u.id], co_admin_of=co_admin_of[u.id], teacher_runs=teacher_runs[u.id],
-            student_runs=student_runs[u.id], has_data=u.id in with_data,
+            student_runs=student_runs[u.id], has_data=u.id in with_data, photo=panel_photo_address(token, u),
         )
         for u in users
     ]
@@ -133,7 +133,7 @@ def _email_taken(db: DBSession, email: str, other_than: int | None = None) -> bo
 
 
 @router.get("/api/superuser/{token}/users", response_model=PanelUserList)
-def list_users(q: str = "", role: PanelUserRole = Query("all"),
+def list_users(token: str, q: str = "", role: PanelUserRole = Query("all"),
                _user: User = Depends(require_superuser_panel), db: DBSession = Depends(get_db)):
     conds = []
     if role != "all":
@@ -149,14 +149,14 @@ def list_users(q: str = "", role: PanelUserRole = Query("all"),
     ).scalars().all()
     count = lambda cond: db.scalar(select(func.count()).select_from(User).where(cond))  # noqa: E731
     return PanelUserList(
-        users=_rows(db, list(users)),
+        users=_rows(db, list(users), token),
         total=count(where),
         counts=PanelUserCounts(all=count(true()), **{k: count(c) for k, c in _ROLE.items()}),
     )
 
 
 @router.post("/api/superuser/{token}/users", status_code=201, response_model=PanelUser)
-def create_user(data: PanelUserCreate, _user: User = Depends(require_superuser_panel_write),
+def create_user(token: str, data: PanelUserCreate, _user: User = Depends(require_superuser_panel_write),
                 db: DBSession = Depends(get_db)):
     # D17: no email is sent; the account isn't tied to anything yet.
     if _email_taken(db, data.email):
@@ -169,11 +169,11 @@ def create_user(data: PanelUserCreate, _user: User = Depends(require_superuser_p
     except IntegrityError:
         raise HTTPException(status_code=409, detail=_EXISTS)
     db.commit()
-    return _rows(db, [user])[0]
+    return _rows(db, [user], token)[0]
 
 
 @router.patch("/api/superuser/{token}/users/{user_id}", response_model=PanelUser)
-def update_user(user_id: int, data: PanelUserUpdate,
+def update_user(token: str, user_id: int, data: PanelUserUpdate,
                 _user: User = Depends(require_superuser_panel_write), db: DBSession = Depends(get_db)):
     user = _locked_user(db, user_id)
     sent = data.model_fields_set
@@ -197,11 +197,11 @@ def update_user(user_id: int, data: PanelUserUpdate,
     except IntegrityError:
         raise HTTPException(status_code=409, detail=_TAKEN)
     db.commit()
-    return _rows(db, [user])[0]
+    return _rows(db, [user], token)[0]
 
 
 @router.post("/api/superuser/{token}/users/{user_id}/disable", response_model=PanelUser)
-def disable_user(user_id: int, _user: User = Depends(require_superuser_panel_write),
+def disable_user(token: str, user_id: int, _user: User = Depends(require_superuser_panel_write),
                  db: DBSession = Depends(get_db)):
     # D18: the flag and the sign-out in one commit; admin and teacher rows stay.
     user = _locked_user(db, user_id)
@@ -209,16 +209,16 @@ def disable_user(user_id: int, _user: User = Depends(require_superuser_panel_wri
     user.is_disabled = True
     _end_sessions(db, user.id)
     db.commit()
-    return _rows(db, [user])[0]
+    return _rows(db, [user], token)[0]
 
 
 @router.post("/api/superuser/{token}/users/{user_id}/enable", response_model=PanelUser)
-def enable_user(user_id: int, _user: User = Depends(require_superuser_panel_write),
+def enable_user(token: str, user_id: int, _user: User = Depends(require_superuser_panel_write),
                 db: DBSession = Depends(get_db)):
     user = _locked_user(db, user_id)
     user.is_disabled = False
     db.commit()
-    return _rows(db, [user])[0]
+    return _rows(db, [user], token)[0]
 
 
 @router.get("/api/superuser/{token}/users/{user_id}/photo", include_in_schema=False)
@@ -231,12 +231,12 @@ def user_photo(user_id: int, _user: User = Depends(require_superuser_panel), db:
 
 
 @router.delete("/api/superuser/{token}/users/{user_id}/photo", response_model=PanelUser)
-def remove_user_photo(user_id: int, _user: User = Depends(require_superuser_panel_write),
+def remove_user_photo(token: str, user_id: int, _user: User = Depends(require_superuser_panel_write),
                       db: DBSession = Depends(get_db)):
     user = _locked_user(db, user_id)
     drop_photo(db, user)
     db.flush()
-    row = _rows(db, [user])[0]                           # before the commit, so a deletion right after cannot fail it
+    row = _rows(db, [user], token)[0]                           # before the commit, so a deletion right after cannot fail it
     db.commit()
     return row
 

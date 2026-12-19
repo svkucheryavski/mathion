@@ -13,16 +13,10 @@ from mathion.student_runs import current_run_ids, has_name, open_block
 
 
 def may_see_photo(db: Session, viewer: User, person_id: int) -> bool:
-    """Call inside one snapshot (begin_snapshot), so a roster change cannot mix two states."""
+    """Call inside one snapshot (database.begin_snapshot), so a roster change cannot mix two states."""
     if viewer.id == person_id:
         return True
     return _as_staff(db, viewer, person_id) or _as_student(db, viewer, person_id)
-
-
-def begin_snapshot(db: Session) -> None:
-    """Ends the auth reads and starts a REPEATABLE READ transaction for the check and the photo read."""
-    db.commit()
-    db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
 
 
 def _any(db: Session, *queries) -> bool:

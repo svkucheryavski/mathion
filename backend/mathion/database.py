@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from mathion.config import settings
 
@@ -37,3 +37,9 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def begin_snapshot(db: Session) -> None:
+    """Ends the auth reads and starts a REPEATABLE READ transaction, so later reads see one moment."""
+    db.commit()
+    db.connection(execution_options={"isolation_level": "REPEATABLE READ"})

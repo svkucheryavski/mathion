@@ -14,6 +14,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Group, Run, RunStudent
 from mathion.models_auth import User
+from mathion.profile_photos import photo_address
 from mathion.schemas import (
     BAD_EMAIL,
     RunStudentBatchRequest,
@@ -39,7 +40,7 @@ def _to_response(rs: RunStudent) -> dict:
     return {
         "id": rs.id, "run_id": rs.run_id, "user_id": rs.user_id,
         "user_email": rs.user.email, "user_full_name": rs.user.full_name,
-        "group_id": rs.group_id, "created_at": rs.created_at,
+        "photo": photo_address(rs.user), "group_id": rs.group_id, "created_at": rs.created_at,
     }
 
 

@@ -7,12 +7,12 @@ from sqlalchemy.orm import Session
 
 from mathion.api.auth import _user_response_with_flags
 from mathion.auth import hash_token, validate_session
-from mathion.database import get_db
+from mathion.database import begin_snapshot, get_db
 from mathion.dependencies import get_current_user
 from mathion.http_body import capped_body
 from mathion.http_cache import matches
 from mathion.models_auth import Session as DBSession, User, UserPhoto
-from mathion.photo_access import begin_snapshot, may_see_photo
+from mathion.photo_access import may_see_photo
 from mathion.photo_jpeg import PhotoRefused, clean_jpeg
 from mathion.profile_photos import SAFE, check_for, drop_photo, jpeg_response, store_photo
 from mathion.schemas import UserResponse

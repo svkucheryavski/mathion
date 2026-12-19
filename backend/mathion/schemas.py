@@ -530,6 +530,7 @@ class RunTeacherResponse(BaseModel):
     user_id: int
     user_email: str
     user_full_name: str | None
+    photo: str | None = None
     created_at: datetime
 
 
@@ -694,6 +695,7 @@ class RunStudentResponse(BaseModel):
     user_id: int
     user_email: str
     user_full_name: str | None
+    photo: str | None = None
     group_id: int | None
     created_at: datetime
 
@@ -736,9 +738,11 @@ class MiniProjectResponse(BaseModel):
 
 
 # D80 (Polish 2): one teacher of the student's run, for the course page's
-# Teachers card. The name only: a teacher's email is their PIN sign-in name.
+# Teachers card: id, name and photo address; never the email (their PIN sign-in name).
 class StudentRunTeacher(BaseModel):
+    user_id: int
     full_name: str
+    photo: str | None = None
 
 
 # Student-facing mini-projects (see backend/mathion/api/student_mini_projects.py).
@@ -781,6 +785,7 @@ class StudentGroupMember(BaseModel):
     user_id: int
     full_name: str
     is_me: bool
+    photo: str | None = None
 
 
 class StudentGroupSummary(BaseModel):
@@ -797,6 +802,7 @@ class StudentSubmissionHistoryEvaluation(BaseModel):
     feedback_text: str | None
     has_feedback_file: bool
     evaluated_by_full_name: str
+    evaluated_by_photo: str | None = None
     evaluated_at: datetime
 
 
@@ -805,6 +811,7 @@ class StudentSubmissionHistoryEntry(BaseModel):
     submission_number: int
     filename: str
     submitted_by_full_name: str
+    submitted_by_photo: str | None = None
     submitter_is_me: bool
     submitted_at: datetime
     file_size: int
@@ -961,6 +968,7 @@ class StudentMeta(BaseModel):
     user_id: int
     full_name: str | None
     email: str
+    photo: str | None = None
 
 
 class SequenceItemStateResponse(BaseModel):
@@ -1279,6 +1287,7 @@ class PanelUser(BaseModel):
     teacher_runs: list[PanelRunRef]
     student_runs: list[PanelRunRef]
     has_data: bool  # D20: any reference that blocks the delete
+    photo: str | None = None  # the panel's own address
 
 
 class PanelUserCounts(BaseModel):
