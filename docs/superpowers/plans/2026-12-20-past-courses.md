@@ -24,7 +24,8 @@ open, and a past-run parameter on the server's read routes.
 - Locks in ascending order (`api/advisory.py`): ENROLLMENT(course) before any other, and outside savepoints. Whatever
   changes rosters, groups, runs or a version's disabled state takes it alone; a student's own writes (track, quiz,
   hand-in) take it shared, until their commit. After the lock, run, version, enrolment, roster row and group are read
-  again (`populate_existing`; gone → 404) and every check is repeated. `begin_snapshot` commits, so only reads use it.
+  again (`populate_existing`; gone → 404) before the checks on them. Rights are checked once, before the lock; a
+  change of rights meanwhile does not stop the request. `begin_snapshot` commits, so only reads use it.
 - Tasks 1-3 are separate commits but belong together: no database with real data is migrated before Task 3 is done.
 - Texts, word for word:
   - "You have been moved to another run of this course." / "You are no longer enrolled in this course."
@@ -86,7 +87,9 @@ Modify `backend/mathion/models_auth.py`.
 
 **Produces** (`api/current_run.py`; the caller holds ENROLLMENT and commits):
 - `has_ended(run: Run) -> bool`
-- `after_added(db, user_id: int, run: Run) -> None`
+- `after_added(db, user_id: int, run: Run, *, new_place: bool = True) -> None`; without a new place (added or imported
+  again) only somebody without a current run moves
+- `lock_enrolments(db, course_id: int) -> None`, `locked_run(db, run: Run) -> Run`: lock, then read again (gone → 404)
 - `after_run_live(db, run: Run) -> None`: a published run was published or got new dates; does nothing if it has ended
 - `after_left(db, user_id: int, run: Run) -> None`
 - `before_run_deleted(db, run: Run) -> None`: active enrolments follow the table; an ended one only loses its stored
@@ -96,7 +99,6 @@ Modify `backend/mathion/models_auth.py`.
   check moves to its callers.
 - `student_runs.current_run_ids(db, user_id, course_id=None) -> dict[int, int]`: now reads the stored run, and only
   a published one on an enabled version (its users show mini-projects, teachers and photos)
-- `tests/publishing.py: link_runs(db)`: stores the run for enrolments made directly in a test
 
 - [ ] Tests: one per row of the spec's table in section 4 and per bullet under it, among them
   `test_add_to_running_run`, `test_add_to_ended_run_keeps_running_one` (an inactive enrolment is made),

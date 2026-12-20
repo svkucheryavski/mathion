@@ -10,6 +10,7 @@ from mathion.api.block_state import ARCHIVED, last_published_order
 from mathion.api.change_marks import (
     TREE, check_base, mark_json, names_for, raise_numbers, read_base, read_settings_base, record_creation,
 )
+from mathion.api.current_run import lock_enrolments
 from mathion.api.draft_lock import lock_draft
 from mathion.api import advisory
 from mathion.api.text_utils import bump_content_updated_at
@@ -587,7 +588,9 @@ def disable_impact(version_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.post("/api/versions/{version_id}/disable", response_model=VersionResponse)
 def disable_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_main_admin(db, user, _course_of(db, version_id))   # before the lock
+    course_id = _course_of(db, version_id)
+    require_main_admin(db, user, course_id)            # before the locks
+    lock_enrolments(db, course_id)                     # runs and enrolments wait
     lock_draft(db, version_id)                         # no publish, unpublish or save lands meanwhile
     version = get_or_404(db, CourseVersion, version_id)
     require_main_admin(db, user, version.course_id)
@@ -612,8 +615,10 @@ def disable_version(version_id: int, db: Session = Depends(get_db), user: User =
 
 @router.post("/api/versions/{version_id}/enable", response_model=VersionResponse)
 def enable_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    course_id = _course_of(db, version_id)
+    require_main_admin(db, user, course_id)
+    lock_enrolments(db, course_id)
     version = get_or_404(db, CourseVersion, version_id)
-    require_main_admin(db, user, version.course_id)
     version.is_disabled = False
     db.commit()
     db.refresh(version)

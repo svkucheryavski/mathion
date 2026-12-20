@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.block_state import ARCHIVED_RUN, NOTHING_PUBLISHED, RUN_NOTHING_PUBLISHED, require_published_block
+from mathion.api.current_run import after_run_live, before_run_deleted, locked_run
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_course_admin_for_run, require_main_admin, require_run_admin_or_teacher
 from mathion.api.roster_ops import find_student_active_conflicts, make_already_active_409_body
@@ -117,6 +118,7 @@ def get_run(run_id: int, db: Session = Depends(get_db), user: User = Depends(get
 def patch_run(run_id: int, data: RunUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)
     updates = data.model_dump(exclude_unset=True)
 
     if "groups_enabled" in updates and run.is_published:
@@ -162,8 +164,12 @@ def patch_run(run_id: int, data: RunUpdate, db: Session = Depends(get_db), user:
                 detail="Cannot extend end_date on a run pinned to a disabled course version",
             )
 
+    new_dates = (new_start, new_end) != (run.start_date, run.end_date)
     for field, value in updates.items():
         setattr(run, field, value)
+    if new_dates and run.is_published:
+        db.flush()
+        after_run_live(db, run)
 
     db.commit()
     db.refresh(run)
@@ -179,6 +185,7 @@ def delete_run(
 ):
     run = get_or_404(db, Run, run_id)
     require_course_admin_for_run(db, user, run)
+    run = locked_run(db, run)
 
     # Invariant #5 (spec §5.5): lock every mini-project of the run (ascending id, ns 2)
     # so a concurrent create_submission cannot commit a first submission mid-delete.
@@ -193,8 +200,7 @@ def delete_run(
     advisory.interleave_hook("run_delete_locked")
 
     # D28 (Slice 6c): a published run is never deleted, forced or not, so a stale
-    # page cannot wipe a live run. publish_run takes a different lock, so this is
-    # not atomic against a concurrent publish; that window is accepted.
+    # page cannot wipe a live run. publish_run takes the same enrolment lock.
     if run.is_published:
         raise HTTPException(status_code=409, detail="Unpublish run before deleting")
 
@@ -204,7 +210,7 @@ def delete_run(
             raise HTTPException(status_code=409, detail="Run has students; clear roster or use ?force=true")
         if has_submissions(db, run):
             raise HTTPException(status_code=409, detail="Run has submissions; use ?force=true to override")
-        # Simple delete (cascade via FKs handles teachers/groups/students)
+        # Simple delete (cascade via FKs handles teachers/groups/progress); nobody on the roster, so nobody moves
         db.delete(run)
         db.commit()
         _remove_run_tree(run_id)
@@ -230,6 +236,7 @@ def delete_run(
     # Storage layout puts everything under a single per-run tree, so one rmtree wipes both
     # run-asset files and submission/feedback PDFs.
     db.execute(RunAsset.__table__.delete().where(RunAsset.run_id == run_id))
+    before_run_deleted(db, run)
     db.delete(run)
     db.commit()
     # Disk cleanup last (after DB commit so we don't end up with files but no rows)
@@ -244,16 +251,13 @@ def _remove_run_tree(run_id: int) -> None:
 def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_course_admin_for_run(db, user, run)
-    version = db.get(CourseVersion, run.version_id)
-    if version is not None and version.is_disabled:
+    run = locked_run(db, run)   # held across the checks and the flip, against an add in the same course
+    version = run.version
+    if version.is_disabled:
         raise HTTPException(status_code=409, detail="Cannot publish run on a disabled course version")
     if run.is_published:
         raise HTTPException(status_code=409, detail="Run is already published")
 
-    # Phase 9-A2 invariant #2 (spec §5.2): hold ENROLLMENT(course_id) across the
-    # readiness/conflict reads and the is_published flip so the publish gate is
-    # atomic against a concurrent add_student on the same course.
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, run.version.course_id)
     require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
 
     violations: list[str] = []
@@ -329,6 +333,7 @@ def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends
 
     run.is_published = True
     db.flush()
+    after_run_live(db, run)
 
     db.commit()
     db.refresh(run)
@@ -339,6 +344,7 @@ def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends
 def unpublish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_course_admin_for_run(db, user, run)
+    run = locked_run(db, run)
     if not run.is_published:
         raise HTTPException(status_code=409, detail="Run is not published")
     run.is_published = False

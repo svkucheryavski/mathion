@@ -80,8 +80,6 @@ RUN_ROUTES = {
     ("GET", "/api/courses/{course_id}/runs"): ("main_only", req("/api/courses/{course_id}/runs")),
     ("GET", "/api/courses/{course_id}/run-versions"): ("main_only", req("/api/courses/{course_id}/run-versions")),
     ("GET", "/api/courses/{course_id}/students"): ("main_only", req("/api/courses/{course_id}/students")),
-    ("DELETE", "/api/courses/{course_id}/students/{user_id}"): ("main_only", req(
-        "/api/courses/{course_id}/students/{student_id}")),
     # a run
     ("GET", "/api/runs/{run_id}"): ("staff", req("/api/runs/{run_id}")),
     ("PATCH", "/api/runs/{run_id}"): ("staff", req("/api/runs/{run_id}", _json(lambda r: {"title": "Renamed"}))),
@@ -290,7 +288,7 @@ def test_co_admin_who_is_a_student_is_a_student(run_world, db, route):
     run = run_world.a
     db.add_all([
         RunStudent(run_id=run.run_id, user_id=run_world.co.id, group_id=run.group_id),
-        StudentEnrollment(user_id=run_world.co.id, version_id=run_world.version.id, is_active=True),
+        StudentEnrollment(user_id=run_world.co.id, version_id=run_world.version.id, is_active=True, run_id=run.run_id),
     ])
     db.commit()
     student = send(run.student_client, route, run_world, run)
@@ -316,7 +314,7 @@ def test_co_admin_who_is_a_student_sees_only_their_groups_submissions(run_world,
         other,
         RunStudent(run_id=run.run_id, user_id=other_student.id, group_id=other_group.id),
         RunStudent(run_id=run.run_id, user_id=run_world.co.id, group_id=run.group_id),
-        StudentEnrollment(user_id=run_world.co.id, version_id=run_world.version.id, is_active=True),
+        StudentEnrollment(user_id=run_world.co.id, version_id=run_world.version.id, is_active=True, run_id=run.run_id),
     ])
     db.commit()
     url = f"/api/mini-projects/{run.mp_id}/submissions"

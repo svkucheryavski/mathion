@@ -109,7 +109,7 @@ def test_student_page_tells_people_apart(w, db, make_user):
     from mathion.models_auth import StudentEnrollment
     mate = make_user(full_name="Teammate")
     db.add_all([RunStudent(run_id=w.a.run_id, user_id=mate.id, group_id=w.a.group_id),
-                StudentEnrollment(user_id=mate.id, version_id=w.version.id, is_active=True)])
+                StudentEnrollment(user_id=mate.id, version_id=w.version.id, is_active=True, run_id=w.a.run_id)])
     db.flush()
     db.add(Submission(mini_project_id=w.a.mp_id, group_id=w.a.group_id, submission_number=2,
                       submitted_by=mate.id, file_path="second.pdf", file_size=8))
@@ -174,7 +174,7 @@ def test_student_page_lists_only_members_of_one_moment(w, db, make_user, monkeyp
     stranger = make_user(full_name="Stranger")
     db.flush()
     db.add_all([RunStudent(run_id=w.a.run_id, user_id=stranger.id, group_id=other.id),
-                StudentEnrollment(user_id=stranger.id, version_id=w.version.id, is_active=True)])
+                StudentEnrollment(user_id=stranger.id, version_id=w.version.id, is_active=True, run_id=w.a.run_id)])
     db.commit()
     stranger_id, group_a = stranger.id, w.a.group_id
     real = student_mini_projects.get_submitter_group

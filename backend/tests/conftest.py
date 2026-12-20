@@ -483,10 +483,9 @@ def seed_run_with_published_mp(admin_client, db, seed_run_with_groups):
 def seed_two_published_runs_same_course(db, seed_publishable_version):
     """Factory: returns (run_a, run_b, student) as ORM objects. Both runs are
     published, share the same course/version, and `student` is an active
-    RunStudent on BOTH (legacy duplicate scenario). Used by the constraint
-    helper + add_student endpoint tests, plus the student-MP resolver D6
-    test (which also requires `run_b.start_date > run_a.start_date` so the
-    defensive pick deterministically lands on `run_b`).
+    RunStudent on BOTH (legacy duplicate scenario); `run_b` is the stored
+    current run. Used by the constraint helper + add_student endpoint tests,
+    plus the student-MP resolver test.
 
     A StudentEnrollment row is also created so resolvers that gate on
     `StudentEnrollment.is_active` (e.g. `_resolve_student_run`) treat the
@@ -524,7 +523,7 @@ def seed_two_published_runs_same_course(db, seed_publishable_version):
         db.add(RunStudent(run_id=run_a.id, user_id=student.id))
         db.add(RunStudent(run_id=run_b.id, user_id=student.id))
         db.add(StudentEnrollment(
-            user_id=student.id, version_id=version["id"], is_active=True,
+            user_id=student.id, version_id=version["id"], is_active=True, run_id=run_b.id,
         ))
         db.commit()
         db.refresh(run_a)
@@ -697,7 +696,7 @@ def run_world(co_admin_course, db, make_user, student_client_for, asset_tmpdir):
         db.flush()
         db.add_all([
             RunStudent(run_id=run.id, user_id=student.id, group_id=group.id),
-            StudentEnrollment(user_id=student.id, version_id=version_id, is_active=True),
+            StudentEnrollment(user_id=student.id, version_id=version_id, is_active=True, run_id=run.id),
             RunTeacher(run_id=run.id, user_id=teacher.id),
         ])
         mp = MiniProject(

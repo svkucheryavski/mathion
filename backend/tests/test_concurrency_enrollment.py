@@ -1,12 +1,12 @@
 """Phase 9-A2 — invariant #2 (one active enrollment per (student, course)).
 
 Enforced PER-TABLE on BOTH RunStudent (add_student / publish_run) and
-StudentEnrollment (adding to a run -> _enroll_user), all keyed on
+StudentEnrollment (adding to a run -> enrol), all keyed on
 ENROLLMENT(course_id), which create_run and unpublishing a block also take. See spec §5.2 / §6 and the Task 3 brief.
 
 Off-HTTP semantics (spec §6 "Off-HTTP semantics & fabrication"): thread bodies
 call the router/service functions directly with per-thread sessions. add_student
-RETURNS JSONResponse(409) on conflict (does not raise); _enroll_user neither
+RETURNS JSONResponse(409) on conflict (does not raise); enrol neither
 raises nor returns a 409 — its invariant is asserted by active-row COUNT.
 """
 
@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 
 from mathion.api import advisory
-from mathion.api.enrollment import _enroll_user
+from mathion.api.current_run import enrol
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_course_admin
 from mathion.api.roster_ops import enroll_user_in_run, find_student_active_conflicts
@@ -37,7 +37,7 @@ def _course_two_versions_two_runs(db, seed_publishable_version):
     belong to the SAME course). Two DIFFERENT versions so both enrollment paths
     can write distinct StudentEnrollment(user, version) rows without colliding on
     the (user_id, version_id) unique index — which isolates the RunStudent
-    invariant under test (a shared version would make _enroll_user collide first,
+    invariant under test (a shared version would make enrol collide first,
     masking the RunStudent race). v2 is published with one published block, as a
     real version a run uses is; find_student_active_conflicts scopes by course_id
     across versions.
@@ -271,18 +271,18 @@ def _active_enrollment_count(sess, user_id, course_id):
 
 
 # --------------------------------------------------------------------------
-# Step 9a / §6 "#2 StudentEnrollment — count-based, at _enroll_user level".
-# Call _enroll_user directly with TWO DISTINCT versions of one course (the
+# Step 9a / §6 "#2 StudentEnrollment — count-based, at enrol level".
+# Call enrol directly with TWO DISTINCT versions of one course (the
 # endpoints can't — they resolve the same newest version). GREEN wraps the lock
-# (mimicking the production caller — _enroll_user holds no lock itself). Assert
+# (mimicking the production caller — enrol holds no lock itself). Assert
 # the active-row COUNT, not a 409.
 # --------------------------------------------------------------------------
 
 
-def test_enroll_user_two_versions_double_active_without_lock(
+def test_enrol_two_versions_double_active_without_lock(
     concurrency, db, seed_publishable_version, make_user
 ):
-    """RED: two threads call _enroll_user for the same user on two DISTINCT
+    """RED: two threads call enrol for the same user on two DISTINCT
     versions of one course, with NO lock. A barrier holds both AFTER each has
     read other_active (empty, under READ COMMITTED) + inserted its own row but
     BEFORE either commits, so neither deactivates the other -> 2 active rows."""
@@ -298,7 +298,7 @@ def test_enroll_user_two_versions_double_active_without_lock(
             sess.begin()
             version = sess.get(CourseVersion, version_id)
             u = sess.get(User, user.id)
-            _enroll_user(sess, u, course_id, version)  # read other_active + insert + flush
+            enrol(sess, u.id, version, None)  # read other_active + insert + flush
             barrier.wait(timeout=10)                    # both inserted, neither committed yet
             sess.commit()
         except Exception as exc:  # surface silent thread failures
@@ -317,10 +317,10 @@ def test_enroll_user_two_versions_double_active_without_lock(
     assert active == 2  # invariant #2 violated at the StudentEnrollment layer
 
 
-def test_enroll_user_two_versions_lock_prevents_double_active(
+def test_enrol_two_versions_lock_prevents_double_active(
     concurrency, db, seed_publishable_version, make_user
 ):
-    """GREEN: each thread wraps its _enroll_user in the ENROLLMENT(course_id) lock
+    """GREEN: each thread wraps its enrol in the ENROLLMENT(course_id) lock
     (as adding a student to a run does). The two calls
     serialize; the loser's other_active read (fresh snapshot after the winner
     commits) sees the winner's active row and deactivates it -> exactly ONE active.
@@ -337,7 +337,7 @@ def test_enroll_user_two_versions_lock_prevents_double_active(
             version = sess.get(CourseVersion, version_id)
             u = sess.get(User, user.id)
             advisory.advisory_xact_lock(sess, advisory.LOCK_NS_ENROLLMENT, course_id)
-            _enroll_user(sess, u, course_id, version)
+            enrol(sess, u.id, version, None)
             sess.commit()
         except Exception as exc:
             errors.append(repr(exc))
@@ -416,7 +416,7 @@ def test_cross_endpoint_buggy_order_deadlocks(
             if not release_E.wait(timeout=10):
                 raise RuntimeError("release_E timed out")
             advisory.advisory_xact_lock(sess, advisory.LOCK_NS_ENROLLMENT, course_id)  # blocks on A
-            _enroll_user(sess, user, course_id, version)
+            enrol(sess, user.id, version, None)
             sess.commit()
             result_E["ok"] = True
         except Exception as exc:  # capture the (possible) 40P01 victim

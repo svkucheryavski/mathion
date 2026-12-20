@@ -177,14 +177,14 @@ def test_patch_student_move_lock_prevents_overflow(
 
 
 def _scalar_ordering_spy(db, events):
-    """Shadow db.scalar so the FIRST count-read records whether a lock was already
-    logged into `events`. Returns the read_seen dict (read_seen['after_lock'])."""
+    """Shadow db.scalar so the FIRST read counting a group's students records whether
+    CAPACITY was already logged into `events`. Returns the read_seen dict."""
     read_seen = {"after_lock": None}
     real_scalar = db.scalar
 
     def scalar_spy(*a, **k):
-        if read_seen["after_lock"] is None:
-            read_seen["after_lock"] = len(events) > 0
+        if read_seen["after_lock"] is None and "count(run_students" in str(a[0]):
+            read_seen["after_lock"] = any(e[1] == advisory.LOCK_NS_CAPACITY for e in events)
         return real_scalar(*a, **k)
 
     db.scalar = scalar_spy
@@ -229,10 +229,11 @@ def test_patch_student_capacity_wiring_and_ordering(
 def test_bulk_move_capacity_wiring_and_ordering(
     monkeypatch, seed_run_with_groups, make_user, db, superuser
 ):
-    """Single-threaded: bulk_move acquires CAPACITY(run_id) EXACTLY ONCE, before the
-    first per-row count read (one run-keyed acquire covers every row)."""
+    """Single-threaded: bulk_move takes the course's enrolment lock, then CAPACITY(run_id)
+    EXACTLY ONCE, before the first per-row count read (one run-keyed acquire covers every row)."""
     run, ga, gb = seed_run_with_groups()
     m1, m2 = _seed_two_unassigned_movers(db, run["id"], make_user)
+    course_id = db.get(Run, run["id"]).version.course_id
 
     events = record_lock_calls(monkeypatch)
     read_seen = _scalar_ordering_spy(db, events)
@@ -243,5 +244,6 @@ def test_bulk_move_capacity_wiring_and_ordering(
         db=db,
         user=superuser,
     )
-    assert events == [("lock", advisory.LOCK_NS_CAPACITY, (run["id"],))]  # once, before loop
+    assert events == [("lock", advisory.LOCK_NS_ENROLLMENT, (course_id,)),
+                      ("lock", advisory.LOCK_NS_CAPACITY, (run["id"],))]  # once, before loop
     assert read_seen["after_lock"] is True

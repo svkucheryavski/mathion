@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import datetime as _dt
 
-import logging
 
 import pytest
 from fastapi import HTTPException
@@ -162,30 +161,15 @@ def test_resolve_raises_404_when_enrollment_inactive(
     assert exc_info.value.status_code == 404
 
 
-def test_resolve_defensive_pick_most_recent_when_two_active_runs(
-    db, seed_two_published_runs_same_course, caplog
-):
-    """D6: legacy data may have 2 active RunStudent rows; pick most-recent
-    by Run.start_date DESC and emit warning."""
+def test_resolve_reads_the_stored_run(db, seed_two_published_runs_same_course):
+    """On two published runs, the one stored with the enrolment counts, not the latest."""
+    from mathion.models_auth import StudentEnrollment
     run_a, run_b, student = seed_two_published_runs_same_course()
-    # Sanity: fixture must satisfy run_b.start_date > run_a.start_date for
-    # this test to deterministically prefer run_b.
-    assert run_b.start_date > run_a.start_date
     course = _get_course_for_run(db, run_a)
-
-    # Some earlier tests run Alembic, which calls logging.fileConfig with the
-    # default `disable_existing_loggers=True` — that flips
-    # `logger.disabled = True` on every pre-existing module logger, including
-    # ours. caplog hooks the root logger but disabled module loggers swallow
-    # records before propagation. Re-enable explicitly to keep this test
-    # robust to global suite state.
-    target_logger = logging.getLogger("mathion.api.student_mini_projects")
-    target_logger.disabled = False
-    with caplog.at_level(logging.WARNING, logger="mathion.api.student_mini_projects"):
-        result = _resolve_student_run(db, student, course.slug)
-
-    assert result.id == run_b.id  # newer wins
-    assert any("multiple active" in rec.message.lower() for rec in caplog.records)
+    for run in (run_a, run_b):
+        db.query(StudentEnrollment).filter_by(user_id=student.id).update({"run_id": run.id})
+        db.commit()
+        assert _resolve_student_run(db, student, course.slug).id == run.id
 
 
 # ============================================================================

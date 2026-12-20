@@ -51,16 +51,14 @@ def _resolve_student_run(db: Session, user: User, course_slug: str) -> Run:
 
     - 404 if course slug doesn't exist OR user has no active
       StudentEnrollment on any non-disabled version of this course.
-    - 403 if user has an active StudentEnrollment but no RunStudent on any
-      published run of the course.
+    - 403 if the run stored with the active StudentEnrollment is missing,
+      unpublished or on a disabled version.
 
     D2: requires `StudentEnrollment.is_active == True` (intentional
     divergence from `/my-version`, which lacks this filter — inactive
     enrollments must NOT see mini-projects).
 
-    D6: if 2+ RunStudent rows exist for the same user across published
-    runs of the same course (legacy data), pick by `Run.start_date DESC`
-    and emit a warning.
+    The run is the current one stored with the enrolment.
     """
     course = db.execute(
         select(Course).where(Course.slug == course_slug)
@@ -69,7 +67,7 @@ def _resolve_student_run(db: Session, user: User, course_slug: str) -> Run:
         raise HTTPException(status_code=404, detail="Course not found")
     if not is_enrolled(db, user.id, course.id):
         raise HTTPException(status_code=404, detail="Not enrolled in this course")
-    run_id = current_run_ids(db, user.id, course.id, warn=True).get(course.id)
+    run_id = current_run_ids(db, user.id, course.id).get(course.id)
     run = db.get(Run, run_id) if run_id is not None else None   # None also when deleted just now
     if run is None:
         raise HTTPException(

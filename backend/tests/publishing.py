@@ -57,10 +57,10 @@ def new_run(client, course_id, **fields):
 
 def enroll_direct(db, email: str, version_id: int):
     """Create the user and enrol them in the version, as adding them to a run does."""
-    from mathion.api.enrollment import _enroll_user
+    from mathion.api.current_run import enrol
     from mathion.api.lookups import get_or_create_user
 
     version = db.get(CourseVersion, version_id)
-    enrollment = _enroll_user(db, get_or_create_user(db, email), version.course_id, version)
+    enrollment = enrol(db, get_or_create_user(db, email).id, version, None)
     db.commit()
     return enrollment

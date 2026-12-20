@@ -35,7 +35,8 @@ def w(run_world, db, make_user, student_client_for):
         u = make_user(full_name=name)
         db.add_all([
             RunStudent(run_id=run_id or run_world.a.run_id, user_id=u.id, group_id=group_id),
-            StudentEnrollment(user_id=u.id, version_id=version_id or run_world.version.id, is_active=True),
+            StudentEnrollment(user_id=u.id, version_id=version_id or run_world.version.id, is_active=True,
+                              run_id=run_id or run_world.a.run_id),
         ])
         db.commit()
         return u.id, student_client_for(u.email)
@@ -132,13 +133,6 @@ def test_disabled_group_members(w, db):
     db.get(Group, w.a.group_id).is_disabled = True
     db.commit()
     assert _sees(db, w.a.student_client, mate)
-
-
-def test_enrolled_in_one_version_rostered_on_the_picked_run_of_another(w, db, make_user):
-    teacher = make_user(full_name="Draft Teacher").id
-    run_id, group_id = _later_run(db, w.draft.id, teacher_id=teacher)
-    _, client = w.student(group_id=group_id, run_id=run_id, version_id=w.version.id)
-    assert _sees(db, client, teacher)
 
 
 def _outside_work(w, db, make_user, superuser):
@@ -297,8 +291,7 @@ def test_a_mini_project_on_a_block_of_another_version_is_not_visible(w, db):
     assert not _sees(db, w.a.student_client, mate)
 
 
-def test_later_start_wins_over_a_higher_id(w, db):
-    db.get(Run, w.a.run_id).start_date = date(2026, 3, 1)
+def test_the_stored_run_counts_not_the_highest_id(w, db):
     db.add(RunStudent(run_id=w.b.run_id, user_id=w.a.student_id))
     db.commit()
     assert _sees(db, w.a.student_client, w.a.teacher_id)
@@ -310,7 +303,7 @@ def test_current_runs_of_two_courses(w, db, seed_publishable_version, make_user)
     teacher = make_user(full_name="Other Teacher").id
     run_id, group_id = _later_run(db, version["id"], teacher_id=teacher)
     db.add_all([RunStudent(run_id=run_id, user_id=w.a.student_id, group_id=group_id),
-                StudentEnrollment(user_id=w.a.student_id, version_id=version["id"], is_active=True)])
+                StudentEnrollment(user_id=w.a.student_id, version_id=version["id"], is_active=True, run_id=run_id)])
     db.commit()
     assert _sees(db, w.a.student_client, teacher)
     assert _sees(db, w.a.student_client, w.a.teacher_id)
@@ -425,23 +418,6 @@ def test_enrolment_only_on_a_disabled_version(w, db, make_user, student_client_f
     client = student_client_for(u.email)
     assert client.get(f"/api/courses/{w.course.slug}/my-teachers").status_code == 404
     assert not _sees(db, client, w.a.teacher_id)
-
-
-def test_photo_requests_do_not_log_the_legacy_warning(w, db, caplog):
-    import logging
-    db.add(RunStudent(run_id=w.b.run_id, user_id=w.a.student_id))
-    db.commit()
-    with caplog.at_level(logging.WARNING, logger="mathion.api.student_mini_projects"):
-        assert _sees(db, w.a.student_client, w.b.teacher_id)
-    assert not [r for r in caplog.records if "multiple active" in r.message.lower()]
-
-
-def test_teacher_of_the_run_not_picked_equal_start(w, db):
-    db.add(RunStudent(run_id=w.b.run_id, user_id=w.a.student_id))
-    db.commit()
-    # equal start dates: the higher id (run B) is the one the student pages show
-    assert _sees(db, w.a.student_client, w.b.teacher_id)
-    assert not _sees(db, w.a.student_client, w.a.teacher_id)
 
 
 def test_teacher_of_the_run_not_picked_disabled_version(w, db, make_user):

@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from mathion.models import Block, Course, CourseAdmin, CourseVersion
@@ -116,23 +115,13 @@ def test_enroll_existing_user(db):
     assert len(rows) == 1
 
 
-def test_enroll_refused_when_nothing_published(db):
-    course = Course(slug="unpublished-course", name="Unpublished", description="")
-    db.add(course)
-    db.flush()
-    version = CourseVersion(course_id=course.id, state="created", info_md="", info_html="")
-    db.add(version)
-    db.commit()
-    with pytest.raises(HTTPException) as exc:
-        enroll_direct(db, "student@example.com", version.id)
-    assert (exc.value.status_code, exc.value.detail) == (409, "No block of this run's version is published yet.")
-
-
 def test_api_list_students(admin_client, db, superuser):
     course, version = _make_published_course(db)
     _add_course_admin(db, course.id, superuser.id)
     for email in ("s1@example.com", "s2@example.com"):
         enroll_direct(db, email, version.id)
+    enroll_direct(db, "left@example.com", version.id).is_active = False
+    db.commit()
     response = admin_client.get(f"/api/courses/{course.id}/students", headers=CSRF)
     assert response.status_code == 200
     assert {item["user_email"] for item in response.json()} == {"s1@example.com", "s2@example.com"}
@@ -143,23 +132,14 @@ def test_api_non_admin_cannot_list_students(auth_client, db):
     assert auth_client.get(f"/api/courses/{course.id}/students", headers=CSRF).status_code == 403
 
 
-def test_api_remove_student(admin_client, db, superuser):
-    course, version = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    user_id = enroll_direct(db, "student@example.com", version.id).user_id
-    assert admin_client.delete(f"/api/courses/{course.id}/students/{user_id}", headers=CSRF).status_code == 204
-    list_resp = admin_client.get(f"/api/courses/{course.id}/students", headers=CSRF)
-    assert list_resp.status_code == 200
-    assert list_resp.json() == []
-
-
 def test_enroll_after_deactivation_reactivates(admin_client, db, superuser):
     """Re-enrolling a removed student reactivates the inactive row; (user_id, version_id) is unique."""
     course, version = _make_published_course(db)
     _add_course_admin(db, course.id, superuser.id)
-    user_id = enroll_direct(db, "rejoin@example.com", version.id).user_id
-    assert admin_client.delete(f"/api/courses/{course.id}/students/{user_id}", headers=CSRF).status_code == 204
-    db.expire_all()
+    first = enroll_direct(db, "rejoin@example.com", version.id)
+    user_id = first.user_id
+    first.is_active = False
+    db.commit()
     assert enroll_direct(db, "rejoin@example.com", version.id).is_active is True
     rows = db.scalars(select(StudentEnrollment).where(
         StudentEnrollment.user_id == user_id, StudentEnrollment.version_id == version.id)).all()
@@ -170,11 +150,3 @@ def test_enroll_same_version_returns_existing(db):
     _, version = _make_published_course(db)
     first = enroll_direct(db, "student@example.com", version.id).id
     assert enroll_direct(db, "student@example.com", version.id).id == first
-
-
-def test_api_remove_nonexistent_student(admin_client, db, superuser):
-    """Removing a student that doesn't exist returns 404."""
-    course, _ = _make_published_course(db)
-    _add_course_admin(db, course.id, superuser.id)
-    response = admin_client.delete(f"/api/courses/{course.id}/students/9999")
-    assert response.status_code == 404

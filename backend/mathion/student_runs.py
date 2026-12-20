@@ -1,15 +1,11 @@
 """The run each course's student pages show, shared by those pages and the photo rule."""
 from __future__ import annotations
 
-import logging
-
 from sqlalchemy import ColumnElement, and_, exists, select
 from sqlalchemy.orm import Session
 
 from mathion.models import Block, CourseVersion, Run, RunStudent
 from mathion.models_auth import StudentEnrollment
-
-logger = logging.getLogger("mathion.api.student_mini_projects")
 
 
 def _enrolled_courses(user_id: int):
@@ -29,32 +25,23 @@ def is_enrolled(db: Session, user_id: int, course_id: int) -> bool:
     return db.scalar(select(exists(_enrolled_courses(user_id).where(CourseVersion.course_id == course_id))))
 
 
-def current_run_ids(db: Session, user_id: int, course_id: int | None = None, *, warn: bool = False) -> dict[int, int]:
-    """Course id -> the run its student pages show: published, version not disabled, latest start, then highest id."""
+def current_run_ids(db: Session, user_id: int, course_id: int | None = None) -> dict[int, int]:
+    """Course id -> the stored current run; only a published one on an enabled version, as the pages show it."""
     query = (
         select(CourseVersion.course_id, Run.id)
         .join(Run, Run.version_id == CourseVersion.id)
-        .join(RunStudent, RunStudent.run_id == Run.id)
+        .join(StudentEnrollment, StudentEnrollment.run_id == Run.id)
+        .join(RunStudent, and_(RunStudent.run_id == Run.id, RunStudent.user_id == StudentEnrollment.user_id))
         .where(
-            CourseVersion.course_id.in_(_enrolled_courses(user_id)),
+            StudentEnrollment.user_id == user_id,
+            StudentEnrollment.is_active == True,  # noqa: E712
             CourseVersion.is_disabled == False,  # noqa: E712
             Run.is_published == True,  # noqa: E712
-            RunStudent.user_id == user_id,
         )
-        .order_by(Run.start_date.desc(), Run.id.desc())
     )
     if course_id is not None:
         query = query.where(CourseVersion.course_id == course_id)
-    picked: dict[int, int] = {}
-    doubled: set[int] = set()
-    for course, run in db.execute(query):
-        if course in picked:
-            doubled.add(course)
-        picked.setdefault(course, run)
-    for course in sorted(doubled) if warn else ():
-        logger.warning("Multiple active RunStudent rows for user=%s course=%s (legacy data); "
-                       "picking most recent by start_date.", user_id, course)
-    return picked
+    return {course: run for course, run in db.execute(query)}
 
 
 def has_name(full_name: str | None) -> bool:

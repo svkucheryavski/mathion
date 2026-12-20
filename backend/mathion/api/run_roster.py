@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.block_state import RUN_NOTHING_PUBLISHED, require_published_block
+from mathion.api.current_run import locked_run
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.api.roster_ops import STUDENT_ALREADY_ACTIVE_ERROR_CODE, enroll_user_in_run, find_student_active_conflicts, make_already_active_409_body, remove_run_student
@@ -57,6 +58,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
                 user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)   # before get_or_create_user, whose INSERT holds the email index
     if not run.is_published:
         return JSONResponse(
             status_code=409,
@@ -71,12 +73,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
     if not email_shape_ok(data.email):
         raise HTTPException(status_code=422, detail=BAD_EMAIL)
 
-    # Phase 9-A2 invariant #2 (spec §5.2): acquire ENROLLMENT(course_id) BEFORE
-    # get_or_create_user so the users.email index INSERT sits INSIDE the advisory
-    # lock (advisory-before-index; wrapping only the inner enroll would reopen the
-    # advisory-vs-unique-index deadlock the cross-endpoint test proves).
     course_id = run.version.course_id
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, course_id)
     require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
     # get_or_create FIRST (SAVEPOINT-safe) so a brand-new email is also conflict-
     # checked under the lock — fixes the pre-reorder bypass where existing_user=None
@@ -126,6 +123,7 @@ def patch_student(run_id: int, user_id: int, data: RunStudentUpdate,
                   db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)
     rs = db.execute(
         select(RunStudent).where(RunStudent.run_id == run_id, RunStudent.user_id == user_id)
     ).scalar_one_or_none()
@@ -158,6 +156,7 @@ def remove_student(run_id: int, user_id: int, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)
     if not remove_run_student(db, run, user_id):
         raise HTTPException(status_code=404, detail="Student not in run")
     db.commit()
@@ -182,6 +181,7 @@ def add_students_batch(
         raise HTTPException(status_code=422, detail="Batch too large (max 300); split into smaller chunks")
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)
     if not run.is_published:
         return JSONResponse(
             status_code=409,
@@ -195,7 +195,6 @@ def add_students_batch(
     # re-acquire on the SAME run key is a harmless re-entrant no-op under it.
     results: list[dict | None] = [None] * len(data.rows)
     course_id = run.version.course_id
-    advisory.advisory_xact_lock(db, advisory.LOCK_NS_ENROLLMENT, course_id)
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_CAPACITY, run.id)
     require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
 
@@ -283,6 +282,7 @@ def bulk_delete_students(
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)   # outside the savepoints, whose rollback would release it
 
     results = []
     for uid in data.user_ids:
@@ -331,6 +331,7 @@ def bulk_move_students(
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = locked_run(db, run)
 
     # Pre-flight: validate target group (whole-call failure on bad target).
     # Frontend contract: if target is disabled, filter user_ids client-side

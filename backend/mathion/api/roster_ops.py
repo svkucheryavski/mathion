@@ -9,25 +9,15 @@ STUDENT_ALREADY_ACTIVE_ERROR_CODE = "student_already_active_in_course"
 
 
 def enroll_user_in_run(db: Session, user, run, group_id: int | None, *, actor_id: int | None):
-    """Enroll a user in a run.
+    """Puts the student on the run's roster (or only changes their group) and settles their current run.
 
-    1. Group capacity check (rejects a full target group if group_id given).
-    2. Activate StudentEnrollment for run.version_id (deactivates other active
-       enrollments on this course via the existing `_enroll_user`).
-    3. Create or update RunStudent row. If a RunStudent row already exists for
-       this (run, user), its `group_id` is OVERWRITTEN with the new value.
-       None means "unassign".
-    4. Write a `run_enrolled` notification log row.
-
-    Caller must commit. Raises HTTPException on capacity / disabled-version.
-
-    Note: the group-capacity check holds CAPACITY(run.id) across the count-read
-    and the insert (Phase 9-A2), so two concurrent adds into the same near-full
-    group serialize — the second re-reads the committed count and 409s.
+    The caller holds ENROLLMENT(course) and commits. CAPACITY(run) is held across
+    the count and the insert. Raises HTTPException on a full group or a disabled version.
     """
     from sqlalchemy import func
     from mathion.api import advisory
-    from mathion.api.enrollment import _enroll_user
+    from mathion.api.block_state import RUN_NOTHING_PUBLISHED, require_published_block
+    from mathion.api.current_run import after_added
     from mathion.models import CourseVersion, RunStudent
     from mathion.models_auth import NotificationLogEntry
 
@@ -42,11 +32,12 @@ def enroll_user_in_run(db: Session, user, run, group_id: int | None, *, actor_id
         if count >= advisory.MAX_GROUP_SIZE:
             raise HTTPException(status_code=409, detail="Group capacity reached")
 
-    _enroll_user(db, user, version.course_id, version)
-
+    require_published_block(db, version.id, RUN_NOTHING_PUBLISHED)
+    advisory.interleave_hook("enroll_checked")
     rs = db.execute(
         select(RunStudent).where(RunStudent.run_id == run.id, RunStudent.user_id == user.id)
     ).scalar_one_or_none()
+    after_added(db, user.id, run, new_place=rs is None)
     if rs:
         rs.group_id = group_id
     else:
@@ -67,49 +58,20 @@ def enroll_user_in_run(db: Session, user, run, group_id: int | None, *, actor_id
 
 
 def remove_run_student(db: Session, run, user_id: int) -> bool:
-    """Remove a student from a run.
+    """Takes a student off a run and settles their current run; False if they are not on it.
 
-    1. Look up RunStudent for (run.id, user_id). Return False if not found.
-    2. Delete the RunStudent row and flush.
-    3. Check whether the user has any other RunStudent on any version of
-       the same course (joins Run -> CourseVersion -> course_id).
-    4. If no siblings remain, set StudentEnrollment.is_active = False
-       for (user_id, run.version_id).
-    5. Caller must commit.
-
-    Returns True if a row was deleted, False if no matching RunStudent.
+    The caller holds ENROLLMENT(course) and commits.
     """
-    from mathion.models import CourseVersion, Run, RunStudent
-    from mathion.models_auth import StudentEnrollment
+    from mathion.api.current_run import after_left
 
     rs = db.execute(
         select(RunStudent).where(RunStudent.run_id == run.id, RunStudent.user_id == user_id)
     ).scalar_one_or_none()
     if rs is None:
         return False
-
     db.delete(rs)
     db.flush()
-
-    other = db.execute(
-        select(RunStudent.id)
-        .join(Run, Run.id == RunStudent.run_id)
-        .join(CourseVersion, CourseVersion.id == Run.version_id)
-        .where(
-            RunStudent.user_id == user_id,
-            CourseVersion.course_id == run.version.course_id,
-        )
-        .limit(1)
-    ).first()
-    if other is None:
-        enrollment = db.execute(
-            select(StudentEnrollment).where(
-                StudentEnrollment.user_id == user_id,
-                StudentEnrollment.version_id == run.version_id,
-            )
-        ).scalar_one_or_none()
-        if enrollment:
-            enrollment.is_active = False
+    after_left(db, user_id, run)
     return True
 
 

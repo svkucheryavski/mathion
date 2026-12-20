@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from mathion.api.current_run import locked_run
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_course_admin_for_run, require_run_admin_or_teacher
 from mathion.database import get_db
@@ -33,6 +34,7 @@ def add_teacher(run_id: int, data: RunTeacherCreate, db: Session = Depends(get_d
     if not email_shape_ok(data.email):
         raise HTTPException(status_code=422, detail=BAD_EMAIL)
 
+    run = locked_run(db, run)   # before get_or_create_user, whose INSERT holds the email index
     target = get_or_create_user(db, data.email)
     existing = db.execute(
         select(RunTeacher).where(RunTeacher.run_id == run_id, RunTeacher.user_id == target.id)
@@ -68,6 +70,7 @@ def list_teachers(run_id: int, db: Session = Depends(get_db), user: User = Depen
 def remove_teacher(run_id: int, user_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_course_admin_for_run(db, user, run)
+    locked_run(db, run)
     rt = db.execute(
         select(RunTeacher).where(RunTeacher.run_id == run_id, RunTeacher.user_id == user_id)
     ).scalar_one_or_none()

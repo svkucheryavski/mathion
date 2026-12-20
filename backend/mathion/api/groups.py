@@ -3,6 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api.current_run import locked_run
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.database import get_db
@@ -18,10 +19,20 @@ def _to_response(g: Group, count: int) -> dict:
     return {"id": g.id, "run_id": g.run_id, "name": g.name, "is_disabled": g.is_disabled, "student_count": count}
 
 
+def _locked_group(db: Session, group_id: int, run: Run) -> Group:
+    """Takes the course's enrolment lock, then reads the group again."""
+    locked_run(db, run)
+    g = db.get(Group, group_id, populate_existing=True)
+    if g is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return g
+
+
 @router.post("/api/runs/{run_id}/groups", status_code=201, response_model=GroupResponse)
 def create_group(run_id: int, data: GroupCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    locked_run(db, run)
     g = Group(run_id=run_id, name=data.name)
     db.add(g)
     try:
@@ -52,6 +63,7 @@ def patch_group(group_id: int, data: GroupUpdate, db: Session = Depends(get_db),
     g = get_or_404(db, Group, group_id)
     run = get_or_404(db, Run, g.run_id)
     require_run_admin_or_teacher(db, user, run)
+    g = _locked_group(db, group_id, run)
     updates = data.model_dump(exclude_unset=True)
     for field, value in updates.items():
         setattr(g, field, value)
@@ -70,6 +82,7 @@ def delete_group(group_id: int, db: Session = Depends(get_db), user: User = Depe
     g = get_or_404(db, Group, group_id)
     run = get_or_404(db, Run, g.run_id)
     require_run_admin_or_teacher(db, user, run)
+    g = _locked_group(db, group_id, run)
     count = db.scalar(select(func.count(RunStudent.id)).where(RunStudent.group_id == group_id))
     if count > 0:
         raise HTTPException(status_code=409, detail="Group has students; reassign or remove first")
