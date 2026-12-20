@@ -88,10 +88,7 @@ def test_bulk_delete_happy_path_with_enrollment_cascade(admin_client, db, seed_p
     a = _add_student(admin_client, run1["id"], "a@example.com")
     b = _add_student(admin_client, run1["id"], "b@example.com")
     c = _add_student(admin_client, run1["id"], "c@example.com")
-    # c also enrolled on run2 (sibling run on the same course). Direct insert
-    # because the new one-active-per-course invariant would 409 the API call;
-    # legacy duplicates from before the invariant still need to be handled by
-    # remove_student's cross-run enrollment-cascade check.
+    # c is also on run2, another run of the same course, so c's enrolment must stay.
     db.add(RunStudent(run_id=run2["id"], user_id=c["user_id"]))
     db.commit()
 

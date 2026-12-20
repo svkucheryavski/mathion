@@ -196,7 +196,7 @@ def test_new_email_bypass_reproduces_without_reorder(
             barrier.wait(timeout=10)  # both have read existing=None before any commit
             if existing is not None:
                 if find_student_active_conflicts(
-                    sess, existing.id, course_id=course_id, exclude_run_id=run_id
+                    sess, existing.id, run=run
                 ):
                     sess.rollback()
                     return

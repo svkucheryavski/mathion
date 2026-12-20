@@ -48,6 +48,9 @@ function mountTab(extra: Extra = {}) {
     onNavigateTab: vi.fn(),
     onPublish: vi.fn(async (): Promise<PublishOutcome> => 'failed'),
     onUnpublish: vi.fn(async (): Promise<UnpublishOutcome> => 'failed'),
+    onDatesRefused: vi.fn((_runId: number, _clashes: unknown[]) => true),
+    writing: false,
+    startWrite: () => () => {},
     onDeleteRun: vi.fn(async (): Promise<DeleteOutcome> => ({ kind: 'failed', message: 'x' })),
   });
   const cmp = mount(RunOverviewTab, { target, props });
@@ -247,7 +250,7 @@ describe('Delete this run (D24)', () => {
     const { target, cmp } = mountTab();
     const h = Array.from(target.querySelectorAll('h2')).find((e) => e.textContent === 'Delete this run')!;
     expect(h.getAttribute('tabindex')).toBe('-1');
-    expect(target.querySelector('.ov-del-sub')?.textContent).toBe('Only while unpublished. Roster, groups and submissions go with it.');
+    expect(target.querySelector('.ov-del-sub')?.textContent).toBe('Only while unpublished. Roster, groups, submissions and students\' progress go with it.');
     const trash = btn(target, 'delete-run')!;
     expect(trash.getAttribute('aria-label')).toBe('Delete this run');
     expect(trash.getAttribute('aria-expanded')).toBe('false');
@@ -268,7 +271,7 @@ describe('Delete this run (D24)', () => {
     flushSync();
     expect(btn(target, 'delete-run')!.getAttribute('aria-expanded')).toBe('true');
     expect(target.querySelector('.danger-confirm .dc-msg')?.textContent).toBe(
-      'This deletes the run with its roster, groups, teacher assignments, mini-projects, assets, submissions and evaluations, and every uploaded file. It cannot be undone.');
+      'This deletes the run with its roster, groups, teacher assignments, mini-projects, assets, submissions and evaluations, the students\' progress in this run, and every uploaded file. It cannot be undone.');
     expect(document.activeElement).toBe(box(target));
     const force = btn(target, 'force-delete')!;
     expect(force.getAttribute('aria-disabled')).toBe('true');

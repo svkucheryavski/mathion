@@ -71,6 +71,9 @@ function mountOverview(extra: Extra = {}) {
     onNavigateTab: vi.fn(),
     onPublish: vi.fn(async (): Promise<PublishOutcome> => 'failed'),
     onUnpublish: vi.fn(async (): Promise<UnpublishOutcome> => 'failed'),
+    onDatesRefused: vi.fn((_runId: number, _clashes: unknown[]) => true),
+    writing: false,
+    startWrite: () => () => {},
     onDeleteRun: vi.fn(async (): Promise<DeleteOutcome> => ({ kind: 'failed', message: 'x' })),
   });
   setRunSpy.mockImplementation((r: RunResponse) => { props.run = r; });
@@ -544,6 +547,47 @@ describe('R32 across the run writes', () => {
     save.release(okRes(makeRun({ title: 'Summer' })));
     await settle();
     expect(force.disabled).toBe(false);
+    unmount(cmp);
+  });
+});
+
+describe('new dates the server refuses', () => {
+  const clashes = [{ user_id: 1, email: 'a@example.com', run_id: 7, run_title: 'This year' }];
+  const refused = (conflicts: unknown) => jres({
+    detail: 'These dates would put 1 student in two runs at the same time.',
+    error_code: 'student_already_active_in_course', conflicts,
+  }, 409);
+
+  async function save(target: HTMLElement, value: string) {
+    edit(target, 'end-date').click();
+    flushSync();
+    type(field(target)!, value);
+    key(field(target)!, 'Enter');
+    await settle();
+  }
+
+  it('puts the old date back, focuses its pencil, then hands the students to the page', async () => {
+    fetchSpy.mockImplementation(() => refused(clashes));
+    const { target, cmp, props, setRunSpy } = mountOverview({ run: { is_published: true } });
+    let focused: Element | null = null;
+    props.onDatesRefused.mockImplementation(() => { focused = document.activeElement; return true; });
+    await save(target, '2027-06-30');
+    expect(props.onDatesRefused.mock.calls).toEqual([[10, clashes]]);
+    expect(focused).toBe(edit(target, 'end-date'));
+    expect(field(target)).toBeNull();
+    expect(rowText(target, 'end_date')).toBe('30 Jun 2026');
+    expect(edit(target, 'end-date').disabled).toBe(false);
+    expect(setRunSpy).not.toHaveBeenCalled();
+    unmount(cmp);
+  });
+
+  it('shows the sentence under the field when the answer names nobody', async () => {
+    fetchSpy.mockImplementation(() => refused([]));
+    const { target, cmp, props } = mountOverview({ run: { is_published: true } });
+    await save(target, '2027-06-30');
+    expect(props.onDatesRefused).not.toHaveBeenCalled();
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe('These dates would put 1 student in two runs at the same time.');
+    expect(field(target)!.value).toBe('2027-06-30');
     unmount(cmp);
   });
 });

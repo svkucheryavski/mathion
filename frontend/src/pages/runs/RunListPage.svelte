@@ -164,6 +164,7 @@
                   <td class="row-actions">
                     {#if pendingDelete === run.id}
                       <InlineConfirm takeFocus label="Delete run {run.title}?" confirmLabel="Delete"
+                                     warning="Also deletes students' progress in this run."
                                      busy={deletingId === run.id}
                                      onConfirm={() => confirmDelete(run.id)}
                                      onCancel={() => cancelDelete(run.id)} />

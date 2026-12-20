@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { api, ApiError, OFFLINE_MESSAGE, failureText } from '../../lib/api';
-  import { NO_RUNS_ACCESS, NO_THIS_RUN_ACCESS, deleteRun, getRun, listVersions, publishRun, unpublishRun, withVersions } from '../../lib/runs';
+  import { NO_RUNS_ACCESS, NO_THIS_RUN_ACCESS, deleteRun, getRun, listVersions, publishRun, runClashes, unpublishRun, withVersions } from '../../lib/runs';
   import { listRunTeachers } from '../../lib/runTeachers';
   import { listGroups } from '../../lib/runGroups';
   import { listRunStudents } from '../../lib/runRoster';
@@ -305,11 +305,24 @@
   });
 
   let publishConflicts: PublishConflict[] = $state([]);
+  let refusedKind = $state<'publish' | 'dates'>('publish');
   let publishModalOpen = $state(false);
+  function showClashes(kind: 'publish' | 'dates', clashes: PublishConflict[]) {
+    refusedKind = kind;
+    publishConflicts = clashes;
+    publishModalOpen = true;
+  }
   // R33: one publish / unpublish request at a time. Each flag clears only on
   // its own load token; loadAll resets both.
   let publishing = $state(false);
   let unpublishing = $state(false);
+  // The runs with a save from the Overview on its way; the tab or the run may be left and opened again meanwhile.
+  const writes: Record<number, boolean> = $state({});
+  const writing = $derived(runIdInt !== null && writes[runIdInt] === true);
+  function startWrite(runId: number): () => void {
+    writes[runId] = true;
+    return () => { writes[runId] = false; };
+  }
 
   // After a publish 409 the page may be stale: read back what the rows use.
   async function refetchReadiness(rid: number, myToken: number): Promise<void> {
@@ -342,15 +355,9 @@
       return 'published';
     } catch (e) {
       if (myToken !== loadToken) return 'failed';
-      if (e instanceof ApiError && e.errorCode === 'student_already_active_in_course') {
-        const raw = (e.body as { conflicts?: unknown } | undefined)?.conflicts;
-        const conflicts: PublishConflict[] = Array.isArray(raw) ? (raw as PublishConflict[]) : [];
-        if (conflicts.length === 0) {
-          pushToast(e.displayMessage, 'error');
-          return 'failed';
-        }
-        publishConflicts = conflicts;
-        publishModalOpen = true;
+      const clashes = runClashes(e);
+      if (clashes.length > 0) {
+        showClashes('publish', clashes);
         return 'conflicts';
       }
       if (e instanceof ApiError) {
@@ -504,9 +511,16 @@
           {isAdmin}
           {readiness}
           publishing={publishing || unpublishing}
+          {writing}
+          {startWrite}
           onNavigateTab={gotoTab}
           onPublish={doPublish}
           onUnpublish={doUnpublish}
+          onDatesRefused={(id, clashes) => {
+            if (gone || id !== runIdInt) return false;
+            showClashes('dates', clashes);
+            return true;
+          }}
           {onDeleteRun}
         />
       {:else if activeTab === 'progress'}
@@ -589,6 +603,7 @@
 
 <PublishConflictsModal
   open={publishModalOpen}
+  kind={refusedKind}
   conflicts={publishConflicts}
   onClose={() => { publishModalOpen = false; publishConflicts = []; }}
 />

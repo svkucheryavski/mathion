@@ -1263,3 +1263,167 @@ describe('Delete this run from the page (D24, D28, P24)', () => {
     unmount(cmp);
   });
 });
+
+describe('new dates the server refuses', () => {
+  const clash = {
+    detail: 'These dates would put 1 student in two runs at the same time.',
+    error_code: 'student_already_active_in_course',
+    conflicts: [{ user_id: 1, email: 'a@example.com', run_id: 7, run_title: 'This year' }],
+  };
+  const row = (t: HTMLElement) => t.querySelector('.ov-row[data-field="end_date"]') as HTMLElement;
+  const datesDialog = () => Array.from(document.querySelectorAll('[role="dialog"]')).find((d) =>
+    document.getElementById(d.getAttribute('aria-labelledby') ?? '')?.textContent?.trim()
+      === 'These dates would put 1 student in two runs at the same time') ?? null;
+
+  async function open(answer: () => Promise<Response>) {
+    const { target, cmp } = setup({ run: { is_published: true }, teachers: [{ user_id: 1, user_email: 't@x.com' }] });
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) => (init?.method === 'PATCH' ? answer() : base(url, init)));
+    await settle();
+    (target.querySelector('button[data-action="edit-end-date"]') as HTMLButtonElement).click();
+    flushSync();
+    const input = target.querySelector('input.in-input') as HTMLInputElement;
+    input.value = '2027-06-30';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    return { target, cmp };
+  }
+
+  it('opens the dialog with the old date behind it; Close returns to the pencil', async () => {
+    const { target, cmp } = await open(() => jres(clash, 409));
+    const dialog = datesDialog()!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('Nothing was changed');
+    expect(dialog.textContent).toContain('This year');
+    expect(row(target).textContent).toContain('30 Jun 2026');
+    expect(vi.mocked(pushToast)).not.toHaveBeenCalled();
+    (dialog.querySelector('button[data-action="close"]') as HTMLButtonElement).click();
+    await settle();
+    expect(datesDialog()).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('button[data-action="edit-end-date"]'));
+    unmount(cmp);
+  });
+
+  it('opens it also when the Overview was left meanwhile', async () => {
+    let release!: (r: Response) => void;
+    const { target, cmp } = await open(() => new Promise<Response>((r) => { release = r; }));
+    (Array.from(target.querySelectorAll('[role="tab"]')).find((b) => b.textContent?.trim().startsWith('Teachers')) as HTMLElement).click();
+    await settle();
+    release(await jres(clash, 409));
+    await settle();
+    expect(datesDialog()).not.toBeNull();
+    expect(vi.mocked(pushToast)).not.toHaveBeenCalled();
+    unmount(cmp);
+  });
+
+  it('stays away from another run opened meanwhile', async () => {
+    const hold = held();
+    const { target, cmp, props } = mountWith((_url, init) => (init?.method === 'PATCH' ? hold.p : null), { run: { is_published: true } });
+    await settle();
+    q(target, 'edit-end-date')!.click();
+    flushSync();
+    const input = target.querySelector('input.in-input') as HTMLInputElement;
+    input.value = '2027-06-30';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    props.runId = '11';
+    await settle(); await settle();
+    hold.release(resp(clash, 409));
+    await settle(); await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(vi.mocked(pushToast).mock.calls).toEqual([[`Could not save the end date: ${clash.detail}`, 'error']]);
+    unmount(cmp);
+  });
+
+  const tab = (t: HTMLElement, name: string) =>
+    (Array.from(t.querySelectorAll('[role="tab"]')).find((b) => b.textContent?.trim().startsWith(name)) as HTMLElement).click();
+
+  it('another refusal after leaving the Overview toasts', async () => {
+    let release!: (r: Response) => void;
+    const { target, cmp } = await open(() => new Promise<Response>((r) => { release = r; }));
+    tab(target, 'Teachers');
+    await settle();
+    release(resp({ detail: 'Cannot shorten run while submissions exist' }, 409));
+    await settle();
+    expect(vi.mocked(pushToast).mock.calls).toEqual([['Could not save the end date: Cannot shorten run while submissions exist', 'error']]);
+    unmount(cmp);
+  });
+
+  it('back on the Overview before the answer, no second write starts', async () => {
+    let release!: (r: Response) => void;
+    const { target, cmp } = await open(() => new Promise<Response>((r) => { release = r; }));
+    tab(target, 'Teachers');
+    await settle();
+    tab(target, 'Overview');
+    await settle();
+    const pencil = () => target.querySelector('button[data-action="edit-end-date"]') as HTMLButtonElement;
+    expect(pencil().disabled).toBe(true);
+    expect(q(target, 'unpublish')!.getAttribute('aria-disabled')).toBe('true');
+    release(resp({ ...runBase, is_published: true, end_date: '2027-06-30' }));
+    await settle();
+    expect(pencil().disabled).toBe(false);
+    expect(row(target).textContent).toContain('30 Jun 2027');
+    unmount(cmp);
+  });
+
+  it('a save of another run holds nothing here', async () => {
+    const hold = held(), next = held();
+    const { target, cmp, props } = mountWith((url, init) => (init?.method !== 'PATCH' ? null : url.endsWith('/10') ? hold.p : next.p));
+    await settle();
+    (target.querySelector('button[role="switch"]') as HTMLButtonElement).click();
+    await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(true);
+    props.runId = '11';
+    await settle(); await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(false);
+    // Run 11's own save is not freed by run 10's answer.
+    (target.querySelector('button[role="switch"]') as HTMLButtonElement).click();
+    await settle();
+    hold.release(resp({ ...runBase, groups_enabled: true }));
+    await settle();
+    tab(target, 'Teachers');
+    await settle();
+    tab(target, 'Overview');
+    await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(true);
+    // Nor is it forgotten on the way to run 10 and back.
+    props.runId = '10';
+    await settle(); await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(false);
+    props.runId = '11';
+    await settle(); await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(true);
+    next.release(resp({ detail: 'Database is busy' }, 503));
+    await settle();
+    expect(q(target, 'edit-end-date')!.disabled).toBe(false);
+    unmount(cmp);
+  });
+
+  it('toasts a clash that arrives after the page is gone', async () => {
+    let release!: (r: Response) => void;
+    const { cmp } = await open(() => new Promise<Response>((r) => { release = r; }));
+    unmount(cmp);
+    release(resp(clash, 409));
+    await settle();
+    expect(vi.mocked(pushToast).mock.calls).toEqual([[`Could not save the end date: ${clash.detail}`, 'error']]);
+  });
+
+  it('toasts a refused groups change while another run is loading', async () => {
+    const hold = held();
+    const { target, cmp, props } = mountWith((url, init) =>
+      init?.method === 'PATCH' ? hold.p : url.endsWith('/api/runs/11') ? new Promise<Response>(() => {}) : null);
+    await settle();
+    (target.querySelector('button[role="switch"]') as HTMLButtonElement).click();
+    await settle();
+    props.runId = '11';
+    await settle();
+    hold.release(resp({ detail: 'Database is busy' }, 503));
+    await settle();
+    expect(vi.mocked(pushToast).mock.calls).toEqual([['Could not update setting: Database is busy', 'error']]);
+    unmount(cmp);
+  });
+});

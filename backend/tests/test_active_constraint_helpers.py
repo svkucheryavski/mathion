@@ -3,6 +3,7 @@
 from mathion.api.roster_ops import STUDENT_ALREADY_ACTIVE_ERROR_CODE, find_student_active_conflicts, make_already_active_409_body
 from mathion.models import Run
 from mathion.models_auth import User
+from tests.conftest import RUN_END_DATE_FAR
 
 
 def test_constant_value():
@@ -18,8 +19,7 @@ def test_find_returns_empty_when_no_conflicts(db, seed_run_with_published_mp):
     result = find_student_active_conflicts(
         db,
         alice.id,
-        course_id=run.version.course_id,
-        exclude_run_id=run.id,
+        run=run,
     )
     # Alice is on this run only (the one we're excluding) → no conflicts.
     assert result == []
@@ -32,8 +32,7 @@ def test_find_returns_other_runs_when_conflict(
     result = find_student_active_conflicts(
         db,
         student.id,
-        course_id=run_a.version.course_id,
-        exclude_run_id=run_a.id,
+        run=run_a,
     )
     assert result == [(run_b.id, run_b.title)]
 
@@ -45,8 +44,7 @@ def test_find_excludes_unpublished_runs(
     result = find_student_active_conflicts(
         db,
         student.id,
-        course_id=published_run.version.course_id,
-        exclude_run_id=published_run.id,
+        run=published_run,
     )
     # Student is on the draft run only → excluded from the conflict set.
     assert result == []
@@ -73,17 +71,17 @@ def test_find_returns_conflicts_ordered_by_run_id_ascending(
     # exclude_run: the run being edited; student is NOT on it.
     exclude_run = Run(
         version_id=version["id"], title="Editing",
-        start_date=_date(2026, 1, 1), end_date=_date(2026, 6, 1),
+        start_date=_date(2026, 1, 1), end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     conflict_run_a = Run(
         version_id=version["id"], title="Conflict A",
-        start_date=_date(2026, 1, 1), end_date=_date(2026, 6, 1),
+        start_date=_date(2026, 1, 1), end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     conflict_run_b = Run(
         version_id=version["id"], title="Conflict B",
-        start_date=_date(2026, 1, 1), end_date=_date(2026, 6, 1),
+        start_date=_date(2026, 1, 1), end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     db.add_all([exclude_run, conflict_run_a, conflict_run_b])
@@ -100,8 +98,7 @@ def test_find_returns_conflicts_ordered_by_run_id_ascending(
     result = find_student_active_conflicts(
         db,
         student.id,
-        course_id=exclude_run.version.course_id,
-        exclude_run_id=exclude_run.id,
+        run=exclude_run,
     )
     assert result == [
         (conflict_run_a.id, conflict_run_a.title),

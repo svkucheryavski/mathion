@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.block_state import ARCHIVED_RUN, NOTHING_PUBLISHED, RUN_NOTHING_PUBLISHED, require_published_block
-from mathion.api.current_run import after_run_live, before_run_deleted, locked_run
+from mathion.api.current_run import after_run_live, before_run_deleted, has_ended, locked_run
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_course_admin_for_run, require_main_admin, require_run_admin_or_teacher
 from mathion.api.roster_ops import find_student_active_conflicts, make_already_active_409_body
@@ -44,6 +44,21 @@ def _short_date(d: date) -> str:
     """The app's short date, "01 Sep 2026", as the frontend's formatShortDate
     shows it. A fixed English month list: strftime('%b') follows the locale."""
     return f"{d.day:02d} {_MONTHS[d.month - 1]} {d.year}"
+
+
+def _roster_conflicts(db: Session, run: Run, end_date: date | None = None) -> list[dict]:
+    """Every clash of the run's students with their other runs, in roster order, so all are fixed in one pass."""
+    places = db.execute(
+        select(RunStudent.user_id, User.email)
+        .join(User, User.id == RunStudent.user_id)
+        .where(RunStudent.run_id == run.id)
+        .order_by(RunStudent.id)
+    ).all()
+    return [
+        {"user_id": user_id, "email": email, "run_id": other_id, "run_title": title}
+        for user_id, email in places
+        for other_id, title in find_student_active_conflicts(db, user_id, run=run, end_date=end_date)
+    ]
 
 
 @router.post("/api/courses/{course_id}/runs", status_code=201, response_model=RunResponse)
@@ -163,6 +178,15 @@ def patch_run(run_id: int, data: RunUpdate, db: Session = Depends(get_db), user:
                 status_code=409,
                 detail="Cannot extend end_date on a run pinned to a disabled course version",
             )
+
+    # Only an ended run that goes on again can put a student in two running runs.
+    if run.is_published and has_ended(run):
+        conflicts = _roster_conflicts(db, run, new_end)
+        if conflicts:
+            n = len({c["user_id"] for c in conflicts})
+            who = "1 student" if n == 1 else f"{n} students"
+            return JSONResponse(status_code=409, content=make_already_active_409_body(
+                conflicts, summary_override=f"These dates would put {who} in two runs at the same time."))
 
     new_dates = (new_start, new_end) != (run.start_date, run.end_date)
     for field, value in updates.items():
@@ -290,34 +314,9 @@ def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends
     if violations:
         raise HTTPException(status_code=409, detail="; ".join(violations))
 
-    # Active-run-per-course invariant: collect cross-run conflicts for every
-    # student on this roster and return them all in one 409 so admins can fix
-    # in one pass (vs first-conflict-wins). See plan §3.3 / G3 / G8.
-    course_id = run.version.course_id  # hoisted once to avoid per-iter lazy SELECT
-    student_rows = db.execute(
-        select(RunStudent.user_id, User.email)
-        .join(User, User.id == RunStudent.user_id)
-        .where(RunStudent.run_id == run_id)
-        # §7a: deterministic tie-breaker so the aggregated conflict array order
-        # is stable across query plans.
-        .order_by(RunStudent.id)
-    ).all()
-
-    aggregate: list[dict] = []
-    for uid, user_email in student_rows:
-        conflicts = find_student_active_conflicts(
-            db, uid, course_id=course_id, exclude_run_id=run_id
-        )
-        for (rid_other, title) in conflicts:
-            aggregate.append({
-                "user_id": uid,
-                "email": user_email,
-                "run_id": rid_other,
-                "run_title": title,
-            })
-
-    if aggregate:
-        n = len({c["user_id"] for c in aggregate})
+    conflicts = _roster_conflicts(db, run)
+    if conflicts:
+        n = len({c["user_id"] for c in conflicts})
         if n == 1:
             summary = (
                 "1 student cannot be added — already active in another run of this course."
@@ -328,7 +327,7 @@ def publish_run(run_id: int, db: Session = Depends(get_db), user: User = Depends
             )
         return JSONResponse(
             status_code=409,
-            content=make_already_active_409_body(aggregate, summary_override=summary),
+            content=make_already_active_409_body(conflicts, summary_override=summary),
         )
 
     run.is_published = True

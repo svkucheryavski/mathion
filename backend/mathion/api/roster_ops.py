@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -76,27 +78,26 @@ def remove_run_student(db: Session, run, user_id: int) -> bool:
 
 
 def find_student_active_conflicts(
-    db: Session,
-    user_id: int,
-    *,
-    course_id: int,
-    exclude_run_id: int,
+    db: Session, user_id: int, *, run: Run, end_date: date | None = None,
 ) -> list[tuple[int, str]]:
-    """Return [(conflicting_run_id, conflicting_run_title), ...] for OTHER
-    published runs of the same course where the user is an active RunStudent.
-    BOTH course_id and exclude_run_id are required keyword args."""
+    """(id, title) of the student's other published runs in the course that have not ended, by id.
+
+    Nothing when `run` itself has ended; `end_date` is the end date it is about to get.
+    """
+    today = date.today()
+    if (end_date or run.end_date) < today:
+        return []
     rows = db.execute(
-        select(RunStudent.run_id, Run.title)
-        .join(Run, Run.id == RunStudent.run_id)
+        select(Run.id, Run.title)
+        .join(RunStudent, RunStudent.run_id == Run.id)
         .join(CourseVersion, CourseVersion.id == Run.version_id)
         .where(
             RunStudent.user_id == user_id,
-            CourseVersion.course_id == course_id,
-            Run.is_published == True,
-            Run.id != exclude_run_id,
+            CourseVersion.course_id == run.version.course_id,
+            Run.is_published.is_(True),
+            Run.end_date >= today,
+            Run.id != run.id,
         )
-        # §7a: deterministic tie-breaker so the user-facing 409 names a stable
-        # conflicting run (run_roster.py reads conflict_dicts[0]['run_title']).
         .order_by(Run.id)
     ).all()
     return [(row[0], row[1]) for row in rows]

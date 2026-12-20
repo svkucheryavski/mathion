@@ -73,15 +73,12 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
     if not email_shape_ok(data.email):
         raise HTTPException(status_code=422, detail=BAD_EMAIL)
 
-    course_id = run.version.course_id
     require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
     # get_or_create FIRST (SAVEPOINT-safe) so a brand-new email is also conflict-
     # checked under the lock — fixes the pre-reorder bypass where existing_user=None
     # skipped the check.
     target = get_or_create_user(db, data.email)
-    conflicts = find_student_active_conflicts(
-        db, target.id, course_id=course_id, exclude_run_id=run.id
-    )
+    conflicts = find_student_active_conflicts(db, target.id, run=run)
     advisory.interleave_hook("enrollment_runstudent")
     if conflicts:
         conflict_dicts = [
@@ -194,7 +191,6 @@ def add_students_batch(
     # acquire is the load-bearing hold; enroll_user_in_run's per-row CAPACITY
     # re-acquire on the SAME run key is a harmless re-entrant no-op under it.
     results: list[dict | None] = [None] * len(data.rows)
-    course_id = run.version.course_id
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_CAPACITY, run.id)
     require_published_block(db, run.version_id, RUN_NOTHING_PUBLISHED)
 
@@ -214,13 +210,11 @@ def add_students_batch(
         target = get_or_create_user(db, row.email)
         advisory.interleave_hook("batch_between_users")
 
-        # M5: enforce one-active-RunStudent-per-course invariant. Check fires
+        # M5: only one run that has not ended per student and course. Check fires
         # IMMEDIATELY after get_or_create_user and BEFORE any side effects
         # (full_name mutation, Group lookup/creation, enroll_user_in_run) so
         # rejected rows don't mutate target user state or create orphan groups.
-        conflicts = find_student_active_conflicts(
-            db, target.id, course_id=course_id, exclude_run_id=run.id
-        )
+        conflicts = find_student_active_conflicts(db, target.id, run=run)
         if conflicts:
             results[i] = {
                 "email": row.email,

@@ -482,7 +482,7 @@ def seed_run_with_published_mp(admin_client, db, seed_run_with_groups):
 @pytest.fixture
 def seed_two_published_runs_same_course(db, seed_publishable_version):
     """Factory: returns (run_a, run_b, student) as ORM objects. Both runs are
-    published, share the same course/version, and `student` is an active
+    published and going, share the same course/version, and `student` is an active
     RunStudent on BOTH (legacy duplicate scenario); `run_b` is the stored
     current run. Used by the constraint helper + add_student endpoint tests,
     plus the student-MP resolver test.
@@ -505,14 +505,14 @@ def seed_two_published_runs_same_course(db, seed_publishable_version):
             version_id=version["id"],
             title="Spring 26",
             start_date=_date(2026, 1, 1),
-            end_date=_date(2026, 6, 1),
+            end_date=_date.fromisoformat(RUN_END_DATE_FAR),
             is_published=True,
         )
         run_b = Run(
             version_id=version["id"],
             title="Summer 26",
             start_date=_date(2026, 6, 1),
-            end_date=_date(2026, 12, 1),
+            end_date=_date.fromisoformat(RUN_END_DATE_FAR),
             is_published=True,
         )
         db.add_all([run_a, run_b])
@@ -549,14 +549,14 @@ def seed_run_and_draft_run_same_course(db, seed_publishable_version):
             version_id=version["id"],
             title="Spring 26",
             start_date=_date(2026, 1, 1),
-            end_date=_date(2026, 6, 1),
+            end_date=_date.fromisoformat(RUN_END_DATE_FAR),
             is_published=True,
         )
         draft_run = Run(
             version_id=version["id"],
             title="Summer 26 (draft)",
             start_date=_date(2026, 6, 1),
-            end_date=_date(2026, 12, 1),
+            end_date=_date.fromisoformat(RUN_END_DATE_FAR),
             is_published=False,
         )
         db.add_all([published_run, draft_run])

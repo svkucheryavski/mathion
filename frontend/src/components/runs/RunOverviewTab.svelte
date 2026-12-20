@@ -19,8 +19,8 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import { ApiError, OFFLINE_MESSAGE } from '../../lib/api';
-  import { updateRun } from '../../lib/runs';
+  import { ApiError, OFFLINE_MESSAGE, failureText } from '../../lib/api';
+  import { runClashes, updateRun } from '../../lib/runs';
   import { formatShortDate } from '../../lib/datetime';
   import { focusFirst } from '../../lib/focusFirst';
   import { repairFocus } from '../../lib/askInPlace.svelte';
@@ -31,7 +31,7 @@
   import InlineConfirm from '../ui/InlineConfirm.svelte';
   import InlineName from '../ui/InlineName.svelte';
   import Switch from '../ui/Switch.svelte';
-  import type { RunResponse, RunUpdateRequest, Version } from '../../lib/types';
+  import type { PublishConflict, RunResponse, RunUpdateRequest, Version } from '../../lib/types';
 
   type Field = 'title' | 'start_date' | 'end_date';
 
@@ -42,9 +42,12 @@
     isAdmin,
     readiness,
     publishing,
+    writing,
+    startWrite,
     onNavigateTab,
     onPublish,
     onUnpublish,
+    onDatesRefused,
     onDeleteRun,
   }: {
     run: RunResponse;
@@ -54,9 +57,14 @@
     readiness: Readiness;
     // R33 / P25: the page is publishing or unpublishing this run.
     publishing: boolean;
+    // The page keeps a field or switch save across a remount; startWrite returns its end.
+    writing: boolean;
+    startWrite: (runId: number) => () => void;
     onNavigateTab: (tab: 'overview' | 'teachers' | 'groups' | 'roster', prefilter?: 'unassigned' | null) => void;
     onPublish: () => Promise<PublishOutcome>;
     onUnpublish: () => Promise<UnpublishOutcome>;
+    // False when the page no longer shows that run.
+    onDatesRefused: (runId: number, clashes: PublishConflict[]) => boolean;
     onDeleteRun: (isAlive?: () => boolean) => Promise<DeleteOutcome>;
   } = $props();
 
@@ -73,10 +81,10 @@
 
   let editing = $state<Field | null>(null);
   // R32: one run write at a time — a field save, the switch's request, the
-  // delete, or the page's publish / unpublish (that one outlives a remount).
+  // delete, or the page's publish / unpublish. All but the delete outlive a remount.
   // An open field is not a write.
   let localWrite = $state(false);
-  const runWrite = $derived(localWrite || publishing);
+  const runWrite = $derived(localWrite || publishing || writing);
   let alive = true;
   onDestroy(() => { alive = false; });
   const editEls: Partial<Record<Field, HTMLButtonElement>> = $state({});
@@ -137,13 +145,36 @@
     editEls[field]?.focus();
   }
 
-  // InlineName shows a rejection under the field, so this only rethrows.
+  function send(body: RunUpdateRequest): Promise<RunResponse> {
+    const done = startWrite(run.id);
+    localWrite = true;
+    return updateRun(run.id, body).finally(() => {
+      localWrite = false;
+      done();
+    });
+  }
+
+  // InlineName shows a rejection under the field, so this only rethrows; dates that
+  // put students in two runs go to the page's dialog, and once this tab is left, a toast.
   async function saveField(field: Field, value: string): Promise<void> {
     // R32: one write at a time; InlineName's `wait` hint stops ✓ / Enter first.
     if (runWrite) return;
-    localWrite = true;
-    const updated = await updateRun(run.id, { [field]: value } as RunUpdateRequest)
-      .finally(() => { localWrite = false; });
+    const runId = run.id;
+    let updated: RunResponse;
+    try {
+      updated = await send({ [field]: value } as RunUpdateRequest);
+    } catch (e) {
+      const clashes = runClashes(e);
+      if (clashes.length > 0) {
+        editing = null;
+        // First the pencil: the dialog gives the focus back to it.
+        await focusEdit(field);
+        if (onDatesRefused(runId, clashes)) return;
+      }
+      if (alive) throw e;
+      pushToast(e instanceof ApiError ? `Could not save ${NOUN[field]}: ${e.displayMessage}` : failureText(e, `Could not save ${NOUN[field]}.`), 'error');
+      return;
+    }
     setRun(updated);
     editing = null;
     await focusEdit(field);
@@ -155,14 +186,11 @@
   }
 
   async function toggleGroups(next: boolean) {
-    localWrite = true;
     try {
-      setRun(await updateRun(run.id, { groups_enabled: next }));
+      setRun(await send({ groups_enabled: next }));
     } catch (e) {
-      groupsOn = run.groups_enabled;
+      if (alive) groupsOn = run.groups_enabled;
       pushToast(e instanceof ApiError ? `Could not update setting: ${e.displayMessage}` : OFFLINE_MESSAGE, 'error');
-    } finally {
-      localWrite = false;
     }
   }
 
@@ -251,7 +279,7 @@
   }
 </script>
 
-{#snippet deleteMessage()}This deletes the run with its roster, groups, teacher assignments, mini-projects, assets, submissions and evaluations, and every uploaded file. It cannot be undone.{/snippet}
+{#snippet deleteMessage()}This deletes the run with its roster, groups, teacher assignments, mini-projects, assets, submissions and evaluations, the students' progress in this run, and every uploaded file. It cannot be undone.{/snippet}
 
 <div class="ov-grid">
   <div class="ov-col">
@@ -408,7 +436,7 @@
         <div class="ov-del">
           <div class="ov-del-text">
             <h2 class="ov-del-title" id="{uid}-del" tabindex="-1" bind:this={deleteHead}>Delete this run</h2>
-            <p class="ov-del-sub">Only while unpublished. Roster, groups and submissions go with it.</p>
+            <p class="ov-del-sub">Only while unpublished. Roster, groups, submissions and students' progress go with it.</p>
           </div>
           <IconButton
             glyph="trash"

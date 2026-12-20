@@ -1,6 +1,6 @@
-import { api } from './api';
+import { ApiError, api } from './api';
 import type {
-  Course, RunResponse, RunCreateRequest, RunUpdateRequest, Version,
+  Course, PublishConflict, RunResponse, RunCreateRequest, RunUpdateRequest, Version,
 } from './types';
 import type { TeachingRunRow } from './teaching';
 
@@ -57,6 +57,13 @@ export function getRun(runId: number): Promise<RunResponse> {
 
 export function updateRun(runId: number, body: RunUpdateRequest): Promise<RunResponse> {
   return api.patch<RunResponse>(`/api/runs/${runId}`, body);
+}
+
+/** The students a refused publish or date change would put in two runs at once; empty for any other error. */
+export function runClashes(e: unknown): PublishConflict[] {
+  if (!(e instanceof ApiError) || e.errorCode !== 'student_already_active_in_course') return [];
+  const raw = (e.body as { conflicts?: unknown } | undefined)?.conflicts;
+  return Array.isArray(raw) ? (raw as PublishConflict[]) : [];
 }
 
 export function deleteRun(runId: number, opts: { force?: boolean } = {}): Promise<void> {

@@ -156,6 +156,7 @@ describe('RunListPage', () => {
     trash(target)[0]!.click();
     await settle();
     expect(target.querySelector('.inline-confirm[role="group"]')?.getAttribute('aria-label')).toBe('Delete run Spring 2026?');
+    expect(target.querySelector('.inline-confirm .warning')?.textContent).toBe("Also deletes students' progress in this run.");
     (Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Delete') as HTMLButtonElement).click();
     await settle();
     await settle();

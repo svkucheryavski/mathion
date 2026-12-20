@@ -110,8 +110,7 @@ def test_remove_student_keeps_enrollment_if_other_run_exists(admin_client, db, s
     s = admin_client.post(
         f"/api/runs/{run1['id']}/students", json={"email": "x@example.com"}
     ).json()
-    # Simulate a legacy duplicate (predates the one-active-per-course invariant)
-    # by inserting the second RunStudent row directly; the API would now 409.
+    # The second roster place, inserted directly: these runs need no check here.
     db.add(RunStudent(run_id=run2["id"], user_id=s["user_id"]))
     db.commit()
     admin_client.delete(f"/api/runs/{run1['id']}/students/{s['user_id']}")
@@ -140,8 +139,7 @@ def test_remove_student_keeps_enrollment_with_two_other_runs(admin_client, db, s
     """Regression: scalar_one_or_none would raise MultipleResultsFound when the
     user is in 2+ other runs on the same course. We use first()+limit(1).
 
-    The two sibling RunStudent rows are seeded directly (legacy duplicates from
-    before the one-active-per-course invariant; the API would now 409)."""
+    The two sibling RunStudent rows are inserted directly."""
     from mathion.models import RunStudent
     from mathion.models_auth import StudentEnrollment
     course, _ = seed_publishable_version()

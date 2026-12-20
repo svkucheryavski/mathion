@@ -1,7 +1,7 @@
-"""Tests for the one-active-RunStudent-per-course invariant on add_student.
+"""A student can be on only one published run of a course that has not ended.
 
-POST /api/runs/{rid}/students must 409 when the target user already has an
-active RunStudent row on ANOTHER published run of the same course. Ordering:
+POST /api/runs/{rid}/students must 409 when the target user is already on
+ANOTHER such run of the same course. Ordering:
 input-validation 400 (bad group_id) wins over business 409; the 409 fires
 BEFORE get_or_create_user so a rejected add never creates a new User row.
 """
@@ -9,6 +9,7 @@ BEFORE get_or_create_user so a rejected add never creates a new User row.
 from sqlalchemy import func, select
 
 from mathion.models_auth import User
+from tests.conftest import RUN_END_DATE_FAR
 
 
 def test_add_student_409_when_user_already_active_on_other_published_run(
@@ -56,7 +57,7 @@ def test_add_student_201_when_no_conflict(
         version_id=version["id"],
         title="Spring 26",
         start_date=_date(2026, 1, 1),
-        end_date=_date(2026, 6, 1),
+        end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     db.add(run)
@@ -95,7 +96,7 @@ def test_add_student_201_when_conflict_is_on_different_course(
         version_id=version_a["id"],
         title="Other course run",
         start_date=_date(2026, 1, 1),
-        end_date=_date(2026, 6, 1),
+        end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     db.add(run_other)
@@ -111,7 +112,7 @@ def test_add_student_201_when_conflict_is_on_different_course(
         version_id=version_b["id"],
         title="Target",
         start_date=_date(2026, 1, 1),
-        end_date=_date(2026, 6, 1),
+        end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     db.add(run_target)
@@ -161,7 +162,7 @@ def test_add_student_201_creates_new_user_when_no_existing_user(
         version_id=version["id"],
         title="Spring 26",
         start_date=_date(2026, 1, 1),
-        end_date=_date(2026, 6, 1),
+        end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         is_published=True,
     )
     db.add(run)
@@ -290,7 +291,7 @@ def _make_publishable_draft(db, version_id, *, title="Draft", admin_email="admin
         version_id=version_id,
         title=title,
         start_date=_date(2026, 1, 1),
-        end_date=_date(2026, 6, 1),
+        end_date=_date.fromisoformat(RUN_END_DATE_FAR),
         groups_enabled=False,
         is_published=False,
     )
@@ -480,8 +481,7 @@ def test_publish_run_200_when_no_conflicts(
 def test_publish_run_self_skip(
     admin_client, db, seed_publishable_version
 ):
-    """exclude_run_id=run_id ensures the run being published isn't counted
-    against itself. Student is only on run_a's roster (a draft). Publishing
+    """The run being published isn't counted against itself. Student is only on run_a's roster (a draft). Publishing
     run_a must succeed — the helper must NOT treat run_a as a conflict source."""
     from mathion.models import RunStudent
 

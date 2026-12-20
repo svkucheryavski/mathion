@@ -247,3 +247,26 @@ describe('PublishConflictsModal — e-mails in the single-student leads (slice 6
     expect(grouped?.getAttribute('title')).toBe('a@example.com');
   });
 });
+
+describe('PublishConflictsModal — refused dates (kind "dates")', () => {
+  const one: PublishConflict[] = [{ ...BASE_CONFLICT }];
+  const three: PublishConflict[] = [
+    { ...BASE_CONFLICT }, { ...BASE_CONFLICT, run_id: 11, run_title: 'Fall 2025' },
+    { ...BASE_CONFLICT, user_id: 2, email: 'b@example.com' },
+  ];
+
+  it.each([
+    [one, 'These dates would put 1 student in two runs at the same time'],
+    [three, 'These dates would put 2 students in two runs at the same time'],
+  ])('has its own heading, advice and footer, and the same list', async (conflicts, heading) => {
+    component = mount(PublishConflictsModal, { target, props: { open: true, kind: 'dates', conflicts, onClose: () => {} } });
+    await settle();
+    expect(target.querySelector('h2')?.textContent?.trim()).toBe(heading);
+    expect(target.querySelector('.modal-foot')?.textContent).toContain('Nothing was changed — the run keeps its old dates.');
+    const body = target.querySelector('.modal-body')!.textContent!;
+    expect(body).toContain('A student can only be active in one run of a course at a time. Remove them from the other run, or take them off this roster, then change the date again.');
+    expect(body).not.toContain('publish');
+    expect(body).toContain('a@example.com');
+    expect(body).toContain('Spring 2025');
+  });
+});

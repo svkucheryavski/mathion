@@ -418,7 +418,6 @@ def test_importing_a_roster_again_moves_nobody(site):
     w = site
     old = w.join(w.v1, LAST_YEAR)
     now = w.join(w.v2, days(-50, -10))
-    now.is_published = False                                   # one published run per student, for now
     old.end_date = TODAY - timedelta(days=5)
     w.db.commit()
     done = w.call("POST", f"/api/runs/{old.id}/students/batch", 207, rows=[{"email": "s@example.com"}])
@@ -440,7 +439,6 @@ def test_routes_publish_dates_and_delete(site):
     now = w.join(w.v2, days(-50, -10))
     old = w.teacher(w.join(w.v1, LAST_YEAR))
     old.is_published = False
-    now.is_published = False                                   # one published run per student, for now
     old.start_date, old.end_date = GOING
     w.db.commit()
     assert w.current() == (w.v2.id, now.id)
@@ -571,8 +569,6 @@ def test_removal_against_publish(w, concurrency, monkeypatch, superuser, remove_
     new = w.run(w.v2, GOING, published=False)
     w.db.add_all([RunStudent(run_id=new.id, user_id=w.uid), RunTeacher(run_id=new.id, user_id=superuser.id)])
     w.db.commit()
-    old.is_published = False                                   # one published run per student, for now
-    w.db.commit()
     ids = (old.id, new.id, w.uid)
     steps = [lambda s, u: run_roster.remove_student(ids[0], ids[2], db=s, user=u),
              lambda s, u: runs.publish_run(ids[1], db=s, user=u)]
@@ -610,8 +606,6 @@ def test_unpublish_against_add(w, concurrency, monkeypatch, superuser, unpublish
 def test_date_change_against_add(w, concurrency, monkeypatch, superuser, dates_first):
     """Added after the dates moved into the past, the run no longer becomes the current one."""
     now = w.join(w.v2, days(-50, -10))
-    now.is_published = False
-    w.db.commit()
     other, now = w.run(w.v1, GOING).id, now.id
     start, end = LAST_YEAR
     steps = [lambda s, u: runs.patch_run(other, RunUpdate(start_date=start, end_date=end), db=s, user=u),

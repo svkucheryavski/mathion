@@ -8,8 +8,10 @@
   // 225 / K2). NO empty-state branch (parent's J2 guard prevents `length === 0`
   // mounts). <Modal> mounts only while `open`, so the scroll lock is taken
   // only then.
-  let { open, conflicts, onClose }: {
+  let { open, kind = 'publish', conflicts, onClose }: {
     open: boolean;
+    // What was refused: publishing the run, or its new dates.
+    kind?: 'publish' | 'dates';
     conflicts: PublishConflict[];
     onClose: () => void;
   } = $props();
@@ -48,17 +50,26 @@
     return 'grouped';
   });
 
-  const headingText = $derived(
-    studentCount === 1 ? "1 student can't be added" : `${studentCount} students can't be added`,
-  );
+  const who = $derived(studentCount === 1 ? '1 student' : `${studentCount} students`);
+  const words = $derived(kind === 'dates'
+    ? {
+        heading: `These dates would put ${who} in two runs at the same time`,
+        again: 'change the date again',
+        foot: 'Nothing was changed — the run keeps its old dates.',
+      }
+    : {
+        heading: `${who} can't be added`,
+        again: 'publish again',
+        foot: 'Nothing was published — the run is unchanged.',
+      });
 </script>
 
 {#snippet head()}
-  <h2 id={titleId} class="pc-heading">{headingText}</h2>
+  <h2 id={titleId} class="pc-heading">{words.heading}</h2>
 {/snippet}
 
 {#snippet foot()}
-  <span class="pc-foot-note">Nothing was published — the run is unchanged.</span>
+  <span class="pc-foot-note">{words.foot}</span>
   <Button variant="secondary" data-action="close" data-autofocus onclick={onClose}>Close</Button>
 {/snippet}
 
@@ -101,7 +112,7 @@
         {/each}
       </div>
     {/if}
-    <p class="pc-note">A student can only be active in one run of a course at a time. Remove them from the other run, or take them off this roster, then publish again.</p>
+    <p class="pc-note">A student can only be active in one run of a course at a time. Remove them from the other run, or take them off this roster, then {words.again}.</p>
   </Modal>
 {/if}
 

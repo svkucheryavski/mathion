@@ -789,9 +789,7 @@ def test_resolve_block_returns_version_scoped_block(
     so removing `Block.version_id == run.version_id` from `_resolve_block`
     would make it fail.
 
-    A4 note: A4 forbids two active RunStudent rows on the same course; it
-    does NOT forbid a course having two versions, nor a Run on each. We
-    seed no RunStudent, so this setup is legal.
+    A course may have two versions with a run on each; no student is on either.
     """
     from datetime import date as _date
 

@@ -436,10 +436,8 @@ export type BulkRosterErrorCode =
   | 'student_already_active_in_course'
   | 'invalid_email';
 
-// PublishConflict — uniform 409 body shape returned by add_student, batch
-// roster upload, and publish_run when a student already has an active
-// enrollment in another run of the same course. A single typed handler
-// covers all three paths.
+// One clash in the 409 body of adding a student, publishing a run and changing
+// its dates: the student is in another run of the course that has not ended.
 export type PublishConflict = {
   user_id: number;
   email: string;
