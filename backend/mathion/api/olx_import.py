@@ -223,7 +223,10 @@ def status(version_id: int, user: User = Depends(get_current_user), db: Session 
         if _built(version):
             return {"state": "built"}
         if changed_after(version, 0, user.id, TREE) is not None:
-            return {"state": "changed", "change": _changed_mark(db, version, user.id)}
+            change = _changed_mark(db, version, user.id)
+            # Re-check access after reading the name; the row lock rules out a snapshot here.
+            _course_admin_version(db, user, version_id)
+            return {"state": "changed", "change": change}
         has_block = db.scalar(select(exists().where(Block.version_id == version_id)))
         return {"state": "built" if has_block else "empty"}
     finally:

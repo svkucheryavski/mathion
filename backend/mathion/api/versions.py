@@ -24,7 +24,7 @@ from mathion.config import settings
 from mathion.database import get_db
 from mathion.dnd.board import render_board, without_html
 from mathion.dnd.score import publish_problem
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.markdown import move_own_addresses, render_markdown
 from mathion.models import (
     AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, MiniProject, Question, Run, RunTeacher, Sequence,
@@ -250,7 +250,8 @@ def _with_counts(db: Session, version: CourseVersion) -> VersionResponse:
 
 
 @router.get("/api/courses/{course_id}/versions", response_model=list[VersionResponse])
-def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_versions(course_id: int, limit: int = 100, offset: int = 0, db: Session = Depends(get_db),
+                  user: User = Depends(snapshot_user)):
     get_or_404(db, Course, course_id)
     is_admin = user.is_superuser or bool(db.scalar(select(exists().where(
         CourseAdmin.user_id == user.id,

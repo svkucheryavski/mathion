@@ -6,7 +6,7 @@ from mathion.api.current_run import locked_run
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_course_admin_for_run, require_run_admin_or_teacher
 from mathion.database import get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.models import Run, RunTeacher
 from mathion.models_auth import NotificationLogEntry, User
 from mathion.profile_photos import photo_address
@@ -57,7 +57,7 @@ def add_teacher(run_id: int, data: RunTeacherCreate, db: Session = Depends(get_d
 
 
 @router.get("/api/runs/{run_id}/teachers", response_model=list[RunTeacherResponse])
-def list_teachers(run_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_teachers(run_id: int, db: Session = Depends(get_db), user: User = Depends(snapshot_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     rows = db.execute(

@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 
 from mathion.api.auth import saved_answer
 from mathion.auth import validate_session
-from mathion.database import begin_snapshot, get_db
-from mathion.dependencies import get_current_user, locked_account, signed_in
+from mathion.database import get_db
+from mathion.dependencies import get_current_user, locked_account, snapshot_user
 from mathion.http_body import capped_body
 from mathion.http_cache import matches
 from mathion.models_auth import User, UserPhoto
@@ -66,15 +66,9 @@ def remove_own_photo(for_: int = Query(alias="for"), user: User = Depends(get_cu
 
 
 @router.get("/api/users/{person_id}/photo", include_in_schema=False)
-def send_photo(person_id: int, request: Request, viewer: User = Depends(get_current_user),
-               session_token: str | None = Cookie(default=None, alias="session_token"),
+def send_photo(person_id: int, request: Request, viewer: User = Depends(snapshot_user),
                db: Session = Depends(get_db)) -> Response:
-    viewer_id = viewer.id
-    begin_snapshot(db)
-    # Account and sign-in read again inside the snapshot, so the right and the sign-in hold at one moment.
-    viewer = db.get(User, viewer_id)
-    if viewer is None or viewer.is_disabled or db.scalar(signed_in(viewer_id, session_token)) is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    # The right and the sign-in hold at one moment (snapshot_user).
     photo_hash = db.scalar(select(User.photo_hash).where(User.id == person_id)) if may_see_photo(db, viewer, person_id) else None
     if not photo_hash:
         raise HTTPException(status_code=404, detail="Not Found", headers=NOT_FOUND)

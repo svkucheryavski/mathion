@@ -7,7 +7,7 @@ from mathion.api.change_marks import TREE, mark_json, names_for
 from mathion.api.dnd_files import picture_url
 from mathion.database import get_db
 from mathion.dnd.score import student_board
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.http_cache import body_etag, matches
 from mathion.models import Block, CourseAdmin, CourseVersion, Item, Question, Run, Sequence
 from mathion.models_auth import StudentEnrollment, User
@@ -126,7 +126,7 @@ def build_version_content(db: Session, version: CourseVersion, published_only: b
 
 
 @router.get("/api/versions/{version_id}/admin-tree")
-def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_admin_tree(version_id: int, db: Session = Depends(get_db), user: User = Depends(snapshot_user)):
     from mathion.api.authz import is_main_admin, require_course_admin
     version = db.execute(
         select(CourseVersion)

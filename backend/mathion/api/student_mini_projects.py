@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from mathion.api.text_utils import to_utc_aware
 from mathion.api.submission_files import get_submitter_group, mini_project_visible_to_student
-from mathion.database import begin_snapshot, get_db
-from mathion.dependencies import get_current_user
+from mathion.database import get_db
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.models import (
     Block,
     Course,
@@ -249,7 +249,7 @@ def list_my_teachers(
     slug: str,
     past_run: int | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
 ) -> list[StudentRunTeacher]:
     """D80: the teachers of the student's own run (id, name, photo address),
     sorted by name (case-insensitive), for the course page's Teachers card.
@@ -437,7 +437,7 @@ def get_student_mini_project_detail(
     block_slug: str,
     past_run: int | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
 ) -> StudentMiniProjectDetail:
     """Per spec §3.2: detail endpoint synthesizes the MP assignment, group
     context (with `is_disabled` UI cue), submission history (DESC by
@@ -461,12 +461,7 @@ def get_student_mini_project_detail(
     Errors: 401 (no session, via dependency), 403 (no active run, via
     resolver), 404 (course/block/MP missing or unpublished).
     """
-    # One snapshot: a roster change while the page loads cannot mix two groups.
-    user_id = user.id
-    begin_snapshot(db)
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    # One snapshot (snapshot_user): a roster change while the page loads cannot mix two groups.
     run = _resolve_student_run(db, user, slug, past_run)
     block = _resolve_block(db, run, block_slug)
 

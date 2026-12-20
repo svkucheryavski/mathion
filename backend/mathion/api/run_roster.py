@@ -12,7 +12,7 @@ from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.api.roster_ops import STUDENT_ALREADY_ACTIVE_ERROR_CODE, enroll_user_in_run, find_student_active_conflicts, make_already_active_409_body, remove_run_student
 from mathion.database import get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.models import Group, Run, RunStudent
 from mathion.models_auth import User
 from mathion.profile_photos import photo_address
@@ -107,7 +107,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
 
 
 @router.get("/api/runs/{run_id}/students", response_model=list[RunStudentResponse])
-def list_students(run_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_students(run_id: int, db: Session = Depends(get_db), user: User = Depends(snapshot_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     rows = db.execute(

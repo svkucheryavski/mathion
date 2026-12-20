@@ -8,7 +8,7 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.api.mini_projects import mini_project_title
 from mathion.database import get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import snapshot_user
 from mathion.models import (
     AnswerOption,
     Block,
@@ -193,7 +193,7 @@ def _load_run_students(db: Session, run_id: int) -> list[dict]:
 def get_progress(
     run_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
@@ -298,7 +298,7 @@ def _serialize_evaluation(ev, evaluator_user_id, evaluator_full_name, evaluator_
 def get_mini_projects(
     run_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
@@ -407,7 +407,7 @@ def get_submission_thread(
     mp_id: int,
     group_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
 ):
     """Full submission history (newest-first) for one group x mini-project.
 
@@ -527,7 +527,7 @@ def get_sequence_item_state(
     user_id: int,
     sequence_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(snapshot_user),
 ):
     """Per-item state drilldown for one (run, student, sequence) tuple.
 

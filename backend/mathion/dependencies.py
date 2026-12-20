@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mathion.auth import hash_token, validate_session
-from mathion.database import get_db
+from mathion.database import begin_snapshot, get_db
 from mathion.models_auth import Session as DBSession, User
 
 
@@ -33,6 +33,21 @@ def signed_in(user_id: int, token: str | None):
     return select(DBSession.id).where(
         DBSession.token_hash == hash_token(token or ""), DBSession.user_id == user_id,
         DBSession.expires_at > datetime.now(timezone.utc))
+
+
+def snapshot_user(
+    user: User = Depends(get_current_user),
+    session_token: str | None = Cookie(default=None, alias="session_token"),
+    db: Session = Depends(get_db),
+) -> User:
+    """The viewer read again inside one REPEATABLE READ snapshot: access and the people listed are one moment."""
+    user_id = user.id
+    begin_snapshot(db)
+    user = db.execute(select(User).where(User.id == user_id)
+                      .execution_options(populate_existing=True)).scalar_one_or_none()
+    if user is None or user.is_disabled or db.scalar(signed_in(user_id, session_token)) is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return user
 
 
 def locked_account(db: Session, user_id: int, token: str | None) -> User:

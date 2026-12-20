@@ -21,7 +21,7 @@ from mathion.api.submission_files import run_asset_storage_dir
 from mathion.assets import commit_delete, get_mime_type, sanitize_filename, validate_extension
 from mathion.markdown import linked_names
 from mathion.database import get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import get_current_user, snapshot_user
 from mathion.models import (
     Block, CourseVersion, MiniProject, Run, RunAsset, RunAssetReference, RunStudent, RunTeacher,
 )
@@ -237,7 +237,7 @@ def replace_run_asset(
 @router.get("/api/runs/{run_id}/assets", response_model=list[RunAssetResponse])
 def list_run_assets(
     run_id: int,
-    user: User = Depends(get_current_user),
+    user: User = Depends(snapshot_user),
     db: Session = Depends(get_db),
 ):
     run = get_or_404(db, Run, run_id)

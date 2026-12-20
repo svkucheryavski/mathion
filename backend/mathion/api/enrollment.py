@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_main_admin
 from mathion.database import get_db
-from mathion.dependencies import get_current_user
+from mathion.dependencies import snapshot_user
 from mathion.models import Course, CourseVersion
 from mathion.models_auth import StudentEnrollment, User
 from mathion.schemas import EnrollmentResponse
@@ -28,7 +28,7 @@ def _enrollment_to_response(enrollment: StudentEnrollment) -> EnrollmentResponse
 def list_students(
     course_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(snapshot_user),
 ):
     get_or_404(db, Course, course_id)
     require_main_admin(db, current_user, course_id)

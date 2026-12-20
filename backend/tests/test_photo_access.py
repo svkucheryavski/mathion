@@ -355,10 +355,10 @@ def test_student_page_answers_403_when_the_picked_run_is_gone(w, db, monkeypatch
 
 def test_a_session_ended_before_the_check_grants_nothing(w, db, monkeypatch):
     """Signed out, then made a teacher, both before the snapshot: no moment had both, so 401."""
-    from mathion.api import photos
+    from mathion import dependencies
     from mathion.models_auth import Session as DBSession
     assert not _sees(db, w.b.teacher_client, w.a.student_id)
-    real = photos.begin_snapshot
+    real = dependencies.begin_snapshot
 
     def revoke_then_grant(session):
         with SessionLocal() as s:
@@ -366,20 +366,20 @@ def test_a_session_ended_before_the_check_grants_nothing(w, db, monkeypatch):
             s.add(RunTeacher(run_id=w.a.run_id, user_id=w.b.teacher_id))
             s.commit()
         real(session)
-    monkeypatch.setattr(photos, "begin_snapshot", revoke_then_grant)
+    monkeypatch.setattr(dependencies, "begin_snapshot", revoke_then_grant)
     assert w.b.teacher_client.get(f"/api/users/{w.a.student_id}/photo").status_code == 401
 
 
 @pytest.mark.parametrize("how", ["revoked", "expired"])
 def test_only_the_requesting_session_counts(w, db, monkeypatch, how):
     """A second valid sign-in of the same account does not stand in for the one that ended."""
-    from mathion.api import photos
+    from mathion import dependencies
     from mathion.auth import hash_token, request_pin, verify_pin
     from mathion.models_auth import Session as DBSession
     teacher = db.get(User, w.b.teacher_id)
     verify_pin(db, teacher.email, request_pin(db, teacher.email), duration_days=7)   # a second sign-in, kept
     mine = hash_token(w.b.teacher_client.cookies.get("session_token"))
-    real = photos.begin_snapshot
+    real = dependencies.begin_snapshot
 
     def end_mine_then_grant(session):
         with SessionLocal() as s:
@@ -392,7 +392,7 @@ def test_only_the_requesting_session_counts(w, db, monkeypatch, how):
             s.commit()
         real(session)
     _sees(db, w.a.teacher_client, w.a.student_id)               # give the student a photo first
-    monkeypatch.setattr(photos, "begin_snapshot", end_mine_then_grant)
+    monkeypatch.setattr(dependencies, "begin_snapshot", end_mine_then_grant)
     assert w.b.teacher_client.get(f"/api/users/{w.a.student_id}/photo").status_code == 401
 
 
