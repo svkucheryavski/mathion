@@ -67,7 +67,7 @@ const SETTINGS = {
   },
   limits: { max_file_mb: 20, max_total_mb: 500 },
   sign_in: { pin_minutes: 10, pin_requests_per_hour: 3, pin_failures_per_hour: 5, longest_sign_in_days: 30 },
-  site: { base_url: 'https://learn.uni.dk' },
+  site: { base_url: 'https://learn.uni.dk', time_zone: 'UTC', time_zones: ['UTC'] },
 };
 function buttonByText(t: HTMLElement, text: string): HTMLButtonElement | null {
   return (Array.from(t.querySelectorAll('button')) as HTMLButtonElement[])

@@ -355,7 +355,8 @@ export type PanelSettings = {
   email: PanelEmailSettings;
   limits: PanelLimits;
   sign_in: PanelSignIn;
-  site: { base_url: string };
+  /** `time_zone` is empty until set; `time_zones` are the ones the server knows. */
+  site: { base_url: string; time_zone: string; time_zones: string[] };
 };
 
 /** What a test sends: the form as it is now; no password means the saved one (D8a). */
@@ -392,6 +393,10 @@ export async function saveLimits(token: string, body: PanelLimits): Promise<Pane
 
 export function saveSignIn(token: string, body: PanelSignIn): Promise<PanelSettings> {
   return api.patch<PanelSettings>(`${base(token)}/settings/sign-in`, body, opts);
+}
+
+export function saveSite(token: string, body: { time_zone: string }): Promise<PanelSettings> {
+  return api.patch<PanelSettings>(`${base(token)}/settings/site`, body, opts);
 }
 
 export function testEmail(token: string, body: EmailTestBody): Promise<EmailTestResult> {

@@ -28,7 +28,7 @@ function state(over: Partial<PanelSetup> = {}, done: boolean[] = [false, false, 
     ...over,
   };
 }
-function settings(email: Partial<PanelSettings['email']> = {}): PanelSettings {
+function settings(email: Partial<PanelSettings['email']> = {}, timeZone = 'UTC'): PanelSettings {
   return {
     email: {
       on: true, host: 'smtp.uni.dk', port: 587, encryption: 'starttls', skip_cert_check: false,
@@ -37,7 +37,7 @@ function settings(email: Partial<PanelSettings['email']> = {}): PanelSettings {
     },
     limits: { max_file_mb: 20, max_total_mb: 500 },
     sign_in: { pin_minutes: 10, pin_requests_per_hour: 5, pin_failures_per_hour: 10, longest_sign_in_days: 30 },
-    site: { base_url: 'https://m.example' },
+    site: { base_url: 'https://m.example', time_zone: timeZone, time_zones: ['Asia/Tokyo', 'Europe/Copenhagen', 'UTC'] },
   };
 }
 function brandingOf(name = 'Mathion', logo = false): PanelBranding {
@@ -523,7 +523,7 @@ it('the values load fresh each time the step opens', async () => {
   foot('back')!.click();
   await settle();
   expect(title()).toBe('Email');
-  expect(calls.filter((c) => c.key === 'GET /settings')).toHaveLength(2);
+  expect(calls.filter((c) => c.key === 'GET /settings')).toHaveLength(3);   // step 1 twice, step 2 once
 });
 
 it("after a failed skip, a failed save's sentence replaces the skip's", async () => {
@@ -1350,6 +1350,165 @@ it('a done step 2 shows Continue, which sends only step saved', async () => {
   foot('save')!.click();
   await settle();
   expect(writes()).toEqual([{ key: 'POST /setup/saved', body: { step: 2 } }]);
+});
+
+// --- Step 2: the time zone ---
+
+const zone = () => card()!.querySelector<HTMLSelectElement>('select')!;
+function pickZone(v: string) { zone().value = v; zone().dispatchEvent(new Event('change', { bubbles: true })); flushSync(); }
+const noZone = () => { routes['GET /settings'] = () => [200, settings({}, '')]; };
+const step2Saves = () => {
+  routes['PUT /branding/name'] = (b) => [200, brandingOf((b as { name: string }).name)];
+  routes['PATCH /settings/site'] = (b) => [200, settings({}, (b as { time_zone: string }).time_zone)];
+  routes['POST /setup/saved'] = () => [200, state({ step: 3 }, [false, true, false, false])];
+};
+
+it("no zone saved: the browser's zone is chosen, and Save and continue saves it, also on a done step", async () => {
+  for (const done of [false, true]) {
+    noZone();
+    step2Saves();
+    calls = [];
+    await render(state({ step: 2 }, [false, done, false, false]));
+    expect(zone().labels?.[0]?.textContent).toBe('Time zone');
+    expect(zone().value).toBe('Europe/Copenhagen');
+    expect(foot('save')!.textContent!.trim()).toBe('Save and continue');
+    expect(blocked()).toBe(false);
+    expect(registry.isAnyDirty()).toBe(false);
+    foot('save')!.click();
+    await settle();
+    expect(writes()).toEqual([
+      { key: 'PATCH /settings/site', body: { time_zone: 'Europe/Copenhagen' } },
+      { key: 'POST /setup/saved', body: { step: 2 } },
+    ]);
+    unmount(cmp!);
+    cmp = null;
+  }
+});
+
+it('an untouched zone is left by Back and by Keep the defaults without a question or a save', async () => {
+  noZone();
+  await render(state({ step: 2 }));
+  expect(card()!.textContent).toContain('The site is still called Mathion.');
+  foot('skip')!.click();
+  await settle();
+  expect(confirmDiscard()).toBeNull();
+  expect(writes().map((c) => c.key)).toEqual(['POST /setup/skip']);
+  foot('back')!.click();
+  await settle();
+  expect(title()).toBe('Site name and logo');
+  foot('back')!.click();
+  await settle();
+  expect(confirmDiscard()).toBeNull();
+  expect(title()).toBe('Email');
+  expect(calls.some((c) => c.key === 'PATCH /settings/site')).toBe(false);
+});
+
+it('a zone the person changed asks before leaving, and Discard puts the old one back', async () => {
+  await render(state({ step: 2 }, [false, true, false, false]));
+  expect(foot('save')!.textContent!.trim()).toBe('Continue');
+  pickZone('Asia/Tokyo');
+  expect(foot('save')!.textContent!.trim()).toBe('Save and continue');
+  foot('back')!.click();
+  await settle();
+  expect(confirmDiscard()).not.toBeNull();
+  expect(calls.some((c) => c.key === 'POST /setup/go')).toBe(false);
+  registry.discardAll();
+  flushSync();
+  expect(zone().value).toBe('UTC');
+  expect(registry.isAnyDirty()).toBe(false);
+});
+
+it('the saves go in order: name, logo, zone, "step 2 saved"', async () => {
+  noZone();
+  step2Saves();
+  routes['POST /branding/logo'] = () => [200, brandingOf('Riverside', true)];
+  await render(state({ step: 2 }));
+  type(input('Site name'), 'Riverside');
+  await choose(pngOf(400, 80));
+  decodes[0].resolve();
+  await settle();
+  foot('save')!.click();
+  await settle();
+  expect(writes().map((c) => c.key)).toEqual(['PUT /branding/name', 'POST /branding/logo', 'PATCH /settings/site', 'POST /setup/saved']);
+});
+
+it('the name saves and the untouched zone fails: the next press sends the zone again, then "step 2 saved"', async () => {
+  noZone();
+  step2Saves();
+  routes['GET /setup'] = () => [200, state({ step: 2 }, [false, true, false, false])];
+  routes['PATCH /settings/site'] = () => [500, { detail: 'Boom.' }];
+  await render(state({ step: 2 }));
+  type(input('Site name'), 'Riverside');
+  foot('save')!.click();
+  await settle();
+  expect(err()).toBe('Boom.');
+  expect(title()).toBe('Site name and logo');
+  expect(blocked()).toBe(false);
+  step2Saves();
+  calls = [];
+  foot('save')!.click();
+  await settle();
+  expect(writes().map((c) => c.key)).toEqual(['PATCH /settings/site', 'POST /setup/saved']);
+  expect(title()).toBe('First course and its admin');
+});
+
+it("picking a zone clears the zone's error; a zone is enough for a step that is not done", async () => {
+  routes['PATCH /settings/site'] = () => [422, { detail: 'Choose a time zone from the list.' }];
+  await render(state({ step: 2 }));
+  expect(blocked()).toBe(true);                   // the zone is saved, nothing changed
+  pickZone('Asia/Tokyo');
+  expect(blocked()).toBe(false);
+  expect(card()!.textContent).not.toContain('The site is still called Mathion.');
+  foot('save')!.click();
+  await settle();
+  expect(err()).toBe('Choose a time zone from the list.');
+  pickZone('Europe/Copenhagen');
+  expect(err()).toBeNull();
+});
+
+it('step 2 waits for the settings too: a failed read shows the error, and Try again loads the fields', async () => {
+  routes['GET /settings'] = () => [500, { detail: 'Boom.' }];
+  await render(state({ step: 2 }));
+  expect(card()!.querySelector('.error-state')?.textContent).toContain('Boom.');
+  expect(foot('save')).toBeNull();
+  routes['GET /settings'] = () => [200, settings()];
+  card()!.querySelector<HTMLButtonElement>('.error-state button')!.click();
+  await settle();
+  expect(zone().value).toBe('UTC');
+});
+
+it('the zone saves and "step 2 saved" fails: the retry sends only "step 2 saved"', async () => {
+  noZone();
+  step2Saves();
+  routes['POST /setup/saved'] = () => [500, { detail: 'Boom.' }];
+  routes['GET /setup'] = () => [200, state({ step: 2 })];
+  await render(state({ step: 2 }));
+  foot('save')!.click();
+  await settle();
+  expect(err()).toBe('Boom.');
+  step2Saves();
+  calls = [];
+  foot('save')!.click();
+  await settle();
+  expect(writes().map((c) => c.key)).toEqual(['POST /setup/saved']);
+});
+
+it("a refused zone holds the card by its error alone; a failed Keep the defaults replaces it", async () => {
+  noZone();
+  routes['PATCH /settings/site'] = () => [500, { detail: 'Boom.' }];
+  await render(state({ step: 2 }));
+  foot('save')!.click();
+  await settle();
+  expect(registry.isAnyDirty()).toBe(false);
+  routes['GET /setup'] = () => [200, state({ step: 3 })];
+  await setup.read();
+  await settle();
+  expect(title()).toBe('Site name and logo');
+  expect(err()).toBe('Boom.');
+  routes['POST /setup/skip'] = () => [500, { detail: 'Skip failed.' }];
+  foot('skip')!.click();
+  await settle();
+  expect(err()).toBe('Skip failed.');
 });
 
 // --- Step 2: Remove, the reason and the retries ---

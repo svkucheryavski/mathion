@@ -1,9 +1,9 @@
 <script lang="ts">
   // Settings D4-D6: four cards (Email, File limits, Sign-in, Site). Each lists
   // its values; one pencil per card opens one Edit dialog (D5). A save shows
-  // the saved values the server answers with. Site has no pencil (D3).
+  // the saved values the server answers with.
   import {
-    getSettings, saveEmail, saveLimits, saveSignIn, testEmail, panelError,
+    getSettings, saveEmail, saveLimits, saveSignIn, saveSite, testEmail, panelError,
     type Encryption, type PanelEmailSettings, type PanelOnAuth, type PanelSettings,
   } from '../../lib/superuser';
   import { formatDayTime } from '../../lib/datetime';
@@ -11,6 +11,7 @@
   import EditEmailDialog from '../../components/superuser/EditEmailDialog.svelte';
   import EditLimitsDialog from '../../components/superuser/EditLimitsDialog.svelte';
   import EditSignInDialog from '../../components/superuser/EditSignInDialog.svelte';
+  import EditTimeZoneDialog from '../../components/superuser/EditTimeZoneDialog.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import Skeleton from '../../components/ui/Skeleton.svelte';
   import ErrorState from '../../components/ui/ErrorState.svelte';
@@ -20,7 +21,7 @@
   let settings = $state.raw<PanelSettings | null>(null);
   let loading = $state(true);
   let loadError = $state('');
-  let dialog = $state<'email' | 'limits' | 'sign-in' | null>(null);
+  let dialog = $state<'email' | 'limits' | 'sign-in' | 'site' | null>(null);
 
   // `quiet` reloads behind what is on screen and keeps it if it fails.
   async function load(quiet = false): Promise<void> {
@@ -55,9 +56,15 @@
     if (e.password_unreadable) return `${e.username}, password can't be read`;
     return `${e.username}, ${e.password_saved ? 'password saved' : 'no password saved'}`;
   }
+
+  function timeZone(s: PanelSettings['site']): string {
+    if (s.time_zone === '') return 'Not set: emails show times in UTC';
+    if (!s.time_zones.includes(s.time_zone)) return `${s.time_zone} is not known on this server: emails show times in UTC`;
+    return s.time_zone;
+  }
 </script>
 
-{#snippet pencil(label: string, kind: 'email' | 'limits' | 'sign-in')}
+{#snippet pencil(label: string, kind: 'email' | 'limits' | 'sign-in' | 'site')}
   <IconButton glyph="pencil" size="md" title="Edit" aria-label={label} data-action="edit" onclick={() => (dialog = kind)} />
 {/snippet}
 
@@ -135,12 +142,17 @@
     <section class="s-card" aria-labelledby="s-site">
       <div class="s-card-head">
         <h2 id="s-site">Site</h2>
+        {@render pencil('Edit time zone', 'site')}
       </div>
       <dl>
         <dt>Address</dt>
-        <dd class="mono">{settings.site.base_url}</dd>
+        <dd>
+          <span class="mono">{settings.site.base_url}</span>
+          <span class="s-note">Set on the server, because every link Mathion sends is built from it.</span>
+        </dd>
+        <dt>Time zone</dt>
+        <dd>{timeZone(settings.site)}</dd>
       </dl>
-      <p class="s-foot">Set on the server, because every link Mathion sends is built from it.</p>
     </section>
 
     {#if dialog === 'email'}
@@ -153,6 +165,10 @@
     {:else if dialog === 'sign-in'}
       <EditSignInDialog signIn={settings.sign_in} {onAuth} onClose={() => (dialog = null)} onDone={() => (dialog = null)}
         save={async (body) => { settings = await saveSignIn(token, body); }} />
+    {:else if dialog === 'site'}
+      <EditTimeZoneDialog zone={settings.site.time_zone} zones={settings.site.time_zones} {onAuth}
+        onClose={() => (dialog = null)} onDone={() => (dialog = null)}
+        save={async (body) => { settings = await saveSite(token, body); }} />
     {/if}
   {/if}
 </div>
@@ -162,7 +178,7 @@
   .s-page { max-width: 760px; }
   .s-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); margin: 0 0 14px; }
   .s-card-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); }
-  /* As tall as the pencil, so a head without one (Site, a dev mode) is the same height. */
+  /* As tall as the pencil, so a head without one (a dev mode) is the same height. */
   .s-card-head h2 { flex: 1; margin: 0; font-size: 15px; line-height: 28px; font-weight: 600; color: var(--text); }
   .s-badge { font-size: 11.5px; font-weight: 500; padding: 1px 7px; border-radius: 3px; }
   .s-badge.on { background: var(--status-accepted-bg); color: var(--status-accepted-fg); }
@@ -171,6 +187,7 @@
   dt { padding: 5px 0; color: var(--muted); }
   dd { margin: 0; padding: 5px 0; color: var(--text); overflow-wrap: anywhere; }
   .mono { font-family: var(--font-mono); font-size: 12.5px; }
+  .s-note { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
   .s-foot { margin: 0; padding: 0 16px 12px; font-size: 12.5px; color: var(--muted); }
   .s-foot code { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
   .s-alone { padding-top: 12px; }

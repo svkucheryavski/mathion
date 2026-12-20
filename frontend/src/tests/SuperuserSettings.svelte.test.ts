@@ -23,7 +23,7 @@ function settings(): PanelSettings {
     },
     limits: { max_file_mb: 20, max_total_mb: 500 },
     sign_in: { pin_minutes: 10, pin_requests_per_hour: 3, pin_failures_per_hour: 5, longest_sign_in_days: 30 },
-    site: { base_url: 'https://learn.uni.dk' },
+    site: { base_url: 'https://learn.uni.dk', time_zone: 'Europe/Copenhagen', time_zones: ['Asia/Tokyo', 'Europe/Copenhagen', 'UTC'] },
   };
 }
 
@@ -175,13 +175,22 @@ it('the File limits and Sign-in cards list their values (D11, D12)', async () =>
   expect(pencil(card('Sign-in'))?.getAttribute('aria-label')).toBe('Edit sign-in');
 });
 
-it('the Site card shows the address and why it is set on the server, with no pencil (D3)', async () => {
+it('the Site card shows the address, why it is set on the server, and the time zone with a pencil (D3)', async () => {
   await render();
   const c = card('Site');
-  expect(rows(c)['Address'].textContent).toBe('https://learn.uni.dk');
-  expect(rows(c)['Address'].classList.contains('mono')).toBe(true);
-  expect(c.querySelector('.s-foot')?.textContent).toBe('Set on the server, because every link Mathion sends is built from it.');
-  expect(pencil(c)).toBeNull();
+  const address = rows(c)['Address'];
+  expect(address.querySelector('.mono')?.textContent).toBe('https://learn.uni.dk');
+  expect(address.querySelector('.s-note')?.textContent).toBe('Set on the server, because every link Mathion sends is built from it.');
+  expect(rows(c)['Time zone'].textContent).toBe('Europe/Copenhagen');
+  expect(pencil(c)?.getAttribute('aria-label')).toBe('Edit time zone');
+});
+
+it('the Time zone row says when emails show UTC', async () => {
+  await render((s) => { s.site.time_zone = ''; });
+  expect(rows(card('Site'))['Time zone'].textContent).toBe('Not set: emails show times in UTC');
+  unmount(cmp!); cmp = null; target.remove();
+  await render((s) => { s.site.time_zone = 'Mars/Base'; });
+  expect(rows(card('Site'))['Time zone'].textContent).toBe('Mars/Base is not known on this server: emails show times in UTC');
 });
 
 it('a 404 hands the expired link to the shell', async () => {
@@ -247,4 +256,91 @@ it('the sign-in dialog saves through the page', async () => {
   footButton('Save').click(); await settle();
   expect(panel()).toBeNull();
   expect(rows(card('Sign-in'))['A PIN lasts'].textContent).toBe('15 minutes');
+});
+
+// --- the time zone dialog ---
+
+const zoneSelect = () => panel()!.querySelector<HTMLSelectElement>('select')!;
+function pick(el: HTMLSelectElement, v: string) { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); flushSync(); }
+const saveBlocked = () => footButton('Save').getAttribute('aria-disabled') === 'true';
+async function openZone(over?: (s: PanelSettings) => void) {
+  await render(over);
+  pencil(card('Site'))!.click(); await settle();
+}
+
+it('the time zone dialog: the saved zone, Save blocked until another is picked, and the card shows the answer', async () => {
+  await openZone();
+  const bodies: unknown[] = [];
+  routes['PATCH /settings/site'] = (body) => {
+    bodies.push(body);
+    const s = settings(); Object.assign(s.site, body as object); return [200, s];
+  };
+  expect(panel()!.querySelector('h2')?.textContent).toBe('Edit time zone');
+  expect(zoneSelect().labels?.[0]?.textContent).toBe('Time zone');
+  expect(zoneSelect().value).toBe('Europe/Copenhagen');
+  expect([...zoneSelect().options].map((o) => o.value)).toEqual(['Asia/Tokyo', 'Europe/Copenhagen', 'UTC']);
+  expect(saveBlocked()).toBe(true);
+  footButton('Save').click(); await settle();
+  expect(bodies).toEqual([]);
+  pick(zoneSelect(), 'Asia/Tokyo');
+  expect(saveBlocked()).toBe(false);
+  footButton('Save').click(); await settle();
+  expect(bodies).toEqual([{ time_zone: 'Asia/Tokyo' }]);
+  expect(panel()).toBeNull();
+  expect(rows(card('Site'))['Time zone'].textContent).toBe('Asia/Tokyo');
+});
+
+it('with nothing saved, the browser zone is chosen and Save works at once', async () => {
+  await openZone((s) => { s.site.time_zone = ''; });
+  routes['PATCH /settings/site'] = (body) => {
+    const s = settings(); Object.assign(s.site, body as object); return [200, s];
+  };
+  expect(zoneSelect().value).toBe('Europe/Copenhagen');           // npm test sets TZ
+  expect(saveBlocked()).toBe(false);
+  footButton('Save').click(); await settle();
+  expect(rows(card('Site'))['Time zone'].textContent).toBe('Europe/Copenhagen');
+});
+
+it('a zone this server does not know: nothing is chosen and Save waits', async () => {
+  await openZone((s) => { s.site.time_zone = 'Mars/Base'; });
+  expect(zoneSelect().selectedOptions[0]?.textContent).toBe('Choose a time zone');
+  expect(zoneSelect().selectedOptions[0]?.disabled).toBe(true);
+  expect(saveBlocked()).toBe(true);
+  pick(zoneSelect(), 'UTC');
+  expect(saveBlocked()).toBe(false);
+});
+
+it('during a save the list keeps the focus and takes no change', async () => {
+  await openZone();
+  let answer!: (r: Response) => void;
+  const real = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) =>
+    init?.method === 'PATCH' ? new Promise<Response>((r) => { answer = r; }) : real(url, init)));
+  const refused = (e: Event) => { zoneSelect().dispatchEvent(e); return e.defaultPrevented; };
+  const key = (k: string) => new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+  expect(refused(key('a'))).toBe(false);
+  pick(zoneSelect(), 'UTC');
+  zoneSelect().focus();
+  footButton('Save').click(); flushSync();
+  expect(document.activeElement).toBe(zoneSelect());
+  expect(zoneSelect().getAttribute('aria-disabled')).toBe('true');
+  expect(refused(key('a'))).toBe(true);
+  expect(refused(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(true);
+  expect(refused(key('Tab'))).toBe(false);
+  pick(zoneSelect(), 'Asia/Tokyo');                // a screen reader may pick without a key or a click
+  expect(zoneSelect().value).toBe('UTC');
+  answer(jsonResponse(500, { detail: 'Boom.' })); await settle();
+  expect(document.activeElement).toBe(zoneSelect());
+  expect(refused(key('a'))).toBe(false);
+});
+
+it("a refused zone shows the server's sentence in the dialog; picking another clears it", async () => {
+  await openZone();
+  routes['PATCH /settings/site'] = () => [422, { detail: 'Choose a time zone from the list.' }];
+  pick(zoneSelect(), 'UTC');
+  footButton('Save').click(); await settle();
+  expect(panel()!.querySelector('[role="alert"]')?.textContent).toBe('Choose a time zone from the list.');
+  expect(rows(card('Site'))['Time zone'].textContent).toBe('Europe/Copenhagen');
+  pick(zoneSelect(), 'Asia/Tokyo');
+  expect(panel()!.querySelector('[role="alert"]')).toBeNull();
 });

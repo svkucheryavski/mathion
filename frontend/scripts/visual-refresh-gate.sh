@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3320
+EXPECTED_CHECKS=3337
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -6546,7 +6546,7 @@ if [[ -n $REPLY ]]; then
 fi
 # D8, D12, D17, D24: the panel dialogs' fields, the item modal's field look.
 # Set up §6: the shared forms' fields components own the inputs the dialogs show.
-for pair in CourseFields:nc-input EditCourseDialog:ec-input AdminEmailField:ae-input DeleteCourseDialog:dc-input NewAccountDialog:na-input EditAccountDialog:ea-input EmailFields:ee-input LimitsFields:el-input SignInFields:es-input SiteNameField:sn-input; do
+for pair in CourseFields:nc-input EditCourseDialog:ec-input AdminEmailField:ae-input DeleteCourseDialog:dc-input NewAccountDialog:na-input EditAccountDialog:ea-input EmailFields:ee-input LimitsFields:el-input SignInFields:es-input SiteNameField:sn-input TimeZoneField:tz-input; do
   uniq1 ${pair#*:}
   if [[ -n $REPLY ]]; then
     N=${pair%%:*}; H=$REPLY
@@ -6611,6 +6611,7 @@ if [[ -n $REPLY ]]; then
   chk "dd\.${H}" 'padding:5px 0' 'color:var\(--text\)'
   d '\.mono' '' 'font-family:var\(--font-mono\)' 'font-size:12\.5px'
   d '\.s-foot' '' 'font-size:12\.5px' 'color:var\(--muted\)'
+  d '\.s-note' '' 'font-size:12\.5px' 'color:var\(--muted\)'
   d '\.ok' '' 'color:var\(--success\)'
   d '\.err' '' 'color:var\(--danger\)'
   sweep SuperuserSettings $H
@@ -6681,6 +6682,17 @@ if [[ -n $REPLY ]]; then
   N=EditSiteNameDialog; H=$REPLY
   d '\.sn-err' '' 'color:var\(--danger\)'
   sweep EditSiteNameDialog $H
+fi
+uniq1 tz-hint
+if [[ -n $REPLY ]]; then
+  N=TimeZoneField; H=$REPLY
+  d '\.tz-hint' '' 'font-size:12px' 'color:var\(--muted\)'
+fi
+uniq1 tz-err
+if [[ -n $REPLY ]]; then
+  N=EditTimeZoneDialog; H=$REPLY
+  d '\.tz-err' '' 'color:var\(--danger\)'
+  sweep EditTimeZoneDialog $H
 fi
 # D4-D6: the image dialogs: the real-size boxes, the icon on light and dark,
 # the advice in gold (it never blocks), a refusal in red.
