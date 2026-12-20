@@ -424,6 +424,7 @@ export type RunStudentResponse = {
   user_id: number;
   user_email: string;
   user_full_name: string | null;
+  user_is_disabled: boolean;
   photo: string | null;
   group_id: number | null;
   created_at: string;

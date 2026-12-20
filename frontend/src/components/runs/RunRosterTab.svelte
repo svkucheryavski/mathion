@@ -921,7 +921,7 @@
                   }}
                 />
               </td>
-              <td class="ro-email-cell">{s.user_email}{#if marked}<span class="vh"> Failed: {reason}</span>{/if}</td>
+              <td class="ro-email-cell">{s.user_email}{#if s.user_is_disabled}{' '}<span class="chip-disabled">disabled</span>{/if}{#if marked}<span class="vh"> Failed: {reason}</span>{/if}</td>
               <td class="ro-name-cell"><span class="person"><Avatar src={s.photo} />{#if s.user_full_name}<span>{s.user_full_name}</span>{:else}<span class="ro-none">—</span>{/if}</span></td>
               {#if groupsEnabled}
                 <td>
@@ -1208,6 +1208,17 @@
   /* A row that failed its last bulk op: a 3px rule on its first cell. */
   .ro-mark { box-shadow: inset 3px 0 0 0 var(--danger); }
   .ro-email-cell { overflow-wrap: anywhere; }
+  .chip-disabled {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    background: var(--state-disabled-bg);
+    color: var(--state-disabled-fg);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    vertical-align: middle;
+    overflow-wrap: normal;
+  }
   .ro-none { color: var(--muted); }
   .ro-confirm-row td { padding: 4px 12px 10px; border-top: 0; }
 

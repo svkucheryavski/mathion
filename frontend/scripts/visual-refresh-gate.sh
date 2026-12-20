@@ -5458,6 +5458,7 @@ if [[ -n $REPLY ]]; then
   d '\.ro-tools-right' '' 'margin-left:auto' 'gap:8px'
   d '\.ro-search' '' 'width:230px'
   d '\.ro-input' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'font-size:var\(--control-font\)'
+  d '\.chip-disabled' '' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)'
   d '\.ro-chip' '' 'height:26px' 'border-radius:13px' 'background:var\(--surface-2\)' 'font-size:12px' 'color:var\(--text-3\)'
   d '\.ro-chip-x' '' 'width:18px' 'height:18px' 'border-radius:50%'
   # The draft banner is the 6a info precondition banner.

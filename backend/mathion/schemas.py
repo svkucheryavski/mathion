@@ -727,6 +727,7 @@ class RunStudentResponse(BaseModel):
     user_id: int
     user_email: str
     user_full_name: str | None
+    user_is_disabled: bool
     photo: str | None = None
     group_id: int | None
     created_at: datetime

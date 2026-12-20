@@ -191,3 +191,13 @@ def test_student_page_lists_only_members_of_one_moment(w, db, make_user, monkeyp
     monkeypatch.setattr(student_mini_projects, "get_submitter_group", swap_after)
     page = w.a.student_client.get(f"/api/courses/{w.course.slug}/blocks/{w.a.block_slug}/mini-project").json()
     assert [m["user_id"] for m in page["group"]["members"]] == [w.a.student_id]
+
+
+def test_the_roster_says_whose_account_is_disabled(run_world, db):
+    w = run_world
+    url = f"/api/runs/{w.a.run_id}/students"
+    flag = lambda: {r["user_id"]: r["user_is_disabled"] for r in w.a.teacher_client.get(url).json()}[w.a.student_id]  # noqa: E731
+    assert flag() is False
+    db.get(User, w.a.student_id).is_disabled = True
+    db.commit()
+    assert flag() is True

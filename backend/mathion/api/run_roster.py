@@ -41,6 +41,7 @@ def _to_response(rs: RunStudent) -> dict:
     return {
         "id": rs.id, "run_id": rs.run_id, "user_id": rs.user_id,
         "user_email": rs.user.email, "user_full_name": rs.user.full_name,
+        "user_is_disabled": rs.user.is_disabled,
         "photo": photo_address(rs.user), "group_id": rs.group_id, "created_at": rs.created_at,
     }
 

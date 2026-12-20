@@ -6,7 +6,7 @@ import type { RunStudentResponse, GroupResponse } from '../lib/types';
 import { settle } from './support/settle';
 
 const student = (over: Partial<RunStudentResponse>): RunStudentResponse => ({
-  id: 1, run_id: 10, user_id: 1, user_email: 'a@x.com', user_full_name: null, photo: null,
+  id: 1, run_id: 10, user_id: 1, user_email: 'a@x.com', user_full_name: null, user_is_disabled: false, photo: null,
   group_id: null, created_at: '2026-01-01T00:00:00Z', ...over,
 });
 const group = (over: Partial<GroupResponse>): GroupResponse => ({

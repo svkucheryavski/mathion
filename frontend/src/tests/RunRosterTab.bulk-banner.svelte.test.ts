@@ -30,7 +30,7 @@ const studentN = (n: number) =>
     run_id: 10,
     user_id: i + 1,
     user_email: `s${i + 1}@x.com`,
-    user_full_name: `S${i + 1}`, photo: null,
+    user_full_name: `S${i + 1}`, user_is_disabled: false, photo: null,
     group_id: null,
     created_at: '2026-01-01T00:00:00Z',
   }));

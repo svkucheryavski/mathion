@@ -205,7 +205,7 @@ Session
 
 - No self-registration. Users are created when admin/teacher enters their email for enrollment
 - At first login, user is prompted to enter their full name (and optionally upload a photo)
-- Admins/superusers can disable user accounts (`is_disabled = true`). Disabled users cannot log in and all active sessions are immediately invalidated.
+- Only a superuser can disable a user account (`is_disabled = true`), because an account belongs to the whole site. Disabled users cannot log in and all active sessions are immediately invalidated. A run's Roster marks them. The main admin and the run's teachers remove a student from a run instead (owner's decision, 2026-12-20).
 
 **Enrollment methods:**
 - **Single:** admin/teacher enters an email address

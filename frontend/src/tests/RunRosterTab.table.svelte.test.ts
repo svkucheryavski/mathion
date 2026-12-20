@@ -886,3 +886,14 @@ describe('RunRosterTab: photos', () => {
     expect(text(cell(3))).toBe('—');
   });
 });
+
+describe('RunRosterTab: disabled accounts', () => {
+  it('the row says the account is disabled, beside the email; the others say nothing', async () => {
+    open({ students: [student(1, { user_is_disabled: true }), student(2, { user_is_disabled: false })] });
+    await settleAll();
+    const cell = (id: number) => row(id)!.querySelector('.ro-email-cell')!;
+    expect(text(cell(1))).toBe('s1@x.com disabled');
+    expect(cell(1).querySelector('.chip-disabled')).not.toBeNull();
+    expect(text(cell(2))).toBe('s2@x.com');
+  });
+});
