@@ -24,6 +24,8 @@ COPY backend/pyproject.toml /tmp/backend/pyproject.toml
 COPY backend/mathion /tmp/backend/mathion
 COPY backend/constraints.txt /tmp/backend/constraints.txt
 RUN pip install --no-cache-dir -c /tmp/backend/constraints.txt /tmp/backend && rm -rf /tmp/backend
+# The build fails if the base image ever stops shipping the time zones.
+RUN python -c "import zoneinfo; zoneinfo.ZoneInfo('Europe/Copenhagen')"
 
 # Migration assets are excluded from the wheel — copy them separately, tree
 # preserved, owned numerically (no build-order dependency on the `app` name).

@@ -182,6 +182,8 @@ class SiteSettings(Base):
     sign_in_kept: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     # Set up D6: a send went out with the saved settings since they were saved.
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The zone of the dates in emails; empty means not set.
+    time_zone: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
 
 
 class SiteBranding(Base):

@@ -89,7 +89,8 @@ students are not counted as without a group either.
 - New evaluation that asks for a revision: "The revised report is due on 1 Feb 2027 at 23:59."
 
 The date is the one the student pages show when the email is sent. The sentence is left out when that date has
-passed, the result no longer asks for a revision, or the run is no longer the student's current one.
+passed, the group has already handed in or is disabled, the result no longer asks for a revision, or the run is
+no longer the student's current one.
 
 ## Who gets them, and when
 

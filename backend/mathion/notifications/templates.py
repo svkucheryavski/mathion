@@ -6,6 +6,7 @@ from email.message import EmailMessage
 from mathion.course_links import course_sign_in_url
 from mathion.models import Course, Run, MiniProject, Submission
 from mathion.models_auth import User
+from mathion.site_time import MONTHS
 
 from .mailer import DEFAULT_FROM
 
@@ -53,8 +54,6 @@ def _staff_url(ctx) -> str:
     return f"{ctx.base_url}/teaching/{ctx.course_slug}/runs/{ctx.run.id}"
 
 
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
 RESULT_LABEL = {
     "accepted": "Accepted",
     "minor_revision": "Minor revision",
@@ -85,8 +84,8 @@ def _mp_name(ctx) -> str:
 
 def _run_dates(run) -> str:
     a, b = run.start_date, run.end_date
-    start = f"{a.day} {_MONTHS[a.month - 1]}" + ("" if a.year == b.year else f" {a.year}")
-    return f"{start} – {b.day} {_MONTHS[b.month - 1]} {b.year}"
+    start = f"{a.day} {MONTHS[a.month - 1]}" + ("" if a.year == b.year else f" {a.year}")
+    return f"{start} – {b.day} {MONTHS[b.month - 1]} {b.year}"
 
 
 def _result_label(result: str) -> str:

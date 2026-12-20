@@ -1424,6 +1424,8 @@ class PanelSignIn(BaseModel):
 
 class PanelSite(BaseModel):
     base_url: str
+    time_zone: str  # empty: not set
+    time_zones: list[str]  # the ones this server knows
 
 
 class PanelSettings(BaseModel):
@@ -1484,6 +1486,10 @@ class SignInIn(BaseModel):
     pin_requests_per_hour: int
     pin_failures_per_hour: int
     longest_sign_in_days: int
+
+
+class SiteIn(BaseModel):
+    time_zone: str
 
 
 # --- the panel's Set up wizard (superuser Set up spec D13) ---

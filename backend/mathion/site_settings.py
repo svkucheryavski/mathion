@@ -84,6 +84,7 @@ class SiteSettingsView:
     site_name_kept: bool = False
     sign_in_kept: bool = False
     last_sent_at: datetime | None = None
+    time_zone: str = ""
 
     @property
     def max_file_bytes(self) -> int:

@@ -29,10 +29,11 @@ from mathion.notifications.mailer import DEV_MODES, SMTPMailer, logs_in
 from mathion.notifications.smtp_errors import SAVED_NOT_ASCII, SMTP_FAILURES, USERNAME_ASCII, describe
 from mathion.schemas import (
     EmailSettingsIn, EmailTestIn, EmailTestResult, LimitsIn, PanelEmailSettings, PanelEmailTest,
-    PanelLimits, PanelSendFailure, PanelSettings, PanelSignIn, PanelSite, SignInIn,
+    PanelLimits, PanelSendFailure, PanelSettings, PanelSignIn, PanelSite, SignInIn, SiteIn,
 )
 from mathion.secret_box import SealError, fingerprint, seal, unseal
 from mathion.site_settings import RANGES, SIGN_IN_DAYS, get_row, load as load_site, password_is_readable
+from mathion.site_time import known_zones
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ def _panel_settings(db: Session) -> PanelSettings:
         sign_in=PanelSignIn(pin_minutes=v.pin_minutes, pin_requests_per_hour=v.pin_requests_per_hour,
                             pin_failures_per_hour=v.pin_failures_per_hour,
                             longest_sign_in_days=v.longest_sign_in_days),
-        site=PanelSite(base_url=settings.base_url),
+        site=PanelSite(base_url=settings.base_url, time_zone=v.time_zone, time_zones=known_zones()),
     )
 
 
@@ -356,6 +357,15 @@ def save_sign_in(data: SignInIn, _user: User = Depends(require_superuser_panel_w
     row.pin_minutes, row.pin_requests_per_hour = data.pin_minutes, data.pin_requests_per_hour
     row.pin_failures_per_hour, row.longest_sign_in_days = data.pin_failures_per_hour, data.longest_sign_in_days
     row.sign_in_kept = True  # Set up D9
+    db.commit()
+    return _panel_settings(db)
+
+
+@router.patch("/api/superuser/{token}/settings/site", response_model=PanelSettings)
+def save_site(data: SiteIn, _user: User = Depends(require_superuser_panel_write), db: Session = Depends(get_db)):
+    if data.time_zone not in known_zones():
+        _bad("Choose a time zone from the list.")
+    get_row(db).time_zone = data.time_zone
     db.commit()
     return _panel_settings(db)
 

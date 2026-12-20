@@ -34,16 +34,15 @@ from mathion.models import (
 from mathion.models_auth import User
 from mathion.api.versions import block_counts, counted_version
 from mathion.schemas import RunCreate, RunResponse, RunUpdate, VersionResponse
+from mathion.site_time import MONTHS
 
 router = APIRouter(tags=["runs"])
-
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _short_date(d: date) -> str:
     """The app's short date, "01 Sep 2026", as the frontend's formatShortDate
     shows it. A fixed English month list: strftime('%b') follows the locale."""
-    return f"{d.day:02d} {_MONTHS[d.month - 1]} {d.year}"
+    return f"{d.day:02d} {MONTHS[d.month - 1]} {d.year}"
 
 
 def _roster_conflicts(db: Session, run: Run, end_date: date | None = None) -> list[dict]:

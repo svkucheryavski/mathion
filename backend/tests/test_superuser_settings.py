@@ -15,6 +15,7 @@ from mathion.notifications import mailer as mailer_mod
 from mathion.notifications.smtp_errors import SmtpFailure
 from mathion.secret_box import seal, unseal
 from mathion.site_settings import load
+from mathion.site_time import known_zones
 from mathion.superuser import service as panel_service
 from tests.conftest import set_site
 
@@ -146,7 +147,7 @@ def test_get_shape(panel, db):
     assert body["limits"] == {"max_file_mb": 30, "max_total_mb": 500}
     assert body["sign_in"] == {"pin_minutes": 15, "pin_requests_per_hour": 3, "pin_failures_per_hour": 5,
                                "longest_sign_in_days": 30}
-    assert body["site"] == {"base_url": settings.base_url}
+    assert body["site"] == {"base_url": settings.base_url, "time_zone": "", "time_zones": known_zones()}
 
 
 @pytest.mark.parametrize("mode,shown", [("file", "file"), ("memory", "memory"), ("disabled", None),
@@ -717,11 +718,14 @@ def test_guard_and_csrf(panel, db):
         ("PATCH", f"{base}/settings/email", ON),
         ("PATCH", f"{base}/settings/limits", {"max_file_mb": 20, "max_total_mb": 500}),
         ("PATCH", f"{base}/settings/sign-in", SIGN_IN),
+        ("PATCH", f"{base}/settings/site", {"time_zone": "Europe/Copenhagen"}),
         ("POST", f"{base}/settings/email/test", TEST_FIELDS),
     ]
     for method, url, body in calls:
         r = plain.request(method, url, json=body)
         assert r.status_code == 403, (method, url, r.status_code)
+        r = client.request(method, url.replace(base, "/api/superuser/not-a-token"), json=body)
+        assert r.status_code == 404, (method, url, r.status_code)
 
 
 # --- superuser Branding D3: the test email names the site ---
@@ -868,3 +872,29 @@ def test_send_test_reuses_the_card_refusal(panel, smtp):
     assert _test(panel, username="u@uni.dk", password="pw").json() == {"ok": False, "message": (
         "The mail server refused a message: check that the login may send as "
         "Mathion <noreply@uni.dk> and that it accepts Mathion's messages.")}
+
+
+# --- the site's time zone ------------------------------------------------------------
+
+def _save_zone(panel, zone):
+    client, base = panel
+    return client.patch(f"{base}/settings/site", json={"time_zone": zone})
+
+
+def test_time_zone_is_saved_and_shown(panel, db):
+    assert _get(panel)["site"]["time_zone"] == ""
+    r = _save_zone(panel, "Europe/Copenhagen")
+    assert r.status_code == 200, r.text
+    assert r.json()["site"]["time_zone"] == "Europe/Copenhagen"
+    assert r.json() == _get(panel)
+    v = _view(db)
+    assert v.time_zone == "Europe/Copenhagen"
+    assert (v.site_name_kept, v.sign_in_kept) == (False, False)      # no Set up step of its own
+
+
+@pytest.mark.parametrize("zone", ["Mars/Base", "", "europe/copenhagen", "Etc/GMT+1"])
+def test_unknown_time_zone_is_refused(panel, db, zone):
+    assert _save_zone(panel, "Asia/Tokyo").status_code == 200
+    r = _save_zone(panel, zone)
+    assert (r.status_code, _msg(r)) == (422, "Choose a time zone from the list.")
+    assert _view(db).time_zone == "Asia/Tokyo"
