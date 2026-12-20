@@ -373,10 +373,10 @@ def _score(item: Item, answers: dict) -> tuple[int, int]:
     return got, total
 
 
-def _progress(db: Session, students: list[User], items: list[Item], now: datetime) -> None:
+def _progress(db: Session, run: Run, students: list[User], items: list[Item], now: datetime) -> None:
     for k, (student, share) in enumerate(zip(students, COVERAGE)):
         for n, item in enumerate(items[: round(len(items) * share)]):
-            state = UserItemState(user_id=student.id, item_id=item.id, is_covered=True,
+            state = UserItemState(user_id=student.id, item_id=item.id, run_id=run.id, is_covered=True,
                                   time_spent=60 + 17 * n, last_visited_at=now - timedelta(days=40 - n))
             if item.type == "quiz":
                 answers = _answers(item, right=(k + n) % 3 != 0)
@@ -508,13 +508,13 @@ def seed(db: Session, asset_root: Path, apps_dir: Path) -> SiteDemo:
     db.add_all(groups)
     db.flush()
     for n, student in enumerate(students):
-        db.add(StudentEnrollment(user_id=student.id, version_id=new.id, is_active=True))
+        db.add(StudentEnrollment(user_id=student.id, version_id=new.id, is_active=True, run_id=run.id))
         db.add(RunStudent(run_id=run.id, user_id=student.id, group_id=groups[n % 2].id))
     db.flush()
 
     blocks = db.scalars(select(Block).where(Block.version_id == new.id).order_by(Block.order)).all()
     _mini_projects(db, asset_root, run, blocks, groups, students[:2], teachers, now)
-    _progress(db, students, _items_in_order(db, new), now)
+    _progress(db, run, students, _items_in_order(db, new), now)
     _site_settings(db, now)
 
     return SiteDemo(course_slug=COURSE_SLUG, admin_email=ADMIN[1], co_admin_email=CO_ADMIN[1],

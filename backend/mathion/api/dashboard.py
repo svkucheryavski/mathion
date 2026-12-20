@@ -145,7 +145,8 @@ def _load_student_aggregates(db: Session, run_id: int, version_id: int) -> list[
         .outerjoin(Item, Item.sequence_id == Sequence.id)
         .outerjoin(
             UserItemState,
-            (UserItemState.item_id == Item.id) & (UserItemState.user_id == RunStudent.user_id),
+            (UserItemState.item_id == Item.id) & (UserItemState.user_id == RunStudent.user_id)
+            & (UserItemState.run_id == run_id),
         )
         .where(RunStudent.run_id == run_id)
         .group_by(RunStudent.user_id, Sequence.id)
@@ -556,7 +557,8 @@ def get_sequence_item_state(
         select(Item, UserItemState)
         .outerjoin(
             UserItemState,
-            (UserItemState.item_id == Item.id) & (UserItemState.user_id == user_id),
+            (UserItemState.item_id == Item.id) & (UserItemState.user_id == user_id)
+            & (UserItemState.run_id == run.id),
         )
         .where(Item.sequence_id == seq.id)
         .order_by(Item.order.asc(), Item.id.asc())

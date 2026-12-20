@@ -139,9 +139,9 @@ def test_progress_coverage_cell_math(admin_client, db):
     student = User(email="cov@example.com", full_name="Cov S")
     db.add(student); db.commit()
     db.add(RunStudent(run_id=run["id"], user_id=student.id, group_id=None))
-    db.add(UserItemState(user_id=student.id, item_id=item_ids[0], is_covered=True, time_spent=0))
-    db.add(UserItemState(user_id=student.id, item_id=item_ids[1], is_covered=True, time_spent=0))
-    db.add(UserItemState(user_id=student.id, item_id=item_ids[2], is_covered=False, time_spent=0))
+    db.add(UserItemState(user_id=student.id, item_id=item_ids[0], run_id=run["id"], is_covered=True, time_spent=0))
+    db.add(UserItemState(user_id=student.id, item_id=item_ids[1], run_id=run["id"], is_covered=True, time_spent=0))
+    db.add(UserItemState(user_id=student.id, item_id=item_ids[2], run_id=run["id"], is_covered=False, time_spent=0))
     db.commit()
 
     r = admin_client.get(f"/api/runs/{run['id']}/dashboard/progress")
@@ -185,7 +185,7 @@ def test_progress_quiz_cell_math(admin_client, db):
     db.add(student); db.commit()
     db.add(RunStudent(run_id=run["id"], user_id=student.id, group_id=None))
     # Simulate post-Phase-7c stored values (option-level): 1/2
-    db.add(UserItemState(user_id=student.id, item_id=qi.id, is_covered=True,
+    db.add(UserItemState(user_id=student.id, item_id=qi.id, run_id=run["id"], is_covered=True,
                          attempt_count=1, last_answers={str(q.id): [o1.id]},
                          last_score_correct=1, last_score_total=2, time_spent=0))
     db.commit()

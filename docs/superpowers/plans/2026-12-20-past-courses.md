@@ -22,11 +22,14 @@ open, and a past-run parameter on the server's read routes.
 - The dev database is migrated only after the owner's OK (end of Task 3), with a dump taken first.
 - "Ended" = `end_date < date.today()`, as in `api/versions.py`. Run order = latest end, then start, then id.
 - Locks in ascending order (`api/advisory.py`): ENROLLMENT(course) before any other, and outside savepoints. Whatever
-  changes rosters, groups, runs or a version's disabled state takes it alone; a student's own writes (track, quiz,
-  hand-in) take it shared, until their commit. After the lock, run, version, enrolment, roster row and group are read
-  again (`populate_existing`; gone → 404) before the checks on them. Rights are checked once, before the lock; a
-  change of rights meanwhile does not stop the request. `begin_snapshot` commits, so only reads use it.
-- Tasks 1-3 are separate commits but belong together: no database with real data is migrated before Task 3 is done.
+  changes rosters, groups, runs or a version's disabled state takes it alone; a hand-in takes it shared, until its
+  commit. Track and quiz saves hold only the student's own enrolment row (`FOR SHARE`): a move of that student waits for
+  the save, and an import or an unpublish that is waiting does not stop a whole class from saving. After the lock, run,
+  version, enrolment, roster row and group are read again (`populate_existing`; gone → 404) before the checks on them.
+  Rights are checked once, before the lock; a change of rights meanwhile does not stop the request. `begin_snapshot`
+  commits, so only reads use it.
+- Tasks 1-3 are separate commits but belong together: no database with real data is migrated before Task 3 is done,
+  and nothing is released before Task 4: until then the pages name no run.
 - Texts, word for word:
   - "You have been moved to another run of this course." / "You are no longer enrolled in this course."
   - "These dates would put N students in two runs at the same time." (one: "1 student")
@@ -121,14 +124,14 @@ Modify `backend/mathion/models_auth.py`.
 
 **Files:** Modify `student_runs.py`, `api/student.py`, `api/quiz.py`, `api/dashboard.py`, `schemas.py`,
 `scripts/{seed_teaching_dashboards_smoke,seed_slice3_surfaces,seed_site_demo}.py` (store the run; progress rows get
-it), `tests/{test_dashboard_progress,test_dashboard_item_drilldown,test_concurrency_block_publish}.py`. Create
+it), `tests/{test_dashboard_progress,test_dashboard_item_drilldown,test_seed_site_demo}.py`. Create
 `backend/tests/test_progress_per_run.py`.
 
 **Produces:**
 - `student_runs.save_run_id(db, user, version, named: int | None, was_named: bool) -> int | None`: the run to save
-  under. 409 `error_code: "run_changed"`, detail "You have been moved to another run of this course.", when the named
+  under. Holds the enrolment row until commit. 409 `error_code: "run_changed"`, detail "You have been moved to another run of this course.", when the named
   run is not the stored one or the enrolment has ended (the page then finds out which, Task 4). Not named (a page
-  from before the update): the stored run, but 409 if the student is or was on another run of this version (a roster
+  from before the update): the stored run, but 409 if the student or admin is or was on another run of this version (a roster
   row or progress there), and 403 "Access denied" for an ended enrolment.
 - `TrackItemRequest.run_id: int | None = None`, `QuizSubmitRequest.run_id: int | None = None` (`was_named` comes from
   `model_fields_set`)

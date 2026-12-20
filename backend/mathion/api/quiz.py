@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
@@ -15,6 +14,7 @@ from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.dnd.score import answer_key
 from mathion.quiz import evaluate_question
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
+from mathion.student_runs import add_progress_row, progress_row, progress_run_id, save_run_id
 
 router = APIRouter(tags=["quiz"])
 
@@ -23,11 +23,14 @@ router = APIRouter(tags=["quiz"])
 MAX_ATTEMPTS_DETAIL = "Max attempts reached"
 
 
-def _check_quiz_access(db: Session, user: User, item_id: int) -> tuple[Item, CourseVersion]:
-    """Verify user is enrolled and the item is in a published block."""
+def _quiz_item(db: Session, item_id: int) -> tuple[Item, CourseVersion]:
+    """The item, if its block is published, and its version."""
     item, block = published_item_or_404(db, item_id)
-    version = get_or_404(db, CourseVersion, block.version_id)
+    return item, get_or_404(db, CourseVersion, block.version_id)
 
+
+def _check_quiz_access(db: Session, user: User, version: CourseVersion) -> None:
+    """Verify the version is open and the user is enrolled in it."""
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state not in ("published", "archived"):
@@ -44,23 +47,18 @@ def _check_quiz_access(db: Session, user: User, item_id: int) -> tuple[Item, Cou
         if not is_enrolled:
             raise HTTPException(status_code=403, detail="Not enrolled")
 
-    return item, version
-
 
 @router.post("/api/items/{item_id}/submit", response_model=QuizSubmitResponse)
 def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    item, version = _check_quiz_access(db, user, item_id)
+    item, version = _quiz_item(db, item_id)
+    run_id = save_run_id(db, user, version, data.run_id, "run_id" in data.model_fields_set)
+    _check_quiz_access(db, user, version)
 
     if item.type != "quiz":
         raise HTTPException(status_code=409, detail="Can only submit answers to quiz items")
 
     # Get or create user state
-    state = db.execute(
-        select(UserItemState).where(
-            UserItemState.user_id == user.id,
-            UserItemState.item_id == item_id,
-        )
-    ).scalar_one_or_none()
+    state = progress_row(db, user.id, item_id, run_id)
     if not state and not lock_block_for_students(db, block_of_item(db, item).id):
         raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)   # questions are read after the lock
 
@@ -81,18 +79,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
     if not state:
         advisory.interleave_hook("quiz_first_row")
-        state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
-        db.add(state)
-        try:
-            db.flush()
-        except IntegrityError:
-            db.rollback()
-            state = db.execute(
-                select(UserItemState).where(
-                    UserItemState.user_id == user.id,
-                    UserItemState.item_id == item_id,
-                )
-            ).scalar_one()
+        state = add_progress_row(db, user.id, item_id, run_id)
 
     # Check max attempts — atomic increment to prevent race condition
     max_attempts = version.max_quiz_attempts
@@ -150,10 +137,8 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         db.rollback()
         raise HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
 
-    db.commit()
     db.refresh(state)
-
-    return QuizSubmitResponse(
+    answer = QuizSubmitResponse(                      # before the commit: the record may go with its run
         item_id=item_id,
         attempt_count=state.attempt_count,
         max_attempts=max_attempts,
@@ -161,22 +146,20 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         score_total=score_total,
         can_retry=state.attempt_count < max_attempts,
     )
+    db.commit()
+    return answer
 
 
 @router.get("/api/items/{item_id}/reveal", response_model=QuizRevealResponse)
 def reveal_quiz(item_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    item, version = _check_quiz_access(db, user, item_id)
+    item, version = _quiz_item(db, item_id)
+    _check_quiz_access(db, user, version)
 
     if item.type != "quiz":
         raise HTTPException(status_code=409, detail="Not a quiz item")
 
     # Get user state
-    state = db.execute(
-        select(UserItemState).where(
-            UserItemState.user_id == user.id,
-            UserItemState.item_id == item_id,
-        )
-    ).scalar_one_or_none()
+    state = progress_row(db, user.id, item_id, progress_run_id(db, user, version))
 
     if not state or state.attempt_count < version.max_quiz_attempts:
         raise HTTPException(status_code=403, detail="Answers revealed only after all attempts are used")

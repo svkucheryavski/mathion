@@ -271,13 +271,13 @@ def test_quiz_with_attempt_populates_last_score_non_quiz_is_null(db, admin_clien
     visited_at = datetime(2026, 4, 10, 9, 32, tzinfo=timezone.utc)
     # Quiz item with full attempt.
     db.add(UserItemState(
-        user_id=student.id, item_id=quiz_a.id, is_covered=True,
+        user_id=student.id, item_id=quiz_a.id, run_id=run.id, is_covered=True,
         last_score_correct=6, last_score_total=8, last_visited_at=visited_at,
         time_spent=120,
     ))
     # Static-page UIS row (should still produce last_score=None per Cell conventions).
     db.add(UserItemState(
-        user_id=student.id, item_id=static_item.id, is_covered=True,
+        user_id=student.id, item_id=static_item.id, run_id=run.id, is_covered=True,
         last_visited_at=visited_at, time_spent=30,
     ))
     db.commit()

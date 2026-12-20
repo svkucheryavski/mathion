@@ -2,11 +2,10 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
-from mathion.api.authz import main_admin_course_ids
+from mathion.api.authz import is_course_admin, main_admin_course_ids
 from mathion.api.block_state import ITEM_NOT_FOUND, lock_block_for_students, published_item_or_404
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
@@ -22,6 +21,7 @@ from mathion.schemas import (
     TrackItemRequest,
     TrackItemResponse,
 )
+from mathion.student_runs import add_progress_row, enrolment_run_id, progress_row, progress_run_id, save_run_id
 
 router = APIRouter(tags=["student"])
 
@@ -33,13 +33,7 @@ def _check_version_access(db: Session, user: User, version_id: int) -> CourseVer
     Students are blocked from disabled versions.
     """
     version = get_or_404(db, CourseVersion, version_id)
-    if user.is_superuser:
-        return version
-    # Check course admin — admins can access disabled versions
-    is_admin = db.execute(
-        select(CourseAdmin).where(CourseAdmin.course_id == version.course_id, CourseAdmin.user_id == user.id)
-    ).scalar_one_or_none()
-    if is_admin:
+    if is_course_admin(db, user, version.course_id):
         return version
     # Students are blocked from disabled versions
     if version.is_disabled:
@@ -71,9 +65,11 @@ def get_state_json(version_id: int, response: Response, user: User = Depends(get
     ).scalars().all()
 
     # Get user states for these items
+    run_id = progress_run_id(db, user, version)
     states = db.execute(
         select(UserItemState).where(
             UserItemState.user_id == user.id,
+            UserItemState.run_id == run_id,
             UserItemState.item_id.in_(item_ids),
         )
     ).scalars().all()
@@ -98,53 +94,39 @@ def get_state_json(version_id: int, response: Response, user: User = Depends(get
         version_id=version_id,
         current_item_id=None,
         items=items_dict,
+        run_id=run_id,
     )
 
 
 @router.post("/api/items/{item_id}/track", response_model=TrackItemResponse)
 def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     item, block = published_item_or_404(db, item_id)
-    _check_version_access(db, user, block.version_id)
+    version = get_or_404(db, CourseVersion, block.version_id)
+    run_id = save_run_id(db, user, version, data.run_id, "run_id" in data.model_fields_set)
+    _check_version_access(db, user, version.id)
 
-    # Get or create state — handle race condition on concurrent insert
-    state = db.execute(
-        select(UserItemState).where(
-            UserItemState.user_id == user.id,
-            UserItemState.item_id == item_id,
-        )
-    ).scalar_one_or_none()
-
+    state = progress_row(db, user.id, item_id, run_id)
     if not state:
         if not lock_block_for_students(db, block.id):
             raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
         advisory.interleave_hook("track_first_row")
-        state = UserItemState(user_id=user.id, item_id=item_id, is_covered=False, time_spent=0)
-        db.add(state)
-        try:
-            db.flush()
-        except IntegrityError:
-            db.rollback()
-            state = db.execute(
-                select(UserItemState).where(
-                    UserItemState.user_id == user.id,
-                    UserItemState.item_id == item_id,
-                )
-            ).scalar_one()
+        state = add_progress_row(db, user.id, item_id, run_id)
 
-    state.time_spent += data.time_spent
+    state.time_spent = UserItemState.time_spent + data.time_spent      # another page may save too
     state.last_visited_at = datetime.now(timezone.utc)
     if data.is_covered is True:
         state.is_covered = True
 
-    db.commit()
+    db.flush()
     db.refresh(state)
-
-    return TrackItemResponse(
+    answer = TrackItemResponse(                       # before the commit: the record may go with its run
         item_id=state.item_id,
         is_covered=state.is_covered,
         time_spent=state.time_spent,
         last_visited_at=state.last_visited_at,
     )
+    db.commit()
+    return answer
 
 
 @router.get("/api/my-courses", response_model=list[MyCourseResponse])
@@ -192,6 +174,7 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
                 Block.version_id == version.id,
                 Block.published_at.is_not(None),
                 UserItemState.user_id == user.id,
+                UserItemState.run_id == enrolment_run_id(db, user, version, enrollment),
                 UserItemState.is_covered == True,  # noqa: E712
             )
         ) or 0
@@ -254,4 +237,5 @@ def resolve_my_version(course_slug: str, user: User = Depends(get_current_user),
         course_id=course.id,
         version_id=enrollment.version_id,
         is_active=enrollment.is_active,
+        run_id=enrolment_run_id(db, user, db.get(CourseVersion, enrollment.version_id), enrollment),
     )

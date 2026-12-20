@@ -13,18 +13,22 @@ if TYPE_CHECKING:
 MAIN_ADMIN_ONLY = "Only the main admin can do this"
 
 
-def require_course_admin(db: Session, user, course_id: int):
-    """Verify user is course admin or superuser. Raises 403 if not."""
+def is_course_admin(db: Session, user, course_id: int) -> bool:
+    """True for a superuser or any admin of the course."""
     if user.is_superuser:
-        return
+        return True
     from mathion.models import CourseAdmin
-    admin = db.execute(
-        select(CourseAdmin).where(
+    return db.scalar(
+        select(CourseAdmin.id).where(
             CourseAdmin.course_id == course_id,
             CourseAdmin.user_id == user.id,
         )
-    ).scalar_one_or_none()
-    if not admin:
+    ) is not None
+
+
+def require_course_admin(db: Session, user, course_id: int):
+    """Verify user is course admin or superuser. Raises 403 if not."""
+    if not is_course_admin(db, user, course_id):
         raise HTTPException(status_code=403, detail="Course admin access required")
 
 

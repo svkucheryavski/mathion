@@ -11,6 +11,7 @@ from mathion.models import (
 from mathion.models_auth import RateLimitEntry, User, UserItemState
 from mathion import setup_state
 from mathion.api.text_utils import slugify
+from mathion.student_runs import current_run_ids
 from scripts.seed_site_demo import require_site_assets, require_site_database, seed
 
 VIDEO = "https://www.youtube.com/embed/f6bx7KPz0oU"
@@ -118,6 +119,8 @@ def test_seed_run_has_groups_and_progress(db, asset_tmpdir, apps_dir):
     assert any(e.feedback_text for e in evals)
     covered = Counter(db.scalars(select(UserItemState.user_id).where(UserItemState.is_covered.is_(True))).all())
     student_ids = db.scalars(select(User.id).where(User.email.in_(demo.student_emails))).all()
+    assert set(db.scalars(select(UserItemState.run_id))) == {run.id}
+    assert all(current_run_ids(db, uid) == {run.version.course_id: run.id} for uid in student_ids)
     assert len({covered.get(uid, 0) for uid in student_ids}) > 1
 
 

@@ -61,6 +61,7 @@ from mathion.notifications import (
 from mathion.page_fill import fill_index, load_index
 from mathion.site_settings import MOVED_ENV_KEYS
 from mathion.superuser.log_redaction import install as install_log_redaction
+from mathion.student_runs import RunChanged
 
 # Redact the panel token from uvicorn access logs. Installed at IMPORT TIME
 # (top level, NOT in the lifespan) so it is active under every uvicorn
@@ -213,6 +214,12 @@ async def _validation_error(request: Request, exc: RequestValidationError):
 async def _other_account(request: Request, exc: OtherAccount):
     """An own-profile write named another account (the browser switched sign-ins)."""
     return JSONResponse(status_code=409, content={"detail": OTHER_ACCOUNT, "error_code": "other_account"})
+
+
+@app.exception_handler(RunChanged)
+async def _run_changed(request: Request, exc: RunChanged):
+    """Progress named another run than the student's current one."""
+    return JSONResponse(status_code=409, content={"detail": exc.detail, "error_code": "run_changed"})
 
 
 @app.exception_handler(ChangedElsewhere)

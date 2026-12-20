@@ -59,6 +59,7 @@ from sqlalchemy.orm import Session as DBSession
 # definition of the on-disk course-asset layout. Re-deriving the join here
 # would silently serve 404s ("Asset file missing") the day that layout moves.
 from mathion.api.assets import _asset_dir
+from mathion.api.current_run import enrol
 from mathion.api.submission_files import (
     build_feedback_filename,
     build_submission_filename,
@@ -420,6 +421,7 @@ def seed(ungrouped: bool = False) -> None:
             run_id=run.id, user_id=student.id,
             group_id=None if ungrouped else group.id,
         ))
+        enrol(db, student.id, version, run)
 
         now = datetime.now(timezone.utc)
         blocks = {

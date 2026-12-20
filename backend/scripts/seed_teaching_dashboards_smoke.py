@@ -19,6 +19,7 @@ from mathion.models import (
     Question, Run, RunStudent, Sequence, Submission,
 )
 from mathion.models_auth import User, UserItemState
+from mathion.api.current_run import enrol
 from mathion.api.submission_files import build_feedback_filename, build_submission_filename, submission_storage_dir
 from mathion.markdown import render_markdown
 from scripts.seed_teaching_smoke import get_or_create_user, seed as seed_slice_a
@@ -35,16 +36,16 @@ def _get_or_create_group(db, run_id: int, name: str, is_disabled: bool) -> "Grou
     return group
 
 
-def _get_or_create_run_student(db, run_id: int, user_id: int, group_id) -> "RunStudent":
+def _get_or_create_run_student(db, run: Run, user_id: int, group_id) -> "RunStudent":
     rs = db.execute(
         select(RunStudent).where(
-            RunStudent.run_id == run_id, RunStudent.user_id == user_id
+            RunStudent.run_id == run.id, RunStudent.user_id == user_id
         )
     ).scalar_one_or_none()
     if rs is None:
-        rs = RunStudent(run_id=run_id, user_id=user_id, group_id=group_id)
+        rs = RunStudent(run_id=run.id, user_id=user_id, group_id=group_id)
         db.add(rs)
-        db.flush()
+        enrol(db, user_id, run.version, run)
     return rs
 
 
@@ -128,6 +129,7 @@ def _seed_quiz_item(db, item: "Item", num_questions: int) -> None:
 
 def _get_or_create_user_item_state(
     db,
+    run_id: int,
     user_id: int,
     item_id: int,
     is_covered: bool,
@@ -138,12 +140,14 @@ def _get_or_create_user_item_state(
         select(UserItemState).where(
             UserItemState.user_id == user_id,
             UserItemState.item_id == item_id,
+            UserItemState.run_id == run_id,
         )
     ).scalar_one_or_none()
     if uis is None:
         uis = UserItemState(
             user_id=user_id,
             item_id=item_id,
+            run_id=run_id,
             is_covered=is_covered,
             last_score_correct=last_score_correct,
             last_score_total=last_score_total,
@@ -321,12 +325,12 @@ def seed() -> None:
         # ------------------------------------------------------------------ #
         # Step 3: 6 RunStudent rows on Spring
         # ------------------------------------------------------------------ #
-        _get_or_create_run_student(db, spring.id, student1.id, group_a.id)
-        _get_or_create_run_student(db, spring.id, student2.id, group_a.id)
-        _get_or_create_run_student(db, spring.id, student3.id, group_b.id)
-        _get_or_create_run_student(db, spring.id, student4.id, group_b.id)
-        _get_or_create_run_student(db, spring.id, student5.id, group_c.id)
-        _get_or_create_run_student(db, spring.id, student6.id, None)  # ungrouped
+        _get_or_create_run_student(db, spring, student1.id, group_a.id)
+        _get_or_create_run_student(db, spring, student2.id, group_a.id)
+        _get_or_create_run_student(db, spring, student3.id, group_b.id)
+        _get_or_create_run_student(db, spring, student4.id, group_b.id)
+        _get_or_create_run_student(db, spring, student5.id, group_c.id)
+        _get_or_create_run_student(db, spring, student6.id, None)  # ungrouped
 
         # ------------------------------------------------------------------ #
         # Step 4: 5 additional Blocks on the version (direct ORM)
@@ -390,7 +394,7 @@ def seed() -> None:
         for it in all_items:
             qt = quiz_totals[it.id]
             _get_or_create_user_item_state(
-                db, student1.id, it.id,
+                db, spring.id, student1.id, it.id,
                 is_covered=True,
                 last_score_correct=qt,
                 last_score_total=qt,
@@ -409,7 +413,7 @@ def seed() -> None:
                     correct = None
                     total = None
                 _get_or_create_user_item_state(
-                    db, student2.id, it.id,
+                    db, spring.id, student2.id, it.id,
                     is_covered=True,
                     last_score_correct=correct,
                     last_score_total=total,
@@ -421,7 +425,7 @@ def seed() -> None:
         # student4: covered but no quiz attempts (is_covered=True, scores=None)
         for it in all_items:
             _get_or_create_user_item_state(
-                db, student4.id, it.id,
+                db, spring.id, student4.id, it.id,
                 is_covered=True,
                 last_score_correct=None,
                 last_score_total=None,
@@ -441,7 +445,7 @@ def seed() -> None:
                     correct = None
                     total = None
                 _get_or_create_user_item_state(
-                    db, student5.id, it.id,
+                    db, spring.id, student5.id, it.id,
                     is_covered=True,
                     last_score_correct=correct,
                     last_score_total=total,
@@ -451,7 +455,7 @@ def seed() -> None:
         for it in all_items:
             qt = quiz_totals[it.id]
             _get_or_create_user_item_state(
-                db, student6.id, it.id,
+                db, spring.id, student6.id, it.id,
                 is_covered=True,
                 last_score_correct=qt,
                 last_score_total=qt,

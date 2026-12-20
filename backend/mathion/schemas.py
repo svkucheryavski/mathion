@@ -311,11 +311,13 @@ class StateJsonResponse(BaseModel):
     version_id: int
     current_item_id: int | None = None
     items: dict[str, ItemStateResponse]  # keyed by item ID as string
+    run_id: int | None                   # the run this progress belongs to; null for no run
 
 
 class TrackItemRequest(BaseModel):
     time_spent: int = Field(ge=0, le=86400)  # seconds to add (max 1 day per call)
     is_covered: bool | None = None  # set to True to mark covered; once covered, cannot be un-covered
+    run_id: int | None = None       # the run the page was loaded for; null for no run, left out by older pages
 
 
 class TrackItemResponse(BaseModel):
@@ -330,6 +332,7 @@ class MyVersionResponse(BaseModel):
     course_id: int
     version_id: int
     is_active: bool
+    run_id: int | None
 
 
 class MyCourseResponse(BaseModel):
@@ -432,6 +435,7 @@ class AssetResponse(BaseModel):
 
 class QuizSubmitRequest(BaseModel):
     answers: dict[str, list[int] | str | dict[str, str]]  # question_id -> [option_ids], "value" or {item: zone}
+    run_id: int | None = None       # as in TrackItemRequest
 
 
 class QuizSubmitResponse(BaseModel):
