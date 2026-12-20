@@ -19,6 +19,7 @@
   let refused = false; // the student is not in this run any more
 
   $effect(() => {
+    if (source.readOnly) return;
     tracker = createCoverageTracker(item.id, {
       postTrack: source.track,
       runId: place?.runId,
@@ -55,14 +56,14 @@
   <div class="video-card">
     <VideoFrame src={item.video_url} title={item.title} />
   </div>
-  {#if !isCovered}
+  {#if !isCovered && !source.readOnly}
     <!-- Button's root is inline-flex with no width guard, so under the
          article's `align-items:stretch` it would blockify to the full column.
          The wrapper takes the stretch instead. -->
     <div class="actions">
       <Button onclick={markWatched} loading={busy}>Mark as watched</Button>
     </div>
-  {:else}
+  {:else if isCovered}
     <p class="watched">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
         stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

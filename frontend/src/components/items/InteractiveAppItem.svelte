@@ -70,7 +70,7 @@
         if (stale) return;
         source = text;
         status = 'ready';
-        if (gone) return;
+        if (gone || studentSource.readOnly) return;
         tracker = createCoverageTracker(id, {
           postTrack: studentSource.track,
           runId: place?.runId,
@@ -138,7 +138,7 @@
          is SequencePlayer's shared chrome, rendered for every item type, and
          threading an item-specific string up through ItemRouter would be
          cross-component behavioural plumbing in a restyle slice. -->
-    <p class="cover-hint">Marked covered once opened.</p>
+    {#if !studentSource.readOnly}<p class="cover-hint">Marked covered once opened.</p>{/if}
   {:else if status === 'narrow'}
     <div class="app-card narrow">
       <p class="notice">This app needs a larger screen. Open this page on a laptop or desktop computer.</p>

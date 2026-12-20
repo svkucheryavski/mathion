@@ -14,6 +14,7 @@
   import CourseView from './pages/CourseView.svelte';
   import SequencePlayer from './pages/SequencePlayer.svelte';
   import MiniProjectDetailPage from './pages/MiniProjectDetailPage.svelte';
+  import PastCoursePage from './pages/PastCoursePage.svelte';
   import NotFound from './pages/NotFound.svelte';
   import VersionsPage from './pages/editor/VersionsPage.svelte';
   import VersionEditPage from './pages/editor/VersionEditPage.svelte';
@@ -34,6 +35,7 @@
     CourseView: CourseView as Component<Record<string, string>>,
     SequencePlayer: SequencePlayer as Component<Record<string, string>>,
     MiniProjectDetailPage: MiniProjectDetailPage as Component<Record<string, string>>,
+    PastCoursePage: PastCoursePage as Component<Record<string, string>>,
     VersionsPage: VersionsPage as Component<Record<string, string>>,
     VersionEditPage: VersionEditPage as Component<Record<string, string>>,
     RunListPage: RunListPage as Component<Record<string, string>>,
@@ -48,7 +50,9 @@
   const matched = $derived(matchRoute(routes, currentRoute.path));
   // Branding D11: the footer on every page but the item player (its bottom bar
   // is fixed and see-through), and not while the session loads.
-  const showFooter = $derived(!session.loading && !(session.loggingOut || session.switching) && matched?.route.component !== 'SequencePlayer');
+  const inPlayer = $derived(matched?.route.component === 'SequencePlayer'
+    || (matched?.route.component === 'PastCoursePage' && matched.params.sequenceId !== undefined));
+  const showFooter = $derived(!session.loading && !(session.loggingOut || session.switching) && !inPlayer);
   const onPreview = $derived(isPreviewPath(currentRoute.path));
   // A preview document leaves the preview by a full page load; sign-in is the one in-app exit.
   const leavePreview = $derived(isPreviewDocument() && !onPreview && currentRoute.path !== '/login');

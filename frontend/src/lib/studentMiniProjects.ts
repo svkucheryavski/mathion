@@ -45,6 +45,11 @@ export const LATEST_STATUS_META = {
   accepted: { label: 'Accepted', cls: 'pill-success', token: '✓' },
 } as const satisfies Record<LatestStatus, { label: string; cls: string; token: string }>;
 
+// `pastRun` names a past run of the student; without it the server answers for the current one.
+function pastQuery(pastRun: number | undefined): string {
+  return pastRun === undefined ? '' : `?past_run=${pastRun}`;
+}
+
 // Fetches the course-level MP list. 403 means "you're enrolled but no active
 // published run yet" and is the ONLY status this swallow swallows — see §7
 // + F16: 401 triggers auth-bounce via api.ts, 5xx surfaces as a page-level
@@ -58,10 +63,11 @@ export const LATEST_STATUS_META = {
 export async function fetchListSwallow403(
   slug: string,
   signal?: AbortSignal,
+  pastRun?: number,
 ): Promise<Record<string, StudentMiniProjectListItem>> {
   try {
     const list = await api.get<StudentMiniProjectListItem[]>(
-      `/api/courses/${encodeURIComponent(slug)}/mini-projects`,
+      `/api/courses/${encodeURIComponent(slug)}/mini-projects${pastQuery(pastRun)}`,
       { signal },
     );
     const map: Record<string, StudentMiniProjectListItem> = {};
@@ -80,9 +86,10 @@ export async function fetchListSwallow403(
 export function fetchDetail(
   courseSlug: string,
   blockSlug: string,
+  pastRun?: number,
 ): Promise<StudentMiniProjectDetail> {
   return api.get<StudentMiniProjectDetail>(
-    `/api/courses/${encodeURIComponent(courseSlug)}/blocks/${encodeURIComponent(blockSlug)}/mini-project`,
+    `/api/courses/${encodeURIComponent(courseSlug)}/blocks/${encodeURIComponent(blockSlug)}/mini-project${pastQuery(pastRun)}`,
   );
 }
 

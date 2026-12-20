@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CourseListItem } from '../../lib/types';
+  import { cardProgress } from '../../lib/progress';
   import { routeClick } from '../../lib/routeClick';
   let { course }: { course: CourseListItem } = $props();
   // $derived keeps these reactive if `course` props update (e.g. after a list refetch).
@@ -7,25 +8,14 @@
   const studentHref = $derived(`/courses/${course.course.slug}`);
   const editHref = $derived(`/courses/${course.course.slug}/edit`);
   const runsHref = $derived(`/teaching/${course.course.slug}`);
-  // Floor a nonzero fraction to a visible 2%: a started course (covered > 0) whose
-  // exact percentage rounds to 0 (e.g. 1/220 → 0.45%) must not render an empty bar.
-  const pct = $derived(
-    course.total_items > 0
-      ? Math.max(Math.round((course.covered_items / course.total_items) * 100), course.covered_items > 0 ? 2 : 0)
-      : 0
-  );
-  const countText = $derived(
-    course.total_items === 0 ? 'No items'
-    : course.covered_items === 0 ? 'Not started'
-    : `${course.covered_items}/${course.total_items} items`
-  );
+  const progress = $derived(cardProgress(course.covered_items, course.total_items));
   const ctaText = $derived(course.covered_items > 0 ? 'Continue →' : 'Start →');
   // DRAFT = an admin enrolled in an unpublished (created) version — a real version_state.
   const isDraft = $derived(course.is_admin && course.version_id !== null && course.version_state === 'created');
 </script>
 
 {#snippet bar()}
-  <span class="bar" aria-hidden="true"><span class="bar-fill" style="width:{pct}%"></span></span>
+  <span class="bar" aria-hidden="true"><span class="bar-fill" style="width:{progress.pct}%"></span></span>
 {/snippet}
 
 {#snippet adminFooter()}
@@ -69,7 +59,7 @@
         onclick={(e) => routeClick(e, studentHref)}>{course.course.name}</a></h3>
       {@render bar()}
       <span class="meta">
-        <span class="count">{countText}</span>
+        <span class="count">{progress.text}</span>
         <a class="cta" href={studentHref}
            onclick={(e) => routeClick(e, studentHref)}>{ctaText}</a>
       </span>
@@ -84,11 +74,11 @@
       <h3 class="title">{course.course.name}</h3>
       {@render bar()}
       <span class="meta">
-        <span class="count">{countText}</span>
+        <span class="count">{progress.text}</span>
         <span class="cta">{ctaText}</span>
       </span>
     </div>
-    <div class="footer footer-status">{course.is_active ? 'Enrolled' : 'Past enrolment'}</div>
+    <div class="footer footer-status">Enrolled</div>
   </a>
 {/if}
 

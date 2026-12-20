@@ -33,6 +33,7 @@ type Hold = { url: string; go: () => void };
 let run: number | null;
 let active: boolean;
 let enrolled: boolean;
+let past: { kind: 'run' | 'version'; id: number } | null;
 let version: number;
 let signedIn: number;          // the account of the browser's cookie
 let progress: Record<string, Record<string, ItemStateEntry>>;
@@ -73,7 +74,7 @@ function answer(url: string, body: Sent['body'] | null): Response {
   const refuse = () => json({ detail: MOVED, error_code: 'run_changed' }, 409);
   if (url.endsWith('/my-version')) {
     return enrolled
-      ? json({ course_slug: 'algebra', course_id: 1, version_id: version, is_active: active, run_id: run })
+      ? json({ course_slug: 'algebra', course_id: 1, version_id: version, is_active: active, run_id: run, past })
       : json({ detail: 'Not found' }, 404);
   }
   if (url.endsWith('/content')) return json(content());
@@ -152,7 +153,7 @@ function unloadWarns(): boolean {
 }
 
 beforeEach(() => {
-  run = 1; active = true; enrolled = true; version = 5; signedIn = 7;
+  run = 1; active = true; enrolled = true; past = null; version = 5; signedIn = 7;
   progress = {}; sent = []; gets = []; broken = null; gone = null; holdOn = null; holds = []; lateDecision = false; hidden = []; before = () => {};
   ro = installResizeObserver(928);
   __resetGuardsForTests();
@@ -245,6 +246,17 @@ describe('a refused submit', () => {
     expect(currentCourse.value).toBeNull();
     expect(hasUnsavedDrafts()).toBe(false);
     expect(count(/\/content$/)).toBe(1);
+  });
+
+  it('taken off a course that can still be read: the other sentence, and its past page', async () => {
+    await openItem(QUIZ);
+    active = false;
+    past = { kind: 'version', id: 5 };
+    await pickAndSubmit();
+    expect(said()).toEqual([LEFT]);
+    expect(location.pathname).toBe('/courses/algebra/past/version/5');
+    expect(currentCourse.value).toBeNull();
+    expect(hasUnsavedDrafts()).toBe(false);
   });
 
   it('a course that cannot be found any more counts as taken off', async () => {

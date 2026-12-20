@@ -13,6 +13,7 @@
   // mathion/markdown.py (nh3). Any future content source MUST pass through
   // the same sanitiser before being rendered with @html.
   $effect(() => {
+    if (source.readOnly) return;
     // The course and run this page belongs to, not whichever is open when a late answer lands.
     const place = untrack(currentPlace);
     const id = item.id;

@@ -107,7 +107,7 @@
   let lastVisitId: number | null = null;
   $effect(() => {
     const id = sequence?.items.some((it) => it.id === currentItemId) ? currentItemId : null;
-    if (id === null || id === lastVisitId) return;
+    if (source.readOnly || id === null || id === lastVisitId) return;
     lastVisitId = id;
     recordItemVisit(id);
   });

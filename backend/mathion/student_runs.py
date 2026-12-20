@@ -133,6 +133,8 @@ def shown_progress(db: Session, user: User, version: CourseVersion, past_run_id:
             raise HTTPException(status_code=404, detail="Not found")
         return Shown(run.id, is_retaking(db, user.id, version.course_id))
     row = db.scalar(_enrolment(user.id, version.id))
+    if left and row is not None and row.is_active:
+        raise HTTPException(status_code=404, detail="Not found")          # the student is back on the course
     if row is None:
         return Shown(None, False)
     run_id = row.run_id if left else enrolment_run_id(db, user, version, row)

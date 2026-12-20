@@ -11,6 +11,7 @@ import type {
   BlockContent,
   ItemStateEntry,
   MyVersion,
+  PastCourseRef,
   QuizSubmitResponse,
   StudentMiniProjectListItem,
   VersionContent,
@@ -101,6 +102,11 @@ export type CourseRead = Omit<CourseSnapshot, 'key' | 'slug'>;
 // Null when the student was moved between the requests.
 type ReadCourse = (slug: string, signal: AbortSignal) => Promise<CourseRead | null>;
 
+// The student was taken off the course and may still read it at `past`.
+class HasLeft extends Error {
+  constructor(readonly past: PastCourseRef) { super('No longer enrolled'); }
+}
+
 type Load = { key: string; slug: string; read: ReadCourse; moved: boolean; controller: AbortController; promise: Promise<void> };
 let inflight: Load | null = null;
 // The newest load of this session; only it may store its result.
@@ -141,15 +147,30 @@ function startLoad(what: Pick<Load, 'key' | 'slug' | 'read'>, moved: boolean): P
 async function run(mine: Load): Promise<void> {
   const since = writeSeq;
   const { slug, controller: { signal } } = mine;
-  const got = await mine.read(slug, signal) ?? await mine.read(slug, signal);
+  let got: CourseRead | null;
+  try {
+    got = await mine.read(slug, signal) ?? await mine.read(slug, signal);
+  } catch (e: unknown) {
+    if (!(e instanceof HasLeft)) throw e;
+    if (latest === mine) openPast(slug, e.past);
+    return;
+  }
   if (latest !== mine) return;
   if (got === null) throw new Error('The run changed twice during one load');
   store(mine, got, since);
 }
 
+function openPast(slug: string, { kind, id }: PastCourseRef): void {
+  if (onCoursePages(slug)) void navigate(`/courses/${slug}/past/${kind}/${id}`, { replace: true, force: true });
+  dropShownDrafts(slug);
+  lastShown.delete(slug);
+  if (currentCourse.value?.key === slug) currentCourse.value = null;
+}
+
 async function readCurrent(slug: string, signal: AbortSignal): Promise<CourseRead | null> {
   const path = `/api/courses/${encodeURIComponent(slug)}`;
   const my = await api.get<MyVersion>(`${path}/my-version`, { signal });
+  if (my.past) throw new HasLeft(my.past);
   const [content, state, miniProjectsByBlockId, teachers] = await Promise.all([
     api.get<VersionContent>(`/api/versions/${my.version_id}/content`, { signal }),
     api.get<VersionState>(`/api/versions/${my.version_id}/state`, { signal }),
@@ -227,7 +248,7 @@ export function endOtherLoad(key: string): void {
 
 let moving: { from: Place; promise: Promise<void> } | null = null;
 
-/** A save named a run the student has left: show the new run, or the course list if there is none. */
+/** A save named a run the student has left: show the new run, else the past course, else the course list. */
 export function courseMoved(from: Place | null): Promise<void> {
   // Already loaded anew, or the student is elsewhere.
   if (from === null || !stillIn(from)) return Promise.resolve();
@@ -241,7 +262,7 @@ export function courseMoved(from: Place | null): Promise<void> {
 function onCoursePages(slug: string): boolean {
   const base = `/courses/${slug}`;
   const path = currentRoute.path;
-  return path === base || path.startsWith(`${base}/seq/`) || path.startsWith(`${base}/blocks/`);
+  return path === base || path === `${base}/` || path.startsWith(`${base}/seq/`) || path.startsWith(`${base}/blocks/`);
 }
 
 // Shows this course no more; another one may be loading by now.
@@ -264,7 +285,8 @@ async function move(from: Place): Promise<void> {
     if (!stillIn(from)) return;
     if (!onCoursePages(slug)) { forgetCourse(slug); return; }
     if (my?.is_active) { await startLoad({ key: slug, slug, read: readCurrent }, true); return; }
-    void navigate('/courses', { replace: true, force: true });
+    if (my?.past) openPast(slug, my.past);
+    else void navigate('/courses', { replace: true, force: true });
     forgetCourse(slug);
     lastShown.delete(slug);
     pushToast(LEFT);

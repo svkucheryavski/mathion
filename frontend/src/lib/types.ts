@@ -185,12 +185,26 @@ export type BoardKeyItem = { key: string; zones: string[]; right_html: string; w
 
 // ---- State (`/api/versions/:id/state`) ----
 // MyVersionResponse: which version and run the student is in.
+export type PastCourseRef = { kind: 'run' | 'version'; id: number };
+
 export type MyVersion = {
   course_slug: string;
   course_id: number;
   version_id: number;
   is_active: boolean;
   run_id: number | null;
+  past?: PastCourseRef | null;   // where a student who has left can still read the course
+};
+
+/** A past run, or with `run` null a version the student has left. */
+export type PastCourse = {
+  course: CourseListItem['course'];
+  version_id: number;
+  run: { id: number; title: string; start_date: string; end_date: string } | null;
+  total_items: number;
+  covered_items: number;
+  notice: 'newer_version' | 'earlier_run' | 'left' | null;   // null for the current course
+  is_current: boolean;
 };
 
 export type VersionState = {

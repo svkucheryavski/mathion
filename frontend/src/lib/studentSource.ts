@@ -30,7 +30,7 @@ export function isOtherAccount(e: unknown): boolean {
 }
 
 // The request says whose page it is; if someone else has signed in since, the app reloads.
-async function own<T>(send: (userId: number | null) => Promise<T>): Promise<T> {
+export async function own<T>(send: (userId: number | null) => Promise<T>): Promise<T> {
   const startNo = sessionNumber();
   try {
     return await send(session.user?.id ?? null);

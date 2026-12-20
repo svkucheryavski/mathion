@@ -129,6 +129,22 @@ describe("a page's own source", () => {
     expect(asked('/track')).toEqual([]);
   });
 
+  it.each([['a text', 11], ['a film', 12], ['an app', 14]])('that is read-only gets no time from %s, and no mark', async (_n, id) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const mine = source({ readOnly: true });
+      await mine.load('algebra');
+      currentRoute.hash = `#item=${id}`;
+      const page = show(mine, SequencePlayer, { courseSlug: 'algebra', sequenceId: '2' });
+      for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+      clock = 40_000;
+      await vi.advanceTimersByTimeAsync(40_000);
+      close(page);
+      expect(mine.track).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('sends the answers of a quiz and asks for its solution', async () => {
     const result = { item_id: 13, attempt_count: 3, max_attempts: 3, score_correct: 0, score_total: 1, can_retry: false };
     const submit = vi.fn(async () => result);

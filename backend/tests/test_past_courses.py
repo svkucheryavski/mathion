@@ -412,3 +412,37 @@ def test_the_mini_projects_of_a_past_run(s):
     assert (current["mp_id"], current["can_submit"], current["deadline_kind"]) == (mp2.id, True, "due")
     assert [t["user_id"] for t in s.get("/api/courses/c/my-teachers", old).json()] == [teacher.id]
     assert [t["user_id"] for t in s.get("/api/courses/c/my-teachers").json()] == [teacher2.id]
+
+
+# --- what the pages are told -----------------------------------------------------
+
+def test_your_courses_leaves_out_ended_enrolments(s):
+    run = s.join(s.v1, GOING)
+    assert [c["version_id"] for c in s.client.get("/api/my-courses").json()] == [s.v1.id]
+    s.leave(run)
+    assert s.client.get("/api/my-courses").json() == []
+    assert [c["notice"] for c in s.cards()] == ["left"]
+
+
+def test_a_course_admin_who_has_left_gets_both_cards_and_is_led_to_the_past_page(s):
+    run = s.join(s.v1, GOING)
+    s.leave(run)
+    assert s.my_version()["past"] == {"kind": "version", "id": s.v1.id}
+    s.db.add(CourseAdmin(course_id=s.course.id, user_id=s.uid))
+    s.db.commit()
+    (row,) = s.client.get("/api/my-courses").json()
+    assert (row["is_admin"], row["version_id"], row["is_active"]) == (True, None, False)
+    assert [c["notice"] for c in s.cards()] == ["left"]
+    assert s.my_version()["past"] == {"kind": "version", "id": s.v1.id}     # the normal page has no run to show
+
+
+def test_the_page_of_a_left_version_ends_when_the_student_is_back(s):
+    run = s.join(s.v1, GOING)
+    s.finish(s.v1, run)
+    urls = [f"/api/versions/{s.v1.id}/state", f"/api/items/{s.quiz[s.v1.id]}/reveal"]
+    codes = lambda: [s.client.get(u, params={"left": True}).status_code for u in urls]  # noqa: E731
+    s.leave(run)
+    assert codes() == [200, 200]
+    s.join(s.v1, GOING)
+    assert codes() == [404, 404]
+    assert s.card("version", s.v1.id).json()["is_current"] is True

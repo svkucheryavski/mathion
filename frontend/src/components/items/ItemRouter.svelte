@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { Item, VersionState } from '../../lib/types';
   import { assertNever } from '../../lib/types';
+  import { useStudentSource } from '../../lib/studentSource';
   import { courseMoves } from '../../stores/currentCourse.svelte';
   import PageItem from './PageItem.svelte';
   import VideoItem from './VideoItem.svelte';
   import InteractiveAppItem from './InteractiveAppItem.svelte';
   import QuizItem from './QuizItem.svelte';
+  import PastQuizItem from './PastQuizItem.svelte';
   import UnsupportedItem from './UnsupportedItem.svelte';
 
   let { item, state: vstate }: { item: Item; state: VersionState } = $props();
+  const source = useStudentSource();
   const isCovered = $derived(vstate.items[String(item.id)]?.is_covered ?? false);
 </script>
 
@@ -19,6 +22,8 @@
   <PageItem {item} />
 {:else if item.type === 'video'}
   <VideoItem {item} {isCovered} />
+{:else if item.type === 'quiz' && source.readOnly}
+  <PastQuizItem {item} entry={vstate.items[String(item.id)]} />
 {:else if item.type === 'quiz'}
   <QuizItem {item} />
 {:else if item.type === 'mini_project'}

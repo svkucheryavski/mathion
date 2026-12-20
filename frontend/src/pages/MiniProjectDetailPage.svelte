@@ -612,7 +612,9 @@
           <div class="mp-side">
             <section class="group-block">
               <h2>Your group</h2>
-              {#if data.group === null}
+              {#if data.group === null && source.readOnly}
+                <p class="members">You were not in a group.</p>
+              {:else if data.group === null}
                 <!-- D4 friendly banner. -->
                 <p class="members">You're not yet assigned to a group. Once your teacher assigns you, you'll be able to submit.</p>
               {:else if data.group.members.length === 1}
@@ -624,7 +626,7 @@
                   {#each orderedMembers as m, i (m.user_id)}{#if i > 0}{' '}{/if}<!-- The comma stays with its name. --><span class="person-inline"><Avatar src={m.photo} size={20} /><span>{#if m.is_me}<strong>{m.full_name} (you)</strong>{:else}{m.full_name}{/if}{i < orderedMembers.length - 1 ? ',' : ''}</span></span>{/each}
                 </p>
               {/if}
-              {#if data.group?.is_disabled}
+              {#if data.group?.is_disabled && !source.readOnly}
                 <!-- The disabled meaning is carried by this line alone (Constraint 2: no opacity dim). -->
                 <p class="group-notice">This group is disabled — contact your teacher.</p>
               {/if}
@@ -638,8 +640,8 @@
 
             <!-- D6 — submit / resubmit section. Renders ONLY when the group is
                  assigned. When can_submit=false, render the reason banner only —
-                 no file picker, no submit button. -->
-            {#if data.group !== null}
+                 no file picker, no submit button. A past run has no section. -->
+            {#if data.group !== null && !source.readOnly}
               <section class="submit-block" class:can={data.can_submit === true} data-testid="mp-submit-section">
                 {#if data.can_submit === true}
                   <h2>{submitHeading}</h2>

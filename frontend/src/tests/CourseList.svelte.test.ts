@@ -13,7 +13,9 @@ beforeEach(() => {
     json: () => Promise.resolve([]),
     headers: new Headers({ 'content-type': 'application/json' }),
   } as unknown as Response);
-  (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
+  // No past courses; their list has its own tests (pastCourses.svelte.test.ts).
+  (globalThis as { fetch: typeof fetch }).fetch = ((url: string, init?: RequestInit) =>
+    (url === '/api/my-past-courses' ? Promise.resolve(new Response('[]', { status: 200 })) : fetchSpy(url, init))) as unknown as typeof fetch;
 });
 
 let target: HTMLDivElement | null = null;
@@ -72,11 +74,10 @@ describe('CourseCard §2b (rendered through CourseList)', () => {
     expect(t.querySelectorAll('a a').length).toBe(0);              // no anchor nested in the card link
   });
 
-  it('§2b pure-student empty + inactive: "No items" count + honest "Past enrolment" footer', async () => {
-    const t = seed([courseStub(5, { total_items: 0, is_active: false })]);
+  it('§2b pure-student empty: "No items" count', async () => {
+    const t = seed([courseStub(5, { total_items: 0 })]);
     await settle();
     expect((t.querySelector('.count') as HTMLElement).textContent?.trim()).toBe('No items');
-    expect((t.querySelector('.footer-status') as HTMLElement).textContent?.trim()).toBe('Past enrolment');
   });
 
   it('§2b pure-student: a barely-started huge course floors the bar to a visible 2% (not 0)', async () => {
@@ -126,20 +127,13 @@ describe('CourseCard §2b (rendered through CourseList)', () => {
 });
 
 describe('CourseList §2b header enrolled-count', () => {
-  it('§2b: mono enrolled-count = current enrolments (excludes admin-only + past)', async () => {
+  it('§2b: mono enrolled-count = current enrolments (excludes admin-only)', async () => {
     const t = seed([
       courseStub(1), courseStub(2), courseStub(3),
       courseStub(9, { is_admin: true, version_id: null, version_state: null, total_items: 0, is_active: false }),
-      courseStub(8, { is_active: false }),   // past enrolment (has a version_id, but inactive)
-      // admin-only but is_active:true — pins the `version_id !== null` clause independently:
-      // dropping it would count this row and yield '4 enrolled'. (dropping `is_active` counts
-      // row 8 → also '4', so both exclusion clauses are separately guarded.)
-      courseStub(7, { is_admin: true, version_id: null, version_state: null, total_items: 0 }),
     ]);
     await settle();
-    expect((t.querySelector('.enrolled') as HTMLElement).textContent?.trim()).toBe('3 enrolled');   // 3 current, not 6 rows
-    expect(Array.from(t.querySelectorAll('.footer-status')).map((n) => n.textContent?.trim()))
-      .toContain('Past enrolment');                                                                   // is_active:false footer
+    expect((t.querySelector('.enrolled') as HTMLElement).textContent?.trim()).toBe('3 enrolled');   // 3 current, not 4 rows
   });
 });
 

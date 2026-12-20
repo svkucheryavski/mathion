@@ -49,6 +49,14 @@ export function progressOf(items: Item[], state: VersionState): Progress {
   };
 }
 
+/** A course card's bar and count. A started course always shows some bar. */
+export function cardProgress(covered: number, total: number): { pct: number; text: string } {
+  return {
+    pct: total > 0 ? Math.max(Math.round((covered / total) * 100), covered > 0 ? 2 : 0) : 0,
+    text: total === 0 ? 'No items' : covered === 0 ? 'Not started' : `${covered}/${total} items`,
+  };
+}
+
 /** The same facts in words, for screen readers: the bar and chip are aria-hidden. */
 export function progressPhrase(p: Progress): string {
   return (
