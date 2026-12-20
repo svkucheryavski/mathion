@@ -911,7 +911,7 @@ describe('loading a course', () => {
     let moved = false;
     before = (url) => { if (url.endsWith('/content') && !moved) { moved = true; run = 2; } };
     await loadCourse('algebra');
-    expect(currentCourse.value).toMatchObject({ runId: 2, isActive: true });
+    expect(currentCourse.value).toMatchObject({ runId: 2 });
     expect(count(/\/my-version$/)).toBe(2);
   });
 

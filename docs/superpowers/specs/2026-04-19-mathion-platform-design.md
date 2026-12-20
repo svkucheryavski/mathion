@@ -335,6 +335,8 @@ Frontend parses the hash, navigates within the loaded JSON. No page reloads. Bro
 
 ### Version Routing and Enrollment Semantics
 
+*Changed 2026-12-19: progress belongs to the run, a student can take a course again in a new run, and earlier runs and versions are read under Past courses. See `2026-12-19-past-courses-design.md`.*
+
 **Enrollment pinning:** When a student is enrolled in a course, they are assigned to a specific version (always the newest published at time of enrollment). They are **pinned** to that version — their progress, quiz attempts, and state all belong to it. Publishing a newer version does not move existing students. They remain on their enrolled version even if it is later archived.
 
 **Admin re-enrollment:** An admin can re-enroll a student in a newer version. This creates a new enrollment on the new version. The old enrollment and all its progress are preserved in the student's course history. The student starts fresh on the new version — progress does not transfer. Students cannot request re-enrollment themselves.

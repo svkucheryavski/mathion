@@ -33,7 +33,7 @@ async function readPast(past: PastCourse, slug: string, query: string, signal: A
       .catch(() => [] as CourseTeacher[]),
   ]);
   return {
-    versionId, runId: state.run_id, isActive: false,
+    versionId, runId: state.run_id,
     course: { id: past.course.id, slug: content.course.slug, name: content.course.name },
     version: content.version, blocks: content.blocks, state, miniProjectsByBlockId, teachers,
   };

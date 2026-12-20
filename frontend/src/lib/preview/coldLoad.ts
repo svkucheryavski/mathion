@@ -98,7 +98,6 @@ async function load(versionId: number, userId: number, mine: Load): Promise<Cold
     slug: `preview:${versionId}`,
     versionId,
     runId: null,
-    isActive: true,
     course: { id: 0, slug: content.course.slug, name: content.course.name },
     version: content.version,
     blocks: content.blocks,

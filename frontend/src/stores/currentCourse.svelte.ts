@@ -23,7 +23,6 @@ type CourseSnapshot = {
   slug: string;
   versionId: number;
   runId: number | null;      // the run this progress belongs to; null for no run
-  isActive: boolean;         // false for a student who has left
   course: { id: number; slug: string; name: string };
   version: VersionContent['version'];
   blocks: BlockContent[];
@@ -181,7 +180,6 @@ async function readCurrent(slug: string, signal: AbortSignal): Promise<CourseRea
   return {
     versionId: my.version_id,
     runId: my.run_id,
-    isActive: my.is_active,
     course: { id: my.course_id, slug: content.course.slug, name: content.course.name },
     version: content.version,
     blocks: content.blocks,

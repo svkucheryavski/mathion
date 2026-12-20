@@ -102,9 +102,11 @@ export function fetchDetail(
 // raw fetch, DOMException AbortError) propagate naturally per spec F17 —
 // the caller's catch distinguishes ApiError vs the rest.
 // `groupId` is the group the page shows; the server refuses (409 group_changed) if the student is in another one.
-export async function submit(mpId: number, file: File, groupId: number): Promise<void> {
+// `userId` is whose page it is; it refuses (409 other_account) if someone else is signed in.
+export async function submit(mpId: number, file: File, groupId: number, userId: number | null): Promise<void> {
   const fd = new FormData();
   fd.append('group_id', String(groupId));
+  if (userId !== null) fd.append('user_id', String(userId));
   fd.append('file', file);
   const startNo = sessionNumber();
   const r = await fetch(`/api/mini-projects/${mpId}/submissions`, {

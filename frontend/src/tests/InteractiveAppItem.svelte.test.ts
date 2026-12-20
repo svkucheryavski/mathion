@@ -37,7 +37,7 @@ const appItem = (over: Partial<IAItem> = {}): IAItem => ({
 
 function seedCourse() {
   __test__setSlots({
-    slug: 'c', versionId: 5, runId: null, isActive: true,
+    slug: 'c', versionId: 5, runId: null,
     course: { id: 1, slug: 'c', name: 'C' },
     version: { id: 5 } as never,
     blocks: [],

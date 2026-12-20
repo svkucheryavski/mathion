@@ -34,7 +34,7 @@
   import ErrorState from '../components/ui/ErrorState.svelte';
   import Button from '../components/ui/Button.svelte';
   import { currentCourse } from '../stores/currentCourse.svelte';
-  import { useStudentSource } from '../lib/studentSource';
+  import { isOtherAccount, own, useStudentSource } from '../lib/studentSource';
   import { pushToast } from '../stores/toasts.svelte';
   import { navigate } from '../lib/router.svelte';
   import { routeClick } from '../lib/routeClick';
@@ -419,8 +419,10 @@
     const startedVisit = visit;
 
     try {
-      await submit(data.mp_id, file, data.group.id);
+      const { mp_id: mpId, group: { id: groupId } } = data;
+      await own((userId) => submit(mpId, file, groupId, userId));
     } catch (e: unknown) {
+      if (isOtherAccount(e)) return;                 // the app reloads for them
       if (startedVisit !== visit) {
         if (!(e instanceof ApiError && e.status === 401)) {
           pushToast("Your file wasn't handed in. Open the mini-project and try again.", 'error');

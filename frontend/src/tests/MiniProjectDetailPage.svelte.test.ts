@@ -44,7 +44,9 @@ import { uploadLimit, resetUploadLimit } from '../lib/uploadLimit.svelte';
 import { fetchDetail, submit, REASON_LABELS } from '../lib/studentMiniProjects';
 import { emitUnauthorized } from '../lib/events';
 import { currentCourse, __test__setSlots } from '../stores/currentCourse.svelte';
+import { session } from '../stores/session.svelte';
 import { clearToasts, toasts } from '../stores/toasts.svelte';
+import { pageReload } from '../lib/profile';
 import { formatFileSize } from '../lib/format';
 import MiniProjectDetailPage from '../pages/MiniProjectDetailPage.svelte';
 import { expectRoutesInApp } from './support/routeClickProbe';
@@ -829,7 +831,7 @@ describe('MiniProjectDetailPage (D6 — misc)', () => {
     };
     __test__setSlots({
       slug: 'course-b',
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: 'course-b', name: 'Other' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
@@ -955,7 +957,7 @@ describe('MiniProjectDetailPage 9c frame + header (Slice-4 T3)', () => {
   // D70 (user, Safari pass): the player's breadcrumb — course / "{n}. {block}" / the page
   // in bold — with "Mini-project" as the last crumb (the mini-project is named by its block).
   const seedCourse = (blocks: Array<{ id: number; title: string }>) => __test__setSlots({
-    slug: 'course-x', versionId: 1, runId: null, isActive: true,
+    slug: 'course-x', versionId: 1, runId: null,
     course: { id: 1, slug: 'course-x', name: 'Course X' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: blocks.map((b, i) => ({ ...b, slug: `b${b.id}`, order: i * 2 + 1, info: '', info_html: '', sequences: [] })),
@@ -1015,7 +1017,7 @@ describe('MiniProjectDetailPage 9c frame + header (Slice-4 T3)', () => {
 
     // Another course still in the store, after a cross-course move.
     __test__setSlots({
-      slug: 'other', versionId: 2, runId: null, isActive: true,
+      slug: 'other', versionId: 2, runId: null,
       course: { id: 2, slug: 'other', name: 'Other course' },
       version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [{ id: 99, title: 'Elsewhere', slug: 'b99', order: 1, info: '', info_html: '', sequences: [] }],
@@ -1678,7 +1680,7 @@ describe('MiniProjectDetailPage (moved to another group)', () => {
     await pickFile(file);
     clickSubmit();
     await settle();
-    expect(vi.mocked(submit).mock.calls).toEqual([[11, file, 51]]);
+    expect(vi.mocked(submit).mock.calls).toEqual([[11, file, 51, null]]);
   });
 
   it.each([
@@ -1749,6 +1751,24 @@ describe('MiniProjectDetailPage (moved to another group)', () => {
     expect(button().disabled).toBe(true);
     await pickFile(makePdf('again.pdf'));
     expect(button().disabled).toBe(false);
+  });
+
+  it('says whose page it is; if someone else has signed in since, the app reloads and nothing is loaded for them here', async () => {
+    const reload = vi.spyOn(pageReload, 'reload').mockImplementation(() => {});
+    session.user = { id: 7 } as typeof session.user;
+    vi.mocked(fetchDetail).mockResolvedValue(ALPHA);
+    vi.mocked(submit).mockRejectedValue(new ApiError(409, 'You are signed in as someone else now.', 'other_account'));
+    await mountPage();
+    await pickFile(makePdf());
+    const loads = vi.mocked(fetchDetail).mock.calls.length;
+    clickSubmit();
+    await settle();
+    expect(vi.mocked(submit).mock.calls[0]![3]).toBe(7);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchDetail).mock.calls.length).toBe(loads);
+    reload.mockRestore();
+    session.switching = false;
+    session.user = null;
   });
 
   it('a 403 loads the page again: moved to another run, the file is dropped', async () => {

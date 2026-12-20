@@ -367,8 +367,8 @@ test('running keeps the install and key check of the live page', () => {
   }
 });
 
-test('teaching says progress belongs to the course version, not the run', () => {
+test('teaching says progress belongs to the run, not the course version', () => {
   const t = text(read('teaching.html')).replace(/\s+/g, ' ');
-  assert.ok(!t.includes('students, progress and reports'), 'a run does not own progress');
-  assert.ok(t.includes("A student's progress belongs to the course version"), 'progress belongs to the version');
+  assert.ok(!t.includes('progress belongs to the course version'), 'a version does not own progress');
+  assert.ok(t.includes("A student's progress belongs to the run"), 'progress belongs to the run');
 });

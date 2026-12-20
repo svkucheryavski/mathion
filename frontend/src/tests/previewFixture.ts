@@ -66,7 +66,7 @@ export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewC
   return {
     key: `preview:${VID}`,
     slug: `preview:${VID}`,
-    versionId: VID, runId: null, isActive: true,
+    versionId: VID, runId: null,
     course: { id: 0, slug: c.course.slug, name: c.course.name },
     version: c.version,
     blocks: c.blocks,

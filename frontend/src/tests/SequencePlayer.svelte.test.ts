@@ -40,7 +40,7 @@ function page(id: number, seqId: number, title: string): Item {
 function seed(mapBlocks: (b: BlockContent[]) => BlockContent[] = (b) => b): void {
   __test__setSlots({
     slug: SLUG,
-    versionId: 1, runId: null, isActive: true,
+    versionId: 1, runId: null,
     course: { id: 1, slug: SLUG, name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: mapBlocks([
@@ -294,7 +294,7 @@ describe('SequencePlayer footer (T1 / D4; D93 the bottom bar)', () => {
   it('whitespace-only next title falls back to a plain "Next item"', () => {
     __test__setSlots({
       slug: SLUG,
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: SLUG, name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [

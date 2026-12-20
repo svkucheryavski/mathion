@@ -352,3 +352,17 @@ def test_hand_ins_of_one_course_do_not_wait_for_each_other(mine, db, concurrency
     advisory.advisory_xact_lock_shared(other, advisory.LOCK_NS_ENROLLMENT, mine.course.id)
     assert _hand_in(mine.a, group_id=mine.a.group_id).status_code == 201
     other.rollback()
+
+
+def test_a_hand_in_from_a_page_of_another_account_is_refused(run_world, db):
+    a = run_world.a
+    url = f"/api/mini-projects/{a.mp_id}/submissions"
+    count = lambda: len(db.scalars(select(Submission.id).where(Submission.mini_project_id == a.mp_id)).all())  # noqa: E731
+    db.execute(update(Evaluation).where(Evaluation.id == a.evaluation_id).values(result="rejected"))      # open again
+    db.commit()
+    before = count()
+    page = {"group_id": a.group_id, "user_id": a.student_id}
+    r = a.student_client.post(url, files={"file": PDF}, data=page | {"user_id": a.student_id + 1000})
+    assert (r.status_code, r.json()["error_code"], count()) == (409, "other_account", before)
+    r = a.student_client.post(url, files={"file": PDF}, data=page)
+    assert (r.status_code, count()) == (201, before + 1), r.text

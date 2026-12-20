@@ -220,8 +220,8 @@ def list_student_mini_projects(
     `latest_status` from the 7-value enum.
 
     Errors mirror `_resolve_student_run`: 401 (no session, via dependency),
-    404 (course slug missing or no active enrollment), 403 (enrolled but no
-    RunStudent on any published run of this course).
+    404 (course slug missing or no active enrollment), 403 (the stored current
+    run is missing, unpublished or on a disabled version).
     """
     run = _resolve_student_run(db, user, slug, past_run)
     group = get_submitter_group(db, run.id, user.id)

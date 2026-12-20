@@ -41,7 +41,7 @@ function page(id: number, seqId: number, title: string): Item {
 function seed(): void {
   __test__setSlots({
     slug: SLUG,
-    versionId: 1, runId: null, isActive: true,
+    versionId: 1, runId: null,
     course: { id: 1, slug: SLUG, name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: [

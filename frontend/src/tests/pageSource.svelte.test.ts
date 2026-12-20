@@ -27,7 +27,7 @@ const mini = {
 
 function read(runId: number, covered = false): CourseRead {
   return {
-    versionId: 5, runId, isActive: true,
+    versionId: 5, runId,
     course: { id: 1, slug: 'algebra', name: `Algebra ${runId}` },
     version: { id: 5, state: 'published', info_html: '', max_quiz_attempts: 3 } as CourseRead['version'],
     blocks: [{ id: 1, title: 'B', slug: 'b 1', order: 0, info: '', info_html: '', sequences: [{ id: 2, title: 'S', slug: 's', order: 0, items: [

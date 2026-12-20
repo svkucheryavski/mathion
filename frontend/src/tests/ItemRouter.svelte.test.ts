@@ -116,7 +116,7 @@ it('quiz → quiz remounts: B opens unanswered and unlocked, and B posts only it
   };
   const state: VersionState = { version_id: 1, run_id: null, items: { '1': { ...e }, '2': { ...e } } };
   __test__setSlots({
-    slug: 'c', versionId: 1, runId: null, isActive: true, course: { id: 1, slug: 'c', name: 'C' },
+    slug: 'c', versionId: 1, runId: null, course: { id: 1, slug: 'c', name: 'C' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: [], state, miniProjectsByBlockId: {}, teachers: [],
   });

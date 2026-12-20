@@ -49,7 +49,7 @@ describe('stores/currentCourse', () => {
   it('clearCourse resets to null', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
@@ -64,7 +64,7 @@ describe('stores/currentCourse', () => {
   it('markItemCovered mutates state.items[itemId].is_covered in place', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
@@ -83,7 +83,7 @@ describe('stores/currentCourse', () => {
   it('recordItemVisit updates last_visited_at to now', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
@@ -102,7 +102,7 @@ describe('stores/currentCourse', () => {
   it('markItemCovered makes the record of an item that has none yet', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1, runId: null, isActive: true,
+      versionId: 1, runId: null,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
@@ -210,7 +210,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     vi.stubGlobal('fetch', fetchMock);
     __test__setSlots({
       slug: 'preview:5',
-      versionId: 5, runId: null, isActive: true,
+      versionId: 5, runId: null,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 5, state: 'created', info_html: '', max_quiz_attempts: 3 },
       blocks: [],

@@ -4,7 +4,7 @@ import { __test__setSlots, currentCourse, clearCourse, recordQuizAttempt, record
 function seed(): void {
   __test__setSlots({
     slug: 'algebra',
-    versionId: 1, runId: null, isActive: true,
+    versionId: 1, runId: null,
     course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: [],

@@ -90,7 +90,7 @@ function entry(attemptCount: number): ItemStateEntry {
 function seed(attemptsByItemId: Record<number, number>, max = MAX): void {
   __test__setSlots({
     slug: 'algebra',
-    versionId: 1, runId: null, isActive: true,
+    versionId: 1, runId: null,
     course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: max },
     blocks: [],
@@ -663,7 +663,7 @@ describe('QuizItem across a remount (C13, D83)', () => {
     e.last_score = score;
     e.last_answers = answers;
     __test__setSlots({
-      slug: 'algebra', versionId: 1, runId: null, isActive: true,
+      slug: 'algebra', versionId: 1, runId: null,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
       blocks: [], state: { version_id: 1, run_id: null, items: { '1': e } },
@@ -1362,7 +1362,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       unmount(component!);
       component = null;
       __test__setSlots({
-        slug: 'geometry', versionId: 2, runId: null, isActive: true,
+        slug: 'geometry', versionId: 2, runId: null,
         course: { id: 2, slug: 'geometry', name: 'Geometry' },
         version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: MAX },
         blocks: [], state: { version_id: 2, run_id: null, items: {} },
@@ -1515,7 +1515,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     b.last_score = { correct: 0, total: 1 };
     b.last_answers = { '201': [2011] };
     __test__setSlots({
-      slug: 'algebra', versionId: 1, runId: null, isActive: true,
+      slug: 'algebra', versionId: 1, runId: null,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
       blocks: [], state: { version_id: 1, run_id: null, items: { '1': entry(0), '2': b } },
@@ -1627,7 +1627,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
   const GONE = () => new ApiError(404, 'Item not found');
   const QUIZ_GONE = 'This quiz is no longer in the course. Reload the page.';
   const geometry = () => __test__setSlots({
-    slug: 'geometry', versionId: 2, runId: null, isActive: true,
+    slug: 'geometry', versionId: 2, runId: null,
     course: { id: 2, slug: 'geometry', name: 'Geometry' },
     version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: MAX },
     blocks: [], state: { version_id: 2, run_id: null, items: {} },
@@ -2103,7 +2103,7 @@ describe('drag and drop', () => {
     e.last_score = { correct: 0, total: 2 };
     e.last_answers = answers;
     __test__setSlots({
-      slug: 'algebra', versionId: 1, runId: null, isActive: true,
+      slug: 'algebra', versionId: 1, runId: null,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
       blocks: [], state: { version_id: 1, run_id: null, items: { '1': e } },

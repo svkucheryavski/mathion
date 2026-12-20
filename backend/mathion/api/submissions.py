@@ -1,6 +1,7 @@
 import os
 import tempfile
 from datetime import datetime, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -21,6 +22,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Block, CourseVersion, Evaluation, Group, MiniProject, Run, RunStudent, Submission
 from mathion.models_auth import NotificationLogEntry, User
+from mathion.profile_photos import check_for
 from mathion.schemas import SubmissionResponse
 from mathion.site_settings import file_over_limit, load as load_site
 from mathion.student_runs import current_run_ids
@@ -84,9 +86,11 @@ def create_submission(
     mp_id: int,
     file: UploadFile,
     group_id: int | None = Form(None),      # the group the page showed; left out by older pages
+    page_user_id: Annotated[int | None, Form(alias="user_id")] = None,      # whose page it is; the same
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    check_for(user, page_user_id)
     user_id = user.id
     mp, run, group = _hand_in_place(db, mp_id, user_id, group_id)
     course_id = run.version.course_id
