@@ -1,6 +1,7 @@
 <script lang="ts">
   import { daysLeft, type ComingDeadline } from '../../lib/courseDeadlines';
   import { formatShortDeadline } from '../../lib/datetime';
+  import { useStudentSource } from '../../lib/studentSource';
   import type { StudentMiniProjectListItem } from '../../lib/types';
 
   // D80 (user): the course page's "Coming deadlines" card -- what the student
@@ -21,8 +22,8 @@
     if (l.kind === 'overdue') return `Overdue since ${date}`;
     return `${l.kind === 'resubmit' ? 'Resubmit by' : 'Due'} ${date} · ${daysLeft(l.at)}`;
   }
-  const href = (l: Line) =>
-    `/courses/${encodeURIComponent(courseSlug)}/blocks/${encodeURIComponent(l.item.block_slug)}/mini-project`;
+  const source = useStudentSource();
+  const href = (l: Line) => source.miniProjectHref(courseSlug, l.item.block_slug);
   function label(l: Line): string {
     const title = l.item.block_title.trim() || 'Untitled block';
     const n = blockN(l.item.block_id);

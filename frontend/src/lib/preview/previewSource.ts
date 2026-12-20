@@ -65,6 +65,8 @@ export function createPreviewSource(versionId: number): StudentSource {
   const live = () => (generation() === born && currentCourse.value?.slug === slug ? currentCourse.value : null);
 
   return {
+    key: (s) => s,
+    readOnly: false,
     load: () => Promise.resolve(),
 
     track: async (itemId, payload) => {
@@ -151,7 +153,10 @@ export function createPreviewSource(versionId: number): StudentSource {
       };
     },
 
+    // A preview has no run, so no mini-projects.
+    fetchDetail: () => Promise.reject(new ApiError(404, PREVIEW_GONE)),
     courseBase: () => `/preview/v/${versionId}`,
+    miniProjectHref: () => `/preview/v/${versionId}`,
     showBackToCourses: false,
   };
 }

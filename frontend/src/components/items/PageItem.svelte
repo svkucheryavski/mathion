@@ -2,10 +2,12 @@
   import { untrack } from 'svelte';
   import type { StaticPageItem } from '../../lib/types';
   import { createCoverageTracker, keepCovering } from '../../lib/coverage.svelte';
+  import { useStudentSource } from '../../lib/studentSource';
   import { courseMoved, currentPlace, markItemCovered, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
   import { externalLinks } from '../../lib/externalLinks';
 
   let { item }: { item: StaticPageItem } = $props();
+  const source = useStudentSource();
 
   // Trust boundary: content_html is sanitized server-side at write-time via
   // mathion/markdown.py (nh3). Any future content source MUST pass through
@@ -15,8 +17,9 @@
     const place = untrack(currentPlace);
     const id = item.id;
     const tracker = createCoverageTracker(id, {
+      postTrack: source.track,
       runId: place?.runId,
-      onGone: () => void reloadCourse(place?.slug),
+      onGone: () => void reloadCourse(place?.key, source.load),
       onMoved: () => void courseMoved(place),
     });
     let coveredAt = 0;

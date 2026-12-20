@@ -20,7 +20,6 @@ import {
 } from '../lib/studentSource';
 import { session } from '../stores/session.svelte';
 import type { User } from '../lib/types';
-import { createCoverageTracker } from '../lib/coverage.svelte';
 
 beforeEach(() => {
   session.user = null;
@@ -68,6 +67,7 @@ describe('studentSource', () => {
 
   it('a registered source answers instead', async () => {
     const other: StudentSource = {
+      ...defaultSource,
       load: vi.fn(async () => {}),
       track: vi.fn(async () => {}),
       submit: vi.fn(),
@@ -86,13 +86,14 @@ describe('studentSource', () => {
     expect(studentSource()).toBe(defaultSource);
   });
 
-  it('the coverage tracker posts through the source asked at send time', async () => {
-    const t = createCoverageTracker(42, { now: () => 0, runId: 31 });
-    const other: StudentSource = { ...defaultSource, track: vi.fn(async () => {}) };
-    registerStudentSource(other);
-    await t.markCovered();
-    expect(other.track).toHaveBeenCalledWith(42, expect.objectContaining({ is_covered: true }), 31);
-    expect(api.post).not.toHaveBeenCalled();
+  it('keys, read-only flag and mini-project addresses of the current course', async () => {
+    const s = studentSource();
+    expect([s.key('algebra'), s.readOnly]).toEqual(['algebra', false]);
+    expect(s.miniProjectHref('al gebra', 'b/1')).toBe('/courses/al%20gebra/blocks/b%2F1/mini-project');
+    const detail = { mp_id: 60 };
+    vi.mocked(api.get).mockResolvedValueOnce(detail);
+    expect(await s.fetchDetail('al gebra', 'b/1')).toBe(detail);
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/api/courses/al%20gebra/blocks/b%2F1/mini-project']]);
   });
 
   it('registering twice throws', () => {

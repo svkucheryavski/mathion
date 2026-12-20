@@ -1,19 +1,27 @@
-// Where the student pages load from and send to; a preview registers its own.
+// Where the student pages load from and send to; a page may be given its own, and a preview registers one.
+import { getContext, setContext } from 'svelte';
 import { loadCourse } from '../stores/currentCourse.svelte';
 import { session } from '../stores/session.svelte';
 import { api, ApiError } from './api';
 import type { PostTrack } from './coverage.svelte';
 import { sessionNumber } from './events';
 import { switchAccount } from './profile';
-import type { Answer, QuizSubmitResponse, QuizRevealResponse } from './types';
+import { fetchDetail } from './studentMiniProjects';
+import type { Answer, QuizSubmitResponse, QuizRevealResponse, StudentMiniProjectDetail } from './types';
 
 export type StudentSource = {
+  /** Names the page's course in the store. */
+  key(slug: string): string;
+  /** Nothing is recorded, answered or handed in. */
+  readOnly: boolean;
   load(slug: string): Promise<void>;
   track: PostTrack;
   /** `runId`: the run the page was opened for, also in `track`. */
   submit(itemId: number, answers: Record<string, Answer>, runId: number | null): Promise<QuizSubmitResponse>;
   reveal(itemId: number): Promise<QuizRevealResponse>;
+  fetchDetail(slug: string, blockSlug: string): Promise<StudentMiniProjectDetail>;
   courseBase(slug: string): string;
+  miniProjectHref(slug: string, blockSlug: string): string;
   showBackToCourses: boolean;
 };
 
@@ -33,6 +41,8 @@ async function own<T>(send: (userId: number | null) => Promise<T>): Promise<T> {
 }
 
 export const defaultSource: StudentSource = {
+  key: (slug) => slug,
+  readOnly: false,
   load: (slug) => loadCourse(slug),
   // Dynamic import kept from coverage, so posts keep their old timing.
   track: (itemId, payload, runId) => own(async (userId) => {
@@ -44,7 +54,10 @@ export const defaultSource: StudentSource = {
   submit: (itemId, answers, runId) =>
     own((userId) => api.post<QuizSubmitResponse>(`/api/items/${itemId}/submit`, { answers, run_id: runId, user_id: userId })),
   reveal: (itemId) => own((userId) => api.get<QuizRevealResponse>(`/api/items/${itemId}/reveal${userId === null ? '' : `?user_id=${userId}`}`)),
+  fetchDetail: (slug, blockSlug) => fetchDetail(slug, blockSlug),
   courseBase: (slug) => `/courses/${slug}`,
+  miniProjectHref: (slug, blockSlug) =>
+    `/courses/${encodeURIComponent(slug)}/blocks/${encodeURIComponent(blockSlug)}/mini-project`,
   showBackToCourses: true,
 };
 
@@ -52,6 +65,18 @@ let registered: StudentSource | null = null;
 
 export function studentSource(): StudentSource {
   return registered ?? defaultSource;
+}
+
+const SOURCE = Symbol('student source');
+
+/** Gives a page and everything in it its own source. Call it while the page is set up. */
+export function provideStudentSource(s: StudentSource): void {
+  setContext(SOURCE, s);
+}
+
+/** The page's source, kept as long as the component lives. */
+export function useStudentSource(): StudentSource {
+  return getContext<StudentSource | undefined>(SOURCE) ?? studentSource();
 }
 
 export function registerStudentSource(s: StudentSource): void {

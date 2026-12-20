@@ -8,9 +8,7 @@
   // MiniProjectLink stays a leaf-level link that can be composed inside any
   // list container.
   //
-  // href is built with `encodeURIComponent` on BOTH `courseSlug` and
-  // `item.block_slug` per C10 — slugs may contain '/' or other URL-significant
-  // characters that would otherwise corrupt the route.
+  // The page's source builds the href, with both slugs encoded (C10).
   //
   // `titleForLabel` is a defensive fallback for empty/whitespace `block_title`
   // (malformed drafts shouldn't crash the list); the same fallback string is
@@ -19,6 +17,7 @@
   // `statusLabel` is looked up from LATEST_STATUS_META — the single source of
   // truth shared with StatusPill, so the link's aria-label and the pill's
   // visible label stay in lockstep without copy duplication.
+  import { useStudentSource } from '../../lib/studentSource';
   import StatusPill from './StatusPill.svelte';
   import ItemMark from './ItemMark.svelte';
   import { LATEST_STATUS_META } from '../../lib/studentMiniProjects';
@@ -26,13 +25,8 @@
 
   let { courseSlug, item }: { courseSlug: string; item: StudentMiniProjectListItem } = $props();
 
-  const detailHref = $derived(
-    '/courses/' +
-      encodeURIComponent(courseSlug) +
-      '/blocks/' +
-      encodeURIComponent(item.block_slug) +
-      '/mini-project',
-  );
+  const source = useStudentSource();
+  const detailHref = $derived(source.miniProjectHref(courseSlug, item.block_slug));
   const titleForLabel = $derived(item.block_title.trim() || 'Untitled block');
   const statusLabel = $derived(LATEST_STATUS_META[item.latest_status].label);
 </script>

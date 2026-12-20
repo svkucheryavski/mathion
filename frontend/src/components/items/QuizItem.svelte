@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Answer, QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
-  import { isOtherAccount, studentSource } from '../../lib/studentSource';
+  import { isOtherAccount, useStudentSource } from '../../lib/studentSource';
   import { recordQuizAttempt, recordQuizExhausted, courseMoved, currentCourse, currentPlace, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
   import { draftKey, getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
@@ -19,6 +19,7 @@
   import EmptyState from '../ui/EmptyState.svelte';
 
   let { item }: { item: QuizItem } = $props();
+  const source = useStudentSource();
   const uid = $props.id();
   // The result card's button is described by the score and the attempt.
   const resultDesc = `${uid}-score ${uid}-attempt`;
@@ -155,7 +156,7 @@
     setDraft(key, $state.snapshot(answers));
   }
 
-  // A used-up quiz has no use for a failed send's answers.
+  // A used-up quiz has no use for a failed send's answers; asked only of the quiz's own course.
   function exhausted(id: number): boolean {
     const max = currentCourse.value?.version.max_quiz_attempts;
     const used = currentCourse.value?.state.items[String(id)]?.attempt_count ?? 0;
@@ -183,7 +184,7 @@
     const id = item.id;
     const held = takeDraft(key);
     try {
-      inflight = studentSource().submit(id, sent, runId);
+      inflight = source.submit(id, sent, runId);
       const res = await inflight;
       markAnswered(key);
       lastResult = res;
@@ -208,7 +209,7 @@
           restoreDraft(key, held);
           if (stillIn(place) && currentCourse.value !== null) {
             const mark = answerMark(key);
-            void reloadCourse(currentCourse.value.slug).then((r) => {
+            void reloadCourse(place?.key, source.load).then((r) => {
               if (!sendStillOwned(held)) return;
               // Gone for good, unless a send was answered since (the reload read old content).
               if (r === 'done' && !inCourse(id) && answerMark(key) === mark) { clearDraft(key); return; }
@@ -231,7 +232,7 @@
           }
           clearDraft(key);
         }
-      } else if (!exhausted(id)) restoreDraft(key, held);
+      } else if (!stillIn(place) || !exhausted(id)) restoreDraft(key, held);
       const msg = failureText(e, 'Submit failed.');
       // No toast for another student's send or a 401.
       const signedOut = (e instanceof ApiError && e.status === 401) || isOtherAccount(e);
@@ -265,7 +266,7 @@
     revealFocusIn = null;
     revealing = true;
     try {
-      const res = await studentSource().reveal(item.id);
+      const res = await source.reveal(item.id);
       // A preview names no run.
       if (res.run_id !== undefined && res.run_id !== runId) { void courseMoved(place); return; }
       revealed = res;
@@ -274,7 +275,7 @@
       // The server counts fewer attempts: the student may be in another run by now.
       if (e instanceof ApiError && e.status === 403 && !rechecked) {
         rechecked = true;
-        await reloadCourse(place?.slug);
+        await reloadCourse(place?.key, source.load);
       }
       if (!stillIn(place) || isOtherAccount(e)) return;
       pushToast(e instanceof ApiError ? e.displayMessage : 'Could not load answers.', 'error');

@@ -64,6 +64,7 @@ export function dndContent(): PreviewContent {
 
 export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewContent = content()) {
   return {
+    key: `preview:${VID}`,
     slug: `preview:${VID}`,
     versionId: VID, runId: null, isActive: true,
     course: { id: 0, slug: c.course.slug, name: c.course.name },

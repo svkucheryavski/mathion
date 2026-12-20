@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // Scripts whose 404 already reloaded the course, once per page load.
+  // Scripts whose 404 already reloaded their course page, once per page load.
   const goneReloaded = new Set<string>();
 </script>
 
@@ -9,12 +9,14 @@
   import type { InteractiveAppItem } from '../../lib/types';
   import { fetchAssetSource } from '../../lib/assets';
   import { createCoverageTracker, keepCovering } from '../../lib/coverage.svelte';
+  import { useStudentSource } from '../../lib/studentSource';
   import { courseMoved, currentCourse, currentPlace, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
   import InteractiveFrame from './InteractiveFrame.svelte';
   import { APP_WIDTH_SLACK, MIN_APP_WIDTH } from '../../lib/interactiveHost';
 
   let { item, isCovered }: { item: InteractiveAppItem; isCovered: boolean } = $props();
 
+  const studentSource = useStudentSource();
   let source = $state<string | null>(null);
   let status = $state<'empty' | 'loading' | 'narrow' | 'ready' | 'error'>('empty');
   // Set by the first non-zero measure of the article's width.
@@ -70,8 +72,9 @@
         status = 'ready';
         if (gone) return;
         tracker = createCoverageTracker(id, {
+          postTrack: studentSource.track,
           runId: place?.runId,
-          onGone: () => { gone = true; void reloadCourse(place?.slug); },
+          onGone: () => { gone = true; void reloadCourse(place?.key, studentSource.load); },
           onMoved: () => void courseMoved(place),
         });
         tracker.start();
@@ -94,10 +97,10 @@
         status = 'error';
         source = null;
         // Its block may be unpublished: reload the course quietly, once per script.
-        const key = `${versionId}/${filename}`;
+        const key = `${place?.key}/${versionId}/${filename}`;
         if (e instanceof ApiError && e.status === 404 && !goneReloaded.has(key)) {
           goneReloaded.add(key);
-          void reloadCourse(place?.slug);
+          void reloadCourse(place?.key, studentSource.load);
         }
       });
 

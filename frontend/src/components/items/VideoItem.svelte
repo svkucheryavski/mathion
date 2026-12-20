@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { VideoItem } from '../../lib/types';
   import { createCoverageTracker } from '../../lib/coverage.svelte';
+  import { useStudentSource } from '../../lib/studentSource';
   import { courseMoved, currentPlace, markItemCovered, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import Button from '../ui/Button.svelte';
   import VideoFrame from './VideoFrame.svelte';
 
   let { item, isCovered }: { item: VideoItem; isCovered: boolean } = $props();
+  const source = useStudentSource();
 
   let busy = $state(false);
   let tracker: ReturnType<typeof createCoverageTracker> | null = null;
@@ -18,10 +20,11 @@
 
   $effect(() => {
     tracker = createCoverageTracker(item.id, {
+      postTrack: source.track,
       runId: place?.runId,
       onGone: () => {
         reloading = true;
-        void reloadCourse(place?.slug).finally(() => { reloading = false; });
+        void reloadCourse(place?.key, source.load).finally(() => { reloading = false; });
       },
       onMoved: () => {
         refused = true;

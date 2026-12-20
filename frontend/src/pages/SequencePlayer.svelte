@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiError } from '../lib/api';
-  import { currentCourse, recordItemVisit } from '../stores/currentCourse.svelte';
-  import { studentSource } from '../lib/studentSource';
+  import { currentCourse, endOtherLoad, recordItemVisit } from '../stores/currentCourse.svelte';
+  import { useStudentSource } from '../lib/studentSource';
   import { currentRoute, navigate } from '../lib/router.svelte';
   import { routeClick } from '../lib/routeClick';
   import { repairFocus } from '../lib/askInPlace.svelte';
@@ -15,16 +15,20 @@
 
   let { courseSlug, sequenceId }: { courseSlug: string; sequenceId: string } = $props();
 
+  const source = useStudentSource();
+  // Only this page's course: the store may still hold another page's, with the same sequences.
+  const course = $derived(currentCourse.value?.key === source.key(courseSlug) ? currentCourse.value : null);
+
   let loading = $state(true);
   let error = $state<{ status: number; message: string } | null>(null);
 
   $effect(() => {
-    if (currentCourse.value?.slug !== courseSlug) {
+    if (course === null) {
       loading = true;
       error = null;
       // VR-B: an outdated load leaves `loading` and `error` alone.
       let cancelled = false;
-      studentSource().load(courseSlug)
+      source.load(courseSlug)
         .catch((e: unknown) => {
           if (cancelled) return;
           if (e instanceof ApiError) error = { status: e.status, message: e.displayMessage };
@@ -33,24 +37,25 @@
         .finally(() => { if (!cancelled) loading = false; });
       return () => { cancelled = true; };
     } else {
+      endOtherLoad(source.key(courseSlug));
       loading = false;
     }
   });
 
   const sequence = $derived<SequenceContent | null>(
-    currentCourse.value?.blocks
+    course?.blocks
       .flatMap((b) => b.sequences)
       .find((s) => String(s.id) === sequenceId) ?? null,
   );
 
   const currentBlock = $derived(
-    currentCourse.value?.blocks.find(
+    course?.blocks.find(
       (b) => b.sequences.some((s) => String(s.id) === sequenceId),
     ) ?? null,
   );
   // Its place in the course, as the course page and the editor number it
   // (`order` keeps gaps after a block delete).
-  const blockNo = $derived(currentBlock ? (currentCourse.value?.blocks.indexOf(currentBlock) ?? -1) + 1 : 0);
+  const blockNo = $derived(currentBlock ? (course?.blocks.indexOf(currentBlock) ?? -1) + 1 : 0);
 
   // Initial item resolution: hash → last_visited_at → first.
   function resolveInitialItemId(seq: SequenceContent): number | null {
@@ -60,7 +65,7 @@
       const hashed = Number(m[1]);
       if (seq.items.some((it) => it.id === hashed)) return hashed;
     }
-    const stateItems = currentCourse.value?.state.items ?? {};
+    const stateItems = course?.state.items ?? {};
     let bestId: number | null = null;
     let bestTime = -Infinity;
     for (const it of seq.items) {
@@ -83,10 +88,10 @@
     if (sequence && (currentItemId === null || stale)) {
       const initial = resolveInitialItemId(sequence);
       if (initial !== null) {
-        void navigate(`${studentSource().courseBase(courseSlug)}/seq/${sequenceId}#item=${initial}`, { replace: true });
+        void navigate(`${source.courseBase(courseSlug)}/seq/${sequenceId}#item=${initial}`, { replace: true });
       }
     } else if (sequence && malformed) {
-      void navigate(`${studentSource().courseBase(courseSlug)}/seq/${sequenceId}#item=${currentItemId}`, { replace: true });
+      void navigate(`${source.courseBase(courseSlug)}/seq/${sequenceId}#item=${currentItemId}`, { replace: true });
     }
   });
 
@@ -112,7 +117,7 @@
   );
 
   function selectItem(id: number): void {
-    navigate(`${studentSource().courseBase(courseSlug)}/seq/${sequenceId}#item=${id}`, { replace: true });
+    navigate(`${source.courseBase(courseSlug)}/seq/${sequenceId}#item=${id}`, { replace: true });
   }
 
   const currentIndex = $derived(
@@ -123,8 +128,8 @@
   // Used by Previous/Next so they advance across sequence (and block) boundaries.
   type FlatRef = { itemId: number; sequenceId: number; title: string };
   const flatItems = $derived<FlatRef[]>(
-    currentCourse.value
-      ? currentCourse.value.blocks.flatMap((b) =>
+    course
+      ? course.blocks.flatMap((b) =>
           b.sequences.flatMap((s) =>
             s.items.map((it) => ({ itemId: it.id, sequenceId: s.id, title: it.title })),
           ),
@@ -137,7 +142,7 @@
   );
 
   function gotoFlat(target: FlatRef): Promise<boolean> {
-    return navigate(`${studentSource().courseBase(courseSlug)}/seq/${target.sequenceId}#item=${target.itemId}`, { replace: true });
+    return navigate(`${source.courseBase(courseSlug)}/seq/${target.sequenceId}#item=${target.itemId}`, { replace: true });
   }
 
   // D4 footer: three-way primary predicate.
@@ -176,12 +181,12 @@
   const nextName = $derived(nextTitle ? `Next: ${nextTitle}` : 'Next item');
 
   function finish(): void {
-    navigate(studentSource().courseBase(courseSlug));
+    navigate(source.courseBase(courseSlug));
   }
 
   function iconState(itemId: number): ItemMarkState {
     if (itemId === currentItemId) return 'current';
-    if (currentCourse.value?.state.items[String(itemId)]?.is_covered) return 'covered';
+    if (course?.state.items[String(itemId)]?.is_covered) return 'covered';
     return 'not-yet';
   }
 
@@ -198,9 +203,9 @@
 
 {#snippet crumbs(seq: SequenceContent)}
   <nav class="crumbs" aria-label="Breadcrumb">
-    <a href={studentSource().courseBase(courseSlug)}
-      onclick={(e) => routeClick(e, studentSource().courseBase(courseSlug))}>
-      {currentCourse.value?.course.name}
+    <a href={source.courseBase(courseSlug)}
+      onclick={(e) => routeClick(e, source.courseBase(courseSlug))}>
+      {course?.course.name}
     </a>
     {#if currentBlock}
       <span class="sep" aria-hidden="true">/</span>
@@ -221,13 +226,13 @@
   {:else if error}
     <ErrorState variant="page" title={errorTitle} message={errorMessage}>
       {#snippet action()}
-        <Button variant="secondary" onclick={() => navigate(studentSource().courseBase(courseSlug))}>Back to course</Button>
+        <Button variant="secondary" onclick={() => navigate(source.courseBase(courseSlug))}>Back to course</Button>
       {/snippet}
     </ErrorState>
   {:else if !sequence}
     <ErrorState variant="page" title="Sequence not found">
       {#snippet action()}
-        <Button variant="secondary" onclick={() => navigate(studentSource().courseBase(courseSlug))}>Back to course</Button>
+        <Button variant="secondary" onclick={() => navigate(source.courseBase(courseSlug))}>Back to course</Button>
       {/snippet}
     </ErrorState>
   {:else if sequence.items.length === 0}
@@ -245,8 +250,8 @@
     </nav>
 
     <main class="content">
-      {#if currentItem && currentCourse.value}
-        <ItemRouter item={currentItem} state={currentCourse.value.state} />
+      {#if currentItem && course}
+        <ItemRouter item={currentItem} state={course.state} />
       {/if}
     </main>
 

@@ -10,6 +10,7 @@ vi.mock('../stores/currentCourse.svelte', async (importOriginal) => {
 });
 
 import { __test__setSlots, clearCourse, currentCourse, recordQuizAttempt, reloadCourse } from '../stores/currentCourse.svelte';
+import { defaultSource } from '../lib/studentSource';
 import { session } from '../stores/session.svelte';
 import { draftKey, getDraft, setDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
 import { api, ApiError } from '../lib/api';
@@ -1649,7 +1650,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     expect(toasts.list).toEqual([]);
     expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
-    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
+    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra', defaultSource.load]]);
     expect(document.activeElement).toBe(document.body);
   });
 

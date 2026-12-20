@@ -18,6 +18,7 @@ import type {
 } from '../lib/types';
 
 type CourseSnapshot = {
+  key: string;               // which page's course this is: the slug for the current course
   slug: string;
   versionId: number;
   runId: number | null;      // the run this progress belongs to; null for no run
@@ -45,19 +46,19 @@ const MOVED = 'You have been moved to another run of this course.';
 const LEFT = 'You are no longer enrolled in this course.';
 
 /** Whose course, version and run an item was opened in. */
-export type Place = { userId: number | null; slug: string; versionId: number; runId: number | null; moves: number };
+export type Place = { userId: number | null; key: string; slug: string; versionId: number; runId: number | null; moves: number };
 
 export function currentPlace(): Place | null {
   const c = currentCourse.value;
   if (c === null) return null;
-  return { userId: session.user?.id ?? null, slug: c.slug, versionId: c.versionId, runId: c.runId, moves: courseMoves.count };
+  return { userId: session.user?.id ?? null, key: c.key, slug: c.slug, versionId: c.versionId, runId: c.runId, moves: courseMoves.count };
 }
 
 /** Whether the open course is still the one the item was opened in; a late answer counts only then. */
 export function stillIn(place: Place | null): boolean {
   const now = currentPlace();
   if (now === null || place === null) return now === place;
-  return now.userId === place.userId && now.versionId === place.versionId
+  return now.userId === place.userId && now.key === place.key && now.versionId === place.versionId
     && now.runId === place.runId && now.moves === place.moves;
 }
 
@@ -95,24 +96,37 @@ function keepLocalWrites(state: VersionState, since: number): VersionState {
   return state;
 }
 
-type Load = { slug: string; moved: boolean; controller: AbortController; promise: Promise<void> };
+/** What a load reads: a course page without its address. */
+export type CourseRead = Omit<CourseSnapshot, 'key' | 'slug'>;
+// Null when the student was moved between the requests.
+type ReadCourse = (slug: string, signal: AbortSignal) => Promise<CourseRead | null>;
+
+type Load = { key: string; slug: string; read: ReadCourse; moved: boolean; controller: AbortController; promise: Promise<void> };
 let inflight: Load | null = null;
 // The newest load of this session; only it may store its result.
 let latest: Load | null = null;
 
 /** Loads the course; a second call for the same one shares the load in flight. */
 export function loadCourse(slug: string): Promise<void> {
-  if (inflight?.slug === slug) return inflight.promise;
-  return startLoad(slug, false);
+  if (inflight?.key === slug) return inflight.promise;
+  return startLoad({ key: slug, slug, read: readCurrent }, false);
+}
+
+/** The same for a page that is not the current course: `key` names it, `read` gets it. */
+export function loadCourseAs(key: string, slug: string, read: ReadCourse): Promise<void> {
+  if (inflight?.key === key) return inflight.promise;
+  return startLoad({ key, slug, read }, false);
 }
 
 // An overtaken load settles with the newest one's result or error; after a sign-out it just ends.
-function startLoad(slug: string, moved: boolean): Promise<void> {
+function startLoad(what: Pick<Load, 'key' | 'slug' | 'read'>, moved: boolean): Promise<void> {
+  // A move cut short by another page: the old run is not shown again.
+  if (inflight?.moved && inflight.key !== what.key) currentCourse.value = null;
   inflight?.controller.abort();
-  const mine = { slug, moved, controller: new AbortController() } as Load;
+  const mine = { ...what, moved, controller: new AbortController() } as Load;
   inflight = mine;
   latest = mine;
-  mine.promise = read(mine)
+  mine.promise = run(mine)
     .finally(() => { if (inflight === mine) inflight = null; })
     .then(
       () => (latest === mine ? undefined : latest?.promise),
@@ -124,18 +138,16 @@ function startLoad(slug: string, moved: boolean): Promise<void> {
   return mine.promise;
 }
 
-type Fetched = Omit<CourseSnapshot, 'slug'>;
-
-async function read(mine: Load): Promise<void> {
+async function run(mine: Load): Promise<void> {
   const since = writeSeq;
-  const got = await fetchCourse(mine) ?? await fetchCourse(mine);
+  const { slug, controller: { signal } } = mine;
+  const got = await mine.read(slug, signal) ?? await mine.read(slug, signal);
   if (latest !== mine) return;
   if (got === null) throw new Error('The run changed twice during one load');
   store(mine, got, since);
 }
 
-// Null when the student was moved between the requests.
-async function fetchCourse({ slug, controller: { signal } }: Load): Promise<Fetched | null> {
+async function readCurrent(slug: string, signal: AbortSignal): Promise<CourseRead | null> {
   const path = `/api/courses/${encodeURIComponent(slug)}`;
   const my = await api.get<MyVersion>(`${path}/my-version`, { signal });
   const [content, state, miniProjectsByBlockId, teachers] = await Promise.all([
@@ -158,9 +170,15 @@ async function fetchCourse({ slug, controller: { signal } }: Load): Promise<Fetc
   };
 }
 
-function store({ slug, moved }: Load, got: Fetched, since: number): void {
+function store({ key, slug, read, moved }: Load, got: CourseRead, since: number): void {
   const open = currentCourse.value;
-  const same = open !== null && open.slug === slug && open.versionId === got.versionId && open.runId === got.runId;
+  const same = open !== null && open.key === key && open.versionId === got.versionId && open.runId === got.runId;
+  const state = same ? keepLocalWrites(got.state, since) : got.state;
+  // Moves and drafts are the current course's alone.
+  if (read !== readCurrent) {
+    currentCourse.value = { key, slug, ...got, state };
+    return;
+  }
 
   const userId = session.user?.id ?? null;
   const shown = lastShown.get(slug);
@@ -174,7 +192,7 @@ function store({ slug, moved }: Load, got: Fetched, since: number): void {
     itemIds: sameShown ? [...new Set([...shown.itemIds, ...itemIds])] : itemIds,
   });
 
-  currentCourse.value = { slug, ...got, state: same ? keepLocalWrites(got.state, since) : got.state };
+  currentCourse.value = { key, slug, ...got, state };
   if (moved || otherRun) {
     courseMoves.count += 1;
     pushToast(MOVED);
@@ -199,6 +217,14 @@ export function clearCourse(): void {
   lastWrite.clear();
 }
 
+/** Ends a load still running for a page other than `key`: the student came back before it landed. */
+export function endOtherLoad(key: string): void {
+  if (inflight === null || inflight.key === key) return;
+  inflight.controller.abort();
+  inflight = null;
+  latest = null;
+}
+
 let moving: { from: Place; promise: Promise<void> } | null = null;
 
 /** A save named a run the student has left: show the new run, or the course list if there is none. */
@@ -221,7 +247,7 @@ function onCoursePages(slug: string): boolean {
 // Shows this course no more; another one may be loading by now.
 function forgetCourse(slug: string): void {
   dropShownDrafts(slug);
-  if (inflight?.slug === slug) clearCourse();
+  if (inflight?.key === slug) clearCourse();
   else currentCourse.value = null;
 }
 
@@ -237,7 +263,7 @@ async function move(from: Place): Promise<void> {
       });
     if (!stillIn(from)) return;
     if (!onCoursePages(slug)) { forgetCourse(slug); return; }
-    if (my?.is_active) { await startLoad(slug, true); return; }
+    if (my?.is_active) { await startLoad({ key: slug, slug, read: readCurrent }, true); return; }
     void navigate('/courses', { replace: true, force: true });
     forgetCourse(slug);
     lastShown.delete(slug);
@@ -249,22 +275,24 @@ async function move(from: Place): Promise<void> {
 
 export type ReloadOutcome = 'done' | 'skipped' | 'failed';
 
-/** Loads `slug` again with no loading screen, only while it is the open course; a failure keeps the page. */
-export async function reloadCourse(slug: string | undefined): Promise<ReloadOutcome> {
+/** Loads the page `key` again with no loading screen, only while it is open; a failure keeps the page. */
+export async function reloadCourse(
+  key: string | undefined, load: (slug: string) => Promise<void> = loadCourse,
+): Promise<ReloadOutcome> {
   // Live preview builds its own snapshot; there is no course to load.
-  if (slug === undefined || slug.startsWith('preview:') || currentCourse.value?.slug !== slug) return 'skipped';
+  if (key === undefined || key.startsWith('preview:') || currentCourse.value?.key !== key) return 'skipped';
   // A load in flight may have read the content before the change: let it land, then load again.
-  while (inflight !== null && inflight.slug === slug) await inflight.promise.catch(() => {});
+  while (inflight !== null && inflight.key === key) await inflight.promise.catch(() => {});
   // Another course is loading, or open: the student has left this one.
-  if (inflight !== null || currentCourse.value?.slug !== slug) return 'skipped';
+  const old = currentCourse.value;
+  if (inflight !== null || old?.key !== key) return 'skipped';
   try {
-    const before = currentCourse.value;
-    await loadCourse(slug);
+    await load(old.slug);
     // A load cut short (sign-out, another course) stores no new snapshot.
-    return currentCourse.value !== before && currentCourse.value?.slug === slug ? 'done' : 'skipped';
+    return currentCourse.value !== old && currentCourse.value?.key === key ? 'done' : 'skipped';
   } catch (e: unknown) {
     // Another course took over, and the error is its own.
-    if (latest?.slug !== slug) return 'skipped';
+    if (latest?.key !== key) return 'skipped';
     // A 401 signed the student out: the sign-in page takes over.
     return e instanceof ApiError && e.status === 401 ? 'skipped' : 'failed';
   }
@@ -348,8 +376,8 @@ export function recordItemVisit(itemId: number): void {
 }
 
 // Test seam — bypass loadCourse so unit tests can set fixture state directly.
-export function __test__setSlots(snap: CourseSnapshot | null): void {
-  currentCourse.value = snap;
+export function __test__setSlots(snap: (Omit<CourseSnapshot, 'key'> & { key?: string }) | null): void {
+  currentCourse.value = snap === null ? null : { ...snap, key: snap.key ?? snap.slug };
 }
 
 // Test seam: forget which run each course was last shown in.

@@ -11,6 +11,7 @@ vi.mock('../stores/currentCourse.svelte', async (importOriginal) => ({
 }));
 import { createCoverageTracker } from '../lib/coverage.svelte';
 import { currentCourse, reloadCourse } from '../stores/currentCourse.svelte';
+import { defaultSource } from '../lib/studentSource';
 
 import PageItem from '../components/items/PageItem.svelte';
 import type { StaticPageItem } from '../lib/types';
@@ -26,7 +27,7 @@ afterEach(() => { if (component) { unmount(component); component = null; } targe
 
 describe('PageItem tracking', () => {
   it('a page whose item is gone reloads the course quietly', () => {
-    currentCourse.value = { slug: 'algebra' } as never;
+    currentCourse.value = { key: 'algebra', slug: 'algebra' } as never;
     component = mount(PageItem, { target, props: { item: makeItem('<p>x</p>') } });
     flushSync();
     const opts = vi.mocked(createCoverageTracker).mock.calls.at(-1)![1]!;
@@ -35,7 +36,7 @@ describe('PageItem tracking', () => {
     opts.onGone!();
     currentCourse.value = null;
     // The course the page belongs to, not whichever is open by then.
-    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
+    expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra', defaultSource.load]]);
   });
 });
 

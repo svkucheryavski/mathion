@@ -22,7 +22,6 @@
   import Avatar from '../components/ui/Avatar.svelte';
   import { ApiError } from '../lib/api';
   import {
-    fetchDetail,
     submit,
     LATEST_STATUS_META,
     REASON_LABELS,
@@ -34,7 +33,8 @@
   import Skeleton from '../components/ui/Skeleton.svelte';
   import ErrorState from '../components/ui/ErrorState.svelte';
   import Button from '../components/ui/Button.svelte';
-  import { currentCourse, loadCourse } from '../stores/currentCourse.svelte';
+  import { currentCourse } from '../stores/currentCourse.svelte';
+  import { useStudentSource } from '../lib/studentSource';
   import { pushToast } from '../stores/toasts.svelte';
   import { navigate } from '../lib/router.svelte';
   import { routeClick } from '../lib/routeClick';
@@ -42,6 +42,10 @@
   import { formatFileSize } from '../lib/format';
 
   let { courseSlug, blockSlug }: { courseSlug: string; blockSlug: string } = $props();
+
+  const source = useStudentSource();
+  // Only this page's course: the store may still hold another page's.
+  const course = $derived(currentCourse.value?.key === source.key(courseSlug) ? currentCourse.value : null);
 
   let data: StudentMiniProjectDetail | null = $state(null);
   // Bound to the native <input type="file"> so the success path can reset
@@ -123,7 +127,7 @@
   ): Promise<void> {
     refetchInFlight = true;
     const id = ++lastRefetchId;
-    return fetchDetail(startedCourseSlug, startedBlockSlug)
+    return source.fetchDetail(startedCourseSlug, startedBlockSlug)
       .then((res) => {
         if (id !== lastRefetchId) return;
         if (startedCourseSlug !== courseSlug || startedBlockSlug !== blockSlug) return;
@@ -188,7 +192,7 @@
     // - loadCourse: breadcrumb context only. Non-fatal — toast on hard errors,
     //   silent on AbortError, let auth-bounce propagate via emitUnauthorized.
     // - fetchDetail: page body. Hard error → fetchError full-page banner.
-    void loadCourse(startedCourseSlug).catch((e: unknown) => {
+    void source.load(startedCourseSlug).catch((e: unknown) => {
       // Drop stale toast: navigation past this fetch (slug change or unmount).
       // Without this guard, same-course block navigation attaches a second
       // .catch to the shared in-flight promise → duplicate toasts on failure.
@@ -224,9 +228,9 @@
   // D70: the block's crumb, numbered by its place in the course as the player
   // and the course page number it.
   const currentBlock = $derived(
-    data ? (currentCourse.value?.blocks.find((b) => b.id === data!.block_id) ?? null) : null,
+    data ? (course?.blocks.find((b) => b.id === data!.block_id) ?? null) : null,
   );
-  const blockNo = $derived(currentBlock ? (currentCourse.value?.blocks.indexOf(currentBlock) ?? -1) + 1 : 0);
+  const blockNo = $derived(currentBlock ? (course?.blocks.indexOf(currentBlock) ?? -1) + 1 : 0);
 
   // D16 — empty/whitespace block_title falls back to "Untitled block".
   const titleForHeading = $derived.by(() => {
@@ -514,8 +518,8 @@
     if (fresh !== null) {
       // F6: only write back when the visible store still matches the course
       // the page was mounted on; the user may have switched courses mid-flight.
-      if (currentCourse.value !== null && currentCourse.value.slug === startedCourseSlug) {
-        const item = currentCourse.value.miniProjectsByBlockId[String(fresh.block_id)];
+      if (course !== null) {
+        const item = course.miniProjectsByBlockId[String(fresh.block_id)];
         if (item) item.latest_status = fresh.latest_status;
       }
     }
@@ -552,7 +556,7 @@
       <div data-testid="fetch-error-banner">
         <ErrorState variant="page" title="Mini-project unavailable" message={fetchErrorMessage}>
           {#snippet action()}
-            <Button variant="secondary" onclick={() => navigate(`/courses/${courseSlug}`)}>Back to course</Button>
+            <Button variant="secondary" onclick={() => navigate(source.courseBase(courseSlug))}>Back to course</Button>
           {/snippet}
         </ErrorState>
       </div>
@@ -562,9 +566,9 @@
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <!-- The course crumb waits for its own course: while it loads, after a
              failed load or a move from another course, no empty or stale link. -->
-        {#if currentCourse.value?.slug === courseSlug}
-          <a href="/courses/{courseSlug}"
-            onclick={(e) => routeClick(e, `/courses/${courseSlug}`)}>{currentCourse.value.course.name}</a>
+        {#if course}
+          <a href={source.courseBase(courseSlug)}
+            onclick={(e) => routeClick(e, source.courseBase(courseSlug))}>{course.course.name}</a>
           <span class="sep" aria-hidden="true">/</span>
         {/if}
         {#if currentBlock}

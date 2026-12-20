@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiError } from '../lib/api';
   import { currentCourse } from '../stores/currentCourse.svelte';
-  import { studentSource } from '../lib/studentSource';
+  import { useStudentSource } from '../lib/studentSource';
   import { navigate } from '../lib/router.svelte';
   import BlockGroup from '../components/course/BlockGroup.svelte';
   import Skeleton from '../components/ui/Skeleton.svelte';
@@ -19,6 +19,10 @@
 
   let { courseSlug }: { courseSlug: string } = $props();
 
+  const source = useStudentSource();
+  // Only this page's course: the store may still hold another page's.
+  const course = $derived(currentCourse.value?.key === source.key(courseSlug) ? currentCourse.value : null);
+
   let loading = $state(true);
   let error = $state<{ status: number; message: string } | null>(null);
 
@@ -26,9 +30,9 @@
   // the first unfinished block opens, the rest start collapsed. After that it
   // is the student's: nothing re-closes a block as their progress changes.
   let open = $state<Record<number, boolean>>({});
-  const anyOpen = $derived(currentCourse.value?.blocks.some((b) => open[b.id]) ?? false);
+  const anyOpen = $derived(course?.blocks.some((b) => open[b.id]) ?? false);
   function setAll(v: boolean) {
-    for (const b of currentCourse.value?.blocks ?? []) open[b.id] = v;
+    for (const b of course?.blocks ?? []) open[b.id] = v;
   }
 
   $effect(() => {
@@ -37,10 +41,10 @@
     // VR-B: a load the page has moved on from (a new slug) leaves `open` and
     // `loading` to the new one.
     let cancelled = false;
-    studentSource().load(courseSlug)
+    source.load(courseSlug)
       .then(() => {
         if (cancelled) return;
-        const c = currentCourse.value;
+        const c = course;
         if (!c) return;
         const current = firstUnfinishedBlockId(c.blocks, c.state);
         open = Object.fromEntries(c.blocks.map((b) => [b.id, b.id === current]));
@@ -59,17 +63,17 @@
 
   // The course-wide totals for the summary card: every item in every block.
   const courseP = $derived(
-    currentCourse.value
-      ? progressOf(currentCourse.value.blocks.flatMap((b) => b.sequences.flatMap((s) => s.items)), currentCourse.value.state)
+    course
+      ? progressOf(course.blocks.flatMap((b) => b.sequences.flatMap((s) => s.items)), course.state)
       : null,
   );
 
   // D80: the side cards. The deadlines are computed at render time (no live
   // countdown); a block's number is its position, as BlockGroup's `n`.
   const deadlines = $derived(
-    currentCourse.value ? comingDeadlines(Object.values(currentCourse.value.miniProjectsByBlockId)) : [],
+    course ? comingDeadlines(Object.values(course.miniProjectsByBlockId)) : [],
   );
-  const blockPos = $derived(new Map((currentCourse.value?.blocks ?? []).map((b, i) => [b.id, i + 1])));
+  const blockPos = $derived(new Map((course?.blocks ?? []).map((b, i) => [b.id, i + 1])));
 
   // Page-level error copy (Slice-4 §2): the three branches, text verbatim.
   const errorTitle = $derived.by(() => {
@@ -92,22 +96,22 @@
   {:else if error}
     <ErrorState variant="page" title={errorTitle} message={errorMessage}>
       {#snippet action()}
-        {#if studentSource().showBackToCourses}
+        {#if source.showBackToCourses}
           <Button variant="secondary" onclick={() => navigate('/courses')}>Back to courses</Button>
         {/if}
       {/snippet}
     </ErrorState>
-  {:else if currentCourse.value}
+  {:else if course}
     <!-- The admin versions page's heading: round back button + 18px title. -->
     <header>
-      {#if studentSource().showBackToCourses}
+      {#if source.showBackToCourses}
         <IconButton round glyph="back" title="Back to courses" onclick={() => navigate('/courses')} />
       {/if}
-      <h1>{currentCourse.value.course.name}</h1>
+      <h1>{course.course.name}</h1>
     </header>
-    {#if currentCourse.value.blocks.length === 0}
-      {#if currentCourse.value.version.info_html}
-        <div class="info prose compact" {@attach externalLinks(currentCourse.value.version.info_html)}>{@html currentCourse.value.version.info_html}</div>
+    {#if course.blocks.length === 0}
+      {#if course.version.info_html}
+        <div class="info prose compact" {@attach externalLinks(course.version.info_html)}>{@html course.version.info_html}</div>
       {/if}
       <EmptyState title="This course has no published blocks yet." />
     {:else}
@@ -148,16 +152,16 @@
           <div class="all-toggle">
             <Button variant="ghost" onclick={() => setAll(!anyOpen)}>{anyOpen ? 'Collapse all' : 'Expand all'}</Button>
           </div>
-          {#each currentCourse.value.blocks as b, i (b.id)}
-            <BlockGroup {courseSlug} block={b} n={i + 1} state={currentCourse.value.state} mpByBlockId={currentCourse.value.miniProjectsByBlockId}
+          {#each course.blocks as b, i (b.id)}
+            <BlockGroup {courseSlug} block={b} n={i + 1} state={course.state} mpByBlockId={course.miniProjectsByBlockId}
               bind:expanded={() => open[b.id] ?? false, (v) => (open[b.id] = v)} />
           {/each}
         </div>
-        {#if currentCourse.value.teachers.length > 0}
-          <div class="cv-tch"><CourseTeachers teachers={currentCourse.value.teachers} /></div>
+        {#if course.teachers.length > 0}
+          <div class="cv-tch"><CourseTeachers teachers={course.teachers} /></div>
         {/if}
-        {#if currentCourse.value.version.info_html}
-          <div class="info prose compact" {@attach externalLinks(currentCourse.value.version.info_html)}>{@html currentCourse.value.version.info_html}</div>
+        {#if course.version.info_html}
+          <div class="info prose compact" {@attach externalLinks(course.version.info_html)}>{@html course.version.info_html}</div>
         {/if}
       </div>
     {/if}

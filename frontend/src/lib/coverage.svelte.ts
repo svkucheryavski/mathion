@@ -7,8 +7,6 @@
 // - 409 run_changed => stop and call onMoved once (the student is in another run)
 // - start() is idempotent; stop() removes listeners + cancels interval + flushes
 
-import { studentSource } from './studentSource';
-
 const POST_INTERVAL_MS = 15_000;
 const MAX_POST_SECONDS = 60;
 
@@ -20,8 +18,8 @@ export type CoverageOpts = {
   runId?: number | null;
   /** Test seam — defaults to performance.now. */
   now?: () => number;
-  /** Test seam — defaults to the student source's track. */
-  postTrack?: PostTrack;
+  /** Sends one save: the page's own source. */
+  postTrack: PostTrack;
   /** Called once when the item is gone (404). */
   onGone?: () => void;
   /** Called once when the student is no longer in that run. */
@@ -37,10 +35,10 @@ export type CoverageTracker = {
 
 export function createCoverageTracker(
   itemId: number,
-  opts: CoverageOpts = {},
+  opts: CoverageOpts,
 ): CoverageTracker {
   const now = opts.now ?? (() => performance.now());
-  const postTrack = opts.postTrack ?? defaultPostTrack;
+  const { postTrack } = opts;
 
   let started = false;
   let stopped = false;
@@ -117,8 +115,6 @@ export function createCoverageTracker(
     markCovered: () => flush({ is_covered: true }),
   };
 }
-
-const defaultPostTrack: PostTrack = (itemId, payload, runId) => studentSource().track(itemId, payload, runId);
 
 /** Marks the item as covered, trying again every 15 s until the server accepts it. Returns what stops it. */
 export function keepCovering(tracker: CoverageTracker, accepted: () => void): () => void {

@@ -94,6 +94,7 @@ async function load(versionId: number, userId: number, mine: Load): Promise<Cold
   if (latest !== mine && latest) return latest.promise;
 
   currentCourse.value = {
+    key: `preview:${versionId}`,
     slug: `preview:${versionId}`,
     versionId,
     runId: null,

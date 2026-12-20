@@ -166,6 +166,7 @@ it('a late 404 reloads the course the app belongs to, not the one open by then',
   await settle();
   expect(trackCalls().length).toBe(1);
   // Another course is open by the time the 404 lands.
+  currentCourse.value!.key = 'd';
   currentCourse.value!.slug = 'd';
   refuse(await jres({ detail: 'Item not found' }, 404));
   await settle();
