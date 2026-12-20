@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3301
+EXPECTED_CHECKS=3320
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -171,7 +171,7 @@ for pair in "Numeric:$NH:\\.num:160px" "Text:$TH:\\.txt:100%"; do
   # ---- the field: control tokens, retained width ----
   d "$FIELD" '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' \
                 'font-size:var\(--control-font\)' 'background:var\(--surface\)' \
-                'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' \
+                'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' \
                 "width:${W}"
 
   # ---- focus: the field's border turns --primary ----
@@ -261,7 +261,7 @@ def decls(body): return {d.strip() for d in body.split(';') if d.strip()}
 
 FIELD = ('height:var(--control-h);padding:0 var(--control-pad-x);'
          'font-size:var(--control-font);background:var(--surface);'
-         'border:1px solid var(--border-strong);border-radius:var(--radius);')
+         'border:1px solid var(--border-field);border-radius:var(--radius);')
 SPECS = (('Numeric', nh, 'num', 'width:160px'),
          ('Text',    th, 'txt', 'width:100%;max-width:480px'))
 
@@ -367,7 +367,7 @@ else:
 #      `_ALLOWED_ATTRS` keeps `class` on span/div). Authoring file: a wrapper
 #      that renders `{@render children()}` is a real DOM ancestor of T3 while
 #      importing nothing from it, so an import graph cannot see it; the graph
-#      also mislabels a SIBLING scope in a genuine ancestor (QuizItem's `.exp`
+#      also mislabels a SIBLING scope in a genuine ancestor (QuestionList's `.exp`
 #      renders explanation markdown next to the T3 component, never around it).
 #      Neither is sound, so enumerate instead: every `:global` in the app must
 #      appear below, reviewed. A new one reds this check BY DESIGN — that is the
@@ -427,6 +427,10 @@ GLOBAL_ALLOW = {
     # components render INSIDE a .q-block, a level below, so it never reaches
     # them. :global so EmptyState's root (the empty-quiz branch) keeps the cap.
     ('src/components/items/QuizItem.svelte', '*'),
+    # A past quiz has the same article, so the same child measure.
+    ('src/components/items/PastQuizItem.svelte', '*'),
+    # The separator names the article of either quiz; `.q-sep` itself stays scoped.
+    ('src/components/items/quiz/QuestionList.svelte', '.quiz'),
     # Math plan T7/T8: the preview shows a failed formula's reason (only preview HTML, never a quiz).
     ('src/components/editor/MarkdownEditor.svelte', 'div.math-error'),
     ('src/components/editor/MarkdownEditor.svelte', 'span.math-error'),
@@ -552,10 +556,13 @@ else:
 # Zoom x main merge (2026-11-24): 56 + 2 zoom + 13 maths = 71 rules.
 # Backlog round 2 (2026-12-10): `.prose code` also styles code in answer choices (.opt-text, .ans-text); declarations, hash and order unchanged.
 # Underline plan T2: the shared text-action underline (rest, disabled button, hover). +3 rules (71 -> 74).
+# Photos: base.css gains `.person` and `.person-inline`, a photo before a name. +2 rules (74 -> 76).
+# Backlog round 4: the :root hash moved (44b2fe29 -> ae10f3d5): +--border-field, --avatar 28px -> 24px, the ONLY changes.
 WANT_FULL = [
     ('', '*,*:before,*:after', '8d5d6c83'), ('', '.live-slot:empty', 'bb6a43fd'),
     ('', '.math-display', 'e509f3e9'), ('', '.math-display>math', '6e31cced'), ('', '.math-error', '380f2da4'),
     ('', '.mono,code,kbd', '84a226e9'),
+    ('', '.person', '7ee9ec44'), ('', '.person-inline', '0aa0c010'),
     ('', '.prose', '115422ed'),
     ('', '.prose :is(h1,h2,h3,h4,h5,h6)', '9dabc362'),
     ('', '.prose :where(h1,h2,h3,h4,h5,h6)', '8f770fc2'),
@@ -590,7 +597,7 @@ WANT_FULL = [
     ('', ':focus-visible', 'ebbf7147'),
     ('', ':is(.prose.compact,.prose) p:has(math):not(li>p:first-child,li>blockquote:first-child>p:first-child)', '06fbf886'),
     ('', ':is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color],[type=button],[type=submit],[type=reset]),textarea,select):focus-visible', '1684b043'),
-    ('', ':root', '44b2fe29'),
+    ('', ':root', 'ae10f3d5'),
     ('', '[tabindex="-1"]:focus-visible', 'f9b4dcdb'),
     ('', 'a', '1cdc0f83'), ('', 'a', '7bb41747'), ('', 'a:hover', '36ec7417'),
     ('', 'a[data-new-tab]:after', 'e18b0ad6'),
@@ -611,7 +618,7 @@ WANT_FULL = [
     ('@supports (font:-apple-system-body)', 'mo.math-acc', 'b4408b9e'),
     ('@supports (font:-apple-system-body)', 'mo.math-vec', '61d29603'),
 ]
-# Document ORDER of the same 74 rules. `a` at #9 (reset.css) and #15 (base.css)
+# Document ORDER of the same 76 rules. `a` at #9 (reset.css) and #15 (base.css)
 # are the live case: only order decides that base's --primary wins, and swapping
 # two @imports in app.css flips it while the sorted multiset stays identical.
 # The four focus rules close it, frozen in order like the rest. None depends on
@@ -632,6 +639,7 @@ WANT_ORDER = [
     ('', '.text-action,.text-action:hover,.text-action-label'),
     ('', 'button.text-action:is(:disabled,[aria-disabled=true]):not([aria-busy=true]),button:is(:disabled,[aria-disabled=true]):not([aria-busy=true]) .text-action-label'),
     ('@media (hover:hover)', '.text-action:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]),button:hover:not(:disabled,[aria-disabled=true],[aria-busy=true]) .text-action-label'),
+    ('', '.person'), ('', '.person-inline'),
     ('', '.prose'), ('', '.prose :is(h1,h2,h3,h4,h5,h6)'),
     ('', '.prose h1'), ('', '.prose h2'), ('', '.prose h3'), ('', '.prose h4'),
     ('', '.prose h5'), ('', '.prose h6'), ('', '.prose.compact h1'), ('', '.prose.compact h2'),
@@ -756,6 +764,9 @@ for _f in ('src/components/course/ItemMark.svelte', 'src/components/course/ItemI
            # is now the literal `0 9px`, so only --faint is left of that pair.)
            'src/pages/SequencePlayer.svelte',
            'src/components/items/QuizItem.svelte',
+           # Past courses: the question list moved out of QuizItem, and a past quiz shares it.
+           'src/components/items/PastQuizItem.svelte',
+           'src/components/items/quiz/QuestionList.svelte',
            'src/components/items/quiz/SingleChoiceQuestion.svelte',
            'src/components/items/quiz/MultiChoiceQuestion.svelte',
            # Round 3 added six components to the SCANNER and forgot this list --
@@ -904,18 +915,23 @@ fi
 # --- .quiz: anchor-verify, then pin BOTH halves of the measure claim ---------
 # The max-width only MEANS 652px of text because padding is 0; asserting the cap
 # without the padding lets the text measure drift silently (laneC-I4).
+# Two components author it: QuizItem and PastQuizItem (a quiz of a past course).
 qh=(${(f)"$(grep -ohE '\.quiz\.svelte-[a-z0-9]+' $CSS | sort -u)"})
-if [[ ${#qh[@]} -eq 1 ]]; then
-  echo "PASS  .quiz resolves to exactly one hash ($qh[1]) -- QuizItem-unique"
-  QS="${qh[1]//./\\.}"
-  # D75: the measure moved from the article onto each CHILD, so the question
-  # separator can span the sheet while every block keeps 652px.
-  check "quiz measure max-width:652px on each child" "${QS}>\*\{([^}]*;)?max-width:652px[;}]"
-  check "quiz separator lifts the child measure"     "${QS}>\.q-sep:where\(\.svelte-[a-z0-9]+\)\{([^}]*;)?max-width:none[;}]"
-  none  "quiz article carries no max-width of its own" "${QS}\{[^}]*max-width"
-  check "quiz padding:0 (its children's 652px IS the text)" "${QS}\{([^}]*;)?padding:0[;}]"
+qsrc=(${(f)"$(grep -rlE '^[[:space:]]*\.quiz[[:space:]]*[,{]' src --include='*.svelte' | sort)"})
+qsrc=(${qsrc:t})
+if [[ ${#qh[@]} -eq 2 && "$qsrc" == 'PastQuizItem.svelte QuizItem.svelte' ]]; then
+  echo "PASS  .quiz resolves to two hashes ($qh) -- QuizItem and PastQuizItem"
+  for q in $qh; do
+    QS="${q//./\\.}"
+    # D75: the measure moved from the article onto each CHILD, so the question
+    # separator can span the sheet while every block keeps 652px.
+    check "quiz $q measure max-width:652px on each child" "${QS}>\*\{([^}]*;)?max-width:652px[;}]"
+    none  "quiz $q article carries no max-width of its own" "${QS}\{[^}]*max-width"
+    check "quiz $q padding:0 (its children's 652px IS the text)" "${QS}\{([^}]*;)?padding:0[;}]"
+  done
+  check "quiz separator lifts the child measure" "\.quiz>\.q-sep\.svelte-[a-z0-9]+\{([^}]*;)?max-width:none[;}]"
 else
-  echo "FAIL  .quiz is not dist-unique (${#qh[@]} hashes: $qh)"; fail=1
+  echo "FAIL  .quiz is not QuizItem and PastQuizItem alone (${#qh[@]} hashes: $qh; authored by: $qsrc)"; fail=1
 fi
 
 # --- .page-item: the plain 652px measure and the padding T5 zeroed -----------
@@ -953,9 +969,9 @@ fi
 # D75: an hr.q-sep between questions, 2px like the sheet's frame, running edge
 # to edge (the negative inline margin is the player's --sheet-pad-x).
 check "quiz separator uses 2px var(--border), the sheet frame" \
-      '\.quiz\.svelte-[a-z0-9]+>\.q-sep:where\(\.svelte-[a-z0-9]+\)\{([^}]*;)?border-top:2px solid var\(--border\)[;}]'
+      '\.quiz>\.q-sep\.svelte-[a-z0-9]+\{([^}]*;)?border-top:2px solid var\(--border\)[;}]'
 check "quiz separator bleeds by the sheet padding, 8px above and below" \
-      '\.quiz\.svelte-[a-z0-9]+>\.q-sep:where\(\.svelte-[a-z0-9]+\)\{([^}]*;)?margin:8px calc\(-1 ?\* ?var\(--sheet-pad-x, ?0px\)\)[;}]'
+      '\.quiz>\.q-sep\.svelte-[a-z0-9]+\{([^}]*;)?margin:8px calc\(-1 ?\* ?var\(--sheet-pad-x, ?0px\)\)[;}]'
 none  "quiz separator does NOT use --border-faint (the disabled-control token)" \
       '\.q-sep[^{]*\{[^}]*var\(--border-faint\)'
 none  "the old q-block hairline is gone" '\.q-block\.svelte-[a-z0-9]+\+\.q-block'
@@ -972,19 +988,20 @@ none  "no positional counter left at 11.5px" \
 # HASH-ANCHORED to CourseCard. Unanchored, `.count.svelte-[a-z0-9]+` also matched
 # SequenceLink `.count`, which section (j) pins at 11.5px -- so this check could
 # never fail, and CourseCard `.count` at 22px passed the whole gate (reviewer,
-# round 3, reproduced). `.bar-fill` is the anchor: authored by CourseCard alone
+# round 3, reproduced). `.card-link` is the anchor (`.bar-fill` until PastCourseCard
+# got one too): authored by CourseCard alone
 # and compiled under the same hash. If it stops resolving uniquely the
 # substitution below cannot match anything and this check reds, which is the
 # right direction.
-cc=(${(f)"$(grep -ohE '\.bar-fill\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
-ccsrc=(${(f)"$(grep -rlE '^[[:space:]]*\.bar-fill[[:space:]]*[,{]' src --include='*.svelte')"})
+cc=(${(f)"$(grep -ohE '\.card-link\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
+ccsrc=(${(f)"$(grep -rlE '^[[:space:]]*\.card-link[[:space:]]*[,{]' src --include='*.svelte')"})
 if [[ ${#cc[@]} -ne 1 || ${#ccsrc[@]} -ne 1 || ${ccsrc[1]:t} != 'CourseCard.svelte' ]]; then
   # Say WHY. Without this the substitution simply stops matching and the check
   # below reds as "CourseCard .count (a RATIO) still 11.5px", sending whoever
   # reads it to the font-size rule rather than to the anchor (reviewer, round 4).
   # Every sibling anchor guard in this file prints an explicit line; this one
   # prints to stderr so it does not disturb the PASS/FAIL count.
-  print -u2 "      note: CourseCard anchor unproven (.bar-fill dist hashes ${#cc[@]}: $cc; source owners ${#ccsrc[@]}: $ccsrc)"
+  print -u2 "      note: CourseCard anchor unproven (.card-link dist hashes ${#cc[@]}: $cc; source owners ${#ccsrc[@]}: $ccsrc)"
   cc=(NO-UNIQUE-COURSECARD-ANCHOR)
 fi
 check "CourseCard .count (a RATIO) still 11.5px" \
@@ -994,6 +1011,15 @@ check "CourseCard .card is a flex column" \
       "\.card\.${cc[1]}\{([^}]*;)?display:flex;flex-direction:column[;}]"
 check "CourseCard .body takes the free height" \
       "\.body\.${cc[1]}\{([^}]*;)?flex:1[;}]"
+# PastCourseCard copies that look: the same three declarations.
+pb=(${(f)"$(grep -ohE '\.bar-fill\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
+pc=(${pb:|cc})
+psrc=(${(f)"$(grep -rlE '^[[:space:]]*\.bar-fill[[:space:]]*[,{]' src --include='*.svelte' | sort)"})
+psrc=(${psrc:t})
+[[ ${#pb[@]} -eq 2 && ${#pc[@]} -eq 1 && "$psrc" == 'CourseCard.svelte PastCourseCard.svelte' ]] || pc=(NO-UNIQUE-PASTCOURSECARD-ANCHOR)
+check "PastCourseCard .count is 11.5px, as CourseCard's" "\.count\.${pc[1]}\{([^}]*;)?font-size:11\.5px[;}]"
+check "PastCourseCard .card is a flex column" "\.card\.${pc[1]}\{([^}]*;)?display:flex;flex-direction:column[;}]"
+check "PastCourseCard .body takes the free height" "\.body\.${pc[1]}\{([^}]*;)?flex:1[;}]"
 
 # --- the 480px answer-control edge -------------------------------------------
 # Count alone is not identity: a third component gaining `.opts` while Single
@@ -1057,22 +1083,23 @@ ALL = rules(css)
 # One entry per pinned rule: (label, selector regex). Each must match exactly one
 # top-level rule and zero inside any at-rule.
 # (label, selector regex, how many top-level copies are legitimate).
-# .opts has TWO rightful authors; everything else must be
+# A count above 1 in TARGETS names its rightful authors; everything else must be
 # declared exactly once. A grep cannot see a duplicate or an @media override —
 # it still matches the ORIGINAL rule while the later one wins the cascade —
 # which is why every selector sections (g) and (h) pin is listed here.
 FC = ['@media (forced-colors: active)']
 TARGETS = [
     # T3/T4 measure + counters
-    ('quiz article',          r'\.quiz\.svelte-[a-z0-9]+$', 1),
-    ('quiz h2',               r'\.quiz\.svelte-[a-z0-9]+ h2:where\(\.svelte-[a-z0-9]+\)$', 1),
+    # quiz article, h2 and child measure: QuizItem and PastQuizItem
+    ('quiz article',          r'\.quiz\.svelte-[a-z0-9]+$', 2),
+    ('quiz h2',               r'\.quiz\.svelte-[a-z0-9]+ h2:where\(\.svelte-[a-z0-9]+\)$', 2),
     ('page-item article',     r'\.page-item\.svelte-[a-z0-9]+$', 1),
     ('page-item h2',          r'\.page-item\.svelte-[a-z0-9]+ h2:where\(\.svelte-[a-z0-9]+\)$', 1),
     ('player .content',       r'\.content\.' + re.escape(SP_H) + r'$', 1),
     ('quiz .q-counter',       r'\.q-counter\.svelte-[a-z0-9]+$', 1),
     ('player .counter',       r'\.counter\.svelte-[a-z0-9]+$', 1),
-    ('quiz child measure',    r'\.quiz\.svelte-[a-z0-9]+>\*$', 1),
-    ('quiz separator',        r'\.quiz\.svelte-[a-z0-9]+>\.q-sep:where\(\.svelte-[a-z0-9]+\)$', 1),
+    ('quiz child measure',    r'\.quiz\.svelte-[a-z0-9]+>\*$', 2),
+    ('quiz separator',        r'\.quiz>\.q-sep\.svelte-[a-z0-9]+$', 1),
     # T5 item components
     ('video-item article',    r'\.video-item\.svelte-[a-z0-9]+$', 1),
     ('video-item h2',         r'\.video-item\.svelte-[a-z0-9]+ h2:where\(\.svelte-[a-z0-9]+\)$', 1),
@@ -1340,8 +1367,8 @@ let bad = 0;
 // <svelte:head>, or whatever Svelte adds next -- falls through to the default
 // and REDS, which is the point: the scanned set is small and mostly static, so
 // anything new here deserves a human look before the gate keeps vouching for
-// it. (That sentence began life when the set WAS two components; it is 17 now,
-// listed at the foot of this payload.)
+// it. (The set is listed at the foot
+// of this payload.)
 //
 // SCOPE, stated precisely because the old PASS text overclaimed (codex-r4): this
 // is a check on DECLARATIVE markup. It cannot see runtime style mutation — an
@@ -1358,7 +1385,7 @@ let bad = 0;
 // So every value it pins BY NAME is defined where it cannot look: the `@html`
 // expression it now records by source resolves to a variable a `$derived` can
 // build from a hostile string; the `{expr}` it records in a class attribute is
-// some `meta.cls` computed in script; the `{pct}` inside the one exempted style
+// some `meta.cls` computed in script; the `{progress.pct}` inside an exempted style
 // attribute likewise. Naming a thing stops the payload being written INLINE at
 // that spot -- which is a real and worthwhile narrowing, and it is all it is.
 // Five review rounds each found the next door precisely because the comments
@@ -1374,9 +1401,9 @@ let bad = 0;
 // `correctOptionIds`, `correctValue`), red on an edit without anyone having to
 // classify them first.
 //
-// Two single-element carve-outs sit on top of that, each pinned to its exact
-// source AND required to appear exactly once, so an addition, an edit or a
-// DELETION reds: the inline `style` on the CourseCard progress fill, and the
+// Two carve-outs sit on top of that, each pinned to its exact source AND
+// required to appear exactly once in its component, so an addition, an edit or
+// a DELETION reds: the inline `style` on a progress fill (styleOn), and the
 // `hidden` on the BlockGroup panel. Everything else in that family is refused
 // outright — any other inline `style`, any CSS-property prop, any other
 // `hidden` or `inert`, and any `<style>` written INLINE into an `{@html}`
@@ -1478,8 +1505,13 @@ const SPEC = {
   // load-bearing and were invisible to every lane.
   "SequencePlayer.svelte":  { nodes: BASE.concat("EachBlock", "RenderTag", "SnippetBlock"),
                               tags: ["a", "button", "div", "footer", "h1", "main", "nav", "p", "polyline", "span", "svg"] },
-  "QuizItem.svelte":        { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
-                              tags: ["article", "div", "h2", "hr", "p", "span", "strong"],
+  "QuizItem.svelte":        { nodes: BASE.concat("ConstTag"),
+                              tags: ["article", "div", "h2", "p", "span", "strong"] },
+  "PastQuizItem.svelte":    { nodes: BASE,
+                              tags: ["article", "div", "h2", "p", "span", "strong"] },
+  // The questions of both quiz components, with the separators and explanations.
+  "QuestionList.svelte":    { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
+                              tags: ["div", "hr", "span"],
                               attachOn: { "div:exp.prose.compact": "{@attach externalLinks(r.explanation_html)}" } },
   "SingleChoiceQuestion.svelte": { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
                               tags: ["div", "fieldset", "input", "label", "legend",
@@ -1507,7 +1539,9 @@ const SPEC = {
   "UnsupportedItem.svelte": { nodes: BASE, tags: ["div", "p"] },
   "CourseCard.svelte":      { nodes: BASE.concat("RenderTag", "SnippetBlock"),
                               tags: ["a", "div", "h3", "span"],
-                              styleOn: { "span:bar-fill": "style=\"width:{pct}%\"" } },
+                              styleOn: { "span:bar-fill": "style=\"width:{progress.pct}%\"" } },
+  "PastCourseCard.svelte":  { nodes: BASE, tags: ["a", "div", "h3", "p", "span"],
+                              styleOn: { "span:bar-fill": "style=\"width:{progress.pct}%\"" } },
   // T3 for the same reason. Their own tests DO reject an inline `style`, but the
   // sibling class assertion reads `el.className.split(" ")[0]` -- the FIRST
   // token only -- so `class="text mono"` set every numeric prompt in Plex Mono
@@ -1534,7 +1568,7 @@ const ATTR = new Set(["Attribute", "OnDirective", "ClassDirective"]);
 // real student-visible regression passing at ALL PASS with every test green,
 // and each was fixed by moving one name. A fourth was already queued when this
 // landed: `correctOptionIds` / `correctValue` drive `class:locked` and the whole
-// D2 reveal cascade, so a literal at the QuizItem call site reveals every
+// D2 reveal cascade, so a literal at the QuestionList call site reveals every
 // question permanently.
 //
 // The defect was never the individual name. It was that FORGETTING a name made
@@ -1650,7 +1684,7 @@ const SIG = {
      "nav:strip[class=\"strip\" aria-label]", "#each:",
      "ItemIcon:[item={it} state={iconState(it.id)} onclick]",
      "main:content[class=\"content\"]", "#if:",
-     "ItemRouter:[item={currentItem} state={currentCourse.value.state}]",
+     "ItemRouter:[item={currentItem} state={course.state}]",
      // D93: the bottom bar -- round Previous, the item count, round Next (or
      // Finish in its pointer-events wrapper); icon-only, the glyph hidden.
      "footer:player-nav[class=\"player-nav\"]",
@@ -1663,19 +1697,8 @@ const SIG = {
      "polyline:[points=\"6,3.5 10.5,8 6,12.5\"]"],
   "QuizItem.svelte":
     ["#if:", "article:quiz[class=\"quiz\"]", "h2:", "EmptyState:[title]", "#else:",
-     "article:quiz[class=\"quiz\"]", "h2:", "#each:", "#if:", "hr:q-sep[class=\"q-sep\"]",
-     "div:q-block[class=\"q-block\"]",
-     "span:q-counter.mono[class=\"q-counter mono\"]", "#if:",
-     "SingleChoice:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctOptionIds={r?.correct_option_ids ?? null}]",
-     "#else:", "#if:",
-     "MultiChoice:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctOptionIds={r?.correct_option_ids ?? null}]",
-     "#else:", "#if:",
-     "Numeric:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctValue={r?.correct_numeric ?? null}]",
-     "#else:", "#if:",
-     "Text:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} correctValue={r?.correct_text ?? null}]",
-     "#else:", "#if:",
-     "DragDrop:[question={q} value={valueFor(q.id)} onanswer disabled={frozen} boardKey={r?.board_key ?? null}]",
-     "#if:", "div:exp.prose.compact[class=\"exp prose compact\"]", "@html:r.explanation_html", "#if:",
+     "article:quiz[class=\"quiz\"]", "h2:",
+     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById}]", "#if:",
      "div:submit-row[class=\"submit-row\"]", "#if:",
      "Button:[variant=\"secondary\" loading={revealing} aria-disabled={revealing} onclick]", "#else:",
      "Button:[onclick loading={inflight !== null} disabled={!allAnswered || inflight !== null} title]",
@@ -1684,6 +1707,27 @@ const SIG = {
      "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
      "Button:[aria-describedby={resultDesc} onclick]", "#else:", "#if:",
      "Button:[variant=\"secondary\" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick]"],
+  "PastQuizItem.svelte":
+    ["article:quiz[class=\"quiz\"]", "h2:", "#if:", "EmptyState:[title]", "#else:", "#if:",
+     "QuestionList:[questions={item.questions} valueFor={(id) => entry?.last_answers?.[String(id)]} onanswer disabled {revealById}]",
+     "#if:", "ErrorState:[title message={failed} onretry={reveal} retrying={revealing}]", "#if:",
+     "div:result[class=\"result\"]", "p:", "strong:", "span:mono[class=\"mono\"]",
+     "p:meta[class=\"meta\"]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
+     "p:meta[class=\"meta\"]"],
+  "QuestionList.svelte":
+    ["#each:", "#if:", "hr:q-sep[class=\"q-sep\"]",
+     "div:q-block[class=\"q-block\"]",
+     "span:q-counter.mono[class=\"q-counter mono\"]", "#if:",
+     "SingleChoice:[question={q} value={valueFor(q.id)} onanswer {disabled} correctOptionIds={r?.correct_option_ids ?? null}]",
+     "#else:", "#if:",
+     "MultiChoice:[question={q} value={valueFor(q.id)} onanswer {disabled} correctOptionIds={r?.correct_option_ids ?? null}]",
+     "#else:", "#if:",
+     "Numeric:[question={q} value={valueFor(q.id)} onanswer {disabled} correctValue={r?.correct_numeric ?? null}]",
+     "#else:", "#if:",
+     "Text:[question={q} value={valueFor(q.id)} onanswer {disabled} correctValue={r?.correct_text ?? null}]",
+     "#else:", "#if:",
+     "DragDrop:[question={q} value={valueFor(q.id)} onanswer {disabled} boardKey={r?.board_key ?? null}]",
+     "#if:", "div:exp.prose.compact[class=\"exp prose compact\"]", "@html:r.explanation_html"],
   // The two choice components differ in their CONTROL markup exactly as they
   // differ in their control CSS (the divergence set in section (n)): the radio
   // has a `span:dot`, the checkbox an `svg:check`. Everything else is one shape.
@@ -1706,13 +1750,13 @@ const SIG = {
   "VideoItem.svelte":
     ["article:video-item[class=\"video-item\"]", "h2:", "div:video-card[class=\"video-card\"]",
      "VideoFrame:[src title]", "#if:", "div:actions[class=\"actions\"]",
-     "Button:[onclick loading={busy}]", "#else:", "p:watched[class=\"watched\"]",
+     "Button:[onclick loading={busy}]", "#else:", "#if:", "p:watched[class=\"watched\"]",
      "svg:[width=\"13\" height=\"13\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden]",
      "polyline:[points=\"3,8.6 6.4,12 13,4.6\"]"],
   "InteractiveAppItem.svelte":
     ["article:interactive-app[class=\"interactive-app\"]", "h2:", "#if:",
      "div:app-card[class=\"app-card\"]", "InteractiveFrame:[scriptSource title]",
-     "p:cover-hint[class=\"cover-hint\"]", "#else:", "#if:",
+     "#if:", "p:cover-hint[class=\"cover-hint\"]", "#else:", "#if:",
      "div:app-card.narrow[class=\"app-card narrow\"]", "p:notice[class=\"notice\"]",
      "#else:", "#if:", "p:notice[class=\"notice\"]",
      "#else:", "#if:", "p:notice[class=\"notice\"]"],
@@ -1742,6 +1786,11 @@ const SIG = {
      "h3:title[class=\"title\"]", "@render:bar", "span:meta[class=\"meta\"]",
      "span:count[class=\"count\"]", "span:cta[class=\"cta\"]",
      "div:footer.footer-status[class=\"footer footer-status\"]"],
+  "PastCourseCard.svelte":
+    ["a:card[class=\"card\" href onclick]", "div:body[class=\"body\"]", "h3:", "#if:",
+     "p:run[class=\"run\"]", "span:bar[class=\"bar\" aria-hidden]",
+     "span:bar-fill[class=\"bar-fill\"]", "span:count[class=\"count\"]",
+     "div:footer[class=\"footer\"]"],
   "NumericQuestion.svelte":
     ["div:row[class=\"row\"]", "div:text.prose.compact[class=\"text prose compact\" id]", "@html:question.text_html",
      "input:num.mono[class=\"num mono\" type=\"text\" inputmode aria-labelledby value={text} {disabled} oninput]",
@@ -1825,13 +1874,18 @@ const TEXT = {
      "span:counter:Item", "span:counter:{expr}", "span:counter:of", "span:counter:{expr}",
      "Button::Finish sequence"],
   "QuizItem.svelte":
-    ["h2::{expr}", "h2::{expr}",
-     "span:q-counter.mono:Question", "span:q-counter.mono:{expr}", "span:q-counter.mono:of",
-     "span:q-counter.mono:{expr}", "Button::Show correct answers", "Button::Submit answer",
+    ["h2::{expr}", "h2::{expr}", "Button::Show correct answers", "Button::Submit answer",
      "span:mono:{expr}", "p:hint:{expr}",
      "p:hint:left", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
      "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}", "Button::Try again",
      "Button::Show correct answers"],
+  "PastQuizItem.svelte":
+    ["h2::{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
+     "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}",
+     "p:meta:Your answers are shown after your current run has ended."],
+  "QuestionList.svelte":
+    ["span:q-counter.mono:Question", "span:q-counter.mono:{expr}", "span:q-counter.mono:of",
+     "span:q-counter.mono:{expr}"],
   // No LITERAL entry on purpose in either -- the entries below are `{expr}`
   // markers. Every option label is `{@html opt.text_html}` from the API (pinned
   // in the markup signature), so a LITERAL here means hard-coded question copy.
@@ -1856,7 +1910,10 @@ const TEXT = {
     ["a:foot-link:Edit", "a:foot-link:Runs", "span:badge-draft:DRAFT", "span:badge-admin:ADMIN",
      "span:badge-admin:CO-ADMIN", "a:title-link:{expr}", "span:hint:No active enrolment",
      "a:title-link:{expr}", "span:count:{expr}", "a:cta:{expr}", "h3:title:{expr}",
-     "span:count:{expr}", "span:cta:{expr}", "div:footer.footer-status:{expr}"],
+     "span:count:{expr}", "span:cta:{expr}", "div:footer.footer-status:Enrolled"],
+  "PastCourseCard.svelte":
+    ["h3::{expr}", "p:run:{expr}", "p:run:·", "p:run:{expr}", "span:count:{expr}",
+     "div:footer:Past course"],
 };
 for (const f of process.argv.slice(1)) {
   const hits = [];
@@ -1871,7 +1928,7 @@ for (const f of process.argv.slice(1)) {
   const snippets = [];
   // An approved channel that is only checked WHEN ENCOUNTERED is not a pin: it
   // reds on an edit and stays silent on a deletion. Removing
-  // `style="width:{pct}%"` left `span:bar-fill` byte-identical in SIG and no
+  // `style="width:{progress.pct}%"` left `span:bar-fill` byte-identical in SIG and no
   // check fired (codex, close-out round 5). These counters make each approved
   // channel required, exactly once.
   const seenStyle = {};
@@ -2043,9 +2100,9 @@ for (const f of process.argv.slice(1)) {
           // OnDirective names an EVENT rather than an attribute, so neither
           // carries a name the allowlist below is entitled to judge.
           if (a.type !== "Attribute") continue;
-          // `styleOn` is the twin of `hiddenOn` and exists for exactly one
-          // element: the CourseCard progress fill, whose width IS the datum
-          // (`style="width:{pct}%"`) and cannot be expressed in a stylesheet.
+          // `styleOn` is the twin of `hiddenOn` and exists only
+          // for a progress fill, whose width IS the datum
+          // (`style="width:{progress.pct}%"`) and cannot be expressed in a stylesheet.
           //
           // It pins the attribute SOURCE, not merely the permission. Exempting
           // the attribute wholesale let the same element carry
@@ -2137,13 +2194,14 @@ process.exit(bad);
   src/components/course/ProgressMeter.svelte src/components/course/CourseProgress.svelte \
   src/components/course/BlockGroup.svelte src/components/course/StatusPill.svelte \
   src/pages/SequencePlayer.svelte src/components/items/QuizItem.svelte \
+  src/components/items/PastQuizItem.svelte src/components/items/quiz/QuestionList.svelte \
   src/components/items/quiz/SingleChoiceQuestion.svelte \
   src/components/items/quiz/MultiChoiceQuestion.svelte \
   src/components/items/PageItem.svelte src/components/items/VideoItem.svelte \
   src/components/items/InteractiveAppItem.svelte src/components/items/UnsupportedItem.svelte \
   src/components/items/quiz/NumericQuestion.svelte \
   src/components/items/quiz/TextQuestion.svelte \
-  src/components/course/CourseCard.svelte || fail=1
+  src/components/course/CourseCard.svelte src/components/course/PastCourseCard.svelte || fail=1
 im=(${(f)"$(grep -ohE '\.item-mark\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
 ic=(${(f)"$(grep -ohE '\.icon\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
 if [[ ${#im[@]} -ne 1 || ${#ic[@]} -ne 1 ]]; then
@@ -3316,21 +3374,25 @@ fi
 echo
 echo "--- (o) T4 QuizItem shell ---"
 owners=(${(f)"$(grep -rlE "^[[:space:]]*\.q-block[[:space:]]*[,{+]" src --include='*.svelte')"})
-if [[ ${#owners[@]} -eq 1 && ${owners[1]:t} == 'QuizItem.svelte' ]]; then
-  echo "PASS  .q-block is authored as a top-level rule by QuizItem.svelte and nothing else"
+if [[ ${#owners[@]} -eq 1 && ${owners[1]:t} == 'QuestionList.svelte' ]]; then
+  echo "PASS  .q-block is authored as a top-level rule by QuestionList.svelte and nothing else"
 else
-  echo "FAIL  .q-block owner is not QuizItem.svelte alone (${#owners[@]}: $owners)"; fail=1
+  echo "FAIL  .q-block owner is not QuestionList.svelte alone (${#owners[@]}: $owners)"; fail=1
 fi
-qi=(${(f)"$(grep -ohE '\.quiz\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
-if [[ ${#qi[@]} -ne 1 ]]; then
-  echo "FAIL  T4 anchor not dist-unique (.quiz=${#qi[@]}: $qi)"; fail=1
+# Past courses: the shell is three components now. QuestionList is the .q-block
+# hash; of the two .quiz hashes, QuizItem is the one with a .submit-row.
+ql=(${(f)"$(grep -ohE '\.q-block\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
+qa=(${(f)"$(grep -ohE '\.quiz\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
+sr=(${(f)"$(grep -ohE '\.submit-row\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
+qi=(${qa:*sr}); qp=(${qa:|sr})
+if [[ ${#ql[@]} -ne 1 || ${#qi[@]} -ne 1 || ${#qp[@]} -ne 1 ]]; then
+  echo "FAIL  T4 anchors not dist-unique (QuestionList ${#ql[@]}: $ql, QuizItem ${#qi[@]}: $qi, PastQuizItem ${#qp[@]}: $qp)"; fail=1
 else
-  echo "PASS  T4 anchor resolves to one hash (.quiz ${qi[1]})"
-  python3 - ${qi[1]} ${CSS[@]} <<'T4EOF'
+  echo "PASS  T4 anchors resolve to one hash each (QuizItem ${qi[1]}, PastQuizItem ${qp[1]}, QuestionList ${ql[1]})"
+  python3 - ${qi[1]} ${qp[1]} ${ql[1]} ${CSS[@]} <<'T4EOF'
 import re, sys
 from collections import Counter
-h = sys.argv[1]
-css = '\n'.join(open(p).read() for p in sys.argv[2:])
+css = '\n'.join(open(p).read() for p in sys.argv[4:])
 bad = 0
 
 def rules(text, anc=()):
@@ -3387,52 +3449,61 @@ def decls(body): return {d.strip() for d in body.split(';') if d.strip()}
 #   12.5px on `.q-counter`, `.hint` and `.meta` is the positional-counter /
 #   secondary-text step (refs 2134, 2122); the 11.5px sibling step is for
 #   progress RATIOS and must not appear here.
-W = '.%s' % h
-WANT = [
-    ('.quiz' + W,
-     'display:flex;flex-direction:column;gap:16px;align-items:stretch;padding:0'),
-    ('.quiz%s>*' % W, 'max-width:652px'),
-    ('.quiz%s h2:where(%s)' % (W, W), 'font-size:16px;font-weight:600;color:var(--text)'),
-    ('.q-block' + W, 'display:flex;flex-direction:column;gap:6px'),
-    ('.quiz%s>.q-sep:where(%s)' % (W, W),
-     'border:0;border-top:2px solid var(--border);height:0;'
-     'margin:8px calc(-1 * var(--sheet-pad-x, 0px));max-width:none'),
-    ('.q-counter' + W, 'font-size:12.5px;color:var(--muted)'),
-    ('.submit-row' + W, 'display:flex;align-items:center;gap:12px'),
-    ('.hint' + W, 'color:var(--muted);font-size:12.5px;margin:0'),
-    ('.result' + W,
-     'background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);'
-     'padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);'
-     'align-items:flex-start;margin-top:0'),
-    ('.meta' + W, 'color:var(--muted);font-size:12.5px'),
-    ('.exp' + W,
-     'background:var(--surface-2);border-left:3px solid var(--primary);color:var(--text-2);'
-     'font-size:13px;padding:8px 10px;margin:0;overflow-wrap:anywhere'),
+def shell(W, result_extra=''):
+    """The article, its measure and the result card: the same in both quiz components."""
+    return [
+        ('.quiz' + W,
+         'display:flex;flex-direction:column;gap:16px;align-items:stretch;padding:0'),
+        ('.quiz%s>*' % W, 'max-width:652px'),
+        ('.quiz%s h2:where(%s)' % (W, W), 'font-size:16px;font-weight:600;color:var(--text)'),
+        ('.result' + W,
+         'background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);'
+         'padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);'
+         'align-items:flex-start' + result_extra),
+        ('.meta' + W, 'color:var(--muted);font-size:12.5px'),
+    ]
+QI, QP, QL = ('.%s' % x for x in sys.argv[1:4])
+INVENTORY = [
+    ('QuizItem', QI[1:], shell(QI, ';margin-top:0') + [
+        ('.submit-row' + QI, 'display:flex;align-items:center;gap:12px'),
+        ('.hint' + QI, 'color:var(--muted);font-size:12.5px;margin:0'),
+    ]),
+    ('PastQuizItem', QP[1:], shell(QP)),
+    ('QuestionList', QL[1:], [
+        ('.q-block' + QL, 'display:flex;flex-direction:column;gap:6px'),
+        ('.quiz>.q-sep' + QL,
+         'border:0;border-top:2px solid var(--border);height:0;'
+         'margin:8px calc(-1 * var(--sheet-pad-x, 0px));max-width:none'),
+        ('.q-counter' + QL, 'font-size:12.5px;color:var(--muted)'),
+        ('.exp' + QL,
+         'background:var(--surface-2);border-left:3px solid var(--primary);color:var(--text-2);'
+         'font-size:13px;padding:8px 10px;margin:0;overflow-wrap:anywhere'),
+    ]),
 ]
 
-got = sorted((' >> '.join(a), s) for s, b, a in ALL if h in s)
-exp = sorted(('', s) for s, _ in WANT)
-if got != exp:
-    bad = 1
-    print('FAIL  QuizItem rule inventory differs (at-rules and selector lists included)')
-    cg, ce = Counter(got), Counter(exp)
-    for k in sorted((cg - ce).elements()): print('        unexpected: %s %s' % k)
-    for k in sorted((ce - cg).elements()): print('        missing:    %s %s' % k)
-else:
-    print('PASS  QuizItem compiles to exactly its %d rule(s) — no duplicate, no stray at-rule, '
-          'no selector list' % len(WANT))
-    index = {s: b for s, b, a in ALL if h in s and not a}
-    off = 0
-    for sel, wb in WANT:
-        have, wantd = decls(index[sel]), decls(wb)
-        if have != wantd:
-            bad = 1; off += 1
-            print('FAIL  QuizItem %s declarations differ' % sel)
-            print('        extra:   %s' % sorted(have - wantd))
-            print('        missing: %s' % sorted(wantd - have))
-    if not off:
-        print('PASS  QuizItem declares exactly the pinned set in every rule — .result keeps its '
-              'card, .exp keeps its --primary left accent')
+for name, h, WANT in INVENTORY:
+    got = sorted((' >> '.join(a), s) for s, b, a in ALL if h in s)
+    exp = sorted(('', s) for s, _ in WANT)
+    if got != exp:
+        bad = 1
+        print('FAIL  %s rule inventory differs (at-rules and selector lists included)' % name)
+        cg, ce = Counter(got), Counter(exp)
+        for k in sorted((cg - ce).elements()): print('        unexpected: %s %s' % k)
+        for k in sorted((ce - cg).elements()): print('        missing:    %s %s' % k)
+    else:
+        print('PASS  %s compiles to exactly its %d rule(s) — no duplicate, no stray at-rule, '
+              'no selector list' % (name, len(WANT)))
+        index = {s: b for s, b, a in ALL if h in s and not a}
+        off = 0
+        for sel, wb in WANT:
+            have, wantd = decls(index[sel]), decls(wb)
+            if have != wantd:
+                bad = 1; off += 1
+                print('FAIL  %s %s declarations differ' % (name, sel))
+                print('        extra:   %s' % sorted(have - wantd))
+                print('        missing: %s' % sorted(wantd - have))
+        if not off:
+            print('PASS  %s declares exactly the pinned set in every rule' % name)
 
 sys.exit(bad)
 T4EOF
@@ -4041,7 +4112,7 @@ if [[ -n $REPLY ]]; then
   N=VersionSettingsModal; H=$REPLY
   # Tokens only (5c §Process): the 5b item-modal field look, the read-only list.
   d '\.field-label' '' 'color:var\(--muted\)'
-  d '\.plain-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)'
+  d '\.plain-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)'
   chk "\.plain-input\.${H}:focus-visible" 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   chk "\.plain-input\[aria-invalid=\"?true\"?\]\.${H}" 'border:1\.5px solid var\(--danger\)'
   d '\.field-err' '' 'color:var\(--danger\)'
@@ -4416,7 +4487,7 @@ if [[ -n $REPLY ]]; then
   d '\.item-ctx' '' 'font-size:12px' 'color:var\(--muted\)' 'white-space:nowrap' 'text-overflow:ellipsis'
   d '\.field-row' '' 'display:grid' 'grid-template-columns:132px 1fr' 'align-items:center' 'gap:12px'
   d '\.field-label' '' 'font-size:12\.5px' 'color:var\(--muted\)'
-  d '\.plain-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)' 'caret-color:var\(--primary\)'
+  d '\.plain-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)' 'caret-color:var\(--primary\)'
   chk "\.plain-input\.${H}:focus-visible" 'outline:none' 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   chk "\.plain-input\[aria-invalid=\"?true\"?\]\.${H}" 'border:1\.5px solid var\(--danger\)'
   d '\.field-err' '' 'margin:0' 'font-size:12px' 'color:var\(--danger\)'
@@ -4444,7 +4515,7 @@ uniq1 video-preview
 if [[ -n $REPLY ]]; then
   N=VideoBody; H=$REPLY
   d '\.field-row' '' 'display:grid' 'grid-template-columns:132px 1fr' 'align-items:baseline' 'gap:12px'
-  d '\.plain-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-strong\)' 'caret-color:var\(--primary\)'
+  d '\.plain-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-field\)' 'caret-color:var\(--primary\)'
   chk "\.plain-input\.${H}:focus-visible" 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   d '\.field-hint' '' 'font-size:12px' 'color:var\(--muted\)'
   d '\.video-preview' '' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'overflow:hidden'
@@ -4697,23 +4768,26 @@ if [[ -n $REPLY ]]; then
   N=AppHeader; H=$REPLY
   d '\.app-header' '' 'background:var\(--surface\)' 'border-bottom:1px solid var\(--border\)'
   d 'nav' '' 'max-width:var\(--page-max\)' 'margin:0 auto' 'padding:0 var\(--space-3\)'
-  # Branding D4: the logo never shrinks; a long name gets an ellipsis at 400px.
+  # Branding D4: the logo never shrinks; a long name gets an ellipsis at 400px
+  # (on the text, so the photo beside it stays whole).
   d '\.brand' '' 'flex:none'
   d '\.right' '' 'min-width:0'
-  d '\.name' '' 'overflow:hidden' 'text-overflow:ellipsis' 'white-space:nowrap'
-  # Own name: the name is a plain-text button that opens Your name.
+  d '\.name' '' 'display:inline-flex' 'min-width:0' 'overflow:hidden' 'white-space:nowrap'
+  d '\.text' '' 'min-width:0' 'overflow:hidden' 'text-overflow:ellipsis'
+  # The photo and name are a plain button that opens Your profile.
   d '\.name' '' 'padding:0' 'border:0' 'background:none' 'cursor:pointer' '--ring: var\(--muted\)' 'position:relative'
-  d '\.name' ':hover' 'color:var\(--text\)' 'text-decoration:underline'
+  d '\.name' ':hover' 'color:var\(--text\)'
+  chk "\.name\.${H}:hover \.text:where\(\.${H}\)" 'text-decoration:underline'
 fi
-if grep -qF '<button type="button" class="name" onclick={() => { naming = true; }}>{displayName}<span class="vh">, change your name</span></button>' src/components/chrome/AppHeader.svelte; then
-  echo "PASS  AppHeader: the name is a button that says it changes your name"
-else echo "FAIL  AppHeader: the name is a button that says it changes your name"; fail=1; fi
-# Your name dialog: the item modal field and the danger error line.
-own on-input OwnNameDialog.svelte
+if grep -qF '<button type="button" class="name" onclick={() => { editing = true; }}><Avatar src={session.user?.photo} /><span class="text">{displayName}</span><span class="vh">, your profile</span></button>' src/components/chrome/AppHeader.svelte; then
+  echo "PASS  AppHeader: the photo and name are a button that says it opens your profile"
+else echo "FAIL  AppHeader: the photo and name are a button that says it opens your profile"; fail=1; fi
+# Your profile dialog: the item modal field and the danger error line.
+own on-input ProfileDialog.svelte
 uniq1 on-input
 if [[ -n $REPLY ]]; then
-  N=OwnNameDialog; H=$REPLY
-  d '\.on-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)'
+  N=ProfileDialog; H=$REPLY
+  d '\.on-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)'
   d '\.on-input' ':focus-visible' 'outline:none' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   d '\.on-err' '' 'color:var\(--danger\)'
 fi
@@ -4801,7 +4875,7 @@ if [[ -n $REPLY ]]; then
   N=KeyAnswer; H=$REPLY
   d '\.key-line' '' 'margin:0' 'font-size:13\.5px' 'color:var\(--text-2\)' 'overflow-wrap:anywhere'
   d '\.key-row' '' 'display:flex' 'align-items:center' 'gap:6px'
-  d '\.key-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-strong\)' 'caret-color:var\(--primary\)'
+  d '\.key-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-field\)' 'caret-color:var\(--primary\)'
   chk "\.key-input\.${H}:focus-visible" 'outline:none' 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   d '\.key-err' '' 'font-size:12px' 'color:var\(--danger\)'
   none "KeyAnswer no em/rem font sizes" "(^|[{}])[^{}]*\.${H}[^{]*\{[^}]*font-size:[0-9.]+r?em"
@@ -4812,7 +4886,7 @@ own inline-field InlineInput.svelte
 uniq1 inline-field
 if [[ -n $REPLY ]]; then
   N=InlineInput; H=$REPLY
-  d '\.inline-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'font-size:var\(--control-font\)' 'caret-color:var\(--primary\)'
+  d '\.inline-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'font-size:var\(--control-font\)' 'caret-color:var\(--primary\)'
   chk "\.inline-input\.${H}:focus-visible" 'outline:none' 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   chk "\.inline-input\[aria-invalid=\"?true\"?\]\.${H}" 'border:1\.5px solid var\(--danger\)'
   d '\.inline-err' '' 'font-size:12px' 'color:var\(--danger\)'
@@ -4844,7 +4918,7 @@ uniq1 nq-title
 if [[ -n $REPLY ]]; then
   N=NewQuestionModal; H=$REPLY
   d '\.nq-title' '' 'margin:0 auto 0 0' 'font-size:15px' 'font-weight:600' 'color:var\(--text\)'   # auto: the modal's × at the right edge
-  d '\.nq-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-strong\)' 'caret-color:var\(--primary\)'
+  d '\.nq-input' '' 'height:var\(--control-h\)' 'padding:0 var\(--control-pad-x\)' 'border:1px solid var\(--border-field\)' 'caret-color:var\(--primary\)'
   chk "\.nq-input\.${H}:focus-visible" 'outline:none' 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   d '\.nq-err' '' 'font-size:12px' 'color:var\(--danger\)'
   none "NewQuestionModal no em/rem font sizes" "(^|[{}])[^{}]*\.${H}[^{]*\{[^}]*font-size:[0-9.]+r?em"
@@ -5142,7 +5216,7 @@ fi
 uniq1 inline-name
 if [[ -n $REPLY ]]; then
   N=InlineName; H=$REPLY
-  d '\.in-input' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'caret-color:var\(--primary\)'
+  d '\.in-input' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-field\)' 'caret-color:var\(--primary\)'
   d '\.in-err' '' 'font-size:12px' 'color:var\(--danger\)'
   # Call 16: the wait line is a muted hint, not an error.
   d '\.in-hint' '' 'font-size:12px' 'color:var\(--muted\)'
@@ -5313,7 +5387,7 @@ uniq1 nr-strip
 if [[ -n $REPLY ]]; then
   N=NewRunModal; H=$REPLY
   d '\.nr-label' '' 'font-size:12\.5px' 'font-weight:500' 'color:var\(--text-3\)'
-  d '\.nr-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)'
+  d '\.nr-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)'
   d '\.nr-input\.nr-invalid' '' 'border-color:var\(--danger\)'
   d '\.nr-err' '' 'font-size:12px' 'color:var\(--danger\)'
   d '\.nr-dates' '' 'display:grid' 'grid-template-columns:1fr 1fr' 'gap:14px'
@@ -5361,7 +5435,7 @@ if [[ -n $REPLY ]]; then
   d '\.mpm-label' '' 'font-size:12\.5px' 'font-weight:500' 'color:var\(--text-3\)'
   d '\.mpm-deadlines' '' 'display:grid' 'grid-template-columns:repeat\(3,1fr\)' 'gap:12px'
   d '\.mpm-zone' '' 'font-size:10\.5px' 'color:var\(--muted\)'
-  d '\.mpm-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)'
+  d '\.mpm-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)'
   d '\.mpm-input\.mpm-invalid' '' 'border-color:var\(--danger\)'
   d '\.mpm-dirty' '' 'flex:1' 'font-size:11\.5px' 'color:var\(--status-needs-revision-fg\)'
   # C1: an error banner takes the danger panel's colours.
@@ -5457,7 +5531,7 @@ if [[ -n $REPLY ]]; then
   d '\.ro-toolbar' '' 'display:flex' 'align-items:center' 'gap:9px' 'flex-wrap:wrap'
   d '\.ro-tools-right' '' 'margin-left:auto' 'gap:8px'
   d '\.ro-search' '' 'width:230px'
-  d '\.ro-input' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'font-size:var\(--control-font\)'
+  d '\.ro-input' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'font-size:var\(--control-font\)'
   d '\.chip-disabled' '' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)'
   d '\.ro-chip' '' 'height:26px' 'border-radius:13px' 'background:var\(--surface-2\)' 'font-size:12px' 'color:var\(--text-3\)'
   d '\.ro-chip-x' '' 'width:18px' 'height:18px' 'border-radius:50%'
@@ -6095,7 +6169,7 @@ CONTENT_SURFACES=(src/components/items/PageItem.svelte src/pages/MiniProjectDeta
   src/components/items/quiz/SingleChoiceQuestion.svelte src/components/items/quiz/MultiChoiceQuestion.svelte
   src/components/items/quiz/NumericQuestion.svelte src/components/items/quiz/TextQuestion.svelte
   src/components/items/quiz/DragDropQuestion.svelte
-  src/components/items/QuizItem.svelte src/pages/CourseView.svelte src/pages/editor/VersionEditPage.svelte
+  src/components/items/quiz/QuestionList.svelte src/pages/CourseView.svelte src/pages/editor/VersionEditPage.svelte
   src/components/editor/quiz/QuestionCard.svelte src/components/editor/MarkdownEditor.svelte)
 # Every content surface is converted (Polish 2 Task 4).
 CONTENT_DONE=($CONTENT_SURFACES)
@@ -6118,7 +6192,7 @@ else echo "FAIL  the mini-project assignment is page-scale prose with the link a
 # and attachment are pinned by source, exactly.
 src_count() { if [[ $(grep -cF -- "$4" $3) -eq $2 ]]; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi }
 src_count "course info is compact prose with the link attachment (both branches)" 2 src/pages/CourseView.svelte \
-  '<div class="info prose compact" {@attach externalLinks(currentCourse.value.version.info_html)}>'
+  '<div class="info prose compact" {@attach externalLinks(course.version.info_html)}>'
 src_count "version info is compact prose with the link attachment" 1 src/pages/editor/VersionEditPage.svelte \
   '<div class="vinfo prose compact" {@attach externalLinks(v.info_html)}>'
 src_count "the editor question text is compact prose with the link attachment" 1 src/components/editor/quiz/QuestionCard.svelte \
@@ -6203,9 +6277,10 @@ else echo "FAIL  a content surface imports or binds externalLinks otherwise ($nb
 echo "--- (ao) Polish 3 — minors ---"
 # P124: every new Polish 3 row lands here; changed earlier rows stay in place.
 # C13: ItemRouter keys its branch chain on the item, so each player item gets
-# its own component (quiz → quiz never carries the first quiz over). The key
+# its own component (quiz → quiz never carries the first quiz over), and on the
+# run and the moves to another version (Past courses). The key
 # lives in ItemRouter, not SequencePlayer, whose AST pin allows no KeyBlock.
-src_count "ItemRouter keys its branch chain on the item id (C13)" 1 src/components/items/ItemRouter.svelte '{#key item.id}'
+src_count "ItemRouter keys its branch chain on the item id, the run and the moves (C13)" 1 src/components/items/ItemRouter.svelte '{#key `${item.id}/${vstate.run_id}/${courseMoves.count}`}'
 # C6 (P125): an in-app link that handles its own click goes through routeClick,
 # which lets modifier and middle clicks reach the browser. No hand-rolled
 # preventDefault-then-navigate handler is left, on one line or across lines
@@ -6362,7 +6437,7 @@ uniq1 u-table
 if [[ -n $REPLY ]]; then
   N=SuperuserUsers; H=$REPLY
   d '\.u-tools' '' 'display:flex' 'justify-content:space-between' 'flex-wrap:wrap' 'margin:0 0 12px'
-  d '\.u-search' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)'
+  d '\.u-search' '' 'height:var\(--control-h-sm\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)'
   d '\.table-scroll' '' 'overflow-x:auto' 'border:1px solid var\(--border\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'position:relative'
   d '\.u-table' '' 'border-collapse:separate' 'border-spacing:0'
   chk "\.u-table\.${H} th:where\(\.${H}\)" 'padding:8px 12px' 'background:var\(--surface-2\)' 'color:var\(--text-3\)' 'font-size:12px' 'font-weight:600'
@@ -6475,7 +6550,7 @@ for pair in CourseFields:nc-input EditCourseDialog:ec-input AdminEmailField:ae-i
   uniq1 ${pair#*:}
   if [[ -n $REPLY ]]; then
     N=${pair%%:*}; H=$REPLY
-    d "\.${pair#*:}" '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)'
+    d "\.${pair#*:}" '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)'
     d "\.${pair#*:}" ':focus-visible' 'outline:none' 'border:1\.5px solid var\(--primary\)'
     sweep $N $H
   fi
@@ -6807,7 +6882,7 @@ if [[ -n $REPLY ]]; then
   d '\.pline' '' 'min-width:0' 'overflow-wrap:anywhere'
   # A copy of SuperuserCourses' "disabled" chip.
   d '\.chip-disabled' '' 'border-radius:var\(--radius-pill\)' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)' 'font-family:var\(--font-mono\)' 'font-size:10\.5px'
-  d '\.plain-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-strong\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)'
+  d '\.plain-input' '' 'height:var\(--control-h\)' 'border:1px solid var\(--border-field\)' 'border-radius:var\(--radius\)' 'background:var\(--surface\)' 'color:var\(--text\)' 'font-size:var\(--control-font\)'
   chk "\.plain-input\.${H}:focus-visible" 'border:1\.5px solid var\(--primary\)' 'box-shadow:0 0 0 3px var\(--primary-soft\)'
   chk "\.plain-input\[aria-invalid=\"?true\"?\]\.${H}" 'border:1\.5px solid var\(--danger\)'
   chk "\.plain-input\.off\.${H}" 'background:var\(--disabled-bg\)'
@@ -6819,7 +6894,7 @@ if [[ -n $REPLY ]]; then
 fi
 src1 "VersionsPage heading has the Course admins button; it waits for a row action and the create form" $VERSIONS_PAGE \
   '<Button variant="secondary" bind:element={adminsBtn} disabled={busy || creating} title={creating ? CREATE_OPEN_FIRST : undefined}' \
-  'onclick={() => { adminsOpen = true; }}>Course admins</Button>' \
+  'onclick={() => { rowActionNo++; adminsOpen = true; }}>Course admins</Button>' \
   '<CourseAdminsModal {course} onClose={closeAdmins} />'
 # The button sits under the flag of everyone who may author, not the main admin's.
 if grep -A4 -F -- '{#if course.is_admin}' $VERSIONS_PAGE | grep -qF -- 'bind:element={adminsBtn}'; then

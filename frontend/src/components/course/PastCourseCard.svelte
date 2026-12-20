@@ -15,7 +15,7 @@
   <div class="body">
     <h3>{past.course.name}</h3>
     {#if past.run}<p class="run">{past.run.title} · {dateRange(past.run.start_date, past.run.end_date)}</p>{/if}
-    <span class="bar" aria-hidden="true"><span class="bar-fill" style:width="{progress.pct}%"></span></span>
+    <span class="bar" aria-hidden="true"><span class="bar-fill" style="width:{progress.pct}%"></span></span>
     <span class="count">{progress.text}</span>
   </div>
   <div class="footer">Past course</div>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, ApiError } from '../lib/api';
+  import { api, ApiError, loadFailureText } from '../lib/api';
   import type { CourseListItem, PastCourse } from '../lib/types';
   import CourseCard from '../components/course/CourseCard.svelte';
   import PastCourseCard from '../components/course/PastCourseCard.svelte';
@@ -31,7 +31,7 @@
       past = await api.get<PastCourse[]>('/api/my-past-courses');
       pastError = null;
     } catch (e: unknown) {
-      pastError = e instanceof ApiError ? e.displayMessage : 'Check your connection and try again.';
+      pastError = loadFailureText(e);
     } finally {
       pastLoading = false;
     }
@@ -45,9 +45,7 @@
     api.get<CourseListItem[]>('/api/my-courses')
       .then((cs) => { courses = cs; })
       .catch((e: unknown) => {
-        error = e instanceof ApiError
-          ? { status: e.status, message: e.displayMessage }
-          : { status: 0, message: 'Check your connection and try again.' };   // a network failure
+        error = { status: e instanceof ApiError ? e.status : 0, message: loadFailureText(e) };
       })
       .finally(() => { loading = false; });
   });

@@ -48,8 +48,8 @@ let component: ReturnType<typeof mount> | null;
 let sizes: ReturnType<typeof installResizeObserver>;
 let clock: number;
 let calls: { method: string; url: string }[];
-// The answers of this test, by the address or by its path without the query; a number is an error.
-let answers: Record<string, Json | Json[] | number>;
+// The answers of this test, by the address or by its path without the query; a number is an error, a string a page that is not JSON.
+let answers: Record<string, Json | Json[] | number | string>;
 // Paths whose answer waits until it is let go.
 let held: Record<string, () => void>;
 
@@ -60,7 +60,7 @@ const text = () => page().textContent!.replace(/\s+/g, ' ').trim();
 const buttons = () => [...page().querySelectorAll('button')].map((b) => b.textContent!.trim()).filter(Boolean);
 const here = () => location.pathname;
 
-function respond(url: string): Json | Json[] | number {
+function respond(url: string): Json | Json[] | number | string {
   const path = url.split('?')[0]!;
   if (url in answers) return answers[url]!;
   if (path in answers) return answers[path]!;
@@ -107,6 +107,7 @@ beforeEach(() => {
     const path = String(url).split('?')[0]!;
     if (path in held) await new Promise<void>((r) => { held[path] = r; });
     const got = respond(String(url));
+    if (typeof got === 'string') return new Response(got, { status: 200 });
     return typeof got === 'number'
       ? new Response(JSON.stringify({ detail: 'Not found' }), { status: got, headers: { 'content-type': 'application/json' } })
       : new Response(JSON.stringify(got), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -189,6 +190,14 @@ describe('the Past courses list', () => {
     await settle();
     expect(section()!.querySelectorAll('a')).toHaveLength(1);
     expect(asked('/api/my-courses')).toHaveLength(before);
+  });
+
+  it('says the server is broken, not the connection, when an answer makes no sense', async () => {
+    answers['/api/my-courses'] = '<h1>Maintenance</h1>';
+    answers['/api/my-past-courses'] = '<h1>Maintenance</h1>';
+    await open('/courses');
+    expect(text().match(/Something went wrong on the server\. Try again\./g)).toHaveLength(2);
+    expect(text()).not.toContain('Check your connection');
   });
 
   it('still shows when the main list cannot be loaded', async () => {
@@ -465,6 +474,13 @@ describe('a past quiz', () => {
     await settle();
     expect(text()).toContain('Because');
     expect(text()).not.toContain("Couldn't load");
+  });
+
+  it('says the server is broken when the correct answers make no sense', async () => {
+    quiz({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: { 101: [2] } });
+    answers['/api/items/13/reveal'] = '<h1>Maintenance</h1>';
+    await open(AT);
+    expect(text()).toContain('Something went wrong on the server. Try again.');
   });
 
   it('neither shows nor loses the answers being written in the current course', async () => {

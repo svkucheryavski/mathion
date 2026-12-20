@@ -1,7 +1,7 @@
 <script lang="ts">
   // A quiz of a past course: the last answers and score, with the correct answers once all attempts were used.
   import { untrack } from 'svelte';
-  import { ApiError } from '../../lib/api';
+  import { loadFailureText } from '../../lib/api';
   import { useStudentSource } from '../../lib/studentSource';
   import type { ItemStateEntry, QuizItem, QuizRevealResponse } from '../../lib/types';
   import EmptyState from '../ui/EmptyState.svelte';
@@ -27,7 +27,7 @@
       revealed = await source.reveal(item.id);
       failed = null;
     } catch (e: unknown) {
-      failed = e instanceof ApiError ? e.displayMessage : 'Check your connection and try again.';
+      failed = loadFailureText(e);
     } finally {
       revealing = false;
     }
