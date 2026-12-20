@@ -9,12 +9,12 @@ import { mount, unmount, flushSync } from 'svelte';
 // rather than asserted (spec §2 VideoItem: "Coverage tracker … untouched").
 const start = vi.fn();
 const stop = vi.fn(() => Promise.resolve());
-const markCovered = vi.fn(() => Promise.resolve());
+const markCovered = vi.fn(() => Promise.resolve(true));
 vi.mock('../lib/coverage.svelte', () => ({
   createCoverageTracker: vi.fn(() => ({ start, stop, markCovered })),
 }));
 vi.mock('../stores/currentCourse.svelte', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../stores/currentCourse.svelte')>()), reloadCourse: vi.fn(),
+  ...(await importOriginal<typeof import('../stores/currentCourse.svelte')>()), reloadCourse: vi.fn(async () => 'done'),
 }));
 import { currentCourse, reloadCourse } from '../stores/currentCourse.svelte';
 
@@ -95,7 +95,7 @@ it('does not render the watched row (or its SVG) while uncovered', () => {
 it('starts the coverage tracker once on mount and stops it on unmount', () => {
   render({ isCovered: true });
   expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledWith(9, { onGone: expect.any(Function) });
+  expect(vi.mocked(createCoverageTracker)).toHaveBeenCalledWith(9, { runId: undefined, onGone: expect.any(Function), onMoved: expect.any(Function) });
   expect(start).toHaveBeenCalledTimes(1);
   expect(stop).not.toHaveBeenCalled();
 

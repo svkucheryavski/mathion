@@ -143,11 +143,13 @@ def test_answers_are_revealed_per_run(s):
     s.db.commit()
     s.submit("5", run_id=old.id)
     assert s.reveal().json()["questions"][0]["student_answer"] == "5"
+    assert s.reveal().json()["run_id"] == old.id
     s.join(s.v1, GOING)
     assert s.reveal().status_code == 403
     assert s.submit("6").status_code == 409                    # no run named, and on another run before
     s.submit("6", run_id=s.enrolment().run_id)
     assert s.reveal().json()["questions"][0]["student_answer"] == "6"
+    assert s.reveal().json()["run_id"] == s.enrolment().run_id
 
 
 def test_taken_off_and_added_again_continues(s):
@@ -186,6 +188,22 @@ def test_a_page_of_the_old_run_is_refused_and_writes_nothing(s, to_other_version
     for r in (s.track(run_id=old.id), s.submit(run_id=old.id), s.track(run_id=None), s.submit(run_id=None)):
         assert (r.status_code, r.json()) == (409, MOVED)
     assert s.saved() == []
+
+
+def test_a_page_of_another_account_is_refused_first_and_writes_nothing(s):
+    run = s.join(s.v1, LAST_YEAR)
+    other = {"detail": "You are signed in as someone else now.", "error_code": "other_account"}
+    for named in (run.id, None):                                # before the run check too
+        for r in (s.track(run_id=named, user_id=s.uid + 1), s.submit(run_id=named, user_id=s.uid + 1)):
+            assert (r.status_code, r.json()) == (409, other)
+    assert s.saved() == []
+    reveal = f"/api/items/{s.quiz[s.v1.id]}/reveal?user_id="
+    r = s.client.get(f"{reveal}{s.uid + 1}")
+    assert (r.status_code, r.json()) == (409, other)            # not "attempts are left", which is about them
+    assert s.client.get(f"{reveal}{s.uid}").status_code == 403
+    assert s.track(run_id=run.id, user_id=s.uid).status_code == 200
+    assert s.submit(run_id=run.id, user_id=s.uid).status_code == 200
+    assert s.submit(run_id=run.id, user_id=None).status_code == 200      # an older page does not say
 
 
 def test_an_ended_enrolment_cannot_save(s):

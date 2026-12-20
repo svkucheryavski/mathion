@@ -184,8 +184,18 @@ export type DragDropQuestion = QuestionBase & {
 export type BoardKeyItem = { key: string; zones: string[]; right_html: string; wrong_html: string };
 
 // ---- State (`/api/versions/:id/state`) ----
+// MyVersionResponse: which version and run the student is in.
+export type MyVersion = {
+  course_slug: string;
+  course_id: number;
+  version_id: number;
+  is_active: boolean;
+  run_id: number | null;
+};
+
 export type VersionState = {
   version_id: number;
+  run_id: number | null;     // the run this progress belongs to; null for no run
   items: Record<string, ItemStateEntry>; // key is item_id as string
 };
 
@@ -206,6 +216,8 @@ export type ItemStateEntry = {
 // ---- Quiz submit ----
 export type QuizSubmitRequest = {
   answers: Record<string, Answer>;
+  run_id: number | null;
+  user_id: number | null;
 };
 
 export type QuizSubmitResponse = {
@@ -232,6 +244,7 @@ export type QuestionReveal = {
 
 export type QuizRevealResponse = {
   item_id: number;
+  run_id?: number | null;    // left out by a preview
   attempt_count: number;
   score_correct: number;
   score_total: number;

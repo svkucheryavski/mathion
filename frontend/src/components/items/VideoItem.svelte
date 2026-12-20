@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import type { VideoItem } from '../../lib/types';
   import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { currentCourse, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
+  import { courseMoved, currentPlace, markItemCovered, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
+  import { pushToast } from '../../stores/toasts.svelte';
   import Button from '../ui/Button.svelte';
   import VideoFrame from './VideoFrame.svelte';
 
@@ -10,11 +10,24 @@
 
   let busy = $state(false);
   let tracker: ReturnType<typeof createCoverageTracker> | null = null;
+  // The course and run this video belongs to, not whichever is open when a late answer lands.
+  const place = currentPlace();
+  // While the course loads again, that says what happened.
+  let reloading = false;
+  let refused = false; // the student is not in this run any more
 
   $effect(() => {
-    // The course this video belongs to, not whichever is open when a late 404 lands.
-    const slug = untrack(() => currentCourse.value?.slug);
-    tracker = createCoverageTracker(item.id, { onGone: () => void reloadCourse(slug) });
+    tracker = createCoverageTracker(item.id, {
+      runId: place?.runId,
+      onGone: () => {
+        reloading = true;
+        void reloadCourse(place?.slug).finally(() => { reloading = false; });
+      },
+      onMoved: () => {
+        refused = true;
+        void courseMoved(place);
+      },
+    });
     tracker.start();
     return () => { void tracker?.stop(); };
   });
@@ -23,8 +36,11 @@
     if (!tracker) return;
     busy = true;
     try {
-      await tracker.markCovered();
-      markItemCovered(item.id);
+      if (refused) return await courseMoved(place);
+      const accepted = await tracker.markCovered();
+      if (!stillIn(place)) return;
+      if (accepted) markItemCovered(item.id);
+      else if (!reloading && !refused) pushToast('Could not mark as watched. Try again.', 'error');
     } finally {
       busy = false;
     }

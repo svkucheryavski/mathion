@@ -32,8 +32,8 @@ describe('preview cold load', () => {
     expect(await coldLoad(VID, UID)).toEqual({ ok: true });
     expect(vi.mocked(api.get).mock.calls).toEqual([['/api/preview/versions/5/content']]);
     expect(currentCourse.value).toEqual({
-      slug: 'preview:5', versionId: 5, course: { id: 0, slug: 'alg', name: 'Algebra' },
-      version: c.version, blocks: c.blocks, state: { version_id: 5, items: {} },
+      slug: 'preview:5', versionId: 5, runId: null, isActive: true, course: { id: 0, slug: 'alg', name: 'Algebra' },
+      version: c.version, blocks: c.blocks, state: { version_id: 5, run_id: null, items: {} },
       miniProjectsByBlockId: {}, teachers: [],
     });
     expect(previewMeta.value).toEqual({ versionId: 5, userId: 1, label: 'L' });

@@ -4,12 +4,12 @@ import { __test__setSlots, currentCourse, clearCourse, recordQuizAttempt, record
 function seed(): void {
   __test__setSlots({
     slug: 'algebra',
-    versionId: 1,
+    versionId: 1, runId: null, isActive: true,
     course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: [],
     state: {
-      version_id: 1,
+      version_id: 1, run_id: null,
       items: {
         '5': {
           is_covered: false, time_spent: 0, last_visited_at: null, attempt_count: 0,

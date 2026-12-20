@@ -40,7 +40,7 @@ function page(id: number, seqId: number, title: string): Item {
 function seed(mapBlocks: (b: BlockContent[]) => BlockContent[] = (b) => b): void {
   __test__setSlots({
     slug: SLUG,
-    versionId: 1,
+    versionId: 1, runId: null, isActive: true,
     course: { id: 1, slug: SLUG, name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: mapBlocks([
@@ -58,7 +58,7 @@ function seed(mapBlocks: (b: BlockContent[]) => BlockContent[] = (b) => b): void
         ],
       },
     ]),
-    state: { version_id: 1, items: {} },
+    state: { version_id: 1, run_id: null, items: {} },
     miniProjectsByBlockId: {}, teachers: [],
   });
 }
@@ -294,7 +294,7 @@ describe('SequencePlayer footer (T1 / D4; D93 the bottom bar)', () => {
   it('whitespace-only next title falls back to a plain "Next item"', () => {
     __test__setSlots({
       slug: SLUG,
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: SLUG, name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [
@@ -303,7 +303,7 @@ describe('SequencePlayer footer (T1 / D4; D93 the bottom bar)', () => {
           sequences: [{ id: 100, title: 'S', slug: 's', order: 1, items: [page(1001, 100, 'First'), page(1002, 100, '   ')] }],
         },
       ],
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: {}, teachers: [],
     });
     seedRoute(100, '#item=1001'); // flatIndex 0; the next flat item (1002) has a whitespace-only title

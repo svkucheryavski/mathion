@@ -20,7 +20,7 @@ function vstate(covered: number[], scores: Record<number, [number, number]> = {}
       last_score: sc ? { correct: sc[0], total: sc[1] } : null, last_answers: null,
     };
   }
-  return { version_id: 1, items };
+  return { version_id: 1, run_id: null, items };
 }
 
 describe('progressOf', () => {

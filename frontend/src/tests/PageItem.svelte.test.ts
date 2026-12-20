@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 
 // PageItem starts a coverage tracker on mount; neither it nor the store matters here.
-vi.mock('../lib/coverage.svelte', () => ({
-  createCoverageTracker: vi.fn(() => ({ start: vi.fn(), stop: vi.fn(async () => {}), markCovered: vi.fn(async () => {}) })),
+vi.mock('../lib/coverage.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/coverage.svelte')>()),
+  createCoverageTracker: vi.fn(() => ({ start: vi.fn(), stop: vi.fn(async () => {}), markCovered: vi.fn(async () => true) })),
 }));
-vi.mock('../stores/currentCourse.svelte', () => ({
-  markItemCovered: vi.fn(), reloadCourse: vi.fn(), currentCourse: { value: { slug: 'algebra' } },
+vi.mock('../stores/currentCourse.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../stores/currentCourse.svelte')>()), reloadCourse: vi.fn(),
 }));
 import { createCoverageTracker } from '../lib/coverage.svelte';
 import { currentCourse, reloadCourse } from '../stores/currentCourse.svelte';
@@ -25,13 +26,14 @@ afterEach(() => { if (component) { unmount(component); component = null; } targe
 
 describe('PageItem tracking', () => {
   it('a page whose item is gone reloads the course quietly', () => {
+    currentCourse.value = { slug: 'algebra' } as never;
     component = mount(PageItem, { target, props: { item: makeItem('<p>x</p>') } });
     flushSync();
     const opts = vi.mocked(createCoverageTracker).mock.calls.at(-1)![1]!;
     expect(reloadCourse).not.toHaveBeenCalled();
     currentCourse.value = { slug: 'geometry' } as never;
     opts.onGone!();
-    currentCourse.value = { slug: 'algebra' } as never;
+    currentCourse.value = null;
     // The course the page belongs to, not whichever is open by then.
     expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
   });

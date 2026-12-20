@@ -34,7 +34,7 @@ it('dispatches an interactive_app item to InteractiveAppItem, not UnsupportedIte
     type: 'interactive_app', script_url: 'app.js',
   };
   const state: VersionState = {
-    version_id: 1,
+    version_id: 1, run_id: null,
     items: {
       '5': {
         is_covered: true, time_spent: 0, last_visited_at: null,
@@ -74,7 +74,7 @@ it('dispatches a mini_project item to UnsupportedItem with type-neutral copy', (
     type: 'mini_project',
   };
   const state: VersionState = {
-    version_id: 1,
+    version_id: 1, run_id: null,
     items: {
       '11': {
         is_covered: false, time_spent: 0, last_visited_at: null,
@@ -114,9 +114,9 @@ it('quiz → quiz remounts: B opens unanswered and unlocked, and B posts only it
     is_covered: false, time_spent: 0, last_visited_at: null, attempt_count: 0,
     max_attempts: 3, last_score: null, last_answers: null,
   };
-  const state: VersionState = { version_id: 1, items: { '1': { ...e }, '2': { ...e } } };
+  const state: VersionState = { version_id: 1, run_id: null, items: { '1': { ...e }, '2': { ...e } } };
   __test__setSlots({
-    slug: 'c', versionId: 1, course: { id: 1, slug: 'c', name: 'C' },
+    slug: 'c', versionId: 1, runId: null, isActive: true, course: { id: 1, slug: 'c', name: 'C' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: [], state, miniProjectsByBlockId: {}, teachers: [],
   });

@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Answer, QuizItem, Question, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
-  import { studentSource } from '../../lib/studentSource';
-  import { recordQuizAttempt, recordQuizExhausted, currentCourse, reloadCourse } from '../../stores/currentCourse.svelte';
-  import { getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
+  import { isOtherAccount, studentSource } from '../../lib/studentSource';
+  import { recordQuizAttempt, recordQuizExhausted, courseMoved, currentCourse, currentPlace, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
+  import { draftKey, getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
   import { tick, untrack } from 'svelte';
   import { repairFocus } from '../../lib/askInPlace.svelte';
@@ -23,10 +23,15 @@
   // The result card's button is described by the score and the attempt.
   const resultDesc = `${uid}-score ${uid}-attempt`;
 
-  // D83: start from the draft kept while the student was elsewhere. ItemRouter
-  // keys this component on the item id (C13), so `item` never changes under it.
+  // The course and run this quiz was opened in; a submit names this run.
+  // ItemRouter builds the quiz anew for another item or run, so both stay as they are.
+  const place = currentPlace();
+  const runId = place?.runId ?? null;
   // svelte-ignore state_referenced_locally
-  let answers = $state<Record<string, Answer>>(getDraft(item.id) ?? {});
+  const key = draftKey(runId, item.id);
+
+  // D83: start from the draft kept while the student was elsewhere.
+  let answers = $state<Record<string, Answer>>(getDraft(key) ?? {});
   let inflight = $state<Promise<QuizSubmitResponse> | null>(null);
   let lastResult = $state<QuizSubmitResponse | null>(null);
   let revealed = $state<QuizRevealResponse | null>(null);
@@ -44,8 +49,7 @@
   // VR-B: set by this quiz's own attempts 409; its reveal then focuses the card.
   let revealFocusIn: Element | null = null;
   // VR-B: true once this form holds the student's own answers; the stored card never locks it.
-  // svelte-ignore state_referenced_locally
-  let touched = $state(getDraft(item.id) !== undefined);
+  let touched = $state(getDraft(key) !== undefined);
   const stored = $derived.by(() => {
     if (retried || touched || lastResult !== null || revealed !== null) return null;
     const max = currentCourse.value?.version.max_quiz_attempts;
@@ -83,6 +87,7 @@
   });
   const frozen = $derived(locked || inflight !== null || usedUp);
   let revealing = $state(false);
+  let rechecked = false; // once, so it can never loop
 
   // Resolve the value to display per question: pre-fill from the student's
   // last submitted answers (revealed.student_answer) when we auto-loaded the
@@ -113,7 +118,7 @@
       autoRevealed = true;
       // Nothing left to submit: drop a restored draft, so it neither keeps
       // the leave-page warning on nor re-enables Submit while the reveal loads.
-      clearDraft(item.id);
+      clearDraft(key);
       answers = {};
       untrack(() => void revealAnswers());
     }
@@ -135,7 +140,7 @@
 
   // VR-B: an untouched form takes up a draft a failed submit put back.
   $effect(() => {
-    const d = getDraft(item.id);
+    const d = getDraft(key);
     if (d === undefined || touched) return;
     // Defensive: never while sending or showing a result.
     if (inflight !== null || autoRevealed || lastResult !== null || revealed !== null) return;
@@ -147,7 +152,7 @@
   function setAnswer(qid: number, ans: Answer): void {
     touched = true;
     answers[String(qid)] = ans;
-    setDraft(item.id, $state.snapshot(answers));
+    setDraft(key, $state.snapshot(answers));
   }
 
   // A used-up quiz has no use for a failed send's answers.
@@ -176,36 +181,39 @@
     // VR-B: the draft goes on send and may come back on failure.
     const sent = fitted($state.snapshot(answers));
     const id = item.id;
-    const held = takeDraft(id);
-    // VR-B: the student may open another course before the answer lands.
-    const versionId = currentCourse.value?.versionId;
-    const sameCourse = (): boolean => currentCourse.value?.versionId === versionId;
+    const held = takeDraft(key);
     try {
-      inflight = studentSource().submit(id, sent);
+      inflight = studentSource().submit(id, sent, runId);
       const res = await inflight;
-      markAnswered(id);
+      markAnswered(key);
       lastResult = res;
       lastAttempt = { id: res.item_id, count: res.attempt_count };
       // VR-B: only for the sender, only into its own course.
       if (sendStillOwned(held)) {
-        if (sameCourse()) recordQuizAttempt(res, sent);
-        if (!res.can_retry) clearDraft(res.item_id);
+        if (stillIn(place)) recordQuizAttempt(res, sent);
+        if (!res.can_retry) clearDraft(key);
       }
     } catch (e: unknown) {
       failed = true;
+      // The student is in another run now: these answers go, and the course loads anew.
+      if (e instanceof ApiError && e.status === 409 && e.errorCode === 'run_changed') {
+        gone = true;
+        if (sendStillOwned(held)) void courseMoved(place);
+        return;
+      }
       // Its block was unpublished: the answers come back as on any failure, and go if the reload shows the quiz gone.
       if (e instanceof ApiError && e.status === 404 && e.detail === ITEM_NOT_FOUND) {
         gone = true;
         if (sendStillOwned(held)) {
-          restoreDraft(id, held);
-          if (sameCourse() && currentCourse.value !== null) {
-            const mark = answerMark(id);
+          restoreDraft(key, held);
+          if (stillIn(place) && currentCourse.value !== null) {
+            const mark = answerMark(key);
             void reloadCourse(currentCourse.value.slug).then((r) => {
               if (!sendStillOwned(held)) return;
               // Gone for good, unless a send was answered since (the reload read old content).
-              if (r === 'done' && !inCourse(id) && answerMark(id) === mark) { clearDraft(id); return; }
+              if (r === 'done' && !inCourse(id) && answerMark(key) === mark) { clearDraft(key); return; }
               // A newer send reports its own outcome.
-              if (!isLatestSend(id, held)) return;
+              if (!isLatestSend(key, held)) return;
               if (r === 'failed') pushToast(QUIZ_GONE, 'error');
               // Back already (its block published again): a failed send like any other.
               else if (r === 'done') pushToast('Submit failed.', 'error');
@@ -217,16 +225,16 @@
       // MAX_ATTEMPTS_DETAIL in backend/mathion/api/quiz.py.
       if (e instanceof ApiError && e.status === 409 && e.detail === 'Max attempts reached') {
         if (sendStillOwned(held)) {
-          if (sameCourse() && currentCourse.value !== null) {
+          if (stillIn(place) && currentCourse.value !== null) {
             recordQuizExhausted(id);
             revealFocusIn = quizEl;
           }
-          clearDraft(id);
+          clearDraft(key);
         }
-      } else if (!exhausted(id)) restoreDraft(id, held);
+      } else if (!exhausted(id)) restoreDraft(key, held);
       const msg = failureText(e, 'Submit failed.');
       // No toast for another student's send or a 401.
-      const signedOut = e instanceof ApiError && e.status === 401;
+      const signedOut = (e instanceof ApiError && e.status === 401) || isOtherAccount(e);
       if (sendStillOwned(held) && !signedOut) pushToast(msg, 'error');
     } finally {
       inflight = null;
@@ -257,9 +265,18 @@
     revealFocusIn = null;
     revealing = true;
     try {
-      revealed = await studentSource().reveal(item.id);
+      const res = await studentSource().reveal(item.id);
+      // A preview names no run.
+      if (res.run_id !== undefined && res.run_id !== runId) { void courseMoved(place); return; }
+      revealed = res;
       void tick().then(() => repairFocus(quizEl?.querySelector('.result')));
     } catch (e: unknown) {
+      // The server counts fewer attempts: the student may be in another run by now.
+      if (e instanceof ApiError && e.status === 403 && !rechecked) {
+        rechecked = true;
+        await reloadCourse(place?.slug);
+      }
+      if (!stillIn(place) || isOtherAccount(e)) return;
       pushToast(e instanceof ApiError ? e.displayMessage : 'Could not load answers.', 'error');
     } finally {
       revealing = false;

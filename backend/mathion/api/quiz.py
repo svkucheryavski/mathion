@@ -12,6 +12,7 @@ from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.dnd.score import answer_key
+from mathion.profile_photos import check_for
 from mathion.quiz import evaluate_question
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
 from mathion.student_runs import add_progress_row, progress_row, progress_run_id, save_run_id
@@ -50,6 +51,7 @@ def _check_quiz_access(db: Session, user: User, version: CourseVersion) -> None:
 
 @router.post("/api/items/{item_id}/submit", response_model=QuizSubmitResponse)
 def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_for(user, data.user_id)
     item, version = _quiz_item(db, item_id)
     run_id = save_run_id(db, user, version, data.run_id, "run_id" in data.model_fields_set)
     _check_quiz_access(db, user, version)
@@ -151,7 +153,8 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
 
 @router.get("/api/items/{item_id}/reveal", response_model=QuizRevealResponse)
-def reveal_quiz(item_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def reveal_quiz(item_id: int, user_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_for(user, user_id)
     item, version = _quiz_item(db, item_id)
     _check_quiz_access(db, user, version)
 
@@ -159,7 +162,8 @@ def reveal_quiz(item_id: int, user: User = Depends(get_current_user), db: Sessio
         raise HTTPException(status_code=409, detail="Not a quiz item")
 
     # Get user state
-    state = progress_row(db, user.id, item_id, progress_run_id(db, user, version))
+    run_id = progress_run_id(db, user, version)
+    state = progress_row(db, user.id, item_id, run_id)
 
     if not state or state.attempt_count < version.max_quiz_attempts:
         raise HTTPException(status_code=403, detail="Answers revealed only after all attempts are used")
@@ -196,6 +200,7 @@ def reveal_quiz(item_id: int, user: User = Depends(get_current_user), db: Sessio
 
     return QuizRevealResponse(
         item_id=item_id,
+        run_id=run_id,
         attempt_count=state.attempt_count,
         score_correct=state.last_score_correct or 0,
         score_total=state.last_score_total or 0,

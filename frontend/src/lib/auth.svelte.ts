@@ -48,6 +48,7 @@ export async function verifyPin(
   );
   signal.throwIfAborted();
   bumpSession();
+  clearCourse();                     // it may be another account's
   session.user = user;
   dropDraftsNotOwnedBy(user.id);
   return user;

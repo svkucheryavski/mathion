@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { StaticPageItem } from '../../lib/types';
-  import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { currentCourse, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
+  import { createCoverageTracker, keepCovering } from '../../lib/coverage.svelte';
+  import { courseMoved, currentPlace, markItemCovered, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
   import { externalLinks } from '../../lib/externalLinks';
 
   let { item }: { item: StaticPageItem } = $props();
@@ -11,24 +11,30 @@
   // mathion/markdown.py (nh3). Any future content source MUST pass through
   // the same sanitiser before being rendered with @html.
   $effect(() => {
-    // The course this page belongs to, not whichever is open when a late 404 lands.
-    const slug = untrack(() => currentCourse.value?.slug);
-    const tracker = createCoverageTracker(item.id, { onGone: () => void reloadCourse(slug) });
+    // The course and run this page belongs to, not whichever is open when a late answer lands.
+    const place = untrack(currentPlace);
+    const id = item.id;
+    const tracker = createCoverageTracker(id, {
+      runId: place?.runId,
+      onGone: () => void reloadCourse(place?.slug),
+      onMoved: () => void courseMoved(place),
+    });
     let coveredAt = 0;
     let interval: ReturnType<typeof setInterval> | null = null;
+    let stopCovering: (() => void) | null = null;
     tracker.start();
     // Set covered after 30 s of *active* time. We poll every 1 s; tracker
-    // accrues real visible time internally. We stop polling once covered.
+    // accrues real visible time internally. Marked once the server accepts it.
     interval = setInterval(() => {
       coveredAt += 1000;
       if (coveredAt >= 30_000) {
-        void tracker.markCovered();
-        markItemCovered(item.id);
+        stopCovering = keepCovering(tracker, () => { if (stillIn(place)) markItemCovered(id); });
         if (interval !== null) { clearInterval(interval); interval = null; }
       }
     }, 1000);
     return () => {
       if (interval !== null) clearInterval(interval);
+      stopCovering?.();
       void tracker.stop();
     };
   });

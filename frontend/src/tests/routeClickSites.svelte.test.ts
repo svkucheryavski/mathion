@@ -83,7 +83,7 @@ describe('click-helper sites (C6)', () => {
       props: {
         courseSlug: 'algebra',
         sequence: { id: 5, title: 'Vectors', slug: 'vectors', order: 0, items: [] },
-        state: { version_id: 3, items: {} },
+        state: { version_id: 3, run_id: null, items: {} },
       },
     });
     flushSync();

@@ -43,7 +43,7 @@ function vstate(covered: number[], scores: Record<number, [number, number]> = {}
       last_answers: null,
     };
   }
-  return { version_id: 1, items };
+  return { version_id: 1, run_id: null, items };
 }
 
 type Props = { courseSlug: string; sequence: SequenceContent; state: VersionState };
@@ -146,7 +146,7 @@ describe('SequenceLink', () => {
   });
 
   it('counts an item with no state entry as not done', () => {
-    const root = render({ state: { version_id: 1, items: {} } });
+    const root = render({ state: { version_id: 1, run_id: null, items: {} } });
     expect(pct(root)).toBe('0%');
   });
 

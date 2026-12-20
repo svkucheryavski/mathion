@@ -1,4 +1,6 @@
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { session } from '../stores/session.svelte';
+import type { User } from '../lib/types';
 import { mount, unmount, flushSync } from 'svelte';
 import InteractiveAppItem from '../components/items/InteractiveAppItem.svelte';
 // Keep this import: it preloads lib/api, which the tracker's dynamic import needs within one settle().
@@ -35,11 +37,11 @@ const appItem = (over: Partial<IAItem> = {}): IAItem => ({
 
 function seedCourse() {
   __test__setSlots({
-    slug: 'c', versionId: 5,
+    slug: 'c', versionId: 5, runId: null, isActive: true,
     course: { id: 1, slug: 'c', name: 'C' },
     version: { id: 5 } as never,
     blocks: [],
-    state: { version_id: 5, current_item_id: null, items: { '7': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null } } } as never,
+    state: { version_id: 5, run_id: null, current_item_id: null, items: { '7': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null } } } as never,
     miniProjectsByBlockId: {}, teachers: [],
   });
 }
@@ -52,9 +54,10 @@ beforeEach(() => {
   fetchSpy.mockImplementation(routed());
   (globalThis as { fetch: typeof fetch }).fetch = fetchSpy as unknown as typeof fetch;
   seedCourse();
+  session.user = { id: 7 } as User;
 });
 afterEach(() => {
-  cleanup?.(); cleanup = null; document.body.innerHTML = '';
+  cleanup?.(); cleanup = null; session.user = null; document.body.innerHTML = '';
   (globalThis as { fetch: typeof fetch }).fetch = originalFetch;
   __test__setSlots(null);
   ro.restore();

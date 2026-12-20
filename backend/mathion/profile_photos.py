@@ -12,11 +12,12 @@ SAFE = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox
 
 
 class OtherAccount(Exception):
-    """An own-profile write named another account: the browser switched sign-ins."""
+    """A request named another account: the browser switched sign-ins."""
 
 
-def check_for(user: User, for_id: int) -> None:
-    if user.id != for_id:
+def check_for(user: User, for_id: int | None) -> None:
+    """None: the page is older and does not say."""
+    if for_id is not None and user.id != for_id:
         raise OtherAccount()
 
 

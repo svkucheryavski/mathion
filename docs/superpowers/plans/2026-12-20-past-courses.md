@@ -159,9 +159,13 @@ it), `tests/{test_dashboard_progress,test_dashboard_item_drilldown,test_seed_sit
 
 **Produces:**
 - `CourseSnapshot.runId: number | null`, `isActive: boolean`
-- `courseMoved(slug: string): Promise<void>`: reads `/my-version` first. No longer active, or 404: clears the course and its
-  drafts, shows "You are no longer enrolled in this course." and opens `/courses` (from Task 8 the past page). Else
-  reloads and shows the other sentence. One toast per move
+- `currentPlace(): Place | null`, `stillIn(place): boolean`: whose course, version and run an item was opened in; a late
+  answer counts only while that is still the open one
+- `courseMoved(from: Place | null): Promise<void>`: does nothing when the course was loaded anew since; away from the
+  course's student pages it only lets go of the course. Else reads `/my-version` first. No longer active, or 404: clears
+  the course and its drafts, shows "You are no longer enrolled in this course." and opens `/courses` (from Task 8 the past page). Else
+  reloads and shows the other sentence. One toast per move. An ordinary load that finds another run than this tab last
+  showed says it too, and drops the old run's drafts. If the open sequence is not in the new version, the course page opens.
 - every load has its own identity: only the newest one of this session may store its result; an overtaken load settles
   with the newest one's result or error, as `coldLoad` does. It is stored only when `/my-version` and `/state` name the
   same run; otherwise it loads once more, then the normal load error
@@ -169,7 +173,13 @@ it), `tests/{test_dashboard_progress,test_dashboard_item_drilldown,test_seed_sit
   built, never at send time
 - `draftKey(runId: number | null, itemId: number): string`; every function of `quizDrafts` takes
   this key, and clearing walks the keys as text
-- `CoverageTracker.markCovered(): Promise<boolean>`: true only when the server accepted it; `CoverageOpts.onMoved`
+- `CoverageTracker.markCovered(): Promise<boolean>`: true only when the server accepted it; `CoverageOpts.onMoved`;
+  `keepCovering(tracker, accepted)`: tries again every 15 s, for texts and apps. "Mark as watched" that fails says
+  "Could not mark as watched. Try again."
+- a quiz whose reveal is refused loads the course once, in case the student is in another run
+- `GET /items/{id}/reveal` answers `run_id`; the answers of another run are not shown, the page moves instead
+- a save and a reveal also name `user_id`; another account signed in since gives 409 `other_account` and the app reloads, as profile
+  saves do (`check_for`). A sign-in always clears the open course
 
 - [ ] Tests: the run goes with every track and submit; 409 `run_changed` → one reload, one toast, drafts of the old
   run gone, the item built anew (`{#key}` on item, run and a
@@ -177,7 +187,7 @@ it), `tests/{test_dashboard_progress,test_dashboard_item_drilldown,test_seed_sit
   after a move keeps no local marks; a draft in run A is not shown in run B; a failed or refused track leaves the item
   unmarked, and a page item tries again after 15 s; the last flush on leaving names the old run; taken off the
   course → the other sentence and `/courses`; a move between the requests of one load; A → B → A; another account finds
-  no drafts; preview unchanged; the CSV of two runs of one version holds different values.
+  no drafts; preview unchanged. (The CSV is made from the teacher's table; Task 3 tests that the table differs per run.)
 - [ ] Implement; `npm test`, `npm run check`.
 - [ ] Browser pass: take a quiz, get moved by the teacher in a second browser, submit → message, fresh quiz, all
   attempts left; teacher's table for both runs.

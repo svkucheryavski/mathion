@@ -8,8 +8,8 @@
   import { ApiError } from '../../lib/api';
   import type { InteractiveAppItem } from '../../lib/types';
   import { fetchAssetSource } from '../../lib/assets';
-  import { createCoverageTracker } from '../../lib/coverage.svelte';
-  import { markItemCovered, currentCourse, reloadCourse } from '../../stores/currentCourse.svelte';
+  import { createCoverageTracker, keepCovering } from '../../lib/coverage.svelte';
+  import { courseMoved, currentCourse, currentPlace, markItemCovered, reloadCourse } from '../../stores/currentCourse.svelte';
   import InteractiveFrame from './InteractiveFrame.svelte';
   import { APP_WIDTH_SLACK, MIN_APP_WIDTH } from '../../lib/interactiveHost';
 
@@ -27,6 +27,9 @@
   // change starting a second markCovered() while the isCovered prop still lags
   // at false (a redundant /track POST for the same item).
   let coverStartedForId: number | null = null;
+  let gone = false; // a save answered 404: nothing more is sent
+  // The course and run this app belongs to, for late answers.
+  const place = currentPlace();
 
   // The source loads asynchronously, so auto-coverage moves into the fetch-
   // SUCCESS continuation (NOT synchronous mount). The effect reads item.id,
@@ -48,8 +51,6 @@
     const id = item.id;
     const filename = item.script_url;
     const versionId = currentCourse.value?.versionId;
-    // The course this app belongs to, for a late 404.
-    const slug = untrack(() => currentCourse.value?.slug);
 
     if (!filename) { status = 'empty'; source = null; return; }
     if (!wide) { status = measured ? 'narrow' : 'loading'; source = null; return; }
@@ -60,17 +61,32 @@
     const controller = new AbortController();
     let stale = false;
     let tracker: ReturnType<typeof createCoverageTracker> | null = null;
+    let stopCovering: (() => void) | null = null;
 
     void fetchAssetSource(versionId, filename, controller.signal)
       .then((text) => {
         if (stale) return;
         source = text;
         status = 'ready';
-        tracker = createCoverageTracker(id, { onGone: () => void reloadCourse(slug) });
+        if (gone) return;
+        tracker = createCoverageTracker(id, {
+          runId: place?.runId,
+          onGone: () => { gone = true; void reloadCourse(place?.slug); },
+          onMoved: () => void courseMoved(place),
+        });
         tracker.start();
         if (!untrack(() => isCovered) && coverStartedForId !== id) {
           coverStartedForId = id;
-          void tracker.markCovered().then(() => { if (alive) markItemCovered(id); });
+          let accepted = false;
+          const stop = keepCovering(tracker, () => {
+            accepted = true;
+            if (alive) markItemCovered(id);
+          });
+          stopCovering = () => {
+            stop();
+            // Not accepted yet: the next start of this app tries again.
+            if (!accepted) coverStartedForId = null;
+          };
         }
       })
       .catch((e: unknown) => {
@@ -81,13 +97,14 @@
         const key = `${versionId}/${filename}`;
         if (e instanceof ApiError && e.status === 404 && !goneReloaded.has(key)) {
           goneReloaded.add(key);
-          void reloadCourse(slug);
+          void reloadCourse(place?.slug);
         }
       });
 
     return () => {
       stale = true;
       controller.abort();
+      stopCovering?.();
       if (tracker) void tracker.stop();
     };
   });

@@ -52,7 +52,7 @@ describe('CourseView — mpByBlockId pass-through to BlockGroup (E2)', () => {
 
     __test__setSlots({
       slug: 'course-x',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'course-x', name: 'Course X' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [
@@ -66,7 +66,7 @@ describe('CourseView — mpByBlockId pass-through to BlockGroup (E2)', () => {
           sequences: [],
         },
       ],
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: { '42': mpItem }, teachers: [],
     });
 
@@ -111,10 +111,10 @@ describe('CourseView header and course summary', () => {
   });
   function seedCourse(blocks: unknown[], items: Record<string, unknown>, info_html = '<p>Hello</p>') {
     __test__setSlots({
-      slug: 'course-x', versionId: 1,
+      slug: 'course-x', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'course-x', name: 'Course X' },
       version: { id: 1, state: 'published', info_html, max_quiz_attempts: 3 },
-      blocks: blocks as never, state: { version_id: 1, items: items as never }, miniProjectsByBlockId: {}, teachers: [],
+      blocks: blocks as never, state: { version_id: 1, run_id: null, items: items as never }, miniProjectsByBlockId: {}, teachers: [],
     });
   }
   const twoBlocks = [
@@ -434,10 +434,10 @@ describe('CourseView 9d states (Slice-4 T2)', () => {
 
   it('empty: EmptyState under the course header when there are no blocks', async () => {
     __test__setSlots({
-      slug: 'course-x', versionId: 1,
+      slug: 'course-x', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'course-x', name: 'Course X' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
-      blocks: [], state: { version_id: 1, items: {} }, miniProjectsByBlockId: {}, teachers: [],
+      blocks: [], state: { version_id: 1, run_id: null, items: {} }, miniProjectsByBlockId: {}, teachers: [],
     });
     component = mount(CourseView, { target, props: { courseSlug: 'course-x' } });
     await settle();
@@ -484,11 +484,11 @@ describe('CourseView side cards (D80)', () => {
   });
   function seed(mps: StudentMiniProjectListItem[], teachers: { full_name: string; photo?: string | null }[], info_html = '<p>Info</p>') {
     __test__setSlots({
-      slug: 'course-x', versionId: 1,
+      slug: 'course-x', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'course-x', name: 'Course X' },
       version: { id: 1, state: 'published', info_html, max_quiz_attempts: 3 },
       blocks: [block(1, 'Intro'), block(2, 'Practice'), block(3, 'Modelling')] as never,
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: Object.fromEntries(mps.map((m) => [String(m.block_id), m])),
       teachers: teachers.map((t, i) => ({ user_id: i + 1, photo: null, ...t })),
     });

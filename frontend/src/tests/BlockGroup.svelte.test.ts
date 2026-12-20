@@ -47,7 +47,7 @@ const BASE_BLOCK: BlockContent = {
 };
 
 const BASE_STATE: VersionState = {
-  version_id: 1,
+  version_id: 1, run_id: null,
   items: {},
 };
 
@@ -416,7 +416,7 @@ describe('BlockGroup', () => {
     max_attempts: 3, last_score: score ? { correct: score[0], total: score[1] } : null, last_answers: null,
   });
   const totalsState: VersionState = {
-    version_id: 1,
+    version_id: 1, run_id: null,
     items: { '1': entry(true, null), '2': entry(true, [3, 4]), '3': entry(false, [1, 4]) },
   };
   function mountTotals() {

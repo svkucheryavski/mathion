@@ -827,11 +827,11 @@ describe('MiniProjectDetailPage (D6 — misc)', () => {
     };
     __test__setSlots({
       slug: 'course-b',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'course-b', name: 'Other' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: { '33': existingItem }, teachers: [],
     });
 
@@ -953,11 +953,11 @@ describe('MiniProjectDetailPage 9c frame + header (Slice-4 T3)', () => {
   // D70 (user, Safari pass): the player's breadcrumb — course / "{n}. {block}" / the page
   // in bold — with "Mini-project" as the last crumb (the mini-project is named by its block).
   const seedCourse = (blocks: Array<{ id: number; title: string }>) => __test__setSlots({
-    slug: 'course-x', versionId: 1,
+    slug: 'course-x', versionId: 1, runId: null, isActive: true,
     course: { id: 1, slug: 'course-x', name: 'Course X' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
     blocks: blocks.map((b, i) => ({ ...b, slug: `b${b.id}`, order: i * 2 + 1, info: '', info_html: '', sequences: [] })),
-    state: { version_id: 1, items: {} }, miniProjectsByBlockId: {}, teachers: [],
+    state: { version_id: 1, run_id: null, items: {} }, miniProjectsByBlockId: {}, teachers: [],
   });
 
   it('D70 breadcrumb: {course} / {n}. {block} / Mini-project, as the player builds it', async () => {
@@ -1013,11 +1013,11 @@ describe('MiniProjectDetailPage 9c frame + header (Slice-4 T3)', () => {
 
     // Another course still in the store, after a cross-course move.
     __test__setSlots({
-      slug: 'other', versionId: 2,
+      slug: 'other', versionId: 2, runId: null, isActive: true,
       course: { id: 2, slug: 'other', name: 'Other course' },
       version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [{ id: 99, title: 'Elsewhere', slug: 'b99', order: 1, info: '', info_html: '', sequences: [] }],
-      state: { version_id: 2, items: {} }, miniProjectsByBlockId: {}, teachers: [],
+      state: { version_id: 2, run_id: null, items: {} }, miniProjectsByBlockId: {}, teachers: [],
     });
     await mountPage();
     nav = target.querySelector('nav.breadcrumb')!;

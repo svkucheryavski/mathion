@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Item, VersionState } from '../../lib/types';
   import { assertNever } from '../../lib/types';
+  import { courseMoves } from '../../stores/currentCourse.svelte';
   import PageItem from './PageItem.svelte';
   import VideoItem from './VideoItem.svelte';
   import InteractiveAppItem from './InteractiveAppItem.svelte';
@@ -12,8 +13,8 @@
 </script>
 
 <!-- C13: each item gets its own component instance, so quiz → quiz never
-     carries the first quiz's answers and result over. -->
-{#key item.id}
+     carries the first quiz's answers and result over; a new run neither. -->
+{#key `${item.id}/${vstate.run_id}/${courseMoves.count}`}
 {#if item.type === 'static_page'}
   <PageItem {item} />
 {:else if item.type === 'video'}

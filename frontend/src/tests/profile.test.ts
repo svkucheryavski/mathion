@@ -6,7 +6,7 @@ import {
   saveName, savePhoto, removePhoto, openGate, still, handleAuthError, switchAccount, pageReload,
 } from '../lib/profile';
 import { session } from '../stores/session.svelte';
-import { setDraft, getDraft, clearAllDrafts, takeDraft, restoreDraft, endSend } from '../stores/quizDrafts.svelte';
+import { draftKey, setDraft, getDraft, clearAllDrafts, takeDraft, restoreDraft, endSend } from '../stores/quizDrafts.svelte';
 
 const originalFetch = globalThis.fetch;
 let calls: { url: string; init: RequestInit }[];
@@ -129,12 +129,12 @@ describe('handleAuthError', () => {
 describe('switchAccount', () => {
   it('blocks the app, drops quiz drafts and ignores 401s, then reloads with no leave question', async () => {
     session.user = { ...USER } as typeof session.user;
-    setDraft(1, { q5: [2] });
-    expect(getDraft(1)).toBeDefined();
+    setDraft(draftKey(null, 1), { q5: [2] });
+    expect(getDraft(draftKey(null, 1))).toBeDefined();
     const reloaded = new Promise<void>((res) => {
       vi.mocked(pageReload.reload).mockImplementation(() => {
         expect(session.switching).toBe(true);
-        expect(getDraft(1)).toBeUndefined();
+        expect(getDraft(draftKey(null, 1))).toBeUndefined();
         const unload = new Event('beforeunload', { cancelable: true });
         window.dispatchEvent(unload);
         expect(unload.defaultPrevented).toBe(false);
@@ -153,12 +153,12 @@ describe('switchAccount', () => {
 
   it('a quiz answer still being sent cannot put its draft back during the switch', async () => {
     session.user = { ...USER } as typeof session.user;
-    setDraft(2, { q1: [1] });
-    const held = takeDraft(2);
+    setDraft(draftKey(null, 2), { q1: [1] });
+    const held = takeDraft(draftKey(null, 2));
     vi.mocked(pageReload.reload).mockImplementation(() => {
-      restoreDraft(2, held);      // the send failed late
+      restoreDraft(draftKey(null, 2), held);      // the send failed late
       endSend(held);
-      expect(getDraft(2)).toBeUndefined();
+      expect(getDraft(draftKey(null, 2))).toBeUndefined();
       const unload = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(unload);
       expect(unload.defaultPrevented).toBe(false);

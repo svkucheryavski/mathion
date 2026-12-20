@@ -11,7 +11,7 @@ vi.mock('../stores/currentCourse.svelte', async (importOriginal) => {
 
 import { __test__setSlots, clearCourse, currentCourse, recordQuizAttempt, reloadCourse } from '../stores/currentCourse.svelte';
 import { session } from '../stores/session.svelte';
-import { getDraft, setDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
+import { draftKey, getDraft, setDraft, clearAllDrafts, hasUnsavedDrafts, dropDraftsNotOwnedBy } from '../stores/quizDrafts.svelte';
 import { api, ApiError } from '../lib/api';
 import { toasts, clearToasts } from '../stores/toasts.svelte';
 import QuizItem from '../components/items/QuizItem.svelte';
@@ -89,12 +89,12 @@ function entry(attemptCount: number): ItemStateEntry {
 function seed(attemptsByItemId: Record<number, number>, max = MAX): void {
   __test__setSlots({
     slug: 'algebra',
-    versionId: 1,
+    versionId: 1, runId: null, isActive: true,
     course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
     version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: max },
     blocks: [],
     state: {
-      version_id: 1,
+      version_id: 1, run_id: null,
       items: Object.fromEntries(
         Object.entries(attemptsByItemId).map(([id, n]) => [id, entry(n)]),
       ),
@@ -662,10 +662,10 @@ describe('QuizItem across a remount (C13, D83)', () => {
     e.last_score = score;
     e.last_answers = answers;
     __test__setSlots({
-      slug: 'algebra', versionId: 1,
+      slug: 'algebra', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
-      blocks: [], state: { version_id: 1, items: { '1': e } },
+      blocks: [], state: { version_id: 1, run_id: null, items: { '1': e } },
       miniProjectsByBlockId: {}, teachers: [],
     });
   }
@@ -763,11 +763,11 @@ describe('QuizItem across a remount (C13, D83)', () => {
     seed({ 1: 0 });
     render(quiz(1, 'Quiz A', 1));
     answerAll();
-    expect(getDraft(1)).toBeDefined();
+    expect(getDraft(draftKey(null, 1))).toBeDefined();
     // Another tab used the last attempt; the store now says so.
     seed({ 1: MAX });
     remount(quiz(1, 'Quiz A', 1));
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     // While the reveal loads, the restored answers must not re-enable Submit.
     expect([...host.querySelectorAll('button')].some((b) => b.textContent?.includes('Submit'))).toBe(false);
     expect(radios().every((r) => r.disabled)).toBe(true);
@@ -790,10 +790,10 @@ describe('QuizItem across a remount (C13, D83)', () => {
     seed({ 1: 0 });
     render(quiz(1, 'Quiz A', 1));
     answerAll();
-    expect(getDraft(1)).toBeDefined();
+    expect(getDraft(draftKey(null, 1))).toBeDefined();
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect([...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')].some((r) => r.checked)).toBe(true);
   });
 });
@@ -833,10 +833,10 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       const h = held();
       submitButton().click();
       flushSync();
-      expect(getDraft(1)).toBeUndefined();
+      expect(getDraft(draftKey(null, 1))).toBeUndefined();
       h.reject(err);
       await settle();
-      expect(getDraft(1)).toEqual({ '101': [1011] });
+      expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
       expect(hasUnsavedDrafts()).toBe(true);
       expect(radios().every((r) => !r.disabled)).toBe(true);
       expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1011']);
@@ -979,7 +979,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1012']);
     expect(radios().every((r) => !r.disabled)).toBe(true);
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
   });
 
   it('a late, lower attempt count does not hide the newer one', async () => {
@@ -1014,14 +1014,14 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     postSpy.mockRejectedValueOnce(new ApiError(409, 'Max attempts reached'));
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
-    expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal');
+    expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal?user_id=7');
     getSpy.mockClear();
     remount(quiz(1, 'Quiz A', 1));
     // The remounted quiz is the exhausted one: it loads the reveal again and
     // holds no answers.
-    expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal');
+    expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal?user_id=7');
     expect(radios().some((r) => r.checked)).toBe(false);
   });
 
@@ -1072,7 +1072,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       } as unknown as QuizRevealResponse);
       show.click();
       await settle();
-      expect(getSpy).toHaveBeenLastCalledWith('/api/items/1/reveal');
+      expect(getSpy).toHaveBeenLastCalledWith('/api/items/1/reveal?user_id=7');
       expect(host.querySelector('.result')?.textContent).toContain(`Attempt ${MAX} of ${MAX}`);
     });
   }
@@ -1132,7 +1132,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     });
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
     // VR-B (user, r10): the sign-in page explains itself; no error toast.
     expect(toasts.list).toEqual([]);
@@ -1146,7 +1146,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     postSpy.mockRejectedValueOnce(new ApiError(409, 'Quiz has no questions'));
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
     expect(getSpy).not.toHaveBeenCalled();
   });
@@ -1171,7 +1171,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     b.resolve(submitResponse({ item_id: 1, attempt_count: 2, score_correct: 0, score_total: 1 }));
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
     remount(quiz(1, 'Quiz A', 1));
     expect(host.querySelector('.result')).not.toBeNull();
@@ -1189,7 +1189,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     session.user = { ...student, id: 8, email: 'other@x.test' };
     h.reject(new TypeError('Failed to fetch'));
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
   });
 
   // Review r2: an explicit sign-out drops the drafts (C14); a late failure
@@ -1206,7 +1206,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     session.user = null;
     h.reject(new TypeError('Failed to fetch'));
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
   });
 
@@ -1280,7 +1280,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     b.reject(new TypeError('Failed to fetch'));
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
   });
 
@@ -1302,12 +1302,12 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       remount(quiz(1, 'Quiz A', 1));
       radios()[1]!.click();
       flushSync();
-      expect(getDraft(1)).toEqual({ '101': [1012] });
+      expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
       unmount(component!);
       component = null;
       settleSend(h);
       await settle();
-      expect(getDraft(1)).toBeUndefined();
+      expect(getDraft(draftKey(null, 1))).toBeUndefined();
       expect(hasUnsavedDrafts()).toBe(false);
     });
   }
@@ -1357,20 +1357,20 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       remount(quiz(1, 'Quiz A', 1));
       radios()[1]!.click();
       flushSync();
-      expect(getDraft(1)).toEqual({ '101': [1012] });
+      expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
       unmount(component!);
       component = null;
       __test__setSlots({
-        slug: 'geometry', versionId: 2,
+        slug: 'geometry', versionId: 2, runId: null, isActive: true,
         course: { id: 2, slug: 'geometry', name: 'Geometry' },
         version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: MAX },
-        blocks: [], state: { version_id: 2, items: {} },
+        blocks: [], state: { version_id: 2, run_id: null, items: {} },
         miniProjectsByBlockId: {}, teachers: [],
       });
       settleSend(h);
       await settle();
       expect(currentCourse.value!.state.items['1']).toBeUndefined();
-      expect(getDraft(1)).toBeUndefined();
+      expect(getDraft(draftKey(null, 1))).toBeUndefined();
       expect(hasUnsavedDrafts()).toBe(false);
     });
   }
@@ -1422,7 +1422,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     flushSync();
     h.reject(new TypeError('Failed to fetch'));
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1012']);
   });
 
@@ -1514,10 +1514,10 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     b.last_score = { correct: 0, total: 1 };
     b.last_answers = { '201': [2011] };
     __test__setSlots({
-      slug: 'algebra', versionId: 1,
+      slug: 'algebra', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
-      blocks: [], state: { version_id: 1, items: { '1': entry(0), '2': b } },
+      blocks: [], state: { version_id: 1, run_id: null, items: { '1': entry(0), '2': b } },
       miniProjectsByBlockId: {}, teachers: [],
     });
     render(quiz(1, 'Quiz A', 1));
@@ -1626,10 +1626,10 @@ describe('QuizItem submit in flight (VR backlog)', () => {
   const GONE = () => new ApiError(404, 'Item not found');
   const QUIZ_GONE = 'This quiz is no longer in the course. Reload the page.';
   const geometry = () => __test__setSlots({
-    slug: 'geometry', versionId: 2,
+    slug: 'geometry', versionId: 2, runId: null, isActive: true,
     course: { id: 2, slug: 'geometry', name: 'Geometry' },
     version: { id: 2, state: 'published', info_html: '', max_quiz_attempts: MAX },
-    blocks: [], state: { version_id: 2, items: {} },
+    blocks: [], state: { version_id: 2, run_id: null, items: {} },
     miniProjectsByBlockId: {}, teachers: [],
   });
 
@@ -1647,7 +1647,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     await settle();
     expect(toasts.list).toEqual([]);
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
     expect(vi.mocked(reloadCourse).mock.calls).toEqual([['algebra']]);
     expect(document.activeElement).toBe(document.body);
@@ -1665,7 +1665,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     remount(quiz(1, 'Quiz A', 1));
     radios()[1]!.click();
     flushSync();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     vi.mocked(reloadCourse).mockImplementationOnce(async () => { reloaded(); return 'done'; });
     h.reject(GONE());
     await settle();
@@ -1677,13 +1677,13 @@ describe('QuizItem submit in flight (VR backlog)', () => {
 
   it('a 404 whose quiz is gone after the reload drops answers typed since', async () => {
     await typedSinceThen404(() => withQuiz(false));
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
   });
 
   it('a 404 whose quiz is back after the reload (its block published again) keeps answers typed since', async () => {
     await typedSinceThen404(() => withQuiz(true));
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
   });
 
   it('a 404 whose quiz is back after the reload puts the sent answers back and says the submit failed', async () => {
@@ -1697,7 +1697,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     submitButton().click();
     await settle();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([['Submit failed.', 'error']]);
   });
 
@@ -1719,7 +1719,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     await settle();
     expect(toasts.list).toEqual([]);
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
   });
 
   it('the page still warns before closing while the reload after a 404 runs', async () => {
@@ -1733,12 +1733,12 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     submitButton().click();
     await settle();
     // The sent answers are back as a draft while the reload runs.
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
     withQuiz(true);
     finish('done');
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
   });
 
@@ -1753,7 +1753,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     submitButton().click();
     await settle();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(toasts.list).toEqual([]);
   });
 
@@ -1773,7 +1773,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     withQuiz(true);
     finish('done');
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
   });
 
@@ -1815,12 +1815,12 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     buttonNamed('Try again').click();
     flushSync();
     answerAll();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     // The old reload read the content before the block came back.
     withQuiz(false);
     finish('done');
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
   });
 
   it('a retry that fails another way during the reload still loses the draft when the quiz is gone', async () => {
@@ -1836,11 +1836,11 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     postSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     withQuiz(false);
     finish('done');
     await settle();
-    expect(getDraft(1)).toBeUndefined();
+    expect(getDraft(draftKey(null, 1))).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
   });
 
@@ -1869,7 +1869,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     expect(toasts.list.map((t) => [t.message, t.kind])).toEqual([[QUIZ_GONE, 'error']]);
     // Unsure whether the quiz is gone: the answers stay.
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
   });
 
   it('a quiz 404 whose reload was skipped (the student moved on) says nothing', async () => {
@@ -1899,14 +1899,14 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     remount(quiz(1, 'Quiz A', 1));
     radios()[1]!.click();
     flushSync();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     unmount(component!);
     component = null;
     geometry();
     h.reject(GONE());
     await settle();
     expect(toasts.list).toEqual([]);
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
   });
 
@@ -1924,7 +1924,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     clearCourse();
     h.reject(GONE());
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(hasUnsavedDrafts()).toBe(true);
     expect(toasts.list).toEqual([]);
   });
@@ -1946,7 +1946,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     postSpy.mockRejectedValueOnce(GONE());
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     // The block is published again: the first send is answered.
     h.resolve(submitResponse({ item_id: 1, attempt_count: 1 }));
     await settle();
@@ -1954,7 +1954,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     withQuiz(false);
     finish('done');
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
   });
 
   it("the 404 for another student's send changes nothing", async () => {
@@ -1972,11 +1972,11 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     remount(quiz(1, 'Quiz A', 1));
     radios()[1]!.click();
     flushSync();
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     h.reject(GONE());
     await settle();
     expect(toasts.list).toEqual([]);
-    expect(getDraft(1)).toEqual({ '101': [1012] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
   });
 
@@ -1989,7 +1989,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     postSpy.mockRejectedValueOnce(new ApiError(404, 'Not found'));
     submitButton().click();
     await settle();
-    expect(getDraft(1)).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
     expect(toasts.list.map((t) => t.kind)).toEqual(['error']);
     expect(vi.mocked(reloadCourse)).not.toHaveBeenCalled();
   });
@@ -2102,10 +2102,10 @@ describe('drag and drop', () => {
     e.last_score = { correct: 0, total: 2 };
     e.last_answers = answers;
     __test__setSlots({
-      slug: 'algebra', versionId: 1,
+      slug: 'algebra', versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 'algebra', name: 'Linear Algebra' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: MAX },
-      blocks: [], state: { version_id: 1, items: { '1': e } },
+      blocks: [], state: { version_id: 1, run_id: null, items: { '1': e } },
       miniProjectsByBlockId: {}, teachers: [],
     });
   }
@@ -2157,7 +2157,7 @@ describe('drag and drop', () => {
     await settle();
     const [path, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
     expect(path).toBe('/api/items/1/submit');
-    expect(body).toEqual({ answers: { '301': { [IA]: Z2 }, '302': [3021] } });
+    expect(body).toEqual({ answers: { '301': { [IA]: Z2 }, '302': [3021] }, run_id: null, user_id: null });
   });
 
   it('the stored result shows the placements locked (D89)', () => {
@@ -2217,7 +2217,7 @@ describe('drag and drop', () => {
   it('a kept draft sends and counts only placements that fit the board', async () => {
     session.user = student;
     seed({ 1: 0 });
-    setDraft(1, { '301': { izzzzzzzz: Z1 }, '302': [3021] });
+    setDraft(draftKey(null, 1), { '301': { izzzzzzzz: Z1 }, '302': [3021] });
     render(dndQuiz(1));
     expect(submitButton().disabled).toBe(true);
     placeAlphaRight();
@@ -2230,7 +2230,7 @@ describe('drag and drop', () => {
   it('a kept draft with a stale key sends only the placements that fit', async () => {
     session.user = student;
     seed({ 1: 0 });
-    setDraft(1, { '301': { [IA]: Z2, izzzzzzzz: Z1 }, '302': [3021] });
+    setDraft(draftKey(null, 1), { '301': { [IA]: Z2, izzzzzzzz: Z1 }, '302': [3021] });
     render(dndQuiz(1));
     submitButton().click();
     await settle();
@@ -2244,7 +2244,7 @@ describe('drag and drop', () => {
     const quiz = dndQuiz(1);
     const q = quiz.questions[0];
     if (q.type === 'drag_and_drop') q.board.one_per_zone = true;
-    setDraft(1, { '301': { [IA]: Z1, [IB]: Z1 }, '302': [3021] });
+    setDraft(draftKey(null, 1), { '301': { [IA]: Z1, [IB]: Z1 }, '302': [3021] });
     render(quiz);
     expect(chips().map((c) => c.dataset.key)).toEqual([IA]);
     expect(item(IB)).not.toBeNull();

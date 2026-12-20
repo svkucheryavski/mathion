@@ -65,11 +65,11 @@ export function dndContent(): PreviewContent {
 export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewContent = content()) {
   return {
     slug: `preview:${VID}`,
-    versionId: VID,
+    versionId: VID, runId: null, isActive: true,
     course: { id: 0, slug: c.course.slug, name: c.course.name },
     version: c.version,
     blocks: c.blocks,
-    state: { version_id: VID, items },
+    state: { version_id: VID, run_id: null, items },
     miniProjectsByBlockId: {},
     teachers: [],
   };

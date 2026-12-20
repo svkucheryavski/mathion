@@ -12,6 +12,7 @@ from mathion.database import get_db
 from mathion.dependencies import get_current_user
 from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
+from mathion.profile_photos import check_for
 from mathion.schemas import (
     CourseResponse,
     ItemStateResponse,
@@ -100,6 +101,7 @@ def get_state_json(version_id: int, response: Response, user: User = Depends(get
 
 @router.post("/api/items/{item_id}/track", response_model=TrackItemResponse)
 def track_item(item_id: int, data: TrackItemRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_for(user, data.user_id)
     item, block = published_item_or_404(db, item_id)
     version = get_or_404(db, CourseVersion, block.version_id)
     run_id = save_run_id(db, user, version, data.run_id, "run_id" in data.model_fields_set)

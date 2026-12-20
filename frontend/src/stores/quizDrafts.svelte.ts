@@ -3,12 +3,16 @@ import type { Answer } from '../lib/types';
 
 // D83: a student's unsubmitted quiz answers, kept per quiz while they move
 // around the course. QuizItem keeps its own `answers`; this is its mirror.
-// Item ids are global primary keys, so the id alone is unique.
 export type Draft = Record<string, Answer>;
+
+/** A quiz's draft belongs to the run it was typed in. Every `key` below is this. */
+export function draftKey(runId: number | null, itemId: number): string {
+  return `${runId ?? 'none'}:${itemId}`;
+}
 
 // C14: each draft records who typed it. A 401 → sign-in round trip keeps the
 // drafts; an explicit sign-out or a different user signing in drops them.
-const drafts = $state<Record<number, { owner: number; answers: Draft }>>({});
+const drafts = $state<Record<string, { owner: number; answers: Draft }>>({});
 
 /** The same test as QuizItem's `allAnswered`: a non-empty array, a non-blank string, or a placement. */
 export function holdsAnswers(a: Answer | undefined): boolean {
@@ -17,30 +21,31 @@ export function holdsAnswers(a: Answer | undefined): boolean {
   return typeof a === 'object' && a !== null && Object.keys(a).length > 0;
 }
 
-export function getDraft(itemId: number): Draft | undefined {
-  const d = drafts[itemId];
+export function getDraft(key: string): Draft | undefined {
+  const d = drafts[key];
   return d === undefined ? undefined : $state.snapshot(d.answers);
 }
 
-export function setDraft(itemId: number, answers: Draft): void {
+export function setDraft(key: string, answers: Draft): void {
   const user = session.user;
   if (user === null) return;
   listenForUnload();
   if (!Object.values(answers).some(holdsAnswers)) {
-    delete drafts[itemId];
+    delete drafts[key];
     return;
   }
-  drafts[itemId] = { owner: user.id, answers: $state.snapshot(answers) };
+  drafts[key] = { owner: user.id, answers: $state.snapshot(answers) };
 }
 
-export function clearDraft(itemId: number): void {
-  delete drafts[itemId];
+export function clearDraft(key: string): void {
+  delete drafts[key];
 }
 
 /** What a submit holds while in flight: its draft as stored (owner kept, if
  *  there was one), which send it was, who sent it, and the sign-out count
  *  when it left. */
 export type HeldDraft = {
+  key: string;
   draft: { owner: number; answers: Draft } | undefined;
   send: number;
   userId: number | null;
@@ -50,47 +55,48 @@ export type HeldDraft = {
 // Plain bookkeeping, not state: the latest send per quiz, how many explicit
 // sign-outs (clearAllDrafts) there have been, and the sends whose answers are
 // not safe yet (the unload warning counts them).
-const sends: Record<number, number> = {};
+const sends: Record<string, number> = {};
 let signOuts = 0;
 const inFlight = new Set<HeldDraft>();
 
 /** VR-B: a submit takes its draft out of the store when it sends the answers.
  *  Until endSend, the page still warns before closing. */
-export function takeDraft(itemId: number): HeldDraft {
-  const d = drafts[itemId];
+export function takeDraft(key: string): HeldDraft {
+  const d = drafts[key];
   // Every send counts as the newest, with or without a draft: its answers are
   // the latest the student sent.
-  const send = (sends[itemId] ?? 0) + 1;
-  sends[itemId] = send;
+  const send = (sends[key] ?? 0) + 1;
+  sends[key] = send;
   const held: HeldDraft = {
+    key,
     draft: d === undefined ? undefined : $state.snapshot(d),
     send,
     userId: session.user?.id ?? null,
     signOuts,
   };
   if (held.draft !== undefined) inFlight.add(held);
-  delete drafts[itemId];
+  delete drafts[key];
   return held;
 }
 
 /** Whether no newer send of this quiz started since. */
-export function isLatestSend(itemId: number, held: HeldDraft): boolean {
-  return held.send === sends[itemId];
+export function isLatestSend(key: string, held: HeldDraft): boolean {
+  return held.send === sends[key];
 }
 
 // Counts the server's answers per quiz, in the order they land.
 let answerCount = 0;
-const answered: Record<number, number> = {};
+const answered: Record<string, number> = {};
 
 /** The server answered a send of this quiz: it exists. */
-export function markAnswered(itemId: number): void {
+export function markAnswered(key: string): void {
   answerCount += 1;
-  answered[itemId] = answerCount;
+  answered[key] = answerCount;
 }
 
 /** Changes whenever the server answers a send of this quiz. */
-export function answerMark(itemId: number): number {
-  return answered[itemId] ?? 0;
+export function answerMark(key: string): number {
+  return answered[key] ?? 0;
 }
 
 /** The send settled (answered or failed): its answers no longer need the warning. */
@@ -112,23 +118,30 @@ export function sendStillOwned(held: HeldDraft): boolean {
 /** VR-B: a failed submit puts its draft back, but only if the send is still
  *  owned (above), it is the latest send of that quiz (an older send holds
  *  older answers) and no draft was typed since. */
-export function restoreDraft(itemId: number, held: HeldDraft): void {
+export function restoreDraft(key: string, held: HeldDraft): void {
   const d = held.draft;
-  if (d === undefined || held.send !== sends[itemId] || !sendStillOwned(held)) return;
-  if (drafts[itemId] !== undefined) return;
+  if (d === undefined || held.send !== sends[key] || !sendStillOwned(held)) return;
+  if (drafts[key] !== undefined) return;
   listenForUnload();
-  drafts[itemId] = d;
+  drafts[key] = d;
+}
+
+/** Drops the draft for good: a send still on its way brings nothing back and no longer warns. */
+export function dropDraft(key: string): void {
+  delete drafts[key];
+  if (sends[key] !== undefined) sends[key] += 1;
+  for (const h of inFlight) if (h.key === key) inFlight.delete(h);
 }
 
 export function clearAllDrafts(): void {
   signOuts += 1;
   inFlight.clear();
-  for (const id of Object.keys(drafts)) delete drafts[Number(id)];
+  for (const key of Object.keys(drafts)) delete drafts[key];
 }
 
 export function dropDraftsNotOwnedBy(userId: number): void {
-  for (const [id, d] of Object.entries(drafts)) {
-    if (d.owner !== userId) delete drafts[Number(id)];
+  for (const [key, d] of Object.entries(drafts)) {
+    if (d.owner !== userId) delete drafts[key];
   }
   for (const h of inFlight) if (h.userId !== userId) inFlight.delete(h);
 }

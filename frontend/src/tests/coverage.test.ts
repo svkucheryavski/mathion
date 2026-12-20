@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createCoverageTracker } from '../lib/coverage.svelte';
+import { createCoverageTracker, keepCovering } from '../lib/coverage.svelte';
 
 describe('lib/coverage', () => {
   let now: number;
@@ -134,6 +134,75 @@ describe('lib/coverage', () => {
     await t.markCovered();
     expect(postCalls).toHaveLength(2);
     expect(onGone).not.toHaveBeenCalled();
+  });
+
+  const moved: typeof postTrack = async (itemId, payload) => {
+    postCalls.push({ itemId, payload });
+    throw Object.assign(new Error('moved'), { status: 409, errorCode: 'run_changed' });
+  };
+
+  it('a run_changed stops the tracker for good and calls onMoved once', async () => {
+    const onMoved = vi.fn();
+    const onGone = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: moved, onMoved, onGone });
+    t.start();
+    now = 1000;
+    expect(await Promise.all([t.markCovered(), t.markCovered()])).toEqual([false, false]);
+    now = 5000;
+    expect(await t.markCovered()).toBe(false);
+    await t.stop();
+    expect(postCalls).toHaveLength(2);
+    expect(onMoved).toHaveBeenCalledTimes(1);
+    expect(onGone).not.toHaveBeenCalled();
+  });
+
+  it('another 409 is not a move', async () => {
+    const onMoved = vi.fn();
+    const t = createCoverageTracker(42, { now: () => now, postTrack: failing(409), onMoved });
+    await t.markCovered();
+    await t.markCovered();
+    expect(postCalls).toHaveLength(2);
+    expect(onMoved).not.toHaveBeenCalled();
+  });
+
+  it('markCovered tells whether the server accepted it; every post names the run', async () => {
+    const runs: (number | null)[] = [];
+    const t = createCoverageTracker(42, { now: () => now, runId: 31, postTrack: async (_i, _p, runId) => { runs.push(runId); } });
+    expect(await t.markCovered()).toBe(true);
+    expect(await createCoverageTracker(42, { postTrack: failing(500) }).markCovered()).toBe(false);
+    t.start();
+    now = 5000;
+    await t.stop();
+    expect(runs).toEqual([31, 31]);
+  });
+
+  it('keepCovering tries again every 15 s until accepted, and not after it is stopped', async () => {
+    vi.useFakeTimers();
+    try {
+      const answers = [false, false, true, true];
+      const markCovered = vi.fn(async () => answers.shift()!);
+      const accepted = vi.fn();
+      keepCovering({ start: () => {}, stop: async () => {}, markCovered }, accepted);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(markCovered).toHaveBeenCalledTimes(2);
+      expect(accepted).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(markCovered).toHaveBeenCalledTimes(3);
+      expect(accepted).toHaveBeenCalledTimes(1);
+
+      const refused = vi.fn(async () => false);
+      keepCovering({ start: () => {}, stop: async () => {}, markCovered: refused }, accepted)();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(refused).toHaveBeenCalledTimes(1);
+
+      const waiting = keepCovering({ start: () => {}, stop: async () => {}, markCovered: refused }, accepted);
+      await vi.advanceTimersByTimeAsync(5_000);
+      waiting();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(refused).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stop() removes visibilitychange listener', async () => {

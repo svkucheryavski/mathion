@@ -318,6 +318,7 @@ class TrackItemRequest(BaseModel):
     time_spent: int = Field(ge=0, le=86400)  # seconds to add (max 1 day per call)
     is_covered: bool | None = None  # set to True to mark covered; once covered, cannot be un-covered
     run_id: int | None = None       # the run the page was loaded for; null for no run, left out by older pages
+    user_id: int | None = None      # whose page it is; left out by older pages
 
 
 class TrackItemResponse(BaseModel):
@@ -436,6 +437,7 @@ class AssetResponse(BaseModel):
 class QuizSubmitRequest(BaseModel):
     answers: dict[str, list[int] | str | dict[str, str]]  # question_id -> [option_ids], "value" or {item: zone}
     run_id: int | None = None       # as in TrackItemRequest
+    user_id: int | None = None      # the same
 
 
 class QuizSubmitResponse(BaseModel):
@@ -466,6 +468,7 @@ class QuestionReveal(BaseModel):
 
 class QuizRevealResponse(BaseModel):
     item_id: int
+    run_id: int | None              # the run these answers belong to
     attempt_count: int
     score_correct: int
     score_total: int

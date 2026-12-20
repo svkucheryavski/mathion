@@ -96,10 +96,12 @@ async function load(versionId: number, userId: number, mine: Load): Promise<Cold
   currentCourse.value = {
     slug: `preview:${versionId}`,
     versionId,
+    runId: null,
+    isActive: true,
     course: { id: 0, slug: content.course.slug, name: content.course.name },
     version: content.version,
     blocks: content.blocks,
-    state: { version_id: versionId, items },
+    state: { version_id: versionId, run_id: null, items },
     miniProjectsByBlockId: {},
     teachers: [],
   };

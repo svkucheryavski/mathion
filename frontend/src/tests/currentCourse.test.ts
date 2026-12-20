@@ -49,11 +49,11 @@ describe('stores/currentCourse', () => {
   it('clearCourse resets to null', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: {}, teachers: [],
     });
     expect(currentCourse.value).not.toBeNull();
@@ -64,12 +64,12 @@ describe('stores/currentCourse', () => {
   it('markItemCovered mutates state.items[itemId].is_covered in place', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
       state: {
-        version_id: 1,
+        version_id: 1, run_id: null,
         items: {
           '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null },
         },
@@ -83,12 +83,12 @@ describe('stores/currentCourse', () => {
   it('recordItemVisit updates last_visited_at to now', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
       state: {
-        version_id: 1,
+        version_id: 1, run_id: null,
         items: {
           '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null },
         },
@@ -99,17 +99,18 @@ describe('stores/currentCourse', () => {
     expect(currentCourse.value!.state.items['42'].last_visited_at).not.toBeNull();
   });
 
-  it('markItemCovered no-ops if itemId not in state.items', () => {
+  it('markItemCovered makes the record of an item that has none yet', () => {
     __test__setSlots({
       slug: 's',
-      versionId: 1,
+      versionId: 1, runId: null, isActive: true,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 1, state: 'published', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
-      state: { version_id: 1, items: {} },
+      state: { version_id: 1, run_id: null, items: {} },
       miniProjectsByBlockId: {}, teachers: [],
     });
-    expect(() => markItemCovered(999)).not.toThrow();
+    markItemCovered(999);
+    expect(currentCourse.value!.state.items['999']).toMatchObject({ is_covered: true, attempt_count: 0, max_attempts: 3 });
   });
 });
 
@@ -120,6 +121,7 @@ const MY_VERSION_FIXTURE = {
   course_id: 1,
   version_id: 99,
   is_active: true,
+  run_id: null,
 };
 
 const CONTENT_FIXTURE = {
@@ -128,7 +130,7 @@ const CONTENT_FIXTURE = {
   blocks: [],
 };
 
-const STATE_FIXTURE = { version_id: 99, items: {} };
+const STATE_FIXTURE = { version_id: 99, run_id: null, items: {} };
 
 const MP_ITEM_FIXTURE = {
   mp_id: 7,
@@ -208,11 +210,11 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     vi.stubGlobal('fetch', fetchMock);
     __test__setSlots({
       slug: 'preview:5',
-      versionId: 5,
+      versionId: 5, runId: null, isActive: true,
       course: { id: 1, slug: 's', name: 'T' },
       version: { id: 5, state: 'created', info_html: '', max_quiz_attempts: 3 },
       blocks: [],
-      state: { version_id: 5, items: {} },
+      state: { version_id: 5, run_id: null, items: {} },
       miniProjectsByBlockId: {}, teachers: [],
     });
     expect(await reloadCourse('preview:5')).toBe('skipped');
@@ -251,13 +253,17 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     await loadCourse('algebra');
     const h = c.hold();
     const r = reloadCourse('algebra');
+    let ended = false;
+    void r.then(() => { ended = true; });
     await settle();
     const other = c.hold();
     const b = loadCourse('geometry');
-    // The old load lands late (the mock ignores the abort); its result is dropped.
+    // The old load lands late (the mock ignores the abort); its result is dropped, and it waits for the new one.
     h.resolve(jres([]));
-    expect(await r).toBe('skipped');
+    await settle();
+    expect(ended).toBe(false);
     other.resolve(jres([]));
+    expect(await r).toBe('skipped');
     await b;
     expect(currentCourse.value?.slug).toBe('geometry');
   });
@@ -266,7 +272,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     // The server has more time on that quiz than the page knew.
     const seen = { is_covered: false, time_spent: 30, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null };
     let later = false;
-    const c = course(() => (later ? { version_id: 99, items: { '5': seen } } : STATE_FIXTURE));
+    const c = course(() => (later ? { version_id: 99, run_id: null, items: { '5': seen } } : STATE_FIXTURE));
     await loadCourse('algebra');
     later = true;
     const h = c.hold();
@@ -281,7 +287,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
   it('a load whose state is ahead of a write made meanwhile keeps the state', async () => {
     const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 2, max_attempts: 3, last_score: null, last_answers: null };
     let ahead = false;
-    const c = course(() => (ahead ? { version_id: 99, items: { '5': entry } } : STATE_FIXTURE));
+    const c = course(() => (ahead ? { version_id: 99, run_id: null, items: { '5': entry } } : STATE_FIXTURE));
     await loadCourse('algebra');
     ahead = true;
     const h = c.hold();
@@ -400,7 +406,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
       course: { name: 'B Course', slug: 'B' },
       version: { ...CONTENT_FIXTURE.version, id: 200 },
     }));
-    bState.resolve(jres({ version_id: 200, items: {} }));
+    bState.resolve(jres({ version_id: 200, run_id: null, items: {} }));
     bMiniProjects.resolve(jres([]));
 
     await bPromise;
@@ -417,7 +423,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
       course: { name: 'A Course', slug: 'A' },
       version: { ...CONTENT_FIXTURE.version, id: 100 },
     }));
-    aState.resolve(jres({ version_id: 100, items: {} }));
+    aState.resolve(jres({ version_id: 100, run_id: null, items: {} }));
     aMiniProjects.resolve(jres([MP_ITEM_FIXTURE]));
 
     await aPromise;
