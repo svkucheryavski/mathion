@@ -1,13 +1,16 @@
 """The run each course's student pages show, and the run a student's progress belongs to."""
 from __future__ import annotations
 
+from datetime import date
+from typing import NamedTuple
+
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, and_, exists, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from mathion.api.authz import is_course_admin
-from mathion.models import Block, CourseVersion, Run, RunStudent
+from mathion.models import Block, CourseVersion, Item, Run, RunStudent, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 
 RUN_CHANGED = "You have been moved to another run of this course."
@@ -56,17 +59,99 @@ def current_run_ids(db: Session, user_id: int, course_id: int | None = None) -> 
     return {course: run for course, run in db.execute(query)}
 
 
-def progress_run_id(db: Session, user: User, version: CourseVersion) -> int | None:
-    """The run whose progress this user sees in the version; None for "no run"."""
-    row = db.scalar(_enrolment(user.id, version.id))
-    return enrolment_run_id(db, user, version, row) if row is not None else None
+def visible_runs(user_id: int):
+    """The published runs on enabled versions with the student on the roster: the current one and the past ones."""
+    return (
+        select(Run)
+        .join(CourseVersion, CourseVersion.id == Run.version_id)
+        .join(RunStudent, RunStudent.run_id == Run.id)
+        .where(
+            RunStudent.user_id == user_id,
+            Run.is_published == True,  # noqa: E712 — SQL boolean comparison
+            CourseVersion.is_disabled == False,  # noqa: E712
+        )
+    )
+
+
+def past_runs(db: Session, user_id: int, course_id: int | None = None) -> list[Run]:
+    """The visible runs that are not the current one, the last ended first."""
+    query = visible_runs(user_id).order_by(Run.end_date.desc(), Run.start_date.desc(), Run.id.desc())
+    if course_id is not None:
+        query = query.where(CourseVersion.course_id == course_id)
+    current = set(current_run_ids(db, user_id, course_id).values())
+    return [run for run in db.scalars(query) if run.id not in current]
+
+
+def past_run(db: Session, user_id: int, run_id: int) -> Run | None:
+    return next((run for run in past_runs(db, user_id) if run.id == run_id), None)
+
+
+def left_versions(db: Session, user_id: int, course_id: int | None = None) -> list[StudentEnrollment]:
+    """Ended enrolments on enabled versions with no visible run of the student, the last joined first."""
+    query = (
+        select(StudentEnrollment)
+        .join(CourseVersion, CourseVersion.id == StudentEnrollment.version_id)
+        .where(
+            StudentEnrollment.user_id == user_id,
+            StudentEnrollment.is_active == False,  # noqa: E712
+            CourseVersion.is_disabled == False,  # noqa: E712
+            StudentEnrollment.version_id.not_in(visible_runs(user_id).with_only_columns(Run.version_id)),
+        )
+        .order_by(StudentEnrollment.created_at.desc(), StudentEnrollment.id.desc())
+    )
+    if course_id is not None:
+        query = query.where(CourseVersion.course_id == course_id)
+    return list(db.scalars(query))
+
+
+def is_retaking(db: Session, user_id: int, course_id: int) -> bool:
+    """The current run has not ended, also while it is unpublished; past quizzes then show only the score."""
+    return db.scalar(select(exists(
+        _enrolled_courses(user_id)
+        .join(Run, Run.id == StudentEnrollment.run_id)
+        .where(CourseVersion.course_id == course_id, Run.end_date >= date.today()))))
 
 
 def enrolment_run_id(db: Session, user: User, version: CourseVersion, row: StudentEnrollment) -> int | None:
-    """The same for an enrolment already read; an admin who has left has no run."""
+    """The run of an enrolment on the normal pages; an admin who has left has no run there."""
     if not row.is_active and is_course_admin(db, user, version.course_id):
         return None
     return row.run_id
+
+
+class Shown(NamedTuple):
+    run_id: int | None       # whose progress; None for "no run"
+    hides_answers: bool      # a past quiz while the student takes the course again
+
+
+def shown_progress(db: Session, user: User, version: CourseVersion, past_run_id: int | None = None,
+                   left: bool = False) -> Shown:
+    """The progress a page shows: the past run it names, else the enrolment's; `left` is a left version's past page."""
+    if past_run_id is not None:
+        run = past_run(db, user.id, past_run_id)
+        if run is None or run.version_id != version.id:
+            raise HTTPException(status_code=404, detail="Not found")
+        return Shown(run.id, is_retaking(db, user.id, version.course_id))
+    row = db.scalar(_enrolment(user.id, version.id))
+    if row is None:
+        return Shown(None, False)
+    run_id = row.run_id if left else enrolment_run_id(db, user, version, row)
+    return Shown(run_id, not row.is_active and is_retaking(db, user.id, version.course_id))
+
+
+def item_counts(db: Session, user_id: int, version_id: int, run_id: int | None) -> tuple[int, int]:
+    """(all items, covered items) of the version's published blocks."""
+    items = (
+        select(func.count())
+        .select_from(Item)
+        .join(Sequence, Sequence.id == Item.sequence_id)
+        .join(Block, Block.id == Sequence.block_id)
+        .where(open_block(version_id))
+    )
+    covered = items.join(UserItemState, UserItemState.item_id == Item.id).where(
+        UserItemState.user_id == user_id, UserItemState.run_id == run_id,
+        UserItemState.is_covered == True)  # noqa: E712
+    return db.scalar(items) or 0, db.scalar(covered) or 0
 
 
 def save_run_id(db: Session, user: User, version: CourseVersion, named: int | None, was_named: bool) -> int | None:

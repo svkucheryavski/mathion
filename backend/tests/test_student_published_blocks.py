@@ -140,7 +140,7 @@ def test_no_new_submission_on_an_unpublished_block(run_world, db):
     db.add(mp)
     db.commit()
     r = w.a.student_client.post(f"/api/mini-projects/{mp.id}/submissions",
-                                files={"file": ("r.pdf", b"%PDF-1.4\nx", "application/pdf")})
+                                data={"group_id": w.a.group_id}, files={"file": ("r.pdf", b"%PDF-1.4\nx", "application/pdf")})
     assert (r.status_code, r.json()["detail"]) == (403, "Mini-project not visible")
     db.expire_all()
     from mathion.models import Submission

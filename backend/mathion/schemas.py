@@ -328,12 +328,37 @@ class TrackItemResponse(BaseModel):
     last_visited_at: datetime | None = None
 
 
+class PastCourseRef(BaseModel):
+    kind: Literal["run", "version"]
+    id: int
+
+
 class MyVersionResponse(BaseModel):
     course_slug: str
     course_id: int
     version_id: int
     is_active: bool
     run_id: int | None
+    past: PastCourseRef | None = None    # where a student who has left can still read the course
+
+
+class PastRunInfo(BaseModel):
+    id: int
+    title: str
+    start_date: date
+    end_date: date
+
+    model_config = {"from_attributes": True}
+
+
+class PastCourseResponse(BaseModel):
+    course: CourseResponse
+    version_id: int
+    run: PastRunInfo | None              # null for a version the student has left
+    total_items: int
+    covered_items: int
+    notice: Literal["newer_version", "earlier_run", "left"] | None    # null for the current course
+    is_current: bool
 
 
 class MyCourseResponse(BaseModel):

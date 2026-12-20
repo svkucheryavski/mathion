@@ -32,7 +32,7 @@ from mathion.models import (
 )
 from mathion.models_auth import User
 from mathion.profile_photos import photo_address
-from mathion.student_runs import current_run_ids, has_name, is_enrolled, open_block
+from mathion.student_runs import current_run_ids, has_name, is_enrolled, open_block, past_runs
 from mathion.schemas import (
     StudentGroupMember,
     StudentGroupSummary,
@@ -46,8 +46,8 @@ from mathion.schemas import (
 router = APIRouter(tags=["student-mini-projects"])
 
 
-def _resolve_student_run(db: Session, user: User, course_slug: str) -> Run:
-    """Resolve the student's active Run for this course slug.
+def _resolve_student_run(db: Session, user: User, course_slug: str, past_run: int | None = None) -> Run:
+    """Resolve the student's active Run for this course slug, or the past run the page names (404 if it is none).
 
     - 404 if course slug doesn't exist OR user has no active
       StudentEnrollment on any non-disabled version of this course.
@@ -65,6 +65,11 @@ def _resolve_student_run(db: Session, user: User, course_slug: str) -> Run:
     ).scalar_one_or_none()
     if course is None:
         raise HTTPException(status_code=404, detail="Course not found")
+    if past_run is not None:
+        for run in past_runs(db, user.id, course.id):
+            if run.id == past_run:
+                return run
+        raise HTTPException(status_code=404, detail="Not found")
     if not is_enrolled(db, user.id, course.id):
         raise HTTPException(status_code=404, detail="Not enrolled in this course")
     run_id = current_run_ids(db, user.id, course.id).get(course.id)
@@ -179,11 +184,14 @@ def _student_deadline(
     return shown, "due", mp.hard_deadline is None or not_past(mp.hard_deadline)
 
 
+NO_DEADLINE = (None, None, False)      # a past run: nothing is due and nothing can be handed in
+
+
 def _serialize_list_item(
-    db: Session, mp: MiniProject, group
+    db: Session, mp: MiniProject, group, is_past: bool
 ) -> StudentMiniProjectListItem:
     status = _derive_latest_status(db, mp, group)
-    deadline, kind, is_open = _student_deadline(mp, status)
+    deadline, kind, is_open = NO_DEADLINE if is_past else _student_deadline(mp, status)
     return StudentMiniProjectListItem(
         mp_id=mp.id,
         block_id=mp.block.id,
@@ -203,6 +211,7 @@ def _serialize_list_item(
 )
 def list_student_mini_projects(
     slug: str,
+    past_run: int | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[StudentMiniProjectListItem]:
@@ -214,7 +223,7 @@ def list_student_mini_projects(
     404 (course slug missing or no active enrollment), 403 (enrolled but no
     RunStudent on any published run of this course).
     """
-    run = _resolve_student_run(db, user, slug)
+    run = _resolve_student_run(db, user, slug, past_run)
     group = get_submitter_group(db, run.id, user.id)
 
     mps = db.execute(
@@ -229,7 +238,7 @@ def list_student_mini_projects(
         .order_by(Block.order.asc(), Block.id.asc())
     ).scalars().all()
 
-    return [_serialize_list_item(db, mp, group) for mp in mps]
+    return [_serialize_list_item(db, mp, group, past_run is not None) for mp in mps]
 
 
 @router.get(
@@ -238,6 +247,7 @@ def list_student_mini_projects(
 )
 def list_my_teachers(
     slug: str,
+    past_run: int | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[StudentRunTeacher]:
@@ -250,7 +260,7 @@ def list_my_teachers(
 
     Errors mirror `_resolve_student_run` (as the list endpoint above).
     """
-    run = _resolve_student_run(db, user, slug)
+    run = _resolve_student_run(db, user, slug, past_run)
     teachers = db.execute(
         select(User)
         .join(RunTeacher, RunTeacher.user_id == User.id)
@@ -425,6 +435,7 @@ def _serialize_history_entry(
 def get_student_mini_project_detail(
     slug: str,
     block_slug: str,
+    past_run: int | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> StudentMiniProjectDetail:
@@ -456,7 +467,7 @@ def get_student_mini_project_detail(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
-    run = _resolve_student_run(db, user, slug)
+    run = _resolve_student_run(db, user, slug, past_run)
     block = _resolve_block(db, run, block_slug)
 
     mp = db.execute(
@@ -514,7 +525,7 @@ def get_student_mini_project_detail(
         run=run, mp=mp, group=group,
         latest_result=latest_result,
         has_any_submission=has_any_submission,
-    )
+    ) if past_run is None else (False, None)
     # Snapshot-based status derivation: reuse the already-loaded
     # `submissions` + `eval_by_sub` so latest_status cannot disagree with
     # submission_history within the same response.
@@ -522,7 +533,7 @@ def get_student_mini_project_detail(
         group, submissions, eval_by_sub,
     )
 
-    deadline, kind, is_open = _student_deadline(mp, latest_status)
+    deadline, kind, is_open = _student_deadline(mp, latest_status) if past_run is None else NO_DEADLINE
 
     group_summary: StudentGroupSummary | None = None
     if group is not None:

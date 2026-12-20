@@ -33,7 +33,7 @@ const senders: [string, () => Promise<unknown>][] = [
   ['uploadRunAsset', () => uploadRunAsset(1, file())],
   ['replaceRunAsset', () => replaceRunAsset(1, 2, file())],
   ['createEvaluation', () => createEvaluation({ submission_id: 1, result: 'accepted' })],
-  ['studentMiniProjects.submit', () => submit(1, file())],
+  ['studentMiniProjects.submit', () => submit(1, file(), 2)],
 ];
 
 describe('the session number', () => {

@@ -178,8 +178,7 @@ def serve_asset(
             is_enrolled = db.execute(
                 select(StudentEnrollment).where(
                     StudentEnrollment.version_id == version_id,
-                    StudentEnrollment.user_id == user.id,
-                    StudentEnrollment.is_active == True,  # noqa: E712
+                    StudentEnrollment.user_id == user.id,       # also an ended one: past courses stay readable
                 )
             ).scalar_one_or_none()
             if not is_enrolled:

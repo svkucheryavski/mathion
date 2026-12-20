@@ -137,7 +137,7 @@ def test_detail_in_a_revision_sends_the_resubmission_deadline(
     sc = student_client_for("alice@example.com")
     sub = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     ).json()
     admin_client.post(
         f"/api/submissions/{sub['id']}/evaluation",
@@ -159,7 +159,7 @@ def test_accepted_after_a_resubmission_sends_no_deadline(
     sc = student_client_for("alice@example.com")
     first = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     ).json()
     admin_client.post(
         f"/api/submissions/{first['id']}/evaluation",
@@ -168,7 +168,7 @@ def test_accepted_after_a_resubmission_sends_no_deadline(
     )
     sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     slug = _course_slug(db, run["id"])
     body = sc.get(f"/api/courses/{slug}/blocks/b/mini-project").json()
@@ -200,7 +200,7 @@ def test_a_resubmission_is_never_late_a_first_submission_after_soft_is(
     sc = student_client_for("alice@example.com")
     first = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     assert first.status_code == 201, first.text
     assert first.json()["is_late"] is True
@@ -211,7 +211,7 @@ def test_a_resubmission_is_never_late_a_first_submission_after_soft_is(
     )
     second = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     assert second.status_code == 201, second.text
     assert second.json()["is_resubmission"] is True
@@ -230,7 +230,7 @@ def test_migration_clears_the_late_mark_on_existing_resubmissions(
     sc = student_client_for("alice@example.com")
     first = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("a.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     ).json()
     admin_client.post(
         f"/api/submissions/{first['id']}/evaluation",
@@ -239,7 +239,7 @@ def test_migration_clears_the_late_mark_on_existing_resubmissions(
     )
     second = sc.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": _ga["id"]}, files={"file": ("b.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     ).json()
     # Rows as the old rule stored them: late against the soft deadline.
     for sid in (first["id"], second["id"]):

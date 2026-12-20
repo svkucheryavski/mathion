@@ -23,7 +23,7 @@ def _make_submitted(admin_client, student_client_for, db, seed_run_with_groups):
     student = student_client_for("alice@example.com")
     sub = student.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     ).json()
     return run, ga, mp, sub
 
@@ -135,7 +135,7 @@ def test_post_evaluation_blocked_on_resubmission(admin_client, student_client_fo
     alice = student_client_for("alice@example.com")
     resub = alice.post(
         f"/api/mini-projects/{sub['mini_project_id']}/submissions",
-        files={"file": ("r2.pdf", io.BytesIO(b"%PDF-revision"), "application/pdf")},
+        data={"group_id": sub["group_id"]}, files={"file": ("r2.pdf", io.BytesIO(b"%PDF-revision"), "application/pdf")},
     ).json()
     response = admin_client.post(
         f"/api/submissions/{resub['id']}/evaluation",

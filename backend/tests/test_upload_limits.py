@@ -59,7 +59,7 @@ def test_run_asset_replace_over_the_file_limit(admin_client, db, seed_run_with_g
 def _published_mini_project(admin_client, db, seed_run_with_groups):
     from sqlalchemy import select
     from mathion.models import Block, Run
-    run, _, _ = seed_run_with_groups()
+    run, ga, _ = seed_run_with_groups()
     block = db.execute(select(Block).where(
         Block.version_id == db.get(Run, run["id"]).version_id)).scalars().first()
     mp = admin_client.post(f"/api/runs/{run['id']}/mini-projects", json={
@@ -67,15 +67,15 @@ def _published_mini_project(admin_client, db, seed_run_with_groups):
         "hard_deadline": NEAR_DEADLINE_ISO, "resubmission_deadline": FAR_DEADLINE_ISO,
     }).json()
     admin_client.post(f"/api/mini-projects/{mp['id']}/publish")
-    return mp
+    return mp, ga
 
 
 def test_submission_over_the_file_limit(admin_client, student_client_for, db, seed_run_with_groups):
-    mp = _published_mini_project(admin_client, db, seed_run_with_groups)
+    mp, ga = _published_mini_project(admin_client, db, seed_run_with_groups)
     set_site(db, max_file_mb=1)
     student = student_client_for("alice@example.com")
     r = student.post(f"/api/mini-projects/{mp['id']}/submissions",
-                     files={"file": ("r.pdf", io.BytesIO(_pdf(MB + 1)), "application/pdf")})
+                     data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(_pdf(MB + 1)), "application/pdf")})
     assert (r.status_code, r.json()["detail"]) == (400, FILE_SENTENCE)
 
 

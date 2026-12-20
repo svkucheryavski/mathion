@@ -158,7 +158,8 @@ def test_taken_off_and_added_again_continues(s):
     s.leave(r)
     assert s.state()["run_id"] == r.id                         # the left version still shows its run
     assert s.my_version() == {"course_slug": "c", "course_id": s.course.id, "version_id": s.v1.id,
-                              "is_active": False, "run_id": r.id}
+                              "is_active": False, "run_id": r.id,
+                              "past": {"kind": "version", "id": s.v1.id}}
     s.add(r)
     assert s.submit(run_id=r.id).json()["attempt_count"] == 2
 

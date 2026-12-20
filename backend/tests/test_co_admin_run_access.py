@@ -41,7 +41,7 @@ def _json(make):
 
 
 def _pdf(run):
-    return {"files": {"file": ("report.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")}}
+    return {"data": {"group_id": run.group_id}, "files": {"file": ("report.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")}}
 
 
 def _csv(name):
@@ -157,6 +157,7 @@ RUN_ROUTES = {
     # a student's own pages
     ("GET", "/api/courses/{slug}/mini-projects"): ("student", req("/api/courses/{slug}/mini-projects")),
     ("GET", "/api/courses/{slug}/my-teachers"): ("student", req("/api/courses/{slug}/my-teachers")),
+    ("GET", "/api/courses/{slug}/past/{kind}/{id}"): ("student", req("/api/courses/{slug}/past/run/{run_id}")),
     ("GET", "/api/courses/{slug}/blocks/{block_slug}/mini-project"): ("student", req(
         "/api/courses/{slug}/blocks/{block_slug}/mini-project")),
 }

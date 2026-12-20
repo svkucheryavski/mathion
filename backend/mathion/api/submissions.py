@@ -2,7 +2,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -14,17 +14,51 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher
 from mathion.api.submission_files import (
     build_submission_filename, free_name, get_submitter_group, mini_project_visible_to_student, place_new,
-    stored_names, submission_storage_dir,
+    stored_names, student_work_group, submission_storage_dir,
 )
 from mathion.assets import looks_like_pdf, validate_extension
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Block, Evaluation, MiniProject, Run, RunStudent, Submission
+from mathion.models import Block, CourseVersion, Evaluation, Group, MiniProject, Run, RunStudent, Submission
 from mathion.models_auth import NotificationLogEntry, User
 from mathion.schemas import SubmissionResponse
 from mathion.site_settings import file_over_limit, load as load_site
+from mathion.student_runs import current_run_ids
 
 router = APIRouter(tags=["submissions"])
+
+
+class GroupChanged(HTTPException):
+    """The page was loaded for another group; the app's handler adds the error code."""
+
+    def __init__(self):
+        super().__init__(status_code=409,
+                         detail="You have been moved to another group. Check the page and hand in again.")
+
+
+def _hand_in_place(db: Session, mp_id: int, user_id: int, group_id: int | None) -> tuple[MiniProject, Run, Group]:
+    """Where this student may hand in now; asked before the file is stored and again under the locks."""
+    db.expire_all()
+    mp = db.get(MiniProject, mp_id, populate_existing=True)
+    if mp is None:
+        raise HTTPException(status_code=404, detail="MiniProject not found")
+    run = get_or_404(db, Run, mp.run_id)
+    version = get_or_404(db, CourseVersion, run.version_id)
+    if (not mini_project_visible_to_student(run, mp) or version.is_disabled
+            or get_or_404(db, Block, mp.block_id).published_at is None):
+        raise HTTPException(status_code=403, detail="Mini-project not visible")   # no new work on a hidden block
+    group = get_submitter_group(db, run.id, user_id)
+    if group is None:
+        raise HTTPException(status_code=403, detail="Must be a member of a group on this run to submit")
+    if current_run_ids(db, user_id, version.course_id).get(version.course_id) != run.id:
+        raise HTTPException(status_code=403, detail="You can hand in only for the run you are in now.")
+    if group_id is None:
+        raise HTTPException(status_code=400, detail="Reload the page and hand in again.")
+    if group.id != group_id:
+        raise GroupChanged()
+    if group.is_disabled:
+        raise HTTPException(status_code=409, detail="Group is disabled")
+    return mp, run, group
 
 
 def _latest_evaluation_result(db: Session, mini_project_id: int, group_id: int) -> tuple[str | None, int | None]:
@@ -49,23 +83,15 @@ def _latest_evaluation_result(db: Session, mini_project_id: int, group_id: int) 
 def create_submission(
     mp_id: int,
     file: UploadFile,
+    group_id: int | None = Form(None),      # the group the page showed; left out by older pages
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    mp = get_or_404(db, MiniProject, mp_id)
-    run = get_or_404(db, Run, mp.run_id)
+    user_id = user.id
+    mp, run, group = _hand_in_place(db, mp_id, user_id, group_id)
+    course_id = run.version.course_id
 
-    if not mini_project_visible_to_student(run, mp) or db.get(Block, mp.block_id).published_at is None:
-        raise HTTPException(status_code=403, detail="Mini-project not visible")   # no new work on a hidden block
-
-    group = get_submitter_group(db, run.id, user.id)
-    if group is None:
-        raise HTTPException(status_code=403, detail="Must be a member of a group on this run to submit")
-    if group.is_disabled:
-        raise HTTPException(status_code=409, detail="Group is disabled")
-
-    # --- File read + validation + temp-write BEFORE the locks (no 20MB I/O under a
-    # lock; the MINIPROJECT critical section added in Task 6 must be I/O-free). ---
+    # The file is read, checked and written before the locks, which then only guard the database.
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
     ext = validate_extension(file.filename)
@@ -93,18 +119,11 @@ def create_submission(
         except OSError:
             raise HTTPException(status_code=500, detail="Failed to write submission to disk")
 
-        # --- Lock, then the DB-only critical section ---
-        # Invariant #5 (spec §5.4/§5.5): acquire MINIPROJECT (ns 2) BEFORE
-        # SUBMISSION (ns 3) — ascending namespace order — then re-fetch mp under
-        # the lock so the deadline gates read the FRESH row. Without the refresh a
-        # concurrent patch/delete_mini_project under MINIPROJECT is defeated by the
-        # stale pre-lock snapshot (mp loaded at :56); if the mini-project was deleted
-        # in the window the refetch returns None -> the same 404 get_or_404 would give.
-        advisory.advisory_xact_lock(db, advisory.LOCK_NS_MINIPROJECT, mp.id)
-        advisory.advisory_xact_lock(db, advisory.LOCK_NS_SUBMISSION, mp.id, group.id)
-        mp = db.get(MiniProject, mp.id, populate_existing=True)  # fresh row under the lock
-        if mp is None:
-            raise HTTPException(status_code=404, detail="MiniProject not found")
+        # Ascending order; moves of students wait, other hand-ins of the course do not.
+        advisory.advisory_xact_lock_shared(db, advisory.LOCK_NS_ENROLLMENT, course_id)
+        advisory.advisory_xact_lock(db, advisory.LOCK_NS_MINIPROJECT, mp_id)
+        advisory.advisory_xact_lock(db, advisory.LOCK_NS_SUBMISSION, mp_id, group_id)
+        mp, run, group = _hand_in_place(db, mp_id, user_id, group_id)      # anything may have changed
 
         latest_result, prev_evaluator = _latest_evaluation_result(db, mp.id, group.id)
         if latest_result == "accepted":
@@ -156,7 +175,7 @@ def create_submission(
 
         sub = Submission(
             mini_project_id=mp.id, group_id=group.id, submission_number=next_num,
-            submitted_by=user.id, file_path=filename, file_size=len(content),
+            submitted_by=user_id, file_path=filename, file_size=len(content),
             is_late=is_late, is_resubmission=is_resubmission, submitted_at=now,
         )
         db.add(sub)
@@ -232,9 +251,7 @@ def list_submissions(
             select(Submission).where(Submission.mini_project_id == mp_id).order_by(Submission.submitted_at, Submission.id)
         ).scalars().all()
     else:
-        if not mini_project_visible_to_student(run, mp):
-            raise HTTPException(status_code=403, detail="Mini-project not visible")
-        group = get_submitter_group(db, run.id, user.id)
+        group = student_work_group(db, run, mp, user.id)
         if group is None:
             raise HTTPException(status_code=403, detail="Not a group member")
         subs = db.execute(
@@ -257,9 +274,7 @@ def get_submission(
     run = db.get(Run, mp.run_id)
     if is_run_admin_or_teacher(db, user, run):
         return sub
-    if not mini_project_visible_to_student(run, mp):
-        raise HTTPException(status_code=404, detail="Submission not found")
-    group = get_submitter_group(db, run.id, user.id)
+    group = student_work_group(db, run, mp, user.id)
     if group is None or group.id != sub.group_id:
         raise HTTPException(status_code=404, detail="Submission not found")
     return sub
@@ -275,9 +290,7 @@ def get_submission_file(
     mp = db.get(MiniProject, sub.mini_project_id)
     run = db.get(Run, mp.run_id)
     if not is_run_admin_or_teacher(db, user, run):
-        if not mini_project_visible_to_student(run, mp):
-            raise HTTPException(status_code=404, detail="Submission not found")
-        group = get_submitter_group(db, run.id, user.id)
+        group = student_work_group(db, run, mp, user.id)
         if group is None or group.id != sub.group_id:
             raise HTTPException(status_code=404, detail="Submission not found")
 

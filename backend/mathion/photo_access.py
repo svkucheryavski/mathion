@@ -9,7 +9,7 @@ from mathion.models import (
     Submission,
 )
 from mathion.models_auth import User
-from mathion.student_runs import current_run_ids, has_name, open_block
+from mathion.student_runs import has_name, open_block, visible_runs
 
 
 def may_see_photo(db: Session, viewer: User, person_id: int) -> bool:
@@ -53,8 +53,8 @@ def _as_staff(db: Session, viewer: User, person_id: int) -> bool:
 
 
 def _as_student(db: Session, viewer: User, person_id: int) -> bool:
-    """Clauses 3 and 4, on each course's current run."""
-    runs = list(current_run_ids(db, viewer.id).values())
+    """Clauses 3 and 4, on the current and the past runs."""
+    runs = list(db.scalars(visible_runs(viewer.id).with_only_columns(Run.id)))
     if not runs:
         return False
     # The Teachers card's own name test, in Python, so both agree on every name.

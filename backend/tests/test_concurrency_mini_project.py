@@ -125,7 +125,7 @@ def test_delete_mp_bypass_reproduces_without_lock(
 
     # B commits a first submission -> sets first_submitted_at (mp now locked in DB).
     alice = db.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-    create_submission(mp["id"], _pdf_upload(), db=db, user=alice)
+    create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)
     db.rollback()
 
     a_release.set()  # release A -> deletes the now-locked mp without escalation
@@ -178,7 +178,7 @@ def test_delete_mp_bypass_blocked_by_lock(
     def submit_a():  # A = mutator: commits a first submission -> locks mp
         try:
             u = sa.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sa, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sa, user=u)
             res_a["status"] = "committed"
         except HTTPException as exc:
             sa.rollback()
@@ -227,10 +227,10 @@ def test_delete_mp_bypass_blocked_by_lock(
 # #5 patch two-PATCH deadline lost-update — spec §6, "#5 patch — symmetric, two-PATCH"
 # =====================================================================================
 
-def _lock_mp(db, mp_id):
+def _lock_mp(db, mp_id, ga):
     """Commit a first submission (alice) so the mini-project becomes locked."""
     alice = db.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-    create_submission(mp_id, _pdf_upload(), db=db, user=alice)
+    create_submission(mp_id, _pdf_upload(), ga["id"], db=db, user=alice)
 
 
 def test_patch_two_patch_deadline_lost_update_reproduces_without_lock(
@@ -242,7 +242,7 @@ def test_patch_two_patch_deadline_lost_update_reproduces_without_lock(
     proposed D1 against its STALE D0, passes (D1>D0), and commits -> D2 shortened to
     D1, violating 'can only be extended'. Lock removed so B does not block on A."""
     run, ga, gb, mp = seed_run_with_published_mp()
-    _lock_mp(db, mp["id"])  # first_submitted_at set -> extension guard applies
+    _lock_mp(db, mp["id"], ga)  # first_submitted_at set -> extension guard applies
     db.rollback()
 
     d1 = datetime.now(timezone.utc) + timedelta(days=75)
@@ -312,7 +312,7 @@ def test_patch_two_patch_deadline_lock_prevents_lost_update(
     'can only be extended'. Load-bearing: B's stale D0 would pass the guard (D1>D0); only
     the under-lock refetch of D2 rejects it. A committed D2, B 409, final deadline == D2."""
     run, ga, gb, mp = seed_run_with_published_mp()
-    _lock_mp(db, mp["id"])  # first_submitted_at set -> extension guard applies
+    _lock_mp(db, mp["id"], ga)  # first_submitted_at set -> extension guard applies
 
     sa, sb, sc = concurrency.make_sessions(3)  # sc is a dedicated blocking-poll probe
     sa_pid, sb_pid = _pid(sa), _pid(sb)
@@ -454,7 +454,7 @@ def test_delete_run_nonforce_race_reproduces_fk_23503_rollback_intact(
     def submit_b():
         try:
             u = sb.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sb, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sb, user=u)
             res_b["status"] = "committed"
         except Exception as exc:
             res_b["error"] = repr(exc)
@@ -508,7 +508,7 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
 ):
     """Non-force GREEN (blocking, spec §6): A acquires the run's MINIPROJECT lock FIRST
     and parks holding it; B (create_submission), past its up-front checks, BLOCKS on
-    MINIPROJECT(mp); release A -> it re-reads has_submissions=False, deletes the still-
+    the course lock; release A -> it re-reads has_submissions=False, deletes the still-
     empty run, commits, releases; B unblocks, re-fetches mp -> None -> 404. A 204, B 404,
     no 500, no orphan."""
     run, ga, gb, mp = seed_run_with_published_mp()
@@ -516,7 +516,7 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
     sa, sb, sc = concurrency.make_sessions(3)  # sc is a dedicated blocking-poll probe
     sa_pid, sb_pid = _pid(sa), _pid(sb)
 
-    # B parks BEFORE acquiring MINIPROJECT; A parks AFTER acquiring it (holding it).
+    # B parks before its first lock; A parks holding the course's and the mini-project's.
     real_lock = advisory.advisory_xact_lock
     a_holds = threading.Event()
     a_release = threading.Event()
@@ -524,12 +524,6 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
     b_release = threading.Event()
 
     def lock_ctl(session, ns, *ids):
-        if ns == advisory.LOCK_NS_MINIPROJECT and session is sb:
-            b_at_lock.set()
-            if not b_release.wait(timeout=10):
-                raise RuntimeError("b_release timed out")
-            real_lock(session, ns, *ids)  # now block on A's held lock
-            return
         if ns == advisory.LOCK_NS_MINIPROJECT and session is sa:
             real_lock(session, ns, *ids)  # acquire and hold
             a_holds.set()
@@ -539,13 +533,23 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
         real_lock(session, ns, *ids)
 
     monkeypatch.setattr(advisory, "advisory_xact_lock", lock_ctl)
+    real_shared = advisory.advisory_xact_lock_shared
+
+    def shared_ctl(session, ns, *ids):
+        if session is sb:                  # the file is stored; nothing is locked yet
+            b_at_lock.set()
+            if not b_release.wait(timeout=10):
+                raise RuntimeError("b_release timed out")
+        real_shared(session, ns, *ids)     # blocks on the course lock A holds
+
+    monkeypatch.setattr(advisory, "advisory_xact_lock_shared", shared_ctl)
 
     res_a, res_b = {}, {}
 
     def submit_b():
         try:
             u = sb.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sb, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sb, user=u)
             res_b["status"] = "committed"
         except HTTPException as exc:
             sb.rollback()
@@ -562,8 +566,8 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
             res_a["error"] = repr(exc)
             sa.rollback()
 
-    tb = concurrency.spawn(submit_b)  # B: past up-front checks, parks before MINIPROJECT
-    assert b_at_lock.wait(timeout=10), "submit B never reached the MINIPROJECT acquire"
+    tb = concurrency.spawn(submit_b)  # B: past up-front checks, parks before the locks
+    assert b_at_lock.wait(timeout=10), "submit B never reached its first lock"
 
     _unpublish_and_clear_roster(db, run["id"])  # B already past its checks
 
@@ -571,7 +575,7 @@ def test_delete_run_nonforce_lock_blocks_submit_then_404(
     assert a_holds.wait(timeout=10), "delete A never acquired MINIPROJECT"
 
     b_release.set()  # B proceeds to real acquire -> blocks on A's held lock
-    assert _wait_blocked(sc, sb_pid, sa_pid), "submit B never blocked on A's MINIPROJECT lock"
+    assert _wait_blocked(sc, sb_pid, sa_pid), "submit B never blocked on A's lock"
 
     a_release.set()  # A: empty run -> deletes -> commits -> releases
     ta.join(timeout=10)
@@ -623,7 +627,7 @@ def test_delete_run_force_race_reproduces_fk_23503(
     def submit_b():
         try:
             u = sb.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sb, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sb, user=u)
             res_b["status"] = "committed"
         except Exception as exc:
             res_b["exc"] = exc
@@ -650,7 +654,7 @@ def test_delete_run_force_lock_blocks_submit_then_404(
     concurrency, monkeypatch, db, seed_run_with_published_mp
 ):
     """Force GREEN (blocking, spec §6): A (delete_run force) acquires the run's
-    MINIPROJECT lock and parks holding it; B blocks on MINIPROJECT(mp); release A ->
+    MINIPROJECT lock and parks holding it; B blocks on the course lock; release A ->
     force cascade commits + releases; B unblocks, re-fetches mp -> None -> 404. A 204,
     no orphan, B 404 (no FK 500)."""
     run, ga, gb, mp = seed_run_with_published_mp()
@@ -665,12 +669,6 @@ def test_delete_run_force_lock_blocks_submit_then_404(
     b_release = threading.Event()
 
     def lock_ctl(session, ns, *ids):
-        if ns == advisory.LOCK_NS_MINIPROJECT and session is sb:
-            b_at_lock.set()
-            if not b_release.wait(timeout=10):
-                raise RuntimeError("b_release timed out")
-            real_lock(session, ns, *ids)
-            return
         if ns == advisory.LOCK_NS_MINIPROJECT and session is sa:
             real_lock(session, ns, *ids)
             a_holds.set()
@@ -680,13 +678,23 @@ def test_delete_run_force_lock_blocks_submit_then_404(
         real_lock(session, ns, *ids)
 
     monkeypatch.setattr(advisory, "advisory_xact_lock", lock_ctl)
+    real_shared = advisory.advisory_xact_lock_shared
+
+    def shared_ctl(session, ns, *ids):
+        if session is sb:                  # the file is stored; nothing is locked yet
+            b_at_lock.set()
+            if not b_release.wait(timeout=10):
+                raise RuntimeError("b_release timed out")
+        real_shared(session, ns, *ids)     # blocks on the course lock A holds
+
+    monkeypatch.setattr(advisory, "advisory_xact_lock_shared", shared_ctl)
 
     res_a, res_b = {}, {}
 
     def submit_b():
         try:
             u = sb.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sb, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sb, user=u)
             res_b["status"] = "committed"
         except HTTPException as exc:
             sb.rollback()
@@ -704,7 +712,7 @@ def test_delete_run_force_lock_blocks_submit_then_404(
             sa.rollback()
 
     tb = concurrency.spawn(submit_b)  # B: past up-front checks (published/enrolled), parks
-    assert b_at_lock.wait(timeout=10), "submit B never reached the MINIPROJECT acquire"
+    assert b_at_lock.wait(timeout=10), "submit B never reached its first lock"
 
     _unpublish(db, run["id"])  # B already past its checks
 
@@ -712,7 +720,7 @@ def test_delete_run_force_lock_blocks_submit_then_404(
     assert a_holds.wait(timeout=10), "delete A never acquired MINIPROJECT"
 
     b_release.set()  # B proceeds to real acquire -> blocks on A's held lock
-    assert _wait_blocked(sc, sb_pid, sa_pid), "submit B never blocked on A's MINIPROJECT lock"
+    assert _wait_blocked(sc, sb_pid, sa_pid), "submit B never blocked on A's lock"
 
     a_release.set()  # A: force cascade commits + releases
     ta.join(timeout=10)
@@ -767,11 +775,11 @@ def test_create_submission_mp_lock_before_submission_and_refetch(
 
     monkeypatch.setattr(submissions, "to_utc_aware", deadline_spy)
 
-    create_submission(mp["id"], _pdf_upload(), db=db, user=alice)
+    create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)
 
     mp_i = events.index(("lock", advisory.LOCK_NS_MINIPROJECT, (mp["id"],)))
     sub_i = events.index(("lock", advisory.LOCK_NS_SUBMISSION, (mp["id"], ga["id"])))
-    refetch_i = events.index(("refetch", mp["id"]))
+    refetch_i = len(events) - 1 - events[::-1].index(("refetch", mp["id"]))    # the first one is before the locks
     deadline_i = events.index(("deadline_read",))
     assert mp_i < sub_i < refetch_i < deadline_i
 

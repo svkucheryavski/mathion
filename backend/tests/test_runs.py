@@ -224,7 +224,7 @@ def test_force_delete_draft_with_students_and_submissions(admin_client, student_
     alice = student_client_for("alice@example.com")
     sub = alice.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     assert sub.status_code == 201
     ev = admin_client.post(f"/api/submissions/{sub.json()['id']}/evaluation", data={"result": "accepted"})
@@ -247,7 +247,7 @@ def test_force_delete_draft_with_students_and_submissions(admin_client, student_
 
 def test_lower_end_date_blocked_by_submissions(admin_client, student_client_for, db, seed_run_with_groups):
     """Cannot shorten run end_date once any submission exists."""
-    run, _, _ = seed_run_with_groups()
+    run, ga, _ = seed_run_with_groups()
     run_obj = db.get(Run, run["id"])
     block = db.execute(select(Block).where(Block.version_id == run_obj.version_id)).scalars().first()
     mp = admin_client.post(
@@ -260,7 +260,7 @@ def test_lower_end_date_blocked_by_submissions(admin_client, student_client_for,
     alice = student_client_for("alice@example.com")
     alice.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     response = admin_client.patch(
         f"/api/runs/{run['id']}",
@@ -271,7 +271,7 @@ def test_lower_end_date_blocked_by_submissions(admin_client, student_client_for,
 
 def test_delete_run_with_submissions_no_force(admin_client, student_client_for, db, seed_run_with_groups):
     """Cannot delete (without force) a run that has submissions, even if unpublished."""
-    run, _, _ = seed_run_with_groups()
+    run, ga, _ = seed_run_with_groups()
     run_obj = db.get(Run, run["id"])
     block = db.execute(select(Block).where(Block.version_id == run_obj.version_id)).scalars().first()
     mp = admin_client.post(
@@ -284,7 +284,7 @@ def test_delete_run_with_submissions_no_force(admin_client, student_client_for, 
     alice = student_client_for("alice@example.com")
     alice.post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
     )
     # Clear roster + unpublish so we hit the submissions gate, not the students/published gate
     students = admin_client.get(f"/api/runs/{run['id']}/students").json()

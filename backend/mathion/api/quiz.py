@@ -15,7 +15,7 @@ from mathion.dnd.score import answer_key
 from mathion.profile_photos import check_for
 from mathion.quiz import evaluate_question
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
-from mathion.student_runs import add_progress_row, progress_row, progress_run_id, save_run_id
+from mathion.student_runs import add_progress_row, progress_row, save_run_id, shown_progress
 
 router = APIRouter(tags=["quiz"])
 
@@ -30,22 +30,21 @@ def _quiz_item(db: Session, item_id: int) -> tuple[Item, CourseVersion]:
     return item, get_or_404(db, CourseVersion, block.version_id)
 
 
-def _check_quiz_access(db: Session, user: User, version: CourseVersion) -> None:
-    """Verify the version is open and the user is enrolled in it."""
+def _check_quiz_access(db: Session, user: User, version: CourseVersion, active: bool = True) -> None:
+    """Verify the version is open and the user is enrolled in it; an ended enrolment is enough with active=False."""
     if version.is_disabled:
         raise HTTPException(status_code=403, detail="Version is disabled")
     if version.state not in ("published", "archived"):
         raise HTTPException(status_code=403, detail="Version not published")
 
     if not user.is_superuser:
-        is_enrolled = db.execute(
+        enrolment = db.execute(
             select(StudentEnrollment).where(
                 StudentEnrollment.version_id == version.id,
                 StudentEnrollment.user_id == user.id,
-                StudentEnrollment.is_active == True,
             )
         ).scalar_one_or_none()
-        if not is_enrolled:
+        if enrolment is None or (active and not enrolment.is_active):
             raise HTTPException(status_code=403, detail="Not enrolled")
 
 
@@ -153,17 +152,20 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
 
 @router.get("/api/items/{item_id}/reveal", response_model=QuizRevealResponse)
-def reveal_quiz(item_id: int, user_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def reveal_quiz(item_id: int, user_id: int | None = None, past_run: int | None = None, left: bool = False,
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     check_for(user, user_id)
     item, version = _quiz_item(db, item_id)
-    _check_quiz_access(db, user, version)
+    _check_quiz_access(db, user, version, active=False)
 
     if item.type != "quiz":
         raise HTTPException(status_code=409, detail="Not a quiz item")
 
     # Get user state
-    run_id = progress_run_id(db, user, version)
-    state = progress_row(db, user.id, item_id, run_id)
+    shown = shown_progress(db, user, version, past_run, left)
+    if shown.hides_answers:
+        raise HTTPException(status_code=403, detail="The answers are shown after your current run has ended.")
+    state = progress_row(db, user.id, item_id, shown.run_id)
 
     if not state or state.attempt_count < version.max_quiz_attempts:
         raise HTTPException(status_code=403, detail="Answers revealed only after all attempts are used")
@@ -200,7 +202,7 @@ def reveal_quiz(item_id: int, user_id: int | None = None, user: User = Depends(g
 
     return QuizRevealResponse(
         item_id=item_id,
-        run_id=run_id,
+        run_id=shown.run_id,
         attempt_count=state.attempt_count,
         score_correct=state.last_score_correct or 0,
         score_total=state.last_score_total or 0,

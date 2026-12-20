@@ -65,6 +65,37 @@
   // default FIRST and unconditionally (an uncancelled drop opens the file and
   // navigates away), then gate everything else on not submitting.
   let isDragOver = $state(false);
+  // The chosen file was dropped because the student is in another group now.
+  let movedNotice = $state(false);
+
+  // Goes up when a mini-project is opened or left, so a late upload knows its page is gone.
+  let visit = 0;
+
+  // What a chosen file is for: the run, mini-project and group shown.
+  function place(d: StudentMiniProjectDetail): string {
+    return `${d.run_id}/${d.mp_id}/${d.group?.id ?? ''}`;
+  }
+
+  // The place the chosen file was picked for.
+  let filePlace = '';
+  // The place shown when the file chooser was opened.
+  let chooserPlace = '';
+
+  // Counts the tries, so a late reload knows a newer one has started.
+  let tries = 0;
+
+  function dropFile(): void {
+    selectedFile = null;
+    // Without this the browser fires no `change` when the same file is picked again.
+    if (fileInputEl) fileInputEl.value = '';
+  }
+
+  function dropForMove(): void {
+    dropFile();
+    movedNotice = true;
+    submitErrorMessage = null;
+    submitState = 'idle';
+  }
 
   // Single-flight guard shared by initial load + visibility-driven refetches.
   // The spec mandates "skip if already fetching" (line 805) — using one flag
@@ -98,6 +129,9 @@
         if (startedCourseSlug !== courseSlug || startedBlockSlug !== blockSlug) return;
         if (controller.signal.aborted) return;
         data = res;
+        fetchError = null;
+        // An upload on its way decides itself what to say.
+        if (selectedFile !== null && filePlace !== place(res) && submitState !== 'submitting') dropForMove();
       })
       .catch((e: unknown) => {
         if (id !== lastRefetchId) return;
@@ -143,6 +177,13 @@
     data = null;
     fetchError = null;
 
+    // A file is for the mini-project it was chosen on.
+    visit += 1;
+    selectedFile = null;
+    submitState = 'idle';
+    submitErrorMessage = null;
+    movedNotice = false;
+
     // Fire both fetches in parallel; they're independent.
     // - loadCourse: breadcrumb context only. Non-fatal — toast on hard errors,
     //   silent on AbortError, let auth-bounce propagate via emitUnauthorized.
@@ -176,6 +217,7 @@
     return () => {
       document.removeEventListener('visibilitychange', onVisChange);
       controller.abort();
+      visit += 1;
     };
   });
 
@@ -290,6 +332,10 @@
   // in handleSubmit, so both paths get them identically.
   function acceptFile(f: File | null): void {
     selectedFile = f;
+    if (f !== null && data !== null) {
+      filePlace = place(data);
+      movedNotice = false;
+    }
     // Spec line 781: picking a new file in 'error' does NOT clear the banner
     // or change state — the student may want to retry with the same file
     // after seeing the error. Only the transition out of 'success' is here.
@@ -299,6 +345,7 @@
   function handleFileChange(e: Event): void {
     const input = e.currentTarget as HTMLInputElement;
     acceptFile(input.files && input.files.length > 0 ? input.files[0] : null);
+    if (selectedFile !== null && chooserPlace !== '' && chooserPlace !== filePlace) dropForMove();
   }
 
   // While submitting the zone does not accept the drag: the window's
@@ -339,8 +386,9 @@
   }
 
   async function handleSubmit(): Promise<void> {
-    if (!data) return;
+    if (!data || data.group === null) return;
     if (selectedFile === null) return;
+    const thisTry = ++tries;
 
     // Client-side guard rails. Backend is the source of truth; these checks
     // simply avoid a round-trip for the obvious cases.
@@ -364,11 +412,26 @@
 
     const startedCourseSlug = courseSlug;
     const startedBlockSlug = blockSlug;
-    const mpId = data.mp_id;
+    const startedVisit = visit;
 
     try {
-      await submit(mpId, file);
+      await submit(data.mp_id, file, data.group.id);
     } catch (e: unknown) {
+      if (startedVisit !== visit) {
+        if (!(e instanceof ApiError && e.status === 401)) {
+          pushToast("Your file wasn't handed in. Open the mini-project and try again.", 'error');
+        }
+        return;
+      }
+      if (e instanceof ApiError && e.errorCode === 'group_changed') {
+        dropForMove();
+        void refetchDetail(startedCourseSlug, startedBlockSlug, new AbortController());
+        return;
+      }
+      if (data && place(data) !== filePlace) {       // a refresh during the upload brought the new group
+        dropForMove();
+        return;
+      }
       if (e instanceof ApiError) {
         if (e.status === 401) {
           // Auth bounce already emitted by the wire layer; no banner.
@@ -383,7 +446,7 @@
           // Kick a refetch; on success, drop back to idle so the banner clears.
           const controller = new AbortController();
           void refetchDetail(startedCourseSlug, startedBlockSlug, controller).then(() => {
-            if (startedCourseSlug !== courseSlug || startedBlockSlug !== blockSlug) return;
+            if (startedVisit !== visit || thisTry !== tries) return;
             submitErrorMessage = null;
             submitState = 'idle';
           });
@@ -393,6 +456,7 @@
           submitErrorMessage = 'Permission lost — refresh.';
           submitErrorIsNetwork = false;
           submitState = 'error';
+          void refetchDetail(startedCourseSlug, startedBlockSlug, new AbortController());   // moved to another run?
           return;
         }
         if (e.status === 400) {
@@ -441,9 +505,11 @@
     //     quiesced. canSubmitClick keeps the button disabled in 'success',
     //     so the user can't double-submit during the window before they
     //     pick a new file (which transitions back to 'idle').
+    if (startedVisit !== visit) return;
     const controller = new AbortController();
     await refetchDetail(startedCourseSlug, startedBlockSlug, controller);
-    if (startedCourseSlug !== courseSlug || startedBlockSlug !== blockSlug) return;
+    if (startedVisit !== visit) return;
+    if (data && place(data) !== filePlace) pushToast('Your file was handed in for your previous group.');
     const fresh = data;
     if (fresh !== null) {
       // F6: only write back when the visible store still matches the course
@@ -453,11 +519,7 @@
         if (item) item.latest_status = fresh.latest_status;
       }
     }
-    // Clear the selected file from state AND clear the native input's stored
-    // value. Without the native reset, the browser refuses to re-fire `change`
-    // when the user re-picks an identical filename.
-    selectedFile = null;
-    if (fileInputEl) fileInputEl.value = '';
+    dropFile();
     submitState = 'success';
   }
 
@@ -564,6 +626,12 @@
               {/if}
             </section>
 
+            {#if movedNotice && data.group !== null}
+              <div data-testid="mp-moved">
+                <ErrorState title="You have been moved to another group." message="Check the page and hand in again." />
+              </div>
+            {/if}
+
             <!-- D6 — submit / resubmit section. Renders ONLY when the group is
                  assigned. When can_submit=false, render the reason banner only —
                  no file picker, no submit button. -->
@@ -585,6 +653,7 @@
                         accept="application/pdf"
                         data-testid="mp-file-input"
                         disabled={submitState === 'submitting'}
+                        onclick={() => { chooserPlace = data ? place(data) : ''; }}
                         onchange={handleFileChange}
                         bind:this={fileInputEl}
                       />

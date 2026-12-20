@@ -38,7 +38,7 @@ def test_submission_keeps_an_existing_file(admin_client, student_client_for, db,
     _plant(folder, taken)
     r = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 new work"), "application/pdf")})
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 new work"), "application/pdf")})
     assert r.status_code == 201, r.text
     assert open(os.path.join(folder, taken), "rb").read() == OLD
     from mathion.models import Submission
@@ -51,7 +51,7 @@ def test_feedback_keeps_an_existing_file(admin_client, student_client_for, db, s
     run, ga, mp, block, folder = _setup(admin_client, db, seed_run_with_groups)
     sub = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
     taken = build_feedback_filename(block.order, ga["name"], 1)
     _plant(folder, taken)
     r = admin_client.post(f"/api/submissions/{sub['id']}/evaluation",
@@ -108,7 +108,7 @@ def test_name_taken_meanwhile_is_409(admin_client, student_client_for, db, seed_
     monkeypatch.setattr(submissions, "place_new", taken)
     r = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 w"), "application/pdf")})
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 w"), "application/pdf")})
     assert (r.status_code, r.json()) == (409, {"detail": "Please submit again."})
     assert [f for f in os.listdir(folder) if f.endswith(".tmp")] == []    # no temp left
     from mathion.models import Submission
@@ -131,7 +131,7 @@ def test_name_taken_once_takes_the_next(admin_client, student_client_for, db, se
     monkeypatch.setattr(submissions, "place_new", first_taken)
     r = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 mine"), "application/pdf")})
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 mine"), "application/pdf")})
     assert r.status_code == 201, r.text
     stored = db.get(Submission, r.json()["id"]).file_path
     assert stored == calls[1] != calls[0]
@@ -146,7 +146,7 @@ def test_feedback_name_always_taken_saves_nothing(admin_client, student_client_f
     run, ga, mp, block, folder = _setup(admin_client, db, seed_run_with_groups)
     sub = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
 
     def taken(src, dst):
         raise FileExistsError(dst)
@@ -193,7 +193,7 @@ def test_submission_skips_a_name_a_row_holds(admin_client, student_client_for, d
     _legacy_row(admin_client, db, run, ga, held)
     r = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 new"), "application/pdf")})
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 new"), "application/pdf")})
     assert r.status_code == 201, r.text
     assert db.get(Submission, r.json()["id"]).file_path != held
 
@@ -205,7 +205,7 @@ def test_feedback_skips_a_name_a_row_holds(admin_client, student_client_for, db,
     _legacy_row(admin_client, db, run, ga, "other.pdf", feedback=held)
     sub = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
     r = admin_client.post(f"/api/submissions/{sub['id']}/evaluation",
                           data={"result": "minor_revision", "feedback_text": "x"},
                           files={"file": ("f.pdf", io.BytesIO(b"%PDF-1.4 notes"), "application/pdf")})
@@ -230,7 +230,7 @@ def test_force_delete_keeps_a_file_another_row_stores(admin_client, student_clie
     run, ga, mp, block, folder = _setup(admin_client, db, seed_run_with_groups)
     sub = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 kept"), "application/pdf")}).json()
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 kept"), "application/pdf")}).json()
     name = db.get(Submission, sub["id"]).file_path
     mp2 = _legacy_row(admin_client, db, run, ga, name)          # an old overwrite left two rows on one name
     assert admin_client.delete(f"/api/mini-projects/{mp2['id']}", params={"force": "true"}).status_code == 204
@@ -244,7 +244,7 @@ def test_feedback_name_taken_once_takes_the_next(admin_client, student_client_fo
     run, ga, mp, block, folder = _setup(admin_client, db, seed_run_with_groups)
     sub = student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
+        data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4 work"), "application/pdf")}).json()
     real, calls = evaluations.place_new, []
 
     def first_taken(src, dst):

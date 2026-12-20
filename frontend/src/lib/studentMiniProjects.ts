@@ -94,8 +94,10 @@ export function fetchDetail(
 // 409 (state changed) vs other 4xx vs 5xx. Network errors (TypeError from
 // raw fetch, DOMException AbortError) propagate naturally per spec F17 —
 // the caller's catch distinguishes ApiError vs the rest.
-export async function submit(mpId: number, file: File): Promise<void> {
+// `groupId` is the group the page shows; the server refuses (409 group_changed) if the student is in another one.
+export async function submit(mpId: number, file: File, groupId: number): Promise<void> {
   const fd = new FormData();
+  fd.append('group_id', String(groupId));
   fd.append('file', file);
   const startNo = sessionNumber();
   const r = await fetch(`/api/mini-projects/${mpId}/submissions`, {

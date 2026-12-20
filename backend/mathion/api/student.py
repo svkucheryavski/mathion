@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
@@ -18,11 +18,15 @@ from mathion.schemas import (
     ItemStateResponse,
     MyCourseResponse,
     MyVersionResponse,
+    PastCourseRef,
     StateJsonResponse,
     TrackItemRequest,
     TrackItemResponse,
 )
-from mathion.student_runs import add_progress_row, enrolment_run_id, progress_row, progress_run_id, save_run_id
+from mathion.student_runs import (
+    add_progress_row, enrolment_run_id, is_enrolled, item_counts, left_versions, past_runs, progress_row, save_run_id,
+    shown_progress,
+)
 
 router = APIRouter(tags=["student"])
 
@@ -52,8 +56,8 @@ def _check_version_access(db: Session, user: User, version_id: int) -> CourseVer
 
 
 @router.get("/api/versions/{version_id}/state", response_model=StateJsonResponse)
-def get_state_json(version_id: int, response: Response, user: User = Depends(get_current_user),
-                   db: Session = Depends(get_db)):
+def get_state_json(version_id: int, response: Response, past_run: int | None = None,
+                   left: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     version = _check_version_access(db, user, version_id)
     response.headers["Cache-Control"] = "private, no-store"
 
@@ -66,11 +70,11 @@ def get_state_json(version_id: int, response: Response, user: User = Depends(get
     ).scalars().all()
 
     # Get user states for these items
-    run_id = progress_run_id(db, user, version)
+    shown = shown_progress(db, user, version, past_run, left)
     states = db.execute(
         select(UserItemState).where(
             UserItemState.user_id == user.id,
-            UserItemState.run_id == run_id,
+            UserItemState.run_id == shown.run_id,
             UserItemState.item_id.in_(item_ids),
         )
     ).scalars().all()
@@ -88,14 +92,14 @@ def get_state_json(version_id: int, response: Response, user: User = Depends(get
             attempt_count=s.attempt_count,
             max_attempts=version.max_quiz_attempts,
             last_score=last_score,
-            last_answers=s.last_answers,
+            last_answers=None if shown.hides_answers else s.last_answers,
         )
 
     return StateJsonResponse(
         version_id=version_id,
         current_item_id=None,
         items=items_dict,
-        run_id=run_id,
+        run_id=shown.run_id,
     )
 
 
@@ -159,27 +163,8 @@ def my_courses(user: User = Depends(get_current_user), db: Session = Depends(get
         course = db.get(Course, version.course_id)
         if not course:
             continue
-        total_items = db.scalar(
-            select(func.count())
-            .select_from(Item)
-            .join(Sequence, Sequence.id == Item.sequence_id)
-            .join(Block, Block.id == Sequence.block_id)
-            .where(Block.version_id == version.id, Block.published_at.is_not(None))
-        ) or 0
-        covered_items = db.scalar(
-            select(func.count())
-            .select_from(UserItemState)
-            .join(Item, Item.id == UserItemState.item_id)
-            .join(Sequence, Sequence.id == Item.sequence_id)
-            .join(Block, Block.id == Sequence.block_id)
-            .where(
-                Block.version_id == version.id,
-                Block.published_at.is_not(None),
-                UserItemState.user_id == user.id,
-                UserItemState.run_id == enrolment_run_id(db, user, version, enrollment),
-                UserItemState.is_covered == True,  # noqa: E712
-            )
-        ) or 0
+        total_items, covered_items = item_counts(
+            db, user.id, version.id, enrolment_run_id(db, user, version, enrollment))
         is_admin = version.course_id in admin_course_ids
         is_main = version.course_id in main_course_ids
         rows_by_course[version.course_id] = MyCourseResponse(
@@ -234,10 +219,23 @@ def resolve_my_version(course_slug: str, user: User = Depends(get_current_user),
     if not enrollment:
         raise HTTPException(status_code=404, detail="Not found")
 
+    past = None
+    if not is_enrolled(db, user.id, course.id):
+        past = _first_past(db, user.id, course.id)
     return MyVersionResponse(
         course_slug=course_slug,
         course_id=course.id,
         version_id=enrollment.version_id,
         is_active=enrollment.is_active,
         run_id=enrolment_run_id(db, user, db.get(CourseVersion, enrollment.version_id), enrollment),
+        past=past,
     )
+
+
+def _first_past(db: Session, user_id: int, course_id: int) -> PastCourseRef | None:
+    """The first card of the Past courses list for this course."""
+    for run in past_runs(db, user_id, course_id):
+        return PastCourseRef(kind="run", id=run.id)
+    for row in left_versions(db, user_id, course_id):
+        return PastCourseRef(kind="version", id=row.version_id)
+    return None

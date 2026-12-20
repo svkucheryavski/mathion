@@ -68,7 +68,7 @@ def test_mini_project_title_uses_stored_order(run_world, db):
     assert mp.json()["title"] == "Mini project for Block 4"
     assert w.main_client.post(f"/api/mini-projects/{mp.json()['id']}/publish").status_code == 200
     r = w.a.student_client.post(f"/api/mini-projects/{mp.json()['id']}/submissions",
-                                files={"file": ("r.pdf", b"%PDF-1.4\nx", "application/pdf")})
+                                data={"group_id": w.a.group_id}, files={"file": ("r.pdf", b"%PDF-1.4\nx", "application/pdf")})
     assert r.status_code == 201, r.text
     path = db.scalar(select(Submission.file_path).where(Submission.mini_project_id == mp.json()["id"]))
     assert path == build_submission_filename(4, "Group A", 1) != build_submission_filename(3, "Group A", 1)

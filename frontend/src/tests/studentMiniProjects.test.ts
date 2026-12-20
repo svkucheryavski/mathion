@@ -188,7 +188,7 @@ describe('submit', () => {
       type: 'application/pdf',
     });
     fetchMock.mockResolvedValue(jsonResp(201, { id: 99 }));
-    await submit(42, pdf);
+    await submit(42, pdf, 7);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/mini-projects/42/submissions');
@@ -197,7 +197,8 @@ describe('submit', () => {
     expect((init.headers as Record<string, string>)['X-Requested-With']).toBe('mathion');
     const fd = init.body as FormData;
     expect(fd.get('file')).toBe(pdf);
-    expect([...fd.keys()]).toEqual(['file']);
+    expect(fd.get('group_id')).toBe('7');
+    expect([...fd.keys()]).toEqual(['group_id', 'file']);
   });
 
   it('401 → emitUnauthorized + ApiError thrown', async () => {
@@ -205,7 +206,7 @@ describe('submit', () => {
     const spy = vi.spyOn(events, 'emitUnauthorized').mockImplementation(() => {});
     const pdf = new File([new Uint8Array([0x25])], 's.pdf', { type: 'application/pdf' });
     fetchMock.mockResolvedValue(jsonResp(401, { detail: 'no session' }));
-    await expect(submit(42, pdf)).rejects.toMatchObject({
+    await expect(submit(42, pdf, 7)).rejects.toMatchObject({
       status: 401,
       detail: 'Not authenticated',
     });
@@ -215,7 +216,7 @@ describe('submit', () => {
   it('409 → ApiError preserved with detail', async () => {
     const pdf = new File([new Uint8Array([0x25])], 's.pdf', { type: 'application/pdf' });
     fetchMock.mockResolvedValue(jsonResp(409, { detail: 'Already accepted; no further submission' }));
-    await expect(submit(42, pdf)).rejects.toMatchObject({
+    await expect(submit(42, pdf, 7)).rejects.toMatchObject({
       status: 409,
       detail: 'Already accepted; no further submission',
     });
@@ -224,13 +225,13 @@ describe('submit', () => {
   it('503 → ApiError preserved', async () => {
     const pdf = new File([new Uint8Array([0x25])], 's.pdf', { type: 'application/pdf' });
     fetchMock.mockResolvedValue(nonJsonResp(503, 'Service Unavailable'));
-    await expect(submit(42, pdf)).rejects.toBeInstanceOf(ApiError);
-    await expect(submit(42, pdf)).rejects.toMatchObject({ status: 503, detail: SERVER_ERROR_MESSAGE });
+    await expect(submit(42, pdf, 7)).rejects.toBeInstanceOf(ApiError);
+    await expect(submit(42, pdf, 7)).rejects.toMatchObject({ status: 503, detail: SERVER_ERROR_MESSAGE });
   });
 
   it('a 4xx with no sentence of its own says the general sentence', async () => {
     const pdf = new File([new Uint8Array([0x25])], 's.pdf', { type: 'application/pdf' });
     fetchMock.mockResolvedValue(nonJsonResp(405, 'Method Not Allowed'));
-    await expect(submit(42, pdf)).rejects.toMatchObject({ status: 405, detail: REQUEST_ERROR_MESSAGE });
+    await expect(submit(42, pdf, 7)).rejects.toMatchObject({ status: 405, detail: REQUEST_ERROR_MESSAGE });
   });
 });

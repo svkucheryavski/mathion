@@ -285,7 +285,7 @@ def serve_run_asset(
         ).scalar_one_or_none() is not None
         if not (is_admin or is_teacher):
             # Student path
-            if not run.is_published:
+            if not run.is_published or version.is_disabled:
                 raise HTTPException(status_code=403, detail="Run not visible")
             is_enrolled = db.execute(
                 select(RunStudent).where(

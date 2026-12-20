@@ -291,10 +291,13 @@ def test_a_mini_project_on_a_block_of_another_version_is_not_visible(w, db):
     assert not _sees(db, w.a.student_client, mate)
 
 
-def test_the_stored_run_counts_not_the_highest_id(w, db):
+def test_the_current_and_the_past_runs_count(w, db):
     db.add(RunStudent(run_id=w.b.run_id, user_id=w.a.student_id))
     db.commit()
     assert _sees(db, w.a.student_client, w.a.teacher_id)
+    assert _sees(db, w.a.student_client, w.b.teacher_id)
+    db.get(Run, w.b.run_id).is_published = False
+    db.commit()
     assert not _sees(db, w.a.student_client, w.b.teacher_id)
 
 
@@ -394,7 +397,7 @@ def test_only_the_requesting_session_counts(w, db, monkeypatch, how):
 
 
 def test_rostered_in_a_course_without_an_enrolment(w, db, seed_publishable_version, make_user):
-    """Run of course B on the roster, but enrolled only in course A: B's people stay hidden."""
+    """Run of course B on the roster, but enrolled only in course A: B is a past course and shows its people."""
     _, version = seed_publishable_version(slug="other", name="Other")
     teacher = make_user(full_name="Other Teacher").id
     run_id, group_id = _later_run(db, version["id"], teacher_id=teacher)
@@ -403,13 +406,13 @@ def test_rostered_in_a_course_without_an_enrolment(w, db, seed_publishable_versi
                        .scalar_one(), assignment_md="x", assignment_html="<p>x</p>", is_published=True))
     db.add(RunStudent(run_id=run_id, user_id=w.a.student_id, group_id=group_id))
     db.commit()
-    assert not _sees(db, w.a.student_client, teacher)
-    assert not _sees(db, w.a.student_client, mate)
+    assert _sees(db, w.a.student_client, teacher)
+    assert _sees(db, w.a.student_client, mate)
     assert _sees(db, w.a.student_client, w.a.teacher_id)
 
 
 def test_enrolment_only_on_a_disabled_version(w, db, make_user, student_client_for):
-    """Enrolled only on the disabled draft, rostered on run A (enabled): the student pages show nothing."""
+    """Enrolled only on the disabled draft, rostered on run A (enabled): run A is a past run."""
     u = make_user(full_name="Draft Only")
     db.add_all([RunStudent(run_id=w.a.run_id, user_id=u.id, group_id=w.a.group_id),
                 StudentEnrollment(user_id=u.id, version_id=w.draft.id, is_active=True)])
@@ -417,7 +420,8 @@ def test_enrolment_only_on_a_disabled_version(w, db, make_user, student_client_f
     db.commit()
     client = student_client_for(u.email)
     assert client.get(f"/api/courses/{w.course.slug}/my-teachers").status_code == 404
-    assert not _sees(db, client, w.a.teacher_id)
+    assert client.get(f"/api/courses/{w.course.slug}/my-teachers", params={"past_run": w.a.run_id}).status_code == 200
+    assert _sees(db, client, w.a.teacher_id)
 
 
 def test_teacher_of_the_run_not_picked_disabled_version(w, db, make_user):
@@ -437,8 +441,12 @@ def test_unpublished_run(w, db):
 
 
 def test_inactive_enrolment(w, db):
+    """Still on the roster, so the run is a past one; taken off it, nothing shows."""
     enrolment = db.execute(select(StudentEnrollment).where(StudentEnrollment.user_id == w.a.student_id)).scalar_one()
     enrolment.is_active = False
+    db.commit()
+    assert _sees(db, w.a.student_client, w.a.teacher_id)
+    db.execute(delete(RunStudent).where(RunStudent.user_id == w.a.student_id))
     db.commit()
     assert not _sees(db, w.a.student_client, w.a.teacher_id)
 

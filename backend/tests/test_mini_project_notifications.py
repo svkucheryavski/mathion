@@ -18,7 +18,7 @@ def _setup(admin_client, student_client_for, db, seed_run_with_groups):
     admin_client.post(f"/api/mini-projects/{mp['id']}/publish")
     student = student_client_for("alice@example.com")
     sub = student.post(f"/api/mini-projects/{mp['id']}/submissions",
-                       files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")}).json()
+                       data={"group_id": ga["id"]}, files={"file": ("r.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")}).json()
     return run, ga, mp, sub
 
 
@@ -41,7 +41,7 @@ def test_evaluation_received_on_auto_accept(admin_client, student_client_for, db
     )
     student = student_client_for("alice@example.com")
     student.post(f"/api/mini-projects/{mp['id']}/submissions",
-                 files={"file": ("r2.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
+                 data={"group_id": sub["group_id"]}, files={"file": ("r2.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
     rows = db.query(NotificationLogEntry).filter_by(kind="evaluation_received").all()
     # One for manual eval (minor_revision) + one for auto-accept = 2
     assert len(rows) == 2

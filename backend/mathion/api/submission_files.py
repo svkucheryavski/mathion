@@ -109,11 +109,20 @@ def run_asset_storage_dir(run_id: int) -> str:
 def mini_project_visible_to_student(run, mini_project) -> bool:
     """Return True iff a non-admin/non-teacher student should see this mini-project.
 
-    Visibility = run.is_published AND mini_project.is_published. Used at the start
-    of every student-path branch in mini-project, submission, evaluation,
-    feedback-file, and run-asset reads. Admins/run-teachers bypass this check.
+    Visibility = run.is_published AND mini_project.is_published.
     """
     return run.is_published and mini_project.is_published
+
+
+def student_work_group(db: Session, run, mini_project, user_id: int):
+    """The student's own group if they may see its work here, else None: the one check for hand-ins and evaluations."""
+    from mathion.models import Block, CourseVersion
+
+    if not mini_project_visible_to_student(run, mini_project):
+        return None
+    if db.get(CourseVersion, run.version_id).is_disabled or db.get(Block, mini_project.block_id).published_at is None:
+        return None
+    return get_submitter_group(db, run.id, user_id)
 
 
 def get_submitter_group(db: Session, run_id: int, user_id: int):

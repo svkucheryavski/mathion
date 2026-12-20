@@ -44,6 +44,7 @@ import { uploadLimit, resetUploadLimit } from '../lib/uploadLimit.svelte';
 import { fetchDetail, submit, REASON_LABELS } from '../lib/studentMiniProjects';
 import { emitUnauthorized } from '../lib/events';
 import { currentCourse, __test__setSlots } from '../stores/currentCourse.svelte';
+import { clearToasts, toasts } from '../stores/toasts.svelte';
 import { formatFileSize } from '../lib/format';
 import MiniProjectDetailPage from '../pages/MiniProjectDetailPage.svelte';
 import { expectRoutesInApp } from './support/routeClickProbe';
@@ -72,6 +73,7 @@ beforeEach(() => {
   vi.mocked(submit).mockReset();
   vi.mocked(emitUnauthorized).mockReset();
   __test__setSlots(null);
+  clearToasts();
   uploadLimit.mb = 20; // the saved limit (Settings D11b); tests of other values set their own
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -1637,5 +1639,310 @@ describe('MiniProjectDetailPage (Polish 3 — a drop beside the zone)', () => {
     const drop = fileDrag('drop', [makePdf('after.pdf')]);
     document.body.dispatchEvent(drop);
     expect(drop.defaultPrevented).toBe(false);
+  });
+});
+
+// ---- The file belongs to the run, mini-project and group the page showed ----
+
+describe('MiniProjectDetailPage (moved to another group)', () => {
+  const ALPHA = makeDetail({ latest_status: 'not_submitted', can_submit: true });
+  const BETA = makeDetail({
+    latest_status: 'not_submitted', can_submit: true, group: makeGroup({ id: 51, name: 'Team Beta' }),
+  });
+  const MOVED = 'You have been moved to another group. Check the page and hand in again.';
+
+  const notice = () => target.querySelector('[data-testid="mp-moved"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+  const banner = () => target.querySelector('[data-testid="mp-submit-error"] .message')?.textContent?.trim() ?? null;
+  const picked = () => target.querySelector('.drop-label')?.textContent ?? null;
+  const toastTexts = () => toasts.list.map((t) => t.message);
+  const NOT_HANDED_IN = "Your file wasn't handed in. Open the mini-project and try again.";
+  const groupText = () => target.querySelector('.group-block')?.textContent ?? '';
+
+  async function refresh(): Promise<void> {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+  }
+
+  function slow<T>(): { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
+    let resolve!: (v: T) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
+    return { promise, resolve, reject };
+  }
+
+  it('names the group it shows', async () => {
+    vi.mocked(fetchDetail).mockResolvedValue(BETA);
+    vi.mocked(submit).mockResolvedValue(undefined);
+    await mountPage();
+    const file = makePdf();
+    await pickFile(file);
+    clickSubmit();
+    await settle();
+    expect(vi.mocked(submit).mock.calls).toEqual([[11, file, 51]]);
+  });
+
+  it.each([
+    ['group', BETA],
+    ['run', makeDetail({ latest_status: 'not_submitted', can_submit: true, run_id: 23, group: makeGroup({ id: 52 }) })],
+    ['mini-project', makeDetail({ latest_status: 'not_submitted', can_submit: true, mp_id: 12 })],
+  ])('a refresh that brings another %s drops the chosen file and says so', async (_what, next) => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(next);
+    await mountPage();
+    await pickFile(makePdf());
+    await refresh();
+    expect(notice()).toBe(MOVED);
+    expect(picked()).toBe('Drop a PDF or click to pick');
+    clickSubmit();
+    await settle();
+    expect(submit).not.toHaveBeenCalled();
+    await pickFile(makePdf('again.pdf'));
+    expect(notice()).toBeNull();
+    expect(picked()).toBe('again.pdf');
+  });
+
+  it('a refresh with the same group keeps the file; without a file there is nothing to say', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValueOnce(ALPHA).mockResolvedValue(BETA);
+    await mountPage();
+    await pickFile(makePdf());
+    await refresh();
+    expect([picked(), notice()]).toEqual(['project.pdf', null]);
+    const input = target.querySelector<HTMLInputElement>('[data-testid="mp-file-input"]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await refresh();
+    expect(groupText()).toContain('Team Beta');
+    expect(notice()).toBeNull();
+  });
+
+  it('the notice also shows when the new group cannot hand in now', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue({
+      ...BETA, latest_status: 'awaiting_evaluation', can_submit: false, can_submit_reason_if_not: 'awaiting_evaluation',
+    });
+    await mountPage();
+    await pickFile(makePdf());
+    await refresh();
+    expect(notice()).toBe(MOVED);
+  });
+
+  it('taken out of the group: the page says that and nothing else', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(makeDetail({
+      group: null, latest_status: 'pending_group_assignment', can_submit: false,
+      can_submit_reason_if_not: 'pending_group_assignment',
+    }));
+    await mountPage();
+    await pickFile(makePdf());
+    await refresh();
+    expect(groupText()).toContain("You're not yet assigned to a group.");
+    expect(notice()).toBeNull();
+  });
+
+  it("the server's group_changed drops the file, says so and loads the page again", async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(BETA);
+    vi.mocked(submit).mockRejectedValue(new ApiError(409, MOVED, 'group_changed'));
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    expect(groupText()).toContain('Team Beta');
+    expect([notice(), banner(), picked()]).toEqual([MOVED, null, 'Drop a PDF or click to pick']);
+    const button = () => target.querySelector<HTMLButtonElement>('.submit-row .btn.primary')!;
+    expect(button().disabled).toBe(true);
+    await pickFile(makePdf('again.pdf'));
+    expect(button().disabled).toBe(false);
+  });
+
+  it('a 403 loads the page again: moved to another run, the file is dropped', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue({ ...BETA, run_id: 23 });
+    vi.mocked(submit).mockRejectedValue(new ApiError(403, 'You can hand in only for the run you are in now.'));
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    expect([notice(), banner(), picked()]).toEqual([MOVED, null, 'Drop a PDF or click to pick']);
+  });
+
+  it('a 403 without a move keeps its message', async () => {
+    vi.mocked(fetchDetail).mockResolvedValue(ALPHA);
+    vi.mocked(submit).mockRejectedValue(new ApiError(403, 'x'));
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    expect([notice(), banner(), picked()]).toEqual([null, 'Permission lost — refresh.', 'project.pdf']);
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refresh during the upload waits for its result: a failed one is not offered for the new group', async () => {
+    const sending = slow<void>();
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(BETA);
+    vi.mocked(submit).mockReturnValue(sending.promise);
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    await refresh();
+    expect([picked(), notice()]).toEqual(['project.pdf', null]);
+    sending.reject(new ApiError(503, 'unavailable'));
+    await settle();
+    expect([notice(), banner(), picked()]).toEqual([MOVED, null, 'Drop a PDF or click to pick']);
+  });
+
+  it('a refresh during the upload, then success: the page says where the file went', async () => {
+    const sending = slow<void>();
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(BETA);
+    vi.mocked(submit).mockReturnValue(sending.promise);
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    await refresh();
+    sending.resolve();
+    await settle();
+    expect([notice(), banner(), picked()]).toEqual([null, null, 'Drop a PDF or click to pick']);
+    expect(toastTexts()).toEqual(['Your file was handed in for your previous group.']);
+  });
+
+  it('a second Submit during the reload after a refusal: the file never goes to the new group', async () => {
+    const reload = slow<StudentMiniProjectDetail>();
+    const second = slow<void>();
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockReturnValueOnce(reload.promise).mockResolvedValue(BETA);
+    vi.mocked(submit).mockRejectedValueOnce(new ApiError(409, 'state changed')).mockReturnValueOnce(second.promise);
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    clickSubmit();
+    await settle();
+    reload.resolve(BETA);
+    await settle();
+    expect(target.querySelector<HTMLButtonElement>('.submit-row .btn.primary')!.disabled).toBe(true);   // still sending
+    clickSubmit();
+    await settle();
+    second.reject(new ApiError(503, 'unavailable'));
+    await settle();
+    expect([notice(), banner(), picked()]).toEqual([MOVED, null, 'Drop a PDF or click to pick']);
+    expect(vi.mocked(submit).mock.calls.map((c) => c[2])).toEqual([50, 50]);
+  });
+
+  it('the group changes while the file chooser is open: the file is not taken', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockResolvedValue(BETA);
+    await mountPage();
+    const input = target.querySelector<HTMLInputElement>('[data-testid="mp-file-input"]')!;
+    input.addEventListener('click', (e) => e.preventDefault());
+    input.click();
+    await refresh();
+    expect(notice()).toBeNull();
+    await pickFile(makePdf());
+    expect([notice(), picked()]).toEqual([MOVED, 'Drop a PDF or click to pick']);
+    input.click();
+    await pickFile(makePdf('again.pdf'));
+    expect([notice(), picked()]).toEqual([null, expect.stringContaining('again.pdf')]);
+  });
+
+  it('a late reload after a refusal keeps the error of a newer try', async () => {
+    const reload = slow<StudentMiniProjectDetail>();
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockReturnValueOnce(reload.promise);
+    vi.mocked(submit).mockRejectedValueOnce(new ApiError(409, 'state changed'))
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable'));
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    clickSubmit();
+    await settle();
+    expect(banner()).toContain("The upload didn't go through.");
+    reload.resolve(ALPHA);
+    await settle();
+    expect(banner()).toContain("The upload didn't go through.");
+  });
+
+  it('a failed load after the clash is put right by the next refresh, with the notice', async () => {
+    vi.mocked(fetchDetail).mockResolvedValueOnce(ALPHA).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(BETA);
+    vi.mocked(submit).mockRejectedValue(new ApiError(409, MOVED, 'group_changed'));
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    expect(target.querySelector('[data-testid="fetch-error-banner"]')).not.toBeNull();
+    await refresh();
+    expect(target.querySelector('[data-testid="fetch-error-banner"]')).toBeNull();
+    expect(groupText()).toContain('Team Beta');
+    expect(notice()).toBe(MOVED);
+  });
+
+  it('opening another mini-project drops the file without a message', async () => {
+    vi.mocked(fetchDetail).mockImplementation(async (_c, block) => (block === 'b2' ? { ...BETA, mp_id: 12 } : ALPHA));
+    const props = $state({ courseSlug: 'c', blockSlug: 'b1' });
+    component = mount(MiniProjectDetailPage, { target, props });
+    await settle();
+    await pickFile(makePdf());
+    props.blockSlug = 'b2';
+    await settle();
+    expect(groupText()).toContain('Team Beta');
+    expect([picked(), notice(), banner()]).toEqual(['Drop a PDF or click to pick', null, null]);
+  });
+
+  it('the notice goes when another mini-project is opened', async () => {
+    let opened = ALPHA;
+    vi.mocked(fetchDetail).mockImplementation(async () => opened);
+    const props = $state({ courseSlug: 'c', blockSlug: 'b1' });
+    component = mount(MiniProjectDetailPage, { target, props });
+    await settle();
+    await pickFile(makePdf());
+    opened = BETA;
+    await refresh();
+    expect(notice()).toBe(MOVED);
+    props.blockSlug = 'b2';
+    await settle();
+    expect(groupText()).toContain('Team Beta');
+    expect(notice()).toBeNull();
+  });
+
+  it.each([
+    ['fails', (s: { reject: (e: unknown) => void }) => s.reject(new ApiError(503, 'unavailable'))],
+    ['clashes', (s: { reject: (e: unknown) => void }) => s.reject(new ApiError(409, MOVED, 'group_changed'))],
+    ['succeeds', (s: { resolve: (v: void) => void }) => s.resolve()],
+  ])('an upload that %s after the student left the page changes nothing on the next one', async (how, end) => {
+    const sending = slow<void>();
+    const loading = slow<StudentMiniProjectDetail>();
+    vi.mocked(fetchDetail).mockImplementation((_c, block) => (block === 'b2' ? loading.promise : Promise.resolve(ALPHA)));
+    vi.mocked(submit).mockReturnValue(sending.promise);
+    const props = $state({ courseSlug: 'c', blockSlug: 'b1' });
+    component = mount(MiniProjectDetailPage, { target, props });
+    await settle();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    props.blockSlug = 'b2';
+    await settle();
+    end(sending as never);
+    await settle();
+    loading.resolve({ ...BETA, mp_id: 12 });
+    await settle();
+    expect(groupText()).toContain('Team Beta');
+    expect([notice(), banner(), picked()]).toEqual([null, null, 'Drop a PDF or click to pick']);
+    expect(target.querySelector<HTMLInputElement>('[data-testid="mp-file-input"]')!.disabled).toBe(false);
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+    expect(toastTexts()).toEqual(how === 'succeeds' ? [] : [NOT_HANDED_IN]);
+  });
+
+  it.each([
+    ['refused', new ApiError(403, 'x'), true],
+    ['signed out', new ApiError(401, 'Not authenticated'), false],
+  ])('the page is closed and the upload is %s: a message, but not after a sign-out', async (_how, error, told) => {
+    const sending = slow<void>();
+    vi.mocked(fetchDetail).mockResolvedValue(ALPHA);
+    vi.mocked(submit).mockReturnValue(sending.promise);
+    await mountPage();
+    await pickFile(makePdf());
+    clickSubmit();
+    await settle();
+    unmount(component!);
+    component = null;
+    sending.reject(error);
+    await settle();
+    expect(toastTexts()).toEqual(told ? [NOT_HANDED_IN] : []);
+    expect(fetchDetail).toHaveBeenCalledTimes(1);
   });
 });

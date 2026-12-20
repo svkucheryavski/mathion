@@ -16,7 +16,7 @@ from mathion.api import mini_projects
 from mathion.api.mini_projects import patch_mini_project
 from mathion.api.submissions import create_submission
 from mathion.models import MiniProject, RunStudent, Submission
-from mathion.models_auth import User
+from mathion.models_auth import StudentEnrollment, User
 from mathion.schemas import MiniProjectUpdate
 from tests.conftest import record_lock_calls
 
@@ -77,6 +77,7 @@ def test_pending_submission_race_reproduces_without_lock(
     db.add(carol)
     db.flush()
     db.add(RunStudent(run_id=run["id"], user_id=carol.id, group_id=ga["id"]))
+    db.add(StudentEnrollment(user_id=carol.id, version_id=run["version_id"], is_active=True, run_id=run["id"]))
     db.commit()
 
     # Neutralize the (yet-to-be-added, Task 5) SUBMISSION lock so this stays the
@@ -110,7 +111,7 @@ def test_pending_submission_race_reproduces_without_lock(
     def _submit(session, email):
         try:
             user = session.execute(select(User).where(User.email == email)).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=session, user=user)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=session, user=user)
         except Exception as exc:  # surface silent thread failures
             errors.append((email, repr(exc)))
 
@@ -144,6 +145,7 @@ def _seed_two_members_group_a(db, run, ga):
     db.add(carol)
     db.flush()
     db.add(RunStudent(run_id=run["id"], user_id=carol.id, group_id=ga["id"]))
+    db.add(StudentEnrollment(user_id=carol.id, version_id=run["version_id"], is_active=True, run_id=run["id"]))
     db.commit()
 
 
@@ -167,7 +169,7 @@ def test_pending_submission_lock_forces_one_409(
     def _submit(session, email):
         try:
             user = session.execute(select(User).where(User.email == email)).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=session, user=user)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=session, user=user)
             committed.append(email)
         except HTTPException as exc:  # the lock loser re-reads -> 409
             session.rollback()
@@ -203,10 +205,10 @@ def test_orphan_temp_cleaned_on_pending_409(db, seed_run_with_published_mp):
     run, ga, gb, mp = seed_run_with_published_mp()
     alice = db.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
 
-    create_submission(mp["id"], _pdf_upload(), db=db, user=alice)  # #1 -> commits
+    create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)  # #1 -> commits
 
     with pytest.raises(HTTPException) as ei:
-        create_submission(mp["id"], _pdf_upload(), db=db, user=alice)  # #2 -> 409 pending
+        create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)  # #2 -> 409 pending
     db.rollback()
     assert ei.value.status_code == 409
     assert ei.value.detail == "Previous submission pending evaluation"
@@ -231,7 +233,7 @@ def test_file_write_error_returns_500_and_cleans_temp(
     monkeypatch.setattr(submissions, "place_new", _boom)
 
     with pytest.raises(HTTPException) as ei:
-        create_submission(mp["id"], _pdf_upload(), db=db, user=alice)
+        create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)
     db.rollback()
     assert ei.value.status_code == 500
     assert ei.value.detail == "Failed to write submission to disk"
@@ -263,7 +265,7 @@ def test_submission_wiring_and_ordering(monkeypatch, db, seed_run_with_published
 
     monkeypatch.setattr(submissions, "_latest_evaluation_result", latest_spy)
 
-    create_submission(mp["id"], _pdf_upload(), db=db, user=alice)
+    create_submission(mp["id"], _pdf_upload(), ga["id"], db=db, user=alice)
 
     assert ("lock", advisory.LOCK_NS_SUBMISSION, (mp["id"], ga["id"])) in events
     assert read_seen["after_lock"] is True  # pending-gate read happened AFTER the lock
@@ -310,7 +312,7 @@ def test_stale_mp_submit_side_reproduces_without_refetch_block(
     def submit_a():
         try:
             u = sa.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sa, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sa, user=u)
             result["status"] = "accepted"
         except HTTPException as exc:
             sa.rollback()
@@ -396,7 +398,7 @@ def test_stale_mp_submit_side_blocked_by_refetch(
     def submit_b():  # B = reader: blocks, then re-fetches the now-past deadline -> 409
         try:
             u = sb.execute(select(User).where(User.email == "alice@example.com")).scalar_one()
-            create_submission(mp["id"], _pdf_upload(), db=sb, user=u)
+            create_submission(mp["id"], _pdf_upload(), ga["id"], db=sb, user=u)
             res_b["status"] = "accepted"
         except HTTPException as exc:
             sb.rollback()

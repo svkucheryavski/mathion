@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher
 from mathion.api.submission_files import (
-    build_feedback_filename, free_name, get_submitter_group, mini_project_visible_to_student, place_new,
-    stored_names, submission_storage_dir,
+    build_feedback_filename, free_name, place_new, stored_names, student_work_group, submission_storage_dir,
 )
 from mathion.assets import looks_like_pdf, validate_extension
 from mathion.database import get_db
@@ -173,9 +172,7 @@ def get_evaluation(
     mp = db.get(MiniProject, sub.mini_project_id)
     run = get_or_404(db, Run, mp.run_id)
     if not is_run_admin_or_teacher(db, user, run):
-        if not mini_project_visible_to_student(run, mp):
-            raise HTTPException(status_code=404, detail="Submission not found")
-        group = get_submitter_group(db, run.id, user.id)
+        group = student_work_group(db, run, mp, user.id)
         if group is None or group.id != sub.group_id:
             raise HTTPException(status_code=404, detail="Submission not found")
     ev = db.execute(select(Evaluation).where(Evaluation.submission_id == sid)).scalar_one_or_none()
@@ -224,9 +221,7 @@ def get_feedback_file(
     mp = db.get(MiniProject, sub.mini_project_id)
     run = get_or_404(db, Run, mp.run_id)
     if not is_run_admin_or_teacher(db, user, run):
-        if not mini_project_visible_to_student(run, mp):
-            raise HTTPException(status_code=404, detail="Evaluation not found")
-        group = get_submitter_group(db, run.id, user.id)
+        group = student_work_group(db, run, mp, user.id)
         if group is None or group.id != sub.group_id:
             raise HTTPException(status_code=404, detail="Evaluation not found")
     if ev.feedback_file is None:

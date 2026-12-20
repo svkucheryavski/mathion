@@ -60,7 +60,7 @@ def test_auto_accept_records_no_actor(admin_client, student_client_for, db, seed
                       files={"file": ("fb.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
     student_client_for("alice@example.com").post(
         f"/api/mini-projects/{mp['id']}/submissions",
-        files={"file": ("r2.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
+        data={"group_id": sub["group_id"]}, files={"file": ("r2.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")})
     manual, auto = _rows(db, "evaluation_received")
     assert "actor_id" in manual.payload and "actor_id" not in auto.payload
 

@@ -35,8 +35,9 @@ from mathion.api.run_assets import router as run_assets_router
 from mathion.api.run_roster import router as run_roster_router
 from mathion.api.run_teachers import router as run_teachers_router
 from mathion.api.runs import router as runs_router
+from mathion.api.past_courses import router as past_courses_router
 from mathion.api.student_mini_projects import router as student_mini_projects_router
-from mathion.api.submissions import router as submissions_router
+from mathion.api.submissions import GroupChanged, router as submissions_router
 from mathion.api.superuser import router as superuser_router
 from mathion.api.superuser_courses import router as superuser_courses_router
 from mathion.api.superuser_branding import router as superuser_branding_router
@@ -216,6 +217,12 @@ async def _other_account(request: Request, exc: OtherAccount):
     return JSONResponse(status_code=409, content={"detail": OTHER_ACCOUNT, "error_code": "other_account"})
 
 
+@app.exception_handler(GroupChanged)
+async def _group_changed(request: Request, exc: GroupChanged):
+    """A hand-in named another group than the student's own."""
+    return JSONResponse(status_code=409, content={"detail": exc.detail, "error_code": "group_changed"})
+
+
 @app.exception_handler(RunChanged)
 async def _run_changed(request: Request, exc: RunChanged):
     """Progress named another run than the student's current one."""
@@ -252,6 +259,7 @@ app.include_router(groups_router)
 app.include_router(run_roster_router)
 app.include_router(submissions_router)
 app.include_router(student_mini_projects_router)
+app.include_router(past_courses_router)
 app.include_router(evaluations_router)
 app.include_router(dashboard_router)
 app.include_router(teaching_router)
