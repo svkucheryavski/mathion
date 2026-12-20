@@ -148,7 +148,7 @@ def test_no_cleanup_once_shutdown_is_asked(monkeypatch):
 
 def test_the_loop_runs_the_cleanup_between_ticks(monkeypatch):
     import asyncio
-    from mathion import auth_cleanup
+    from mathion import auth_cleanup, deadline_emails
     from mathion.notifications import dispatcher
     state = SimpleNamespace()
     app = SimpleNamespace(state=state)
@@ -163,6 +163,7 @@ def test_the_loop_runs_the_cleanup_between_ticks(monkeypatch):
 
     monkeypatch.setattr(dispatcher, "_tick_once", tick)
     monkeypatch.setattr(auth_cleanup, "cleanup_if_due", lambda st, now: seen.append("cleanup"))
+    monkeypatch.setattr(deadline_emails, "queue_if_due", lambda st, now: None)
 
     async def go():
         state.shutdown = asyncio.Event()

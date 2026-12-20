@@ -60,7 +60,7 @@ def test_template_text():
 
 
 def test_sent_while_still_co_admin(db, co_row):
-    assert skip_reason(db, co_row.row) is None
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) is None
     mailer = MemoryMailer()
     assert tick(db, mailer, now=datetime.now(timezone.utc)) == 1
     db.refresh(co_row.row)
@@ -70,7 +70,7 @@ def test_sent_while_still_co_admin(db, co_row):
 
 def test_skipped_after_removal(db, co_row):
     _remove(db, co_row.course.id, co_row.co.id)
-    assert skip_reason(db, co_row.row) == "no longer co-admin"
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) == "no longer co-admin"
 
 
 def test_a_skip_is_written_and_nothing_is_sent(db, co_row):
@@ -85,19 +85,19 @@ def test_a_skip_is_written_and_nothing_is_sent(db, co_row):
 
 def test_skipped_after_promotion(db, co_row):
     _promote(db, co_row)
-    assert skip_reason(db, co_row.row) == "no longer co-admin"
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) == "no longer co-admin"
 
 
 def test_skipped_for_disabled_account(db, co_row):
     co_row.co.is_disabled = True
     db.commit()
-    assert skip_reason(db, co_row.row) == "recipient disabled"
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) == "recipient disabled"
 
 
 def test_skipped_when_course_is_gone(db, co_row):
     db.delete(co_row.course)
     db.commit()
-    assert skip_reason(db, co_row.row) == "course gone"
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) == "course gone"
 
 
 def test_co_admin_of_another_course_only_is_skipped(db, co_row):
@@ -107,7 +107,7 @@ def test_co_admin_of_another_course_only_is_skipped(db, co_row):
     db.add(CourseAdmin(course_id=other.id, user_id=co_row.co.id, role=ROLE_CO))
     db.commit()
     _remove(db, co_row.course.id, co_row.co.id)
-    assert skip_reason(db, co_row.row) == "no longer co-admin"
+    assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) == "no longer co-admin"
 
 
 def test_admin_email_skipped_for_a_co_admin(db, co_row):
@@ -116,7 +116,7 @@ def test_admin_email_skipped_for_a_co_admin(db, co_row):
                                payload={"course_id": co_row.course.id})
     db.add(row)
     db.commit()
-    assert skip_reason(db, row) == "no longer admin"
+    assert skip_reason(db, row, datetime.now(timezone.utc)) == "no longer admin"
 
 
 def test_admin_email_still_goes_to_the_main_admin(db, co_row):
@@ -124,7 +124,7 @@ def test_admin_email_still_goes_to_the_main_admin(db, co_row):
                                payload={"course_id": co_row.course.id})
     db.add(row)
     db.commit()
-    assert skip_reason(db, row) is None
+    assert skip_reason(db, row, datetime.now(timezone.utc)) is None
 
 
 def test_a_skip_waits_for_the_course_lock(db, co_row):
@@ -135,7 +135,7 @@ def test_a_skip_waits_for_the_course_lock(db, co_row):
         try:
             db.execute(text("SET LOCAL lock_timeout = '300ms'"))
             with pytest.raises(OperationalError):
-                skip_reason(db, co_row.row)
+                skip_reason(db, co_row.row, datetime.now(timezone.utc))
         finally:
             db.rollback()
             adding.rollback()
@@ -146,7 +146,7 @@ def test_a_row_still_to_send_takes_no_course_lock(db, co_row):
         adding.execute(select(Course).where(Course.id == co_row.course.id).with_for_update())
         try:
             db.execute(text("SET LOCAL lock_timeout = '300ms'"))
-            assert skip_reason(db, co_row.row) is None
+            assert skip_reason(db, co_row.row, datetime.now(timezone.utc)) is None
         finally:
             db.rollback()
             adding.rollback()

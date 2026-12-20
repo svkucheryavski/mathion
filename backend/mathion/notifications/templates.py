@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Optional, Callable
 
 from email.message import EmailMessage
@@ -6,7 +7,10 @@ from email.message import EmailMessage
 from mathion.course_links import course_sign_in_url
 from mathion.models import Course, Run, MiniProject, Submission
 from mathion.models_auth import User
-from mathion.site_time import MONTHS
+from mathion.deadline_emails import (
+    MINI_PROJECT_DUE, MINI_PROJECT_REVISION_DUE, MINI_PROJECT_SUMMARY, Summary,
+)
+from mathion.site_time import MONTHS, when
 
 from .mailer import DEFAULT_FROM
 
@@ -28,6 +32,11 @@ class RenderContext:
     actor_name: Optional[str] = None  # who did it, read at send time
     teacher_names: list[str] = field(default_factory=list)  # the run's other teachers, recipient left out
     result: Optional[str] = None  # the evaluation's current result
+    due: Optional[datetime] = None  # the deadline the email names, if any
+    moved: bool = False  # this person was sent another date for it
+    rejected: bool = False  # the group's last report was rejected
+    time_zone: str = ""  # the site's; empty shows UTC
+    summary: Optional[Summary] = None  # the teachers' counts, read at sending
 
     @property
     def course_slug(self) -> str:
@@ -113,6 +122,56 @@ def _email(ctx, sentence: str, url: str, link: str = "Open it") -> str:
     return (f"{_greeting(ctx.user)}\n\n{sentence}\n\n{link}: {url}\n\n— {ctx.site_name}\n")
 
 
+def _due(ctx, what: str) -> str:
+    """ " The report is due on …." or nothing, when there is no date to name."""
+    return f" {what} is due on {when(ctx.due, ctx.time_zone)}." if ctx.due is not None else ""
+
+
+def _mini_project_url(ctx) -> str:
+    return f"{_student_url(ctx)}/blocks/{ctx.mp.block.slug}/mini-project"
+
+
+def _reminder(ctx, subject: str, sentence: str):
+    date = when(ctx.due, ctx.time_zone)
+    sentence += (f" The deadline has moved: it is now due on {date}." if ctx.moved else f" It is due on {date}.")
+    return f'{subject} in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _mini_project_url(ctx))
+
+
+def _mini_project_due(ctx):
+    mp = f'the mini-project "{_mp_name(ctx)}" in {_in_run(ctx)}'
+    sentence = (f"Your group needs to hand in a new report for {mp}." if ctx.rejected
+                else f"Your group hasn't handed in the report for {mp}.")
+    return _reminder(ctx, "Report due soon", sentence)
+
+
+def _mini_project_revision_due(ctx):
+    mp = f'the mini-project "{_mp_name(ctx)}" in {_in_run(ctx)}'
+    sentence = f"Your group hasn't handed in the revised report for {mp}."
+    return _reminder(ctx, "Revised report due soon", sentence)
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _mini_project_summary(ctx):
+    s = ctx.summary
+    lines = []
+    if s.missing:
+        lines.append(f"Not handed in by the deadline ({len(s.missing)}): {', '.join(map(_one_line, s.missing))}")
+    if s.rejected:
+        lines.append(f"Rejected, no new report ({len(s.rejected)}): {', '.join(map(_one_line, s.rejected))}")
+    lines.append(f"Handed in: {_count(s.handed_in, 'group', 'groups')}")
+    if s.waiting:
+        lines.append(f"Waiting for an evaluation: {_count(s.waiting, 'report', 'reports')}")
+    if s.ungrouped:
+        lines.append(f"Students without a group: {s.ungrouped}")
+    sentence = (f'The deadline for the mini-project "{_mp_name(ctx)}" in {_in_run(ctx)}, was '
+                f"{when(ctx.due, ctx.time_zone)}.\n\n" + "\n".join(lines))
+    return (f'Mini-project deadline passed in "{_one_line(_course_name(ctx))}"',
+            _email(ctx, sentence, f"{_staff_url(ctx)}?tab=submissions"))
+
+
 def _evaluation_received(ctx):
     actor = _named(ctx.actor_name)
     mp = f'the mini-project "{_mp_name(ctx)}" in {_in_run(ctx)}'
@@ -120,6 +179,7 @@ def _evaluation_received(ctx):
                 else f"Your submission to {mp}, has been evaluated.")
     if ctx.result:
         sentence += f" Result: {_result_label(ctx.result)}."
+    sentence += _due(ctx, "The revised report")
     return f'New evaluation in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx), "View it")
 
 
@@ -145,7 +205,7 @@ def _run_teacher_assigned(ctx):
 
 
 def _mini_project_published(ctx):
-    sentence = f'A new mini-project "{_mp_name(ctx)}" is available in {_in_run(ctx)}.'
+    sentence = f'A new mini-project "{_mp_name(ctx)}" is available in {_in_run(ctx)}.' + _due(ctx, "The report")
     return f'New mini-project in "{_one_line(_course_name(ctx))}"', _email(ctx, sentence, _student_url(ctx))
 
 
@@ -173,6 +233,9 @@ TEMPLATES: dict[str, Callable[[RenderContext], tuple[str, str]]] = {
     "mini_project_published":  _mini_project_published,
     COURSE_ADMIN_ASSIGNED:     _course_admin_assigned,
     COURSE_CO_ADMIN_ADDED:     _course_co_admin_added,
+    MINI_PROJECT_DUE:          _mini_project_due,
+    MINI_PROJECT_REVISION_DUE: _mini_project_revision_due,
+    MINI_PROJECT_SUMMARY:      _mini_project_summary,
 }
 
 

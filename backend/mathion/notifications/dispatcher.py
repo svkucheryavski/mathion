@@ -9,7 +9,7 @@ from sqlalchemy.exc import (DBAPIError, InterfaceError, NoResultFound, Operation
 from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
-from mathion import auth_cleanup
+from mathion import auth_cleanup, deadline_emails
 from mathion.branding import load_branding
 from mathion.config import settings
 from mathion.database import SessionLocal
@@ -65,10 +65,16 @@ MAX_ATTEMPTS = 5                               # inlined
 BACKOFF_SECONDS = [300, 1800, 7200, 21600]     # inlined: 5m, 30m, 2h, 6h (4 entries == MAX_ATTEMPTS - 1)
 
 
-def skip_reason(db, row: NotificationLogEntry) -> str | None:
+# Deadline emails that no longer hold are dropped with this reason.
+NO_LONGER_DUE = "no longer due"
+
+
+def skip_reason(db, row: NotificationLogEntry, now: datetime) -> str | None:
     """Why a queued row should not be sent any more, or None (D5).
 
-    Only the two course emails are checked (main admin, co-admin): they read
+    A deadline email is asked again whether it is due.
+
+    Of the rest, only the two course emails are checked (main admin, co-admin): they read
     the course's current state at send time, so a person who no longer holds
     that role, a disabled account or a deleted course gets no mail.
 
@@ -80,6 +86,8 @@ def skip_reason(db, row: NotificationLogEntry) -> str | None:
     transaction, so a slow mail server never holds up the panel. Enabling an
     account takes no course lock, so an enable just after the second look
     still loses that email, as D5's skip at send time says."""
+    if row.kind in deadline_emails.KINDS:
+        return None if deadline_emails.still_due(db, row, now) else NO_LONGER_DUE
     if row.kind not in COURSE_KINDS:
         return None
     reason = _skip_check(db, row, fresh=False)
@@ -137,7 +145,19 @@ def _teacher_names(db, run_id: int, recipient_id: int) -> list[str]:
     return [n for n in names if n]
 
 
-def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathion") -> RenderContext:
+def _deadline_fields(db, row: NotificationLogEntry, now: datetime) -> dict:
+    """The date an email names, read now, with what the reminders say about it."""
+    if row.kind in deadline_emails.KINDS:
+        due = datetime.fromisoformat(row.payload["deadline"])
+        if row.kind == deadline_emails.MINI_PROJECT_SUMMARY:
+            return dict(due=due, summary=deadline_emails.summary(db, row.payload["mini_project_id"], due))
+        return dict(due=due, moved=deadline_emails.told_another_date(db, row),
+                    rejected=deadline_emails.last_rejected(db, row))
+    return dict(due=deadline_emails.deadline_to_name(db, row, now))
+
+
+def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathion", time_zone: str = "", *,
+                          now: datetime) -> RenderContext:
     payload = row.payload or {}
     if row.kind in COURSE_KINDS:
         course = db.get(Course, payload["course_id"])
@@ -193,7 +213,7 @@ def _build_render_context(db, row: NotificationLogEntry, site_name: str = "Mathi
 
     return RenderContext(user=user, run=run, base_url=settings.base_url, mp=mp, sub=sub, site_name=site_name,
                          actor_name=_actor_name(db, row), teacher_names=teachers,
-                         result=result)
+                         result=result, time_zone=time_zone, **_deadline_fields(db, row, now))
 
 
 @dataclass
@@ -312,7 +332,7 @@ def refusal_on_card(send_exc: BaseException, failure: SmtpFailure | None, sender
 
 
 def _run(db, mailer, *, now: datetime, off_interval=None, log_failures: bool = True,
-         view=None, site_name: str = "Mathion") -> TickResult:
+         view=None, site_name: str = "Mathion", time_zone: str = "") -> TickResult:
     """One batch. Each row's success-path and error-path commit are wrapped in
     separate try blocks with explicit rollback on commit failure, so a poisoned
     session never blocks the batch.
@@ -407,7 +427,7 @@ def _run(db, mailer, *, now: datetime, off_interval=None, log_failures: bool = T
             # D5: a row that should no longer be sent is closed here, not via
             # the error path (no retry count, no "flagged permanently" warning).
             try:
-                reason = skip_reason(db, row)
+                reason = skip_reason(db, row, now)
             except ObjectDeletedError:
                 db.rollback()
                 _passed_over(row_id)
@@ -432,7 +452,7 @@ def _run(db, mailer, *, now: datetime, off_interval=None, log_failures: bool = T
             recipient = ""
             reached = False  # the server heard of this message
             try:
-                ctx = _build_render_context(db, row, site_name)
+                ctx = _build_render_context(db, row, site_name, time_zone, now=now)
                 recipient = ctx.user.email or ""
                 subject, body = render(row.kind, ctx)
                 msg = _build_email_message(subject, body, ctx, kind=row.kind, sender=mailer.sender)
@@ -461,6 +481,9 @@ def _run(db, mailer, *, now: datetime, off_interval=None, log_failures: bool = T
                 # Success branch — stamp sent_at + commit; on commit failure
                 # rollback and treat as transient (row stays unsent, retried next tick).
                 row.sent_at = now
+                if row.kind in (deadline_emails.NEW_MINI_PROJECT, deadline_emails.NEW_EVALUATION) and ctx.due:
+                    # The date it named, so a reminder for the same date is not sent.
+                    row.payload = {**row.payload, "deadline": ctx.due.isoformat()}
                 try:
                     db.commit()
                     result.sent += 1
@@ -671,10 +694,10 @@ def _tick_once(app_state, now: datetime) -> int:
     # session takes a connection. The read never fails.
     site_name = load_branding().name
     with SessionLocal() as db:
+        view = load_site(db)
         if s.email_mode in DEV_MODES:
             # D10c: a developer outbox ignores the switch and the off interval.
-            return _run(db, app_state.mailer, now=now, site_name=site_name).processed
-        view = load_site(db)
+            return _run(db, app_state.mailer, now=now, site_name=site_name, time_zone=view.time_zone).processed
         if not view.email_on:
             return 0  # D10a: while email is off, nothing is sent and nothing is marked
         if view.send_retry_at is not None and now < view.send_retry_at:
@@ -683,7 +706,7 @@ def _tick_once(app_state, now: datetime) -> int:
         if mailer is None:
             return 0
         result = _run(db, mailer, now=now, off_interval=off_interval_for(view), log_failures=False, view=view,
-                      site_name=site_name)
+                      site_name=site_name, time_zone=view.time_zone)
         _record(db, view, result, now)
         return result.processed
 
@@ -696,6 +719,8 @@ def _cleanup_unless_stopping(app_state, shutdown) -> None:
     # Checked again in the worker: shutdown may come while it waits for a thread.
     if not shutdown.is_set():
         auth_cleanup.cleanup_if_due(app_state, datetime.now(timezone.utc))
+    if not shutdown.is_set():
+        deadline_emails.queue_if_due(app_state, datetime.now(timezone.utc))
 
 
 async def run_forever(app):
@@ -707,7 +732,7 @@ async def run_forever(app):
             await asyncio.to_thread(_tick_once, app.state, datetime.now(timezone.utc))
         except Exception:
             logger.exception("dispatcher tick failed; continuing")
-        # Expired sign-ins, PINs and rate-limit rows, once an hour.
+        # Expired sign-ins, PINs and rate-limit rows, and the deadline emails, once an hour.
         if not shutdown.is_set():
             await asyncio.to_thread(_cleanup_unless_stopping, app.state, shutdown)
         try:

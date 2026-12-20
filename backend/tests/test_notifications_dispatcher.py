@@ -53,7 +53,7 @@ def test_build_render_context_run_enrolled(db, seeded_run):
         payload={"run_id": run.id},
     )
     db.add(entry); db.flush()
-    ctx = _build_render_context(db, entry)
+    ctx = _build_render_context(db, entry, now=datetime.now(timezone.utc))
     assert ctx.user.id == user.id
     assert ctx.run.id == run.id
     assert ctx.mp is None
@@ -67,7 +67,7 @@ def test_build_render_context_missing_run_raises(db, seeded_user):
     )
     db.add(entry); db.flush()
     with pytest.raises(LookupError, match="referent missing"):
-        _build_render_context(db, entry)
+        _build_render_context(db, entry, now=datetime.now(timezone.utc))
 
 
 def test_build_render_context_missing_user_raises(db, seeded_run):
@@ -81,7 +81,7 @@ def test_build_render_context_missing_user_raises(db, seeded_run):
         payload={"run_id": seeded_run["run"].id},
     )
     with pytest.raises(LookupError, match="referent missing: user:999999"):
-        _build_render_context(db, entry)
+        _build_render_context(db, entry, now=datetime.now(timezone.utc))
 
 
 def test_build_render_context_missing_run_id_key_raises_keyerror(db, seeded_user):
@@ -91,7 +91,7 @@ def test_build_render_context_missing_run_id_key_raises_keyerror(db, seeded_user
     )
     db.add(entry); db.flush()
     with pytest.raises(KeyError, match="payload missing run_id"):
-        _build_render_context(db, entry)
+        _build_render_context(db, entry, now=datetime.now(timezone.utc))
 
 
 @pytest.mark.skip(reason="seeded_run_with_eval fixture deferred — covered by T11/T12 integration tests")
@@ -106,7 +106,7 @@ def test_build_render_context_evaluation_received_loads_mp_sub(db, seeded_run_wi
         },
     )
     db.add(entry); db.flush()
-    ctx = _build_render_context(db, entry)
+    ctx = _build_render_context(db, entry, now=datetime.now(timezone.utc))
     assert ctx.mp is not None and ctx.sub is not None
 
 
@@ -523,8 +523,8 @@ def test_a_skip_keeps_the_course_lock_until_it_is_written(db, admin_row, monkeyp
     real = dispatcher.skip_reason
     blocked = []
 
-    def then_try_the_lock(session, row):
-        reason = real(session, row)
+    def then_try_the_lock(session, row, now):
+        reason = real(session, row, now)
         with SessionLocal() as panel:
             panel.execute(text("SET LOCAL lock_timeout = '300ms'"))
             try:
@@ -556,7 +556,7 @@ def test_a_row_deleted_mid_send_is_passed_over(db, admin_row, monkeypatch, caplo
     from mathion.notifications import dispatcher
     row_id = admin_row["row"].id
 
-    def delete_it_then_clear(session, row):
+    def delete_it_then_clear(session, row, now):
         with SessionLocal() as panel:
             panel.delete(panel.get(NotificationLogEntry, row_id))
             panel.commit()
@@ -611,8 +611,8 @@ def test_a_row_deleted_before_its_skip_is_written_is_passed_over(db, admin_row, 
     row_id = admin_row["row"].id
     real = dispatcher.skip_reason
 
-    def decide_then_delete(session, row):
-        reason = real(session, row)
+    def decide_then_delete(session, row, now):
+        reason = real(session, row, now)
         if row.id == row_id:
             with SessionLocal() as panel:
                 panel.delete(panel.get(NotificationLogEntry, row_id))
@@ -640,13 +640,13 @@ def test_a_row_deleted_before_its_check_is_passed_over_quietly(db, admin_row, mo
     real = dispatcher.skip_reason
     seen = []
 
-    def delete_the_second_first(session, row):
+    def delete_the_second_first(session, row, now):
         seen.append(1)
         if len(seen) == 2:
             with SessionLocal() as panel:
                 panel.delete(panel.get(NotificationLogEntry, second_id))
                 panel.commit()
-        return real(session, row)
+        return real(session, row, now)
 
     monkeypatch.setattr(dispatcher, "skip_reason", delete_the_second_first)
     mailer = MemoryMailer()
@@ -729,7 +729,7 @@ def test_a_skip_waits_for_the_course_lock(db, admin_row):
         try:
             db.execute(text("SET LOCAL lock_timeout = '300ms'"))
             with pytest.raises(OperationalError):
-                skip_reason(db, admin_row["row"])
+                skip_reason(db, admin_row["row"], datetime.now(timezone.utc))
         finally:
             db.rollback()
             panel.rollback()
@@ -745,7 +745,7 @@ def test_a_row_still_to_send_takes_no_course_lock(db, admin_row):
         panel.execute(select(Course).where(Course.id == admin_row["course"].id).with_for_update())
         try:
             db.execute(text("SET LOCAL lock_timeout = '300ms'"))
-            assert skip_reason(db, admin_row["row"]) is None
+            assert skip_reason(db, admin_row["row"], datetime.now(timezone.utc)) is None
         finally:
             db.rollback()
             panel.rollback()
@@ -855,10 +855,10 @@ def test_a_database_error_on_one_email_still_sends_the_next(db, seeded_run, monk
     first_id = first.id
     real = dispatcher._build_render_context
 
-    def fails_for_first(session, row, site_name):
+    def fails_for_first(session, row, *args, **kwargs):
         if row.id == first_id:
             raise _db_error()
-        return real(session, row, site_name)
+        return real(session, row, *args, **kwargs)
 
     monkeypatch.setattr(dispatcher, "_build_render_context", fails_for_first)
     mailer = MemoryMailer()
@@ -971,11 +971,11 @@ def test_a_real_deadlock_waits_and_the_next_email_goes(db, seeded_run, monkeypat
     first_id = first.id
     real = dispatcher._build_render_context
 
-    def deadlock_on_first(session, row, site_name):
+    def deadlock_on_first(session, row, *args, **kwargs):
         if row.id == first_id:
             # Postgres aborts the transaction, as a real deadlock does.
             session.execute(text("DO $$ BEGIN RAISE SQLSTATE '40P01'; END $$"))
-        return real(session, row, site_name)
+        return real(session, row, *args, **kwargs)
 
     monkeypatch.setattr(dispatcher, "_build_render_context", deadlock_on_first)
     mailer = MemoryMailer()

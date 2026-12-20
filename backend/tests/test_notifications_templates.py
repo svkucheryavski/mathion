@@ -1,14 +1,18 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 NAME_WITH_EMOJI = 'Riverside \U0001f3eb Sk\u00f8le'
 
+from mathion.deadline_emails import Summary
 from mathion.notifications.templates import (
     TEMPLATES, RenderContext, render, _greeting, _student_url, _staff_url, _build_email_message, _run_dates,
 )
+
+
+DUE = datetime(2027, 1, 14, 22, 59, tzinfo=timezone.utc)
 
 
 def _ctx(**overrides):
@@ -17,9 +21,10 @@ def _ctx(**overrides):
     version = SimpleNamespace(course=course)
     run = SimpleNamespace(id=42, title="Spring 2027", version=version,
                           start_date=date(2027, 2, 1), end_date=date(2027, 6, 30))
-    mp = SimpleNamespace(block=SimpleNamespace(title="Vectors", order=3), id=7)
+    mp = SimpleNamespace(block=SimpleNamespace(title="Vectors", order=3, slug="vectors"), id=7)
     sub = SimpleNamespace(id=99)
-    base = dict(user=user, run=run, base_url="http://localhost:8000", mp=mp, sub=sub)
+    base = dict(user=user, run=run, base_url="http://localhost:8000", mp=mp, sub=sub, due=DUE,
+                summary=Summary(["Group C"], ["Group E"], 3, 2, 1))
     base.update(overrides)
     return RenderContext(**base)
 
@@ -73,6 +78,9 @@ def test_course_slug_property_derives_live():
     ("run_enrolled",          "\n\nOpen it: http://localhost:8000/courses/calc-101\n\n"),
     ("run_teacher_assigned",  "\n\nOpen it: http://localhost:8000/teaching/calc-101/runs/42\n\n"),
     ("mini_project_published", "\n\nOpen it: http://localhost:8000/courses/calc-101\n\n"),
+    ("mini_project_due", "\n\nOpen it: http://localhost:8000/courses/calc-101/blocks/vectors/mini-project\n\n"),
+    ("mini_project_revision_due", "\n\nOpen it: http://localhost:8000/courses/calc-101/blocks/vectors/mini-project\n\n"),
+    ("mini_project_summary", "\n\nOpen it: http://localhost:8000/teaching/calc-101/runs/42?tab=submissions\n\n"),
 ])
 def test_each_kind_renders(kind, expected_link):
     ctx = _ctx()
@@ -97,11 +105,12 @@ def test_render_unknown_kind_raises():
         render("not_a_real_kind", _ctx())
 
 
-def test_templates_dict_has_6_keys():
+def test_templates_dict_has_every_kind():
     assert set(TEMPLATES.keys()) == {
         "evaluation_received", "run_enrolled",
         "run_teacher_assigned", "mini_project_published",
         "course_admin_assigned", "course_co_admin_added",
+        "mini_project_due", "mini_project_revision_due", "mini_project_summary",
     }
 
 
@@ -323,3 +332,74 @@ def test_body_names_are_trimmed():
     cctx = RenderContext(user=SimpleNamespace(full_name="A", email="a@x"), base_url="https://m.x",
                          course=SimpleNamespace(name=" Stats ", slug="s"))
     assert 'the course "Stats" on' in render("course_admin_assigned", cctx)[1]
+
+
+# --- the deadlines ---
+
+ZONE = "Europe/Copenhagen"
+WHERE = 'the mini-project "Vectors" in "Spring 2027", a run of the course "Linear Algebra"'
+
+
+def _sentence(kind, **overrides):
+    subject, body = render(kind, _ctx(time_zone=ZONE, **overrides))
+    return subject, body.split("\n\n", 1)[1].split("\n\nOpen it: ")[0].split("\n\nView it: ")[0]
+
+
+def test_report_due():
+    assert _sentence("mini_project_due") == (
+        'Report due soon in "Linear Algebra"',
+        f"Your group hasn't handed in the report for {WHERE}. It is due on 14 Jan 2027 at 23:59.")
+
+
+def test_report_due_after_a_rejected_one():
+    assert _sentence("mini_project_due", rejected=True)[1] == (
+        f"Your group needs to hand in a new report for {WHERE}. It is due on 14 Jan 2027 at 23:59.")
+
+
+def test_revised_report_due():
+    assert _sentence("mini_project_revision_due") == (
+        'Revised report due soon in "Linear Algebra"',
+        f"Your group hasn't handed in the revised report for {WHERE}. It is due on 14 Jan 2027 at 23:59.")
+
+
+@pytest.mark.parametrize("kind", ["mini_project_due", "mini_project_revision_due"])
+def test_a_moved_deadline_is_named_as_moved(kind):
+    assert _sentence(kind, moved=True)[1].endswith(
+        f"{WHERE}. The deadline has moved: it is now due on 14 Jan 2027 at 23:59.")
+
+
+def test_dates_are_utc_without_a_zone():
+    assert "It is due on 14 Jan 2027 at 22:59 UTC." in render("mini_project_due", _ctx())[1]
+
+
+def test_the_summary():
+    assert _sentence("mini_project_summary") == (
+        'Mini-project deadline passed in "Linear Algebra"',
+        f"""The deadline for {WHERE}, was 14 Jan 2027 at 23:59.
+
+Not handed in by the deadline (1): Group C
+Rejected, no new report (1): Group E
+Handed in: 3 groups
+Waiting for an evaluation: 2 reports
+Students without a group: 1""")
+
+
+def test_the_summary_leaves_out_empty_lines():
+    lines = _sentence("mini_project_summary", summary=Summary([], [], 0, 0, 0))[1].split("\n\n")[1]
+    assert lines == "Handed in: 0 groups"
+
+
+def test_the_summary_counts_one_and_lists_many():
+    lines = _sentence("mini_project_summary", summary=Summary(["A", " Two\nlines "], [], 1, 1, 12))[1].split("\n\n")[1]
+    assert lines == ("Not handed in by the deadline (2): A, Two lines\nHanded in: 1 group\n"
+                     "Waiting for an evaluation: 1 report\nStudents without a group: 12")
+
+
+def test_the_two_old_emails_name_the_date_when_there_is_one():
+    assert _sentence("mini_project_published")[1] == (
+        'A new mini-project "Vectors" is available in "Spring 2027", a run of the course "Linear Algebra". '
+        "The report is due on 14 Jan 2027 at 23:59.")
+    assert _sentence("evaluation_received", result="minor_revision")[1].endswith(
+        " Result: Minor revision. The revised report is due on 14 Jan 2027 at 23:59.")
+    for kind in ("mini_project_published", "evaluation_received"):
+        assert " due on " not in _sentence(kind, due=None)[1]

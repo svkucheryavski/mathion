@@ -106,7 +106,7 @@ def named_run(admin_client, superuser, db, seed_run_with_groups):
 
 def _render(db, row):
     db.add(row); db.flush()
-    return render(row.kind, _build_render_context(db, row))
+    return render(row.kind, _build_render_context(db, row, now=datetime.now(timezone.utc)))
 
 
 def test_enrolled_reads_actor_and_teachers(named_run, superuser, db):
@@ -163,7 +163,7 @@ def test_evaluation_reads_the_current_result(admin_client, superuser, student_cl
     superuser.full_name = "Anna Berg"
     db.commit()
     [row] = _rows(db, "evaluation_received")
-    _s, body = render(row.kind, _build_render_context(db, row))
+    _s, body = render(row.kind, _build_render_context(db, row, now=datetime.now(timezone.utc)))
     assert "Anna Berg evaluated your submission to the mini-project" in body
     assert "Result: Rejected." in body
 
@@ -219,10 +219,12 @@ def test_the_teacher_list_is_read_only_for_emails_that_show_it(named_run, db, mo
     calls = []
     monkeypatch.setattr(dispatcher, "_teacher_names", lambda *a: calls.append(a) or [])
     _build_render_context(db, NotificationLogEntry(user_id=alice.id, kind="mini_project_published",
-                                                   payload={"run_id": named_run.id, "mini_project_id": mp.id}))
+                                                   payload={"run_id": named_run.id, "mini_project_id": mp.id}),
+                          now=datetime.now(timezone.utc))
     assert calls == []
     _build_render_context(db, NotificationLogEntry(user_id=alice.id, kind="run_enrolled",
-                                                   payload={"run_id": named_run.id}))
+                                                   payload={"run_id": named_run.id}),
+                          now=datetime.now(timezone.utc))
     assert len(calls) == 1
 
 
