@@ -448,6 +448,7 @@ def _mini_projects(db: Session, asset_root: Path, run: Run, blocks: list[Block],
 def _site_settings(db: Session, now: datetime) -> None:
     row = db.get(SiteSettings, 1) or SiteSettings(id=1)
     row.email_on = True
+    row.time_zone = "Europe/Copenhagen"
     row.smtp_host = "smtp.example.org"
     row.smtp_port = 587
     row.smtp_username = "mathion@example.org"

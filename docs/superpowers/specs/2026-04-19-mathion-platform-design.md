@@ -500,10 +500,12 @@ Part of the run management view, showing:
 
 ### Architecture
 
-FastAPI background tasks for immediate notifications + periodic scheduler (e.g., APScheduler) for deadline checks.
+Emails are queued in `notification_log` and sent by one loop in the app (built: no scheduler library).
 
 - **Immediate:** enrollment, evaluation received — triggered inline, sent in background
-- **Scheduled:** deadline reminders, teacher summaries — hourly job checks deadlines and sends to relevant users
+- **Scheduled:** deadline reminders and the teacher summary — once an hour the same loop looks for who is due one
+  and queues it; each is checked again just before it is sent (built 2026-12-20, see
+  `2026-12-20-deadline-reminders-design.md`)
 
 ### Email
 
@@ -516,11 +518,10 @@ FastAPI background tasks for immediate notifications + periodic scheduler (e.g.,
 | Type | Trigger | Recipients |
 |------|---------|------------|
 | Enrollment | Student added to course/run | That student |
-| Soft deadline approaching | 3 days before, scheduled | Run students in groups without submission |
-| Hard deadline approaching | After soft deadline passes, scheduled | Same |
-| Resubmission deadline approaching | 2 days before, scheduled | Students in groups with pending revision |
+| Report due soon | 3 days before the deadline students see, scheduled | Students whose group has not handed in, or whose last report was rejected |
+| Revised report due soon | 2 days before the resubmission deadline, scheduled | Students whose group's last report needs a revision |
 | Evaluation received | Teacher submits evaluation | All students in the group |
-| Teacher summary | After soft deadline, scheduled | Run teachers |
+| Mini-project deadline passed | Soon after the deadline students see, scheduled | Run teachers |
 
 ### In-App Notifications
 
