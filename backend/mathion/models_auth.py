@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, JSON, LargeBinary, String, Text, ForeignKey, UniqueConstraint, false, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, LargeBinary, String, Text, ForeignKey, UniqueConstraint, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -77,6 +77,8 @@ class StudentEnrollment(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     version_id: Mapped[int] = mapped_column(ForeignKey("course_versions.id", ondelete="CASCADE"), nullable=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The student's current run; an ended enrolment keeps the run it was for.
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     user: Mapped["User"] = relationship()
@@ -93,12 +95,15 @@ class RateLimitEntry(Base):
 class UserItemState(Base):
     __tablename__ = "user_item_states"
     __table_args__ = (
-        UniqueConstraint("user_id", "item_id", name="uq_user_item_state"),
+        Index("uq_user_item_state_run", "user_id", "item_id", "run_id", unique=True),
+        Index("uq_user_item_state_no_run", "user_id", "item_id", unique=True, postgresql_where=text("run_id IS NULL")),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
+    # The run the progress belongs to; null for admins and enrolments without a run.
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=True, index=True)
     is_covered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     time_spent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # seconds
     last_visited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
