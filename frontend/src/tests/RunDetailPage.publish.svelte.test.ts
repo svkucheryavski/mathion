@@ -50,11 +50,6 @@ function linkByText(target: HTMLElement, text: string): HTMLAnchorElement | null
   return anchors.find((a) => (a.textContent ?? '').trim() === text) ?? null;
 }
 
-function pageTextContains(target: HTMLElement, text: string | RegExp): boolean {
-  const full = target.textContent ?? '';
-  return typeof text === 'string' ? full.includes(text) : text.test(full);
-}
-
 const PUB_BLOCK = { id: 1, version_id: 99, title: 'Vectors', slug: 'vectors', order: 1, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' };
 
 function setup(opts: {
@@ -218,27 +213,33 @@ describe('publish-bar split for the main admin', () => {
   });
 });
 
+const BANNER_HEAD = "This run's course version is disabled: its settings, students, groups, mini-projects, files and grades are read-only until";
+
 describe('disabled-version banner copy', () => {
-  it.each(NOT_MAIN)('teacher sees teacher-aware copy (%s)', async (_who, flags) => {
+  it.each(NOT_MAIN)('a teacher: read-only until the main admin enables it (%s)', async (_who, flags) => {
     const { target, cmp } = setup({
       course: { ...flags },
       version: { is_disabled: true },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
     await settle();
-    expect(pageTextContains(target, /Some editing actions are locked until the main admin re-enables it\./)).toBe(true);
-    expect(pageTextContains(target, /Re-enable it under Course Editor/)).toBe(false);
+    const banner = target.querySelector('.run-banner-warn')!;
+    expect(banner.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${BANNER_HEAD} the main admin enables it again.`);
+    expect(banner.querySelector('a')).toBeNull();
     unmount(cmp);
   });
 
-  it('admin sees admin-facing copy', async () => {
+  it('the main admin: read-only until they enable it in the course editor, linked', async () => {
     const { target, cmp } = setup({
       version: { is_disabled: true },
       teachers: [{ user_id: 1, user_email: 't@x.com' }],
     });
     await settle();
-    expect(pageTextContains(target, /Re-enable it under Course Editor before publishing/)).toBe(true);
-    expect(pageTextContains(target, /Some editing actions are locked until the main admin re-enables it\./)).toBe(false);
+    const banner = target.querySelector('.run-banner-warn')!;
+    expect(banner.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${BANNER_HEAD} you enable it in the course editor.`);
+    const link = banner.querySelector('a')!;
+    expect(link.textContent).toBe('course editor');
+    expect(link.getAttribute('href')).toBe('/courses/algebra/edit');
     unmount(cmp);
   });
 });
@@ -914,12 +915,12 @@ describe('Publish readiness rows from the page (R34)', () => {
     unmount(cmp);
   });
 
-  it('a disabled version: row 2 violated with the role hint; Publish run disabled with "The course version is disabled"', async () => {
+  it('a disabled version: row 2 violated with the role hint; Publish run disabled with the version reason', async () => {
     const admin = mountWith(() => null, { version: { is_disabled: true } });
     await settle();
     expect(rows(admin.target)[1]).toEqual(['version', 'violated', 'Re-enable it in the course editor']);
     expect(q(admin.target, 'publish')!.disabled).toBe(true);
-    expect(q(admin.target, 'publish')!.title).toBe('The course version is disabled');
+    expect(q(admin.target, 'publish')!.title).toBe("This run's course version is disabled.");
     unmount(admin.cmp);
     for (const [, flags] of NOT_MAIN) {
       const teacher = mountWith(() => null, { version: { is_disabled: true }, course: { ...flags } });
@@ -1425,5 +1426,137 @@ describe('new dates the server refuses', () => {
     await settle();
     expect(vi.mocked(pushToast).mock.calls).toEqual([['Could not update setting: Database is busy', 'error']]);
     unmount(cmp);
+  });
+});
+
+describe('a disabled version on the readiness rows', () => {
+  it('leaves out the hints to refused steps and keeps open Teachers', async () => {
+    const page = mountWith(() => null, {
+      version: { is_disabled: true }, teachers: [], blocks: [],
+      run: { groups_enabled: true }, students: [{ id: 1, run_id: 10, user_id: 5, user_email: 's@x', user_full_name: null, user_is_disabled: false, photo: null, group_id: null, created_at: '2026-01-01' }],
+    });
+    await settle();
+    const text = page.target.textContent ?? '';
+    expect(q(page.target, 'goto-teachers')).not.toBeNull();
+    expect(q(page.target, 'goto-groups')).toBeNull();
+    expect(q(page.target, 'goto-unassigned')).toBeNull();
+    expect(text).not.toContain('Publish its first block in the course editor');
+    expect(text).not.toContain('open Groups');
+    unmount(page.cmp);
+  });
+});
+
+describe('a page opened before the disable', () => {
+  it('a refused publish turns the page read-only at once, even when the refetch fails', async () => {
+    let refuse = false;
+    const page = mountWith((url, init) => {
+      if (isPost(url, init, '/publish')) { refuse = true; return jres({ detail: 'Cannot publish run on a disabled course version' }, 409); }
+      if (refuse && url.includes('/versions') && !url.includes('/blocks')) return Promise.reject(new TypeError('offline'));
+      return null;
+    });
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
+    q(page.target, 'publish')!.click();
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    expect(q(page.target, 'delete-run')!.disabled).toBe(true);
+    expect(q(page.target, 'edit-title')!.title).toBe("This run's course version is disabled.");
+    unmount(page.cmp);
+  });
+
+  it('a refused save refetches the versions and shows the banner', async () => {
+    let off = false;
+    let refetched = 0;
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10$/) && init?.method === 'PATCH') { off = true; return jres({ detail: 'Run version is disabled' }, 403); }
+      if (off && url.includes('/versions') && !url.includes('/blocks') && ++refetched) return jres([{
+        id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: true, label: 'Spring 2026',
+      }]);
+      return null;
+    });
+    await settle();
+    q(page.target, 'edit-title')!.click();
+    flushSync();
+    const input = page.target.querySelector('.ov-edit input') as HTMLInputElement;
+    input.value = 'New';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    expect(refetched).toBeGreaterThan(0);
+    unmount(page.cmp);
+  });
+
+  it('a refused delete turns the page read-only and closes the delete panel', async () => {
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10(\?.*)?$/) && init?.method === 'DELETE') return jres({ detail: 'Run version is disabled' }, 403);
+      return null;
+    });
+    await settle();
+    q(page.target, 'delete-run')!.click();
+    flushSync();
+    (page.target.querySelector('.ov-del-panel [data-role="danger-ack"]') as HTMLInputElement).click();
+    flushSync();
+    (page.target.querySelector('.ov-del-panel .dc-force') as HTMLButtonElement).click();
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    expect(page.target.querySelector('.ov-del-panel')).toBeNull();
+    expect(q(page.target, 'delete-run')!.disabled).toBe(true);
+    expect(document.activeElement?.textContent).toBe('Delete this run');
+    unmount(page.cmp);
+  });
+
+  it('a refusal arriving after moving to another run changes nothing there', async () => {
+    const save = held();
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10$/) && init?.method === 'PATCH') return save.p;
+      return null;
+    });
+    await settle();
+    q(page.target, 'edit-title')!.click();
+    flushSync();
+    const input = page.target.querySelector('.ov-edit input') as HTMLInputElement;
+    input.value = 'New';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    page.props.runId = '11';
+    await settle();
+    save.release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
+    expect(q(page.target, 'delete-run')!.disabled).toBe(false);
+    unmount(page.cmp);
+  });
+});
+
+describe('the page refetches write only for the run they read', () => {
+  it('a groups refetch for run 10 landing after moving to run 11 changes nothing', async () => {
+    const late = held();
+    let posted = false;
+    const page = mountWith((url, init) => {
+      if (url.endsWith('/api/runs/10/groups') && init?.method === 'POST') { posted = true; return jres({ id: 7, run_id: 10, name: 'Late', student_count: 0, is_disabled: false }, 201); }
+      if (posted && url.endsWith('/api/runs/10/groups')) return late.p;
+      return null;
+    }, { run: { groups_enabled: true } });
+    await settle();
+    (page.target.querySelector('#run-tab-groups') as HTMLButtonElement).click();
+    await settle();
+    q(page.target, 'toggle-add-group')!.click();
+    flushSync();
+    const input = page.target.querySelector('.g-add input') as HTMLInputElement;
+    input.value = 'Late';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    page.props.runId = '11';
+    await settle();
+    late.release(resp([{ id: 7, run_id: 10, name: 'Late', student_count: 0, is_disabled: false }]));
+    await settle();
+    expect(page.target.textContent).not.toContain('Late');
+    unmount(page.cmp);
   });
 });

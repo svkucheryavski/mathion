@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ApiError, failureText } from '../../lib/api';
-  import { focusIsFree } from '../../lib/askInPlace.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
+  import { focusIsFree, repairFocus } from '../../lib/askInPlace.svelte';
   import { WAIT_TITLE as WAIT } from '../../lib/runTabs';
   import { createGroup, deleteGroup, getCapacityClass, updateGroup } from '../../lib/runGroups';
   import { focusFirst } from '../../lib/focusFirst';
@@ -20,6 +21,8 @@
     course,
     runIsPublished,
     onGotoOverview = undefined,
+    versionIsDisabled = false,
+    onVersionOff = () => {},
   }: {
     runId: number;
     groups: GroupResponse[];
@@ -29,6 +32,10 @@
     course: Course;
     runIsPublished: boolean;
     onGotoOverview?: () => void;
+    // A disabled version: every write is off.
+    versionIsDisabled?: boolean;
+    // A write refused for the version; the page turns read-only.
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   // One editor at a time (R11): the add row or one group's rename. Switching
@@ -46,8 +53,27 @@
   const pencilEls: Record<number, HTMLButtonElement | undefined> = $state({});
   const trashEls: Record<number, HTMLButtonElement | undefined> = $state({});
 
+  // The version turned off: open editors close, and focus lost with them goes to the heading.
+  let tabEl = $state<HTMLElement>();
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      // Focus on <body> may be ours, lost through a button the request disabled.
+      const had = tabEl !== undefined && (document.activeElement === document.body || tabEl.contains(document.activeElement));
+      editor = null;
+      pendingDelete = null;
+      if (had) void repairFocus(headingEl);
+    });
+  });
+
   const sorted = $derived([...groups].sort((a, b) => a.name.localeCompare(b.name)));
-  const addOpen = $derived(editor?.kind === 'add');
+  const addOpen = $derived(editor?.kind === 'add' && !versionIsDisabled);
+
+  // A refusal for the version tells the page, then fails as before.
+  function refusedFor(rid: number, e: unknown): unknown {
+    if (isVersionOffError(e)) onVersionOff(rid);
+    return e;
+  }
 
   async function closeAdd() {
     editor = null;
@@ -60,14 +86,17 @@
       void closeAdd();
       return;
     }
+    if (versionIsDisabled) return;
     pendingDelete = null;
     editor = { kind: 'add' };
   }
 
   async function addGroup(name: string) {
+    const rid = runId;
     try {
-      await createGroup(runId, name);
+      await createGroup(rid, name);
     } catch (e) {
+      refusedFor(rid, e);
       if (e instanceof ApiError && e.status === 409) {
         throw new Error('A group with that name already exists in this run.');
       }
@@ -83,7 +112,7 @@
   }
 
   function startRename(id: number) {
-    if (id === deletingId) return;
+    if (id === deletingId || versionIsDisabled) return;
     pendingDelete = null;
     editor = { kind: 'rename', id };
   }
@@ -95,14 +124,19 @@
   }
 
   async function saveRename(id: number, name: string) {
-    await updateGroup(id, { name });
+    const rid = runId;
+    try {
+      await updateGroup(id, { name });
+    } catch (e) {
+      throw refusedFor(rid, e);
+    }
     // The rename stands even when the refetch fails.
     try { await onRefetchGroups(); } catch { pushToast('Saved (refresh failed — reload to see latest)', 'info'); }
     await endRename(id);
   }
 
   function askDelete(id: number) {
-    if (deleting) return;
+    if (deleting || versionIsDisabled) return;
     editor = null;
     pendingDelete = id;
   }
@@ -118,9 +152,11 @@
   async function confirmDelete(groupId: number) {
     const idx = sorted.findIndex((g) => g.id === groupId);
     deletingId = groupId;
+    const rid = runId;
     try {
       await deleteGroup(groupId);
     } catch (e) {
+      refusedFor(rid, e);
       pushToast(failureText(e, 'Could not delete the group.'), 'error');
       const msg = e instanceof ApiError && e.status === 409 && typeof e.detail === 'string' ? e.detail : '';
       try {
@@ -161,7 +197,9 @@
   <section class="groups-off">
     <p class="go-head">Groups disabled for this run</p>
     <p class="go-body">
-      {#if !runIsPublished}
+      {#if versionIsDisabled}
+        Groups are disabled for this run.
+      {:else if !runIsPublished}
         Groups are disabled for this run. Enable in {@render overviewLink()} › Settings to manage groups.
       {:else if course.is_main_admin}
         Groups are disabled for this run. Unpublish in {@render overviewLink()} before enabling groups.
@@ -171,11 +209,12 @@
     </p>
   </section>
 {:else}
-  <section class="groups-tab">
+  <section class="groups-tab" bind:this={tabEl}>
     <div class="sec-head">
       <h2 tabindex="-1" bind:this={headingEl}>Groups <span class="sec-count">{groups.length}</span></h2>
       <IconButton glyph={addOpen ? 'close' : 'plus'} primary={!addOpen} size="md"
-                  title={addOpen ? 'Close' : 'Add group'} aria-expanded={addOpen}
+                  title={versionIsDisabled ? VERSION_OFF : addOpen ? 'Close' : 'Add group'} aria-expanded={addOpen}
+                  disabled={versionIsDisabled}
                   data-action="toggle-add-group" bind:element={toggleEl} onclick={toggleAdd} />
     </div>
 
@@ -190,7 +229,7 @@
         {/if}
         {#each sorted as g (g.id)}
           <li class="g-row">
-            {#if editor?.kind === 'rename' && editor.id === g.id}
+            {#if editor?.kind === 'rename' && editor.id === g.id && !versionIsDisabled}
               <InlineName label="Group name" value={g.name} maxlength={80} subject={g.name}
                           onSave={(name) => saveRename(g.id, name)} onCancel={() => endRename(g.id)}>
                 {#snippet aside()}{@render cap(g)}{/snippet}
@@ -199,17 +238,17 @@
               <span class="g-name">{g.name}</span>
               {@render cap(g)}
               <span class="g-actions">
-                {#if pendingDelete === g.id}
+                {#if pendingDelete === g.id && !versionIsDisabled}
                   <InlineConfirm takeFocus label="Delete {g.name}?" confirmLabel="Delete" confirmDataAction="confirm-delete-group"
                                  busy={deleting}
                                  onConfirm={() => confirmDelete(g.id)} onCancel={() => cancelDelete(g.id)} />
                 {:else}
-                  <IconButton glyph="pencil" size="sm" title={deletingId === g.id ? WAIT : 'Rename'} aria-label="Rename {g.name}"
-                              aria-disabled={deletingId === g.id} data-action="rename-group" bind:element={pencilEls[g.id]}
+                  <IconButton glyph="pencil" size="sm" title={versionIsDisabled ? VERSION_OFF : deletingId === g.id ? WAIT : 'Rename'} aria-label="Rename {g.name}"
+                              disabled={versionIsDisabled} aria-disabled={deletingId === g.id} data-action="rename-group" bind:element={pencilEls[g.id]}
                               onclick={() => startRename(g.id)} />
                   <IconButton glyph="trash" size="sm" danger aria-label="Delete group {g.name}"
-                              title={g.student_count > 0 ? 'Move students out before deleting.' : deleting ? WAIT : 'Delete'}
-                              disabled={g.student_count > 0} aria-disabled={deleting} data-action="delete-group"
+                              title={versionIsDisabled ? VERSION_OFF : g.student_count > 0 ? 'Move students out before deleting.' : deleting ? WAIT : 'Delete'}
+                              disabled={versionIsDisabled || g.student_count > 0} aria-disabled={deleting} data-action="delete-group"
                               bind:element={trashEls[g.id]} onclick={() => askDelete(g.id)} />
                 {/if}
               </span>
@@ -218,7 +257,7 @@
         {/each}
       </ul>
     {/if}
-    {#if sorted.length === 0}<p class="empty">No groups yet.</p>{/if}
+    {#if sorted.length === 0}<p class="empty">{versionIsDisabled ? 'No groups.' : 'No groups yet.'}</p>{/if}
   </section>
 {/if}
 

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { parseCsv } from '../../lib/csv';
   import type { CsvParseResult } from '../../lib/csv';
   import { ApiError, failureText } from '../../lib/api';
   import { batchAddRunStudents } from '../../lib/runRoster';
   import { buildBatchRow } from '../../lib/buildBatchRow';
   import { pushToast } from '../../stores/toasts.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import Button from '../ui/Button.svelte';
   import Modal from '../ui/Modal.svelte';
   import type {
@@ -15,12 +16,17 @@
   let {
     runId, existingRoster, existingGroups,
     onRefetchBeforeSubmit, onClose,
+    versionIsDisabled = false, onVersionOff = () => {},
   }: {
     runId: number;
     existingRoster: RunStudentResponse[];
     existingGroups: GroupResponse[];
     onRefetchBeforeSubmit: () => Promise<{ students: RunStudentResponse[]; groups: GroupResponse[] }>;
     onClose: () => void;
+    // A disabled version: Import is off.
+    versionIsDisabled?: boolean;
+    // An import refused for the version; the page turns read-only.
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const uid = $props.id();
@@ -48,6 +54,15 @@
   let copyFallbackVisible = $state(false);
   let copyFallbackText = $state('');
   let doneEl = $state<HTMLButtonElement>();
+  let pasteEl = $state<HTMLTextAreaElement>();
+  let importEl = $state<HTMLButtonElement>();
+  // The version turned off under a focused Import: focus goes to the paste field.
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      if (importEl && document.activeElement === importEl) void tick().then(() => pasteEl?.focus());
+    });
+  });
   let copyFallbackEl = $state<HTMLTextAreaElement>();
 
   // Cancel any pending debounced parse on unmount so it can't fire and update
@@ -102,7 +117,8 @@
   }
 
   async function onImport() {
-    if (!parsed || !parsed.ok || parsed.validCount === 0 || submitting) return;
+    if (!parsed || !parsed.ok || parsed.validCount === 0 || submitting || versionIsDisabled) return;
+    const rid = runId;
     submitError = null;
     // Snapshot parsed BEFORE the first await so a concurrent textarea edit
     // during in-flight submit can't mutate which rows we submit.
@@ -113,10 +129,12 @@
     let switched = false;
     try {
       const fresh = await onRefetchBeforeSubmit();
+      // The version turned off meanwhile: nothing is sent.
+      if (versionIsDisabled) return;
       const rows = snapshot.rows
         .filter((r) => r.valid)
         .map((r) => buildBatchRow(r, fresh.students, fresh.groups));
-      const response = await batchAddRunStudents(runId, rows);
+      const response = await batchAddRunStudents(rid, rows);
       rosterAtSubmit = fresh.students;
       groupsAtSubmit = fresh.groups;
       resultRows = response.results;
@@ -125,6 +143,7 @@
     } catch (e) {
       // Surface submit-step errors via the separate submitError slot, NOT via
       // parsed.error (the client-side CSV parse-error channel).
+      if (isVersionOffError(e)) onVersionOff(rid);
       submitError = failureText(e, 'Import failed — please retry.');
       if (!(e instanceof ApiError) && !(e instanceof TypeError)) console.error(e);
     } finally {
@@ -236,9 +255,10 @@
     <Button
       variant="primary"
       data-action="import"
+      bind:element={importEl}
       loading={submitting}
-      disabled={!submitting && validCount === 0}
-      title={!submitting && validCount === 0 ? 'No valid rows to import' : undefined}
+      disabled={versionIsDisabled || (!submitting && validCount === 0)}
+      title={versionIsDisabled ? VERSION_OFF : !submitting && validCount === 0 ? 'No valid rows to import' : undefined}
       onclick={() => void onImport()}
     >{submitting ? 'Importing…' : validCount === 1 ? 'Import 1 valid row' : `Import ${validCount} valid rows`}</Button>
   {:else}
@@ -263,6 +283,7 @@
     <p class="ri-help" id={helpId}>Paste rows from Excel or Google Sheets, tab or comma separated. Columns: <code class="ri-col">name</code> optional, <code class="ri-col">email</code> required, <code class="ri-col">group</code> optional — a group that doesn't exist yet is created.</p>
 
     <textarea
+      bind:this={pasteEl}
       class="ri-paste"
       rows="7"
       aria-label="Rows to import"

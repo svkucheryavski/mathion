@@ -565,3 +565,30 @@ describe('RunListPage (Polish 3 — loading)', () => {
     unmount(cmp);
   });
 });
+
+describe('RunListPage on a disabled version', () => {
+  it('disables a draft run\'s Delete with the version reason', async () => {
+    adminFetch([draftRun], [{ ...v99, is_disabled: true }, v98]);
+    const { target, cmp } = open();
+    await settle();
+    const t = trash(target)[0]!;
+    expect(t.disabled).toBe(true);
+    expect(t.getAttribute('title')).toBe("This run's course version is disabled.");
+    unmount(cmp);
+  });
+
+  it('shows the server\'s words when a Delete is refused', async () => {
+    adminFetch([draftRun], [v99, v98], (_url, init) => init?.method === 'DELETE' ? err(403, 'Run version is disabled') : null);
+    const { target, cmp } = open();
+    await settle();
+    trash(target)[0]!.click();
+    flushSync();
+    (target.querySelector('button.ic-btn.confirm') as HTMLButtonElement).click();
+    await settle();
+    expect(toasts.list.some((x) => x.message.includes('Run version is disabled'))).toBe(true);
+    const t = trash(target)[0]!;
+    expect(t.disabled).toBe(true);
+    expect(t.getAttribute('title')).toBe("This run's course version is disabled.");
+    unmount(cmp);
+  });
+});

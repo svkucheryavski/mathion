@@ -9,6 +9,7 @@
   import { currentRoute, navigate } from '../../lib/router.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { pushToast } from '../../stores/toasts.svelte';
+  import { isVersionOffError } from '../../lib/runReasons';
   import { session } from '../../stores/session.svelte';
   import Skeleton from '../../components/ui/Skeleton.svelte';
   import RunOverviewTab, {
@@ -53,6 +54,8 @@
   let assets = $state<RunAssetResponse[] | null>(null);
   let pendingEditTarget = $state<MiniProjectResponse | null>(null);
   let loadError = $state<ApiError | null>(null);
+  // The server refused a write for a disabled version this page had not seen yet.
+  let versionOff = $state(false);
 
   // R1/R10: the address is the one source of truth for the open tab.
   const activeTab = $derived(parseTab(currentRoute.search));
@@ -111,7 +114,7 @@
     course = null; run = null; versions = null; teachers = null;
     groups = null; students = null; blocks = null; miniProjects = null;
     assets = null; pendingEditTarget = null;
-    loadError = null;
+    loadError = null; versionOff = false;
     // The course answered: a later 403 is about this run.
     let courseOpen = false;
     try {
@@ -186,29 +189,36 @@
     course = c;
   }
 
+  // The refetches below write only while the page still shows the run they read.
+  const stillOn = (rid: number, myToken: number) => myToken === loadToken && rid === runIdInt;
+
   async function refetchRosterData(): Promise<{ students: RunStudentResponse[]; groups: GroupResponse[] }> {
     if (runIdInt === null) return { students: [], groups: [] };
-    const [ss, gs] = await Promise.all([listRunStudents(runIdInt), listGroups(runIdInt)]);
-    students = ss;
-    groups = gs;
+    const rid = runIdInt, myToken = loadToken;
+    const [ss, gs] = await Promise.all([listRunStudents(rid), listGroups(rid)]);
+    if (stillOn(rid, myToken)) { students = ss; groups = gs; }
     return { students: ss, groups: gs };
   }
 
   async function refetchTeachers(): Promise<void> {
     if (runIdInt === null) return;
-    teachers = await listRunTeachers(runIdInt);
+    const rid = runIdInt, myToken = loadToken;
+    const ts = await listRunTeachers(rid);
+    if (stillOn(rid, myToken)) teachers = ts;
   }
 
   async function refetchGroups(): Promise<void> {
     if (runIdInt === null) return;
-    groups = await listGroups(runIdInt);
+    const rid = runIdInt, myToken = loadToken;
+    const gs = await listGroups(rid);
+    if (stillOn(rid, myToken)) groups = gs;
   }
 
   async function refetchGroupsAndStudents(): Promise<void> {
     if (runIdInt === null) return;
-    const [gs, ss] = await Promise.all([listGroups(runIdInt), listRunStudents(runIdInt)]);
-    groups = gs;
-    students = ss;
+    const rid = runIdInt, myToken = loadToken;
+    const [gs, ss] = await Promise.all([listGroups(rid), listRunStudents(rid)]);
+    if (stillOn(rid, myToken)) { groups = gs; students = ss; }
   }
 
   // R39: the import modal outlives a tab change. Closed while another tab is
@@ -239,7 +249,21 @@
   }
 
   const pinned = $derived(versions?.find((v) => v.id === run?.version_id));
-  const showDisabledBanner = $derived(pinned?.is_disabled === true);
+  const versionIsDisabled = $derived(pinned?.is_disabled === true || versionOff);
+
+  // A write refused for the version: read-only at once, then the versions again.
+  async function markVersionOff(rid: number): Promise<void> {
+    if (gone || rid !== runIdInt || !course || !run) return;
+    versionOff = true;
+    const myToken = loadToken;
+    const courseId = course.id;
+    const versionId = run.version_id;
+    try {
+      const vs = await withVersions(courseId, [versionId], await listVersions(courseId));
+      if (myToken !== loadToken || rid !== runIdInt) return;
+      versions = vs;
+    } catch { /* the page stays read-only with what it has */ }
+  }
   const pinnedAvailable = $derived(versions == null || pinned != null);
 
   const metaLine = $derived.by(() => {
@@ -262,7 +286,7 @@
       : { id: 'teacher', label: teacherLabel, state: 'violated', hint: 'Add a teacher — open Teachers', hintTab: 'teachers', reason: 'No teacher is assigned yet' });
     const versionLabel = 'Course version enabled';
     if (!pinned) checks.push({ id: 'version', label: versionLabel, state: 'na' });
-    else if (pinned.is_disabled) {
+    else if (versionIsDisabled) {
       checks.push({
         id: 'version', label: versionLabel, state: 'violated',
         hint: isAdmin ? 'Re-enable it in the course editor' : 'Ask the main admin to re-enable it',
@@ -276,7 +300,8 @@
       ? { id: 'published', label: publishedLabel, state: 'ok' }
       : {
           id: 'published', label: publishedLabel, state: 'violated',
-          hint: isAdmin ? 'Publish its first block in the course editor' : 'Ask the main admin to publish a block',
+          // A disabled version: no pointer to a step it refuses.
+          hint: versionIsDisabled ? undefined : isAdmin ? 'Publish its first block in the course editor' : 'Ask the main admin to publish a block',
           reason: "No block of this run's version is published yet",
         });
     const assignedLabel = 'Every student assigned to a group';
@@ -290,8 +315,8 @@
     else {
       checks.push({
         id: 'assigned', label: assignedLabel, state: 'violated',
-        hint: groups.length === 0 ? 'No groups yet — open Groups' : `${unassigned} unassigned — open Roster`,
-        hintTab: groups.length === 0 ? 'groups' : 'roster',
+        hint: versionIsDisabled ? undefined : groups.length === 0 ? 'No groups yet — open Groups' : `${unassigned} unassigned — open Roster`,
+        hintTab: versionIsDisabled ? undefined : groups.length === 0 ? 'groups' : 'roster',
         reason: unassigned === 1 ? '1 student is still unassigned to a group' : `${unassigned} students are still unassigned to a group`,
       });
     }
@@ -360,6 +385,7 @@
         showClashes('publish', clashes);
         return 'conflicts';
       }
+      if (isVersionOffError(e)) void markVersionOff(rid);
       if (e instanceof ApiError) {
         pushToast(e.displayMessage, 'error');
         // Published elsewhere, or a check this page missed: read the run back.
@@ -443,6 +469,7 @@
     } catch (e) {
       // Deleted elsewhere meanwhile: the same end.
       if (e instanceof ApiError && e.status === 404) return deleted();
+      if (isVersionOffError(e)) void markVersionOff(rid);
       if (e instanceof ApiError && e.status === 409) {
         try {
           const r = await getRun(rid);
@@ -477,12 +504,14 @@
       </div>
     </header>
 
-    {#if showDisabledBanner}
+    {#if versionIsDisabled}
+      {@const editorHref = `/courses/${encodeURIComponent(courseSlug)}/edit`}
       <div class="run-banner-warn">
+        This run's course version is disabled: its settings, students, groups, mini-projects, files and grades are read-only until
         {#if course.is_main_admin}
-          This run's course version is disabled. Re-enable it under Course Editor before publishing.
+          you enable it in the <a class="text-action" href={editorHref} onclick={(e) => routeClick(e, editorHref)}>course editor</a>.
         {:else}
-          This run's course version is disabled. Some editing actions are locked until the main admin re-enables it.
+          the main admin enables it again.
         {/if}
       </div>
     {/if}
@@ -522,6 +551,8 @@
             return true;
           }}
           {onDeleteRun}
+          {versionIsDisabled}
+          onVersionOff={markVersionOff}
         />
       {:else if activeTab === 'progress'}
         <RunProgressTab runId={run.id} {isAdmin} isTeacher={isThisRunTeacher} blocks={blocks ?? []} />
@@ -543,6 +574,8 @@
           onRefetchGroupsOnly={refetchGroups}
           onOpenImport={() => (showImportModal = true)}
           importOpen={showImportModal}
+          {versionIsDisabled}
+          onVersionOff={markVersionOff}
         />
       {:else if activeTab === 'groups'}
         <RunGroupsTab
@@ -554,6 +587,8 @@
           course={course!}
           runIsPublished={run.is_published}
           onGotoOverview={() => void setTab('overview', { focusTab: true })}
+          {versionIsDisabled}
+          onVersionOff={markVersionOff}
         />
       {:else if activeTab === 'mini-projects'}
         <RunMiniProjectsTab
@@ -561,7 +596,7 @@
           runIsPublished={run.is_published}
           runGroupsEnabled={run.groups_enabled}
           runEndDate={run.end_date}
-          versionIsDisabled={showDisabledBanner}
+          {versionIsDisabled}
           {pinnedAvailable}
           blocks={blocks ?? []}
           miniProjects={miniProjects ?? []}
@@ -578,7 +613,7 @@
           assets={assets ?? []}
           miniProjects={miniProjects ?? []}
           course={course!}
-          versionIsDisabled={showDisabledBanner}
+          {versionIsDisabled}
           onRefetchAssets={refetchAssets}
           onRefetchMiniProjects={refetchMiniProjects}
           onEditMiniProject={(mp) => void setTab('mini-projects', { editTarget: mp, focusTab: true })}
@@ -596,6 +631,8 @@
         existingGroups={groups}
         onRefetchBeforeSubmit={refetchRosterData}
         onClose={closeImport}
+        {versionIsDisabled}
+        onVersionOff={markVersionOff}
       />
     {/if}
   {/if}

@@ -9,6 +9,7 @@
   import { focusIsFree } from '../../lib/askInPlace.svelte';
   import { routeClick } from '../../lib/routeClick';
   import { pushToast } from '../../stores/toasts.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import Skeleton from '../../components/ui/Skeleton.svelte';
   import NewRunModal from '../../components/runs/NewRunModal.svelte';
   import InlineConfirm from '../../components/ui/InlineConfirm.svelte';
@@ -99,8 +100,11 @@
       pendingDelete = null;
       deletingId = null;
       pushToast(failureText(e, 'Could not delete the run.'), 'error');
+      // Refused for the version: this page marks it disabled too.
+      const vid = before[idx]?.version_id;
+      if (isVersionOffError(e) && versions) versions = versions.map((v) => (v.id === vid ? { ...v, is_disabled: true } : v));
       await tick();
-      if (focusIsFree()) trashEls[runId]?.focus();
+      if (focusIsFree()) focusFirst([trashEls[runId], newRunEl, headingEl]);
     }
   }
 
@@ -171,8 +175,8 @@
                     {:else}
                       <IconButton glyph="trash" size="sm" danger data-action="delete-run"
                                   aria-label="Delete run {run.title}"
-                                  title={status !== 'draft' ? 'Only a draft run can be deleted' : deletingId !== null ? WAIT_TITLE : 'Delete'}
-                                  disabled={status !== 'draft'} aria-disabled={deletingId !== null}
+                                  title={v?.is_disabled ? VERSION_OFF : status !== 'draft' ? 'Only a draft run can be deleted' : deletingId !== null ? WAIT_TITLE : 'Delete'}
+                                  disabled={v?.is_disabled || status !== 'draft'} aria-disabled={deletingId !== null}
                                   bind:element={trashEls[run.id]}
                                   onclick={() => { if (deletingId === null) pendingDelete = run.id; }} />
                     {/if}

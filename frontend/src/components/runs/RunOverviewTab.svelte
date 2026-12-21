@@ -25,6 +25,7 @@
   import { focusFirst } from '../../lib/focusFirst';
   import { repairFocus } from '../../lib/askInPlace.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import Button from '../ui/Button.svelte';
   import DangerConfirm from '../ui/DangerConfirm.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -49,6 +50,8 @@
     onUnpublish,
     onDatesRefused,
     onDeleteRun,
+    versionIsDisabled = false,
+    onVersionOff = () => {},
   }: {
     run: RunResponse;
     setRun: (r: RunResponse) => void;
@@ -66,6 +69,10 @@
     // False when the page no longer shows that run.
     onDatesRefused: (runId: number, clashes: PublishConflict[]) => boolean;
     onDeleteRun: (isAlive?: () => boolean) => Promise<DeleteOutcome>;
+    // A disabled version: every write is off.
+    versionIsDisabled?: boolean;
+    // A write refused for the version; the page turns read-only.
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const uid = $props.id();
@@ -103,24 +110,41 @@
   // run published under it; a published run cannot be deleted (D28), so the
   // panel and its error line go, before the DOM shows them on a published run.
   $effect.pre(() => {
-    if (!run.is_published) return;
+    if (!run.is_published && !versionIsDisabled) return;
     deleteOpen = false;
     deleteError = null;
   });
 
+  // The version turned off: open editors close; focus lost with them goes to its card's heading.
+  let rootEl = $state<HTMLElement>();
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      const a = document.activeElement;
+      // Focus on <body> may be ours, lost through a button the request disabled.
+      const had = rootEl !== undefined && (a === document.body || rootEl.contains(a));
+      const inDelete = deleteBusy || (deleteHead?.closest('section')?.contains(a) ?? false);
+      editing = null;
+      if (had) void repairFocus(inDelete ? deleteHead : readyHead);
+    });
+  });
+
   const violated = $derived(readiness.checks.filter((c) => c.state === 'violated'));
   const publishBlocked = $derived(violated.length > 0);
-  const publishTitle = $derived(publishBlocked
+  const publishTitle = $derived(versionIsDisabled ? VERSION_OFF
+    : publishBlocked
     ? (violated[0].reason ?? '')
     : publishing ? 'Wait for the publish to finish'
     : runWrite ? WAIT : undefined);
   const footNote = $derived(
-    run.is_published ? 'Published — students have access.'
+    run.is_published ? (versionIsDisabled ? 'Published — students have no access while the version is disabled.' : 'Published — students have access.')
+    : versionIsDisabled ? VERSION_OFF
     : !isAdmin ? 'The main admin publishes this run.'
     : violated.length === 1 ? 'Fix the outstanding check to publish.'
     : violated.length > 1 ? `Fix the ${violated.length} outstanding checks to publish.`
     : 'Ready to publish.');
-  const trashTitle = $derived(run.is_published
+  const trashTitle = $derived(versionIsDisabled ? VERSION_OFF
+    : run.is_published
     ? 'Unpublish the run before deleting it'
     : runWrite ? WAIT : 'Delete this run');
 
@@ -130,11 +154,13 @@
     groupsOn = run.groups_enabled;
   });
 
-  const lockText = $derived(isAdmin
+  const lockText = $derived(versionIsDisabled ? VERSION_OFF
+    : isAdmin
     ? 'Locked while the run is published — unpublish to change.'
     : 'Locked while the run is published — ask the main admin to unpublish.');
 
   function editTitle(noun: string): string {
+    if (versionIsDisabled) return VERSION_OFF;
     if (runWrite) return WAIT;
     if (editing !== null) return `Finish editing ${NOUN[editing]} first`;
     return `Edit ${noun}`;
@@ -164,6 +190,7 @@
     try {
       updated = await send({ [field]: value } as RunUpdateRequest);
     } catch (e) {
+      if (isVersionOffError(e)) onVersionOff(runId);
       const clashes = runClashes(e);
       if (clashes.length > 0) {
         editing = null;
@@ -186,9 +213,11 @@
   }
 
   async function toggleGroups(next: boolean) {
+    const runId = run.id;
     try {
       setRun(await send({ groups_enabled: next }));
     } catch (e) {
+      if (isVersionOffError(e)) onVersionOff(runId);
       if (alive) groupsOn = run.groups_enabled;
       pushToast(e instanceof ApiError ? `Could not update setting: ${e.displayMessage}` : OFFLINE_MESSAGE, 'error');
     }
@@ -202,7 +231,7 @@
   // 'failed' keeps it on Publish run (it never lost it, R20); 'conflicts' hands
   // it to the modal, whose FocusTrap brings it back here.
   async function publish() {
-    if (runWrite || publishBlocked) return;
+    if (runWrite || publishBlocked || versionIsDisabled) return;
     const outcome = await onPublish();
     // F7: the failure's refetch can reveal a violation that disables Publish run under focus.
     if (outcome === 'failed') { void repairFocus(publishEl, readyHead); return; }
@@ -239,7 +268,7 @@
       void cancelDelete();
       return;
     }
-    if (run.is_published) return;
+    if (run.is_published || versionIsDisabled) return;
     deleteError = null;
     deleteOpen = true;
   }
@@ -281,7 +310,7 @@
 
 {#snippet deleteMessage()}This deletes the run with its roster, groups, teacher assignments, mini-projects, assets, submissions and evaluations, the students' progress in this run, and every uploaded file. It cannot be undone.{/snippet}
 
-<div class="ov-grid">
+<div class="ov-grid" bind:this={rootEl}>
   <div class="ov-col">
     <section class="ov-card" aria-labelledby="{uid}-details">
       <h2 class="ov-title" id="{uid}-details">Run details</h2>
@@ -289,7 +318,7 @@
         {#each FIELDS as f (f.key)}
           <div class="ov-row" data-field={f.key}>
             <span class="ov-label">{f.label}</span>
-            {#if editing === f.key}
+            {#if editing === f.key && !versionIsDisabled}
               <div class="ov-edit">
                 <InlineName
                   label={f.name}
@@ -312,9 +341,9 @@
                   title={editTitle(f.noun)}
                   aria-label="Edit {f.noun}"
                   data-action={f.action}
-                  disabled={runWrite || editing !== null}
+                  disabled={versionIsDisabled || runWrite || editing !== null}
                   bind:element={editEls[f.key]}
-                  onclick={() => (editing = f.key)}
+                  onclick={() => { if (!versionIsDisabled) editing = f.key; }}
                 />
               </span>
             {/if}
@@ -338,16 +367,16 @@
           <Switch
             id="{uid}-groups"
             bind:checked={groupsOn}
-            disabled={run.is_published}
+            disabled={versionIsDisabled || run.is_published}
             frozen={runWrite}
-            title={run.is_published ? lockText : undefined}
-            describedby={run.is_published ? `${uid}-lock ${uid}-help` : `${uid}-help`}
+            title={versionIsDisabled || run.is_published ? lockText : undefined}
+            describedby={versionIsDisabled || run.is_published ? `${uid}-lock ${uid}-help` : `${uid}-help`}
             onchange={(next) => void toggleGroups(next)}
           />
         </span>
         <div class="ov-setting-text">
           <label class="ov-setting-label" for="{uid}-groups">Groups enabled</label>
-          {#if run.is_published}<p class="ov-help" id="{uid}-lock">{lockText}</p>{/if}
+          {#if versionIsDisabled || run.is_published}<p class="ov-help" id="{uid}-lock">{lockText}</p>{/if}
           <p class="ov-help" id="{uid}-help">Disabling hides assignments but does not delete them.</p>
         </div>
       </div>
@@ -394,7 +423,7 @@
             row
             takeFocus
             tone="primary"
-            warning="Students lose access immediately; their progress is kept."
+            warning={versionIsDisabled ? 'Their progress is kept.' : 'Students lose access immediately; their progress is kept.'}
             confirmLabel="Unpublish"
             confirmDataAction="confirm-unpublish"
             busy={publishing}
@@ -411,8 +440,8 @@
               variant="primary"
               data-action="publish"
               bind:element={publishEl}
-              disabled={publishBlocked}
-              aria-disabled={!publishBlocked && runWrite}
+              disabled={versionIsDisabled || publishBlocked}
+              aria-disabled={!versionIsDisabled && !publishBlocked && runWrite}
               loading={publishing}
               title={publishTitle}
               onclick={() => void publish()}
@@ -436,7 +465,7 @@
         <div class="ov-del">
           <div class="ov-del-text">
             <h2 class="ov-del-title" id="{uid}-del" tabindex="-1" bind:this={deleteHead}>Delete this run</h2>
-            <p class="ov-del-sub">Only while unpublished. Roster, groups, submissions and students' progress go with it.</p>
+            <p class="ov-del-sub">{versionIsDisabled ? VERSION_OFF : 'Only while unpublished.'} Roster, groups, submissions and students' progress go with it.</p>
           </div>
           <IconButton
             glyph="trash"
@@ -444,8 +473,8 @@
             title={trashTitle}
             aria-label="Delete this run"
             data-action="delete-run"
-            disabled={run.is_published}
-            aria-disabled={!run.is_published && runWrite}
+            disabled={versionIsDisabled || run.is_published}
+            aria-disabled={!versionIsDisabled && !run.is_published && runWrite}
             aria-expanded={deleteOpen}
             aria-controls={deleteOpen ? `${uid}-delpanel` : undefined}
             bind:element={trashEl}

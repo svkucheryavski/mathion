@@ -14,6 +14,7 @@
   import { focusFirst } from '../../lib/focusFirst';
   import { focusIsFree, repairFocus } from '../../lib/askInPlace.svelte';
   import { pushToast } from '../../stores/toasts.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import Button from '../ui/Button.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -55,6 +56,8 @@
     onRefetchGroupsOnly,
     onOpenImport,
     importOpen = false,
+    versionIsDisabled = false,
+    onVersionOff = () => {},
   }: {
     runId: number;
     runIsPublished: boolean;
@@ -71,6 +74,10 @@
     onOpenImport: () => void;
     // The page's import modal is open.
     importOpen?: boolean;
+    // A disabled version: every write is off.
+    versionIsDisabled?: boolean;
+    // A write refused for the version; the page turns read-only.
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const uid = $props.id();
@@ -80,6 +87,13 @@
   const draftTitle = $derived(
     isAdmin ? 'Publish this run before adding students' : 'The main admin must publish this run first',
   );
+  // Why adding is off, the version first; null while it is on.
+  const addBlock = $derived(versionIsDisabled ? VERSION_OFF : runIsPublished ? null : draftTitle);
+  const draftHint = $derived(!runIsPublished && !versionIsDisabled);
+  // A refusal for the version tells the page.
+  function noteRefusal(rid: number, e: unknown) {
+    if (isVersionOffError(e)) onVersionOff(rid);
+  }
   const enabledGroups = $derived(groups.filter((g) => !g.is_disabled));
   const unassignedCount = $derived(students.filter((s) => s.group_id === null).length);
   const colCount = $derived(groupsEnabled ? 5 : 4);
@@ -140,7 +154,7 @@
   // its refetch: Add stays focusable but inert, the field read-only (6b R20).
   let addOpen = $state(false);
   let adding = $state(false);
-  const addShown = $derived(addOpen && runIsPublished);
+  const addShown = $derived(addOpen && runIsPublished && !versionIsDisabled);
   // F8: a draft flip unmounts the open add row and disables the toolbar's
   // buttons under focus. `.pre`: read where focus is before the DOM changes.
   let toolsEl = $state<HTMLElement>();
@@ -175,6 +189,19 @@
   let rowErrorBorders = $state(new SvelteSet<number>());
   let rowErrorMeta = $state(new SvelteMap<number, BulkRowErrorMeta>());
   let bulkDeleteConfirm = $state(false);
+  // The version turned off: open editors close, and focus lost with them goes to search.
+  let tabEl = $state<HTMLElement>();
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      // Focus on <body> may be ours, lost through a button the request disabled.
+      const had = tabEl !== undefined && (document.activeElement === document.body || tabEl.contains(document.activeElement));
+      addOpen = false;
+      pendingDelete = null;
+      bulkDeleteConfirm = false;
+      if (had) void repairFocus(searchEl);
+    });
+  });
   // Rows the teacher fixed by hand since the last bulk op (their own group
   // change or removal succeeded): they lose their mark and the retries leave
   // them out (user, 6c Safari pass).
@@ -303,6 +330,7 @@
     userIds: number[],
     groupId: number | null = null,
   ) {
+    if (versionIsDisabled) return;
     // Step 1: clear borders/meta for this op (new instances → guaranteed reactivity).
     rowErrorBorders = new SvelteSet<number>();
     rowErrorMeta = new SvelteMap<number, BulkRowErrorMeta>();
@@ -317,6 +345,7 @@
       lastTargetGroupId: groupId,
     };
 
+    const rid = runId;
     const chunks: number[][] = [];
     for (let i = 0; i < userIds.length; i += 200) chunks.push(userIds.slice(i, i + 200));
 
@@ -328,10 +357,17 @@
 
     for (let ci = 0; ci < chunks.length; ci++) {
       const chunk = chunks[ci];
+      // The version turned off meanwhile: the rest is not sent.
+      if (versionIsDisabled) {
+        cancelledIds = chunks.slice(ci).flat();
+        chunkLevelError = new ApiError(403, 'Run version is disabled');
+        chunkFailed = true;
+        break;
+      }
       try {
         const response = kind === 'move'
-          ? await bulkMoveRunStudents(runId, chunk, groupId)
-          : await bulkDeleteRunStudents(runId, chunk);
+          ? await bulkMoveRunStudents(rid, chunk, groupId)
+          : await bulkDeleteRunStudents(rid, chunk);
         // A malformed reply is the server's fault, not the connection's.
         // One row per asked id: `asked.delete` is false for a missing, duplicate or foreign id.
         const rows: unknown = response?.results;
@@ -355,6 +391,7 @@
         cancelledIds = [...remainingFromThisChunk, ...remainingFromLaterChunks];
         chunkLevelError = e;
         chunkFailed = true;
+        noteRefusal(rid, e);
         break;
       }
     }
@@ -404,7 +441,7 @@
   }
 
   function askBulkDelete() {
-    if (bulkInFlight || removing) return;
+    if (bulkInFlight || removing || versionIsDisabled) return;
     bulkDeleteConfirm = true;
   }
 
@@ -487,7 +524,7 @@
   }
 
   async function openAdd() {
-    if (!runIsPublished) return;
+    if (!runIsPublished || versionIsDisabled) return;
     addOpen = true;
     await tick();
     emailEl?.focus();
@@ -519,7 +556,7 @@
 
   async function submitAdd(event: SubmitEvent) {
     event.preventDefault();
-    if (adding || bulkInFlight || !runIsPublished) return;
+    if (adding || bulkInFlight || !runIsPublished || versionIsDisabled) return;
     addError = null;
     addInvalid = false;
     addStatus = '';
@@ -534,16 +571,18 @@
       return;
     }
     adding = true;
+    const rid = runId;
     try {
       let added = false;
       try {
         const groupId: number | null = newGroupId === '__unassigned' ? null : newGroupId;
-        await addRunStudent(runId, newEmail.trim(), groupId);
+        await addRunStudent(rid, newEmail.trim(), groupId);
         added = true;
         addStatus = `${newEmail.trim()} added`;
         newEmail = '';
         newGroupId = '__unassigned';
       } catch (e) {
+        noteRefusal(rid, e);
         // Every ApiError shows its displayMessage; a network failure says so (Polish 3).
         addError = failureText(e, 'Could not add the student.');
         addInvalid = e instanceof ApiError && (e.status === 422 || e.errorCode === 'student_already_active_in_course');
@@ -562,7 +601,7 @@
   }
 
   function askRemove(userId: number) {
-    if (removing || bulkInFlight) return;
+    if (removing || bulkInFlight || versionIsDisabled) return;
     pendingDelete = userId;
   }
 
@@ -580,9 +619,11 @@
     removingId = userId;
     const idx = visible.findIndex((s) => s.user_id === userId);
     // `removing` clears before each focus move: focusFirst skips the aria-disabled 🗑.
+    const rid = runId;
     try {
-      await removeRunStudent(runId, userId);
+      await removeRunStudent(rid, userId);
     } catch (e) {
+      noteRefusal(rid, e);
       pendingDelete = null;
       removing = false;
       removingId = null;
@@ -630,6 +671,7 @@
       // Delete from pendingGroupId on EVERY error path (incl. network failures),
       // otherwise a TypeError thrown by fetch would leave the row permanently disabled.
       pendingGroupId.delete(s.user_id);
+      noteRefusal(s.run_id, e);
       pushToast(failureText(e, 'Could not change the group.'), 'error');
       repairGroupFocus();
       return;
@@ -665,8 +707,8 @@
   });
 </script>
 
-<section class="ro-tab">
-  {#if !runIsPublished}
+<section class="ro-tab" bind:this={tabEl}>
+  {#if draftHint}
     <div id={DRAFT_HINT_ID} class="ro-info" role="status" data-action="draft-publish-hint">
       {#if isAdmin}
         Publish this run before adding students. You can still move or remove students already on the roster.
@@ -713,9 +755,9 @@
       <Button
         variant="secondary"
         data-action="open-import"
-        disabled={!runIsPublished}
-        title={runIsPublished ? undefined : draftTitle}
-        aria-describedby={runIsPublished ? undefined : DRAFT_HINT_ID}
+        disabled={addBlock !== null}
+        title={addBlock ?? undefined}
+        aria-describedby={draftHint ? DRAFT_HINT_ID : undefined}
         bind:element={importBtnEl}
         onclick={onOpenImport}
       >Import roster</Button>
@@ -723,11 +765,11 @@
         glyph={addShown ? 'close' : 'plus'}
         primary={!addShown}
         size="sm"
-        title={!runIsPublished ? draftTitle : adding ? BUSY_TITLE : addShown ? 'Close add row' : 'Add student'}
+        title={addBlock ?? (adding ? BUSY_TITLE : addShown ? 'Close add row' : 'Add student')}
         aria-label={addShown ? 'Close add row' : 'Add student'}
-        disabled={!runIsPublished}
+        disabled={addBlock !== null}
         aria-disabled={adding}
-        describedby={runIsPublished ? undefined : DRAFT_HINT_ID}
+        describedby={draftHint ? DRAFT_HINT_ID : undefined}
         aria-expanded={addShown}
         aria-controls={addShown ? `${uid}-add` : undefined}
         data-action="toggle-add-student"
@@ -790,7 +832,7 @@
   {#if selected.size > 0}
     <div data-strip="bulk" class="ro-strip" bind:this={stripEl}>
       <span class="ro-count">{selected.size} selected{visible.length < students.length ? ` (${selectedVisibleCount} visible)` : ''}</span>
-      {#if bulkDeleteConfirm}
+      {#if bulkDeleteConfirm && !versionIsDisabled}
         <InlineConfirm
           row
           takeFocus
@@ -804,7 +846,8 @@
       {:else}
         {#if groupsEnabled}
           <label class="vh" for="{uid}-bulk-move">Move selected to a group</label>
-          <select id="{uid}-bulk-move" class="ro-select" data-action="bulk-move-select" onchange={bulkMoveSelected}>
+          <select id="{uid}-bulk-move" class="ro-select" data-action="bulk-move-select" disabled={versionIsDisabled}
+                  title={versionIsDisabled ? VERSION_OFF : undefined} onchange={bulkMoveSelected}>
             <option value="" disabled selected>Move to group…</option>
             <option value="__unassigned">Unassign</option>
             {#each enabledGroups as g (g.id)}
@@ -816,8 +859,9 @@
           glyph="trash"
           size="sm"
           danger
-          title={bulkInFlight || removing ? BUSY_TITLE : 'Remove selected'}
+          title={versionIsDisabled ? VERSION_OFF : bulkInFlight || removing ? BUSY_TITLE : 'Remove selected'}
           aria-label="Remove selected"
+          disabled={versionIsDisabled}
           aria-disabled={bulkInFlight || removing}
           data-action="bulk-delete"
           bind:element={bulkTrashEl}
@@ -843,7 +887,8 @@
       {:else if bulkOpResult.kind === 'partial' && bulkOpResult.lastOp === 'move'}
         {@const n = retryFailedIds.length}
         <label class="vh" for="{uid}-retry-move">Move the {n} failed {n === 1 ? 'student' : 'students'} to a group</label>
-        <select id="{uid}-retry-move" class="ro-retry" data-action="retry-move-select" bind:this={retryMoveEl} onchange={retryMove}>
+        <select id="{uid}-retry-move" class="ro-retry" data-action="retry-move-select" disabled={versionIsDisabled}
+                title={versionIsDisabled ? VERSION_OFF : undefined} bind:this={retryMoveEl} onchange={retryMove}>
           <option value="" disabled selected>Retry {n} &rarr; group…</option>
           <option value="__unassigned">Unassign</option>
           {#each enabledGroups as g (g.id)}
@@ -851,14 +896,15 @@
           {/each}
         </select>
       {:else if bulkOpResult.kind === 'partial'}
-        <button type="button" class="ro-retry text-action" data-action="retry-delete"
-                aria-disabled={removing ? 'true' : undefined} title={removing ? BUSY_TITLE : undefined}
+        <button type="button" class="ro-retry text-action" data-action="retry-delete" disabled={versionIsDisabled}
+                aria-disabled={removing ? 'true' : undefined} title={versionIsDisabled ? VERSION_OFF : removing ? BUSY_TITLE : undefined}
                 bind:this={retryDeleteEl} onclick={retryDelete}>Retry removing {retryFailedIds.length}</button>
       {:else if bulkOpResult.kind === 'cancelled'}
         {@const m = retryCancelledIds.length + retryFailedIds.length}
         {#if bulkOpResult.lastOp === 'move'}
           <label class="vh" for="{uid}-retry-cancelled">Move the {m} not processed {m === 1 ? 'student' : 'students'} to a group</label>
-          <select id="{uid}-retry-cancelled" class="ro-retry" data-action="retry-cancelled" bind:this={retryCancelledSelectEl} onchange={retryCancelledMove}>
+          <select id="{uid}-retry-cancelled" class="ro-retry" data-action="retry-cancelled" disabled={versionIsDisabled}
+                  title={versionIsDisabled ? VERSION_OFF : undefined} bind:this={retryCancelledSelectEl} onchange={retryCancelledMove}>
             <option value="" disabled selected>Move the {m} not processed…</option>
             <option value="__unassigned">Unassign</option>
             {#each enabledGroups as g (g.id)}
@@ -866,8 +912,8 @@
             {/each}
           </select>
         {:else}
-          <button type="button" class="ro-retry text-action" data-action="retry-cancelled"
-                  aria-disabled={removing ? 'true' : undefined} title={removing ? BUSY_TITLE : undefined}
+          <button type="button" class="ro-retry text-action" data-action="retry-cancelled" disabled={versionIsDisabled}
+                  aria-disabled={removing ? 'true' : undefined} title={versionIsDisabled ? VERSION_OFF : removing ? BUSY_TITLE : undefined}
                   bind:this={retryCancelledBtnEl} onclick={retryCancelledDelete}>Retry the {m} not processed</button>
         {/if}
       {/if}
@@ -929,8 +975,8 @@
                     class="ro-select"
                     aria-label="Group for {s.user_email}"
                     value={selectValueFor(s)}
-                    disabled={pendingGroupId.has(s.user_id) || bulkInFlight || removingId === s.user_id}
-                    title={bulkInFlight || removingId === s.user_id ? BUSY_TITLE : undefined}
+                    disabled={versionIsDisabled || pendingGroupId.has(s.user_id) || bulkInFlight || removingId === s.user_id}
+                    title={versionIsDisabled ? VERSION_OFF : bulkInFlight || removingId === s.user_id ? BUSY_TITLE : undefined}
                     onchange={(e) => onGroupChange(s, e.currentTarget.value, e.currentTarget)}
                   >
                     <option value="__unassigned">Unassigned</option>
@@ -945,8 +991,9 @@
                   glyph="trash"
                   size="sm"
                   danger
-                  title={removing || bulkInFlight ? BUSY_TITLE : 'Remove from run'}
+                  title={versionIsDisabled ? VERSION_OFF : removing || bulkInFlight ? BUSY_TITLE : 'Remove from run'}
                   aria-label="Remove {s.user_email}"
+                  disabled={versionIsDisabled}
                   aria-disabled={removing || bulkInFlight}
                   data-action="delete-student"
                   bind:element={trashEls[s.user_id]}
@@ -954,7 +1001,7 @@
                 />
               </td>
             </tr>
-            {#if pendingDelete === s.user_id}
+            {#if pendingDelete === s.user_id && !versionIsDisabled}
               <tr class="ro-confirm-row">
                 <td colspan={colCount}>
                   <InlineConfirm
@@ -987,18 +1034,18 @@
             class="ro-link text-action"
             data-action="open-import-link"
             bind:this={importLinkEl}
-            disabled={!runIsPublished}
-            title={runIsPublished ? undefined : draftTitle}
-            aria-describedby={runIsPublished ? undefined : DRAFT_HINT_ID}
+            disabled={addBlock !== null}
+            title={addBlock ?? undefined}
+            aria-describedby={draftHint ? DRAFT_HINT_ID : undefined}
             onclick={openImportFromLink}
           >Import roster</button>
           <button
             type="button"
             class="ro-link text-action"
             data-action="open-add-link"
-            disabled={!runIsPublished}
-            title={runIsPublished ? undefined : draftTitle}
-            aria-describedby={runIsPublished ? undefined : DRAFT_HINT_ID}
+            disabled={addBlock !== null}
+            title={addBlock ?? undefined}
+            aria-describedby={draftHint ? DRAFT_HINT_ID : undefined}
             onclick={openAdd}
           >Add student</button>
         </span>

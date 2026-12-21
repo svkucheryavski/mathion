@@ -442,6 +442,34 @@ describe('RosterImportModal — a failed import (R20)', () => {
   });
 });
 
+describe('RosterImportModal — a disabled version', () => {
+  it('disables Import with the version reason', async () => {
+    const { target, cmp } = mountModal({ versionIsDisabled: true });
+    await settle();
+    const ta = target.querySelector('textarea') as HTMLTextAreaElement;
+    ta.value = 'a@x.com';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(210);
+    flushSync();
+    const importBtn = target.querySelector('button[data-action="import"]') as HTMLButtonElement;
+    expect(importBtn.disabled).toBe(true);
+    expect(importBtn.getAttribute('title')).toBe("This run's course version is disabled.");
+    vi.useRealTimers();
+    unmount(cmp);
+  });
+
+  it('an import refused for the version tells the page and shows the server\'s words', async () => {
+    fetchSpy.mockImplementation(() => jres({ detail: 'Run version is disabled' }, 403));
+    const onVersionOff = vi.fn();
+    const { target, cmp } = mountModal({ onVersionOff });
+    await settle();
+    await importWith(target, 'a@x.com');
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+    expect(target.querySelector('p.error[role="alert"]')?.textContent).toContain('Run version is disabled');
+    unmount(cmp);
+  });
+});
+
 describe('RosterImportModal — result stage (10g)', () => {
   it('focus moves to Done on the stage switch; Done is described by the summary; the marker moves', async () => {
     fetchSpy.mockImplementation(() => jres({ results: [
@@ -621,6 +649,60 @@ describe('RosterImportModal — result stage (10g)', () => {
     expect(document.activeElement).toBe(fallback);
     expect(fallback.selectionStart).toBe(0);
     expect(fallback.selectionEnd).toBe(fallback.value.length);
+    unmount(cmp);
+  });
+});
+
+describe('RosterImportModal — the version turns off under a focused Import', () => {
+  it('focus moves to the paste field', async () => {
+    const props = $state({
+      runId: 10, existingRoster: [], existingGroups: [],
+      onRefetchBeforeSubmit: vi.fn().mockResolvedValue({ students: [], groups: [] }),
+      onClose: vi.fn(), versionIsDisabled: false,
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RosterImportModal, { target, props });
+    await settle();
+    const ta = target.querySelector('textarea') as HTMLTextAreaElement;
+    ta.value = 'a@x.com';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(210);
+    flushSync();
+    vi.useRealTimers();
+    const importBtn = target.querySelector('button[data-action="import"]') as HTMLButtonElement;
+    importBtn.focus();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(document.activeElement).toBe(ta);
+    unmount(cmp);
+  });
+});
+
+describe('RosterImportModal — the version turns off during the pre-submit refetch', () => {
+  it('sends nothing', async () => {
+    let release!: (v: { students: never[]; groups: never[] }) => void;
+    const props = $state({
+      runId: 10, existingRoster: [], existingGroups: [],
+      onRefetchBeforeSubmit: vi.fn(() => new Promise<{ students: never[]; groups: never[] }>((r) => { release = r; })),
+      onClose: vi.fn(), versionIsDisabled: false,
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RosterImportModal, { target, props });
+    await settle();
+    const ta = target.querySelector('textarea') as HTMLTextAreaElement;
+    ta.value = 'a@x.com';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(210);
+    flushSync();
+    vi.useRealTimers();
+    (target.querySelector('button[data-action="import"]') as HTMLButtonElement).click();
+    await settle();
+    props.versionIsDisabled = true;
+    release({ students: [], groups: [] });
+    await settle();
+    expect(fetchSpy).not.toHaveBeenCalled();
     unmount(cmp);
   });
 });
