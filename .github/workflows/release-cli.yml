@@ -102,4 +102,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/*.tar.gz dist/checksums.txt dist/checksums.txt.asc --title "$TAG" --notes "Mathion CLI $TAG"
+        run: gh release create "$TAG" dist/*.tar.gz dist/checksums.txt dist/checksums.txt.asc --title "$TAG" --notes "Mathion CLI $TAG. Changes are listed in https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md"
