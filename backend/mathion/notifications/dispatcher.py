@@ -67,12 +67,18 @@ BACKOFF_SECONDS = [300, 1800, 7200, 21600]     # inlined: 5m, 30m, 2h, 6h (4 ent
 
 # Deadline emails that no longer hold are dropped with this reason.
 NO_LONGER_DUE = "no longer due"
+# Student emails of a run whose version is disabled are dropped with this reason.
+VERSION_DISABLED = "version disabled"
+STUDENT_RUN_KINDS = ("evaluation_received", "mini_project_published", "run_enrolled")
 
 
 def skip_reason(db, row: NotificationLogEntry, now: datetime) -> str | None:
     """Why a queued row should not be sent any more, or None (D5).
 
     A deadline email is asked again whether it is due.
+
+    A student's run email is dropped while the run's version is disabled; enabling
+    the version again does not bring back an email dropped meanwhile.
 
     Of the rest, only the two course emails are checked (main admin, co-admin): they read
     the course's current state at send time, so a person who no longer holds
@@ -88,6 +94,8 @@ def skip_reason(db, row: NotificationLogEntry, now: datetime) -> str | None:
     still loses that email, as D5's skip at send time says."""
     if row.kind in deadline_emails.KINDS:
         return None if deadline_emails.still_due(db, row, now) else NO_LONGER_DUE
+    if row.kind in STUDENT_RUN_KINDS:
+        return VERSION_DISABLED if _version_disabled(db, row) else None
     if row.kind not in COURSE_KINDS:
         return None
     reason = _skip_check(db, row, fresh=False)
@@ -98,6 +106,18 @@ def skip_reason(db, row: NotificationLogEntry, now: datetime) -> str | None:
     if reason is None:
         db.commit()  # nothing to write: only lets go of the course lock
     return reason
+
+
+def _version_disabled(db, row: NotificationLogEntry) -> bool:
+    """True when the payload's run is on a disabled version; a missing run or bad payload is left to the send."""
+    run_id = row.payload.get("run_id") if isinstance(row.payload, dict) else None
+    if type(run_id) is not int:
+        return False
+    run = db.get(Run, run_id, populate_existing=True)
+    if run is None:
+        return False
+    version = db.get(CourseVersion, run.version_id, populate_existing=True)
+    return version is not None and version.is_disabled
 
 
 def _lock_course(db, course_id: int) -> None:

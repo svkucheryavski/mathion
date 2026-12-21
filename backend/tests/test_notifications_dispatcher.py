@@ -983,3 +983,81 @@ def test_a_real_deadlock_waits_and_the_next_email_goes(db, seeded_run, monkeypat
     db.refresh(first); db.refresh(second)
     assert (first.error, first.retry_count, first.sent_at) == (None, 0, None)
     assert second.sent_at is not None and len(mailer.sent) == 1
+
+
+# ---------------------------------------------------------------------------
+# A run on a disabled version: its student emails are dropped (read-only runs)
+# ---------------------------------------------------------------------------
+
+STUDENT_RUN_KINDS = ["evaluation_received", "mini_project_published", "run_enrolled"]
+
+
+def _disable(db, run):
+    db.get(Run, run.id).version.is_disabled = True
+    db.commit()
+
+
+@pytest.mark.parametrize("kind", STUDENT_RUN_KINDS)
+def test_student_email_skipped_when_version_disabled(db, seeded_run, kind):
+    """Queued while the version was enabled, skipped once it is disabled."""
+    row = NotificationLogEntry(user_id=seeded_run["student_user"].id, kind=kind,
+                               payload={"run_id": seeded_run["run"].id})
+    db.add(row); db.commit()
+    _disable(db, seeded_run["run"])
+    _assert_skipped(db, row, "version disabled")
+
+
+def test_teacher_email_not_skipped_on_disabled_version(db, seeded_run):
+    teacher = db.query(User).filter_by(email="teach@example.com").one()
+    row = NotificationLogEntry(user_id=teacher.id, kind="run_teacher_assigned",
+                               payload={"run_id": seeded_run["run"].id})
+    db.add(row); db.commit()
+    _disable(db, seeded_run["run"])
+    mailer = MemoryMailer()
+    tick(db, mailer, now=datetime.now(timezone.utc))
+    db.refresh(row)
+    assert row.sent_at is not None and row.error is None
+    assert [m["To"] for m in mailer.sent] == ["teach@example.com"]
+
+
+class _GetSpy:
+    """A session that records the models it is asked to get."""
+
+    def __init__(self, db):
+        self._db, self.models = db, []
+
+    def get(self, model, *args, **kwargs):
+        self.models.append(model)
+        return self._db.get(model, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._db, name)
+
+
+@pytest.mark.parametrize("bad", ["bool", "str", "float", "list payload", "no payload", "no run_id"])
+def test_skip_check_reads_no_run_for_a_bad_payload(db, seeded_run, bad):
+    from mathion.notifications.dispatcher import skip_reason
+    run_id = seeded_run["run"].id
+    payload = {"bool": {"run_id": True}, "str": {"run_id": str(run_id)}, "float": {"run_id": float(run_id)},
+               "list payload": [run_id], "no payload": None, "no run_id": {}}[bad]
+    _disable(db, seeded_run["run"])
+    row = NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled", payload=payload)
+    spy = _GetSpy(db)
+    assert skip_reason(spy, row, datetime.now(timezone.utc)) is None
+    assert Run not in spy.models
+
+
+
+def test_skip_reads_the_version_fresh(db, seeded_run, concurrency):
+    """A version disabled by another connection after this session cached it is still seen."""
+    from mathion.models import CourseVersion
+    from mathion.notifications.dispatcher import skip_reason
+    run = seeded_run["run"]
+    cached = db.get(CourseVersion, run.version_id)  # held, so the session keeps it as enabled
+    assert cached.is_disabled is False
+    (panel,) = concurrency.make_sessions(1)
+    panel.get(CourseVersion, run.version_id).is_disabled = True
+    panel.commit()
+    row = NotificationLogEntry(user_id=seeded_run["student_user"].id, kind="run_enrolled",
+                               payload={"run_id": run.id})
+    assert skip_reason(db, row, datetime.now(timezone.utc)) == "version disabled"
