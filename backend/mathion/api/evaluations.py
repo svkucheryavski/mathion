@@ -7,8 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from mathion.api import advisory
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher
+from mathion.api.current_run import require_version_enabled, run_under_shared_lock
 from mathion.api.submission_files import (
     build_feedback_filename, free_name, place_new, stored_names, student_work_group, submission_storage_dir,
 )
@@ -39,6 +41,14 @@ def _serialize_evaluation(ev: Evaluation) -> dict:
     }
 
 
+def _check_writable(db: Session, user: User, run: Run, hidden: str) -> None:
+    """Under the shared course lock: still the user's run, on an enabled version."""
+    run = run_under_shared_lock(db, run)
+    if not is_run_admin_or_teacher(db, user, run):
+        raise HTTPException(status_code=404, detail=hidden)
+    require_version_enabled(run)
+
+
 @router.post("/api/submissions/{sid}/evaluation", status_code=201, response_model=EvaluationResponse)
 def create_evaluation(
     sid: int,
@@ -58,13 +68,10 @@ def create_evaluation(
         raise HTTPException(status_code=422, detail="feedback_file required for this result")
 
     sub = get_or_404(db, Submission, sid)
-    mp = db.get(MiniProject, sub.mini_project_id)
-    run = get_or_404(db, Run, mp.run_id)
+    mp = get_or_404(db, MiniProject, sub.mini_project_id, detail="Submission not found")
+    run = get_or_404(db, Run, mp.run_id, detail="Submission not found")
     if not is_run_admin_or_teacher(db, user, run):
         raise HTTPException(status_code=404, detail="Submission not found")
-
-    if sub.is_resubmission:
-        raise HTTPException(status_code=409, detail="Submission was auto-accepted; cannot manually evaluate")
 
     feedback_filename: str | None = None
     feedback_abs: str | None = None
@@ -84,6 +91,15 @@ def create_evaluation(
             raise HTTPException(status_code=400, detail=file_over_limit(site))
         if not looks_like_pdf(content):
             raise HTTPException(status_code=400, detail="feedback_file is not a valid PDF (missing %PDF- header)")
+
+    _check_writable(db, user, run, "Submission not found")
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_MINIPROJECT, mp.id)
+    if db.get(Submission, sid, populate_existing=True) is None:  # a mini-project force delete took it
+        raise HTTPException(status_code=404, detail="Submission not found")
+    if sub.is_resubmission:
+        raise HTTPException(status_code=409, detail="Submission was auto-accepted; cannot manually evaluate")
+
+    if has_file:
         block = db.get(Block, mp.block_id)
         group = db.get(Group, sub.group_id)
         # TODO(phase 9): if PATCH ever supports replacing feedback_file, the previous
@@ -189,10 +205,15 @@ def patch_evaluation(
     user: User = Depends(get_current_user),
 ):
     ev = get_or_404(db, Evaluation, eid)
-    sub = db.get(Submission, ev.submission_id)
-    mp = db.get(MiniProject, sub.mini_project_id)
-    run = get_or_404(db, Run, mp.run_id)
+    sub = get_or_404(db, Submission, ev.submission_id, detail="Evaluation not found")
+    mp = get_or_404(db, MiniProject, sub.mini_project_id, detail="Evaluation not found")
+    run = get_or_404(db, Run, mp.run_id, detail="Evaluation not found")
     if not is_run_admin_or_teacher(db, user, run):
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    _check_writable(db, user, run, "Evaluation not found")
+    advisory.advisory_xact_lock(db, advisory.LOCK_NS_MINIPROJECT, mp.id)
+    ev = db.get(Evaluation, eid, populate_existing=True)
+    if ev is None:  # a mini-project force delete took it
         raise HTTPException(status_code=404, detail="Evaluation not found")
 
     updates = data.model_dump(exclude_unset=True)

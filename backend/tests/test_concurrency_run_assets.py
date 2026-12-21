@@ -4,6 +4,7 @@ Off-HTTP like test_concurrency_mini_project: thread bodies call the router funct
 directly with per-thread sessions and assert the HTTPException status codes.
 """
 import threading
+import time
 
 import pytest
 from tempfile import SpooledTemporaryFile
@@ -35,7 +36,7 @@ def _admin(session):
 
 
 def test_upload_waits_for_run_delete_then_404(concurrency, monkeypatch, db, admin_client, seed_run_with_groups):
-    """A run delete holds the mini-project locks; an upload blocks on them, then gets a clean 404 (no deadlock)."""
+    """A run delete holds the course lock; an upload waits on it, then gets a clean 404 (no deadlock)."""
     run, _, _ = seed_run_with_groups()
     _create_referenced_asset(admin_client, db, run, "keep.pdf")
     _unpublish_and_clear_roster(db, run["id"])
@@ -192,82 +193,73 @@ def test_upload_reads_text_saved_while_waiting(concurrency, monkeypatch, db, adm
 
 
 @pytest.mark.parametrize("force", [True, False])
-def test_upload_and_delete_run_with_a_new_mini_project(force, concurrency, monkeypatch, db, admin_client, seed_run_with_groups):
-    """A mini-project made after the run delete took its locks: the delete must lock it too, or the upload deadlocks."""
-    from mathion.api import run_assets
-    from tests.test_run_assets import _mp
+def test_new_work_waits_for_run_delete_then_404(force, concurrency, monkeypatch, db, seed_run_with_groups):
+    """A new mini-project and an upload share the course lock a run delete holds: both wait, then 404."""
+    from mathion.api.mini_projects import create_mini_project
+    from mathion.models import Block, Run
+    from mathion.schemas import MiniProjectCreate
+    from tests.conftest import lock_waiters
 
     run, _, _ = seed_run_with_groups()
-    first = admin_client.post(
-        f"/api/runs/{run['id']}/assets",
-        files={"file": ("fig.pdf", __import__("io").BytesIO(b"%PDF-1.4\n"), "application/pdf")},
-    ).json()
     _unpublish_and_clear_roster(db, run["id"])
-
-    sd, su, probe = concurrency.make_sessions(3)
-    sd_pid, su_pid = _pid(sd), _pid(su)
+    run_obj = db.get(Run, run["id"])
+    course_id = run_obj.version.course_id
+    block = db.scalar(select(Block.id).where(Block.version_id == run_obj.version_id))
+    sd, sm, su, probe = concurrency.make_sessions(4)
     real_hook = advisory.interleave_hook
-    real_reference = run_assets.reference_new_run_asset
-    d_parked, d_release = threading.Event(), threading.Event()
-    u_parked, u_release = threading.Event(), threading.Event()
+    parked, release = threading.Event(), threading.Event()
 
     def hook(label):
         if label == "run_delete_locked":
-            d_parked.set()
-            if not d_release.wait(timeout=10):
-                raise RuntimeError("d_release timed out")
+            parked.set()
+            if not release.wait(timeout=10):
+                raise RuntimeError("release timed out")
         return real_hook(label)
 
-    def reference(session, asset, mp_ids):
-        u_parked.set()  # the asset row is flushed: the upload holds a key-share lock on the run
-        if not u_release.wait(timeout=10):
-            raise RuntimeError("u_release timed out")
-        return real_reference(session, asset, mp_ids)
-
     monkeypatch.setattr(advisory, "interleave_hook", hook)
-    monkeypatch.setattr(run_assets, "reference_new_run_asset", reference)
-    res_d, res_u = {}, {}
+    res = {}
 
-    def delete():
+    def call(key, fn, session):
         try:
-            delete_run(run["id"], force=force, db=sd, user=_admin(sd))
-            res_d["status"] = "deleted"
-        except Exception as exc:
-            res_d["error"] = repr(exc)
-            sd.rollback()
-
-    def upload():
-        try:
-            res_u["status"] = upload_run_asset(run["id"], _pdf("fig.pdf"), user=_admin(su), db=su).filename
+            fn(session)
+            res[key] = "ok"
         except HTTPException as exc:
-            su.rollback()
-            res_u["status"] = exc.status_code
-        except Exception as exc:
-            res_u["error"] = repr(exc)
-            su.rollback()
+            session.rollback()
+            res[key] = exc.status_code
+        except Exception as exc:                          # noqa: BLE001 - reported, then asserted
+            session.rollback()
+            res[key] = repr(exc)
 
-    td = concurrency.spawn(delete)
-    assert d_parked.wait(timeout=10), "delete never reached run_delete_locked"
-    _mp(admin_client, db, run, "See [f](fig.pdf).")  # made after the delete took its locks
-    assert admin_client.delete(f"/api/runs/{run['id']}/assets/{first['id']}?force=true").status_code == 204
-    tu = concurrency.spawn(upload)
-    assert u_parked.wait(timeout=10), "upload never reached its reference step"
-    d_release.set()
-    assert _wait_blocked(probe, sd_pid, su_pid), "delete never waited for the upload"
-    u_release.set()
-    td.join(timeout=15)
-    tu.join(timeout=15)
+    concurrency.spawn(call, "delete", lambda s: delete_run(run["id"], force=force, db=s, user=_admin(s)), sd)
+    assert parked.wait(timeout=10), "delete never reached run_delete_locked"
+    concurrency.spawn(call, "create", lambda s: create_mini_project(
+        run["id"], MiniProjectCreate(block_id=block, assignment_md="x"), db=s, user=_admin(s)), sm)
+    concurrency.spawn(call, "upload", lambda s: upload_run_asset(run["id"], _pdf("fig.pdf"), user=_admin(s), db=s), su)
+    deadline = time.monotonic() + 5
+    while lock_waiters(probe, advisory.LOCK_NS_ENROLLMENT, course_id) < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    waiting = lock_waiters(probe, advisory.LOCK_NS_ENROLLMENT, course_id)
+    release.set()
+    for t in concurrency.threads:
+        t.join(timeout=15)
+    assert waiting == 2, "create and upload should wait on the course lock"
+    assert res == {"delete": "ok", "create": 404, "upload": 404}
 
-    assert res_u.get("error") is None, res_u.get("error")
-    assert res_d.get("error") is None, res_d.get("error")
-    assert res_d["status"] == "deleted"
-    assert res_u["status"] in ("fig.pdf", 404)
+
+def _bare_mp(db, run_id):
+    """A mini-project row written straight to the database, as no route can during a run delete."""
+    from mathion.models import Block, Run
+    block = db.scalar(select(Block.id).where(Block.version_id == db.get(Run, run_id).version_id))
+    mp = MiniProject(run_id=run_id, block_id=block, assignment_md="Made mid-delete.",
+                     assignment_html="<p>Made mid-delete.</p>", is_published=False)
+    db.add(mp)
+    db.commit()
+    return mp.id
 
 
 def test_delete_run_locks_new_mini_projects_before_touching_submissions(concurrency, monkeypatch, db, admin_client, seed_run_with_groups):
     """The late lock pass comes before any submission read or delete, so locks always precede row locks."""
     from sqlalchemy import event
-    from tests.test_run_assets import _mp
 
     run, _, _ = seed_run_with_groups()
     _unpublish_and_clear_roster(db, run["id"])
@@ -278,7 +270,7 @@ def test_delete_run_locks_new_mini_projects_before_touching_submissions(concurre
 
     def hook(label):
         if label == "run_delete_locked":
-            made["mp"] = _mp(admin_client, db, run, "Made mid-delete.")["id"]
+            made["mp"] = _bare_mp(db, run["id"])  # past the route, whose course lock would wait
             made["recording"] = True
         return real_hook(label)
 

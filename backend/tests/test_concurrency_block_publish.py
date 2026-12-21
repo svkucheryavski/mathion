@@ -44,8 +44,8 @@ def _world(w, db, make_user):
     return dict(v=v, b1=b1, b2=b2, page=page, quiz=quiz, q=q, student=student.id, main=w.main.id, run=run.id)
 
 
-def _race(concurrency, monkeypatch, first, label, second, block_id):
-    """`first` parks at `label`; `second` must queue behind it on a lock; then `first` goes on."""
+def _race(concurrency, monkeypatch, first, label, second, key, ns=advisory.LOCK_NS_BLOCK):
+    """`first` parks at `label`; `second` must queue behind it on lock (`ns`, key); then `first` goes on."""
     parked, release = threading.Event(), threading.Event()
     real = advisory.interleave_hook
 
@@ -78,9 +78,9 @@ def _race(concurrency, monkeypatch, first, label, second, block_id):
         assert parked.wait(timeout=10), f"first never reached {label}"
         concurrency.spawn(run, "second", second, sb)
         deadline = time.monotonic() + 5
-        while _waiters(probe, advisory.LOCK_NS_BLOCK, block_id) < 1 and time.monotonic() < deadline:
+        while _waiters(probe, ns, key) < 1 and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert _waiters(probe, advisory.LOCK_NS_BLOCK, block_id) == 1, "second should wait on the block lock"
+        assert _waiters(probe, ns, key) == 1, f"second should wait on lock namespace {ns}"
     finally:
         release.set()
     for t in concurrency.threads:
@@ -137,14 +137,17 @@ def test_student_first_then_unpublish_is_refused(concurrency, monkeypatch, co_ad
 
 def test_unpublish_first_then_the_mini_project_is_refused(concurrency, monkeypatch, co_admin_course, db, make_user):
     t = _world(co_admin_course, db, make_user)
-    first, second = _race(concurrency, monkeypatch, _unpublish(t), "unpublish_checked", _make_mp(t), t["b2"])
+    # A mini-project first shares the course lock, which the unpublish holds.
+    first, second = _race(concurrency, monkeypatch, _unpublish(t), "unpublish_checked", _make_mp(t),
+                          co_admin_course.course.id, ns=advisory.LOCK_NS_ENROLLMENT)
     assert (first, second) == ("ok", (409, MP_REFUSED))
     assert _end(db, t) == (False, False, False)
 
 
 def test_mini_project_first_then_unpublish_is_refused(concurrency, monkeypatch, co_admin_course, db, make_user):
     t = _world(co_admin_course, db, make_user)
-    first, second = _race(concurrency, monkeypatch, _make_mp(t), "mp_create_checked", _unpublish(t), t["b2"])
+    first, second = _race(concurrency, monkeypatch, _make_mp(t), "mp_create_checked", _unpublish(t),
+                          co_admin_course.course.id, ns=advisory.LOCK_NS_ENROLLMENT)
     assert (first, second) == ("ok", (409, MP_STAYS))
     assert _end(db, t) == (True, False, True)
 

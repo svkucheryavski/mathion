@@ -8,8 +8,9 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from mathion.api import advisory
+from mathion.api.authz import require_run_admin_or_teacher
 from mathion.models import CourseVersion, Run, RunStudent
-from mathion.models_auth import StudentEnrollment
+from mathion.models_auth import StudentEnrollment, User
 
 
 def has_ended(run: Run) -> bool:
@@ -33,10 +34,30 @@ def locked_run(db: Session, run: Run) -> Run:
     return fresh
 
 
+def run_under_shared_lock(db: Session, run: Run) -> Run:
+    """Shares the course's enrolment lock, then reads the run and its version again."""
+    run_id, version_id = run.id, run.version_id
+    advisory.advisory_xact_lock_shared(db, advisory.LOCK_NS_ENROLLMENT, run.version.course_id)
+    again = {"populate_existing": True}
+    db.scalar(select(CourseVersion).where(CourseVersion.id == version_id), execution_options=again)
+    fresh = db.scalar(select(Run).where(Run.id == run_id), execution_options=again)
+    if fresh is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return fresh
+
+
 def require_version_enabled(run: Run) -> None:
     """A run on a disabled version is read-only for everyone."""
     if run.version.is_disabled:
         raise HTTPException(status_code=403, detail="Run version is disabled")
+
+
+def writable_run(db: Session, user: User, run: Run) -> Run:
+    """The run read again under the shared course lock, still the user's and on an enabled version."""
+    run = run_under_shared_lock(db, run)
+    require_run_admin_or_teacher(db, user, run)
+    require_version_enabled(run)
+    return run
 
 
 def enrol(db: Session, user_id: int, version: CourseVersion, run: Run | None) -> StudentEnrollment:

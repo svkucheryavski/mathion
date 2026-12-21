@@ -13,6 +13,7 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_run_admin_or_teacher, require_main_admin, require_run_admin_or_teacher
 from mathion.api.asset_render import render_with_run_assets, sync_run_asset_references
 from mathion.api.block_state import lock_block_for_students
+from mathion.api.current_run import writable_run
 from mathion.api.submission_files import stored_names, submission_storage_dir
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
@@ -75,6 +76,7 @@ def create_mini_project(
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    run = writable_run(db, user, run)
     if not run.groups_enabled:
         raise HTTPException(status_code=409, detail="Run must have groups_enabled to host mini-projects")
 
@@ -211,6 +213,7 @@ def patch_mini_project(
     mp = get_or_404(db, MiniProject, mp_id)
     run = get_or_404(db, Run, mp.run_id)
     require_run_admin_or_teacher(db, user, run)
+    writable_run(db, user, run)
 
     # Invariant #5 (spec §5.5): serialize on MINIPROJECT(mp_id) and re-fetch the
     # WHOLE entity under the lock so the lock flag AND the extension-guard old-deadline
@@ -286,6 +289,7 @@ def delete_mini_project(
     mp = get_or_404(db, MiniProject, mp_id)
     run = get_or_404(db, Run, mp.run_id)
     require_run_admin_or_teacher(db, user, run)
+    writable_run(db, user, run)
 
     # Invariant #5 (spec §5.5): serialize on MINIPROJECT(mp_id) and re-fetch the
     # WHOLE entity under the lock so the lock flag is fresh — otherwise a first
@@ -359,6 +363,7 @@ def publish_mini_project(
     mp = get_or_404(db, MiniProject, mp_id)
     run = get_or_404(db, Run, mp.run_id)
     require_run_admin_or_teacher(db, user, run)
+    writable_run(db, user, run)
 
     # Serialize with saves, then check the dates and the run as they are now.
     advisory.advisory_xact_lock(db, advisory.LOCK_NS_MINIPROJECT, mp_id)

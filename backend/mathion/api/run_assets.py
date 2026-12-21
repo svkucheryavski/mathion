@@ -17,6 +17,7 @@ from mathion.api.lookups import get_or_404
 from mathion.api.authz import is_main_admin, require_course_admin_for_run, require_run_admin_or_teacher
 from mathion.api.asset_render import reference_new_run_asset, render_with_run_assets
 from mathion.api.assets import INLINE_MIME
+from mathion.api.current_run import writable_run
 from mathion.api.submission_files import run_asset_storage_dir
 from mathion.assets import commit_delete, get_mime_type, sanitize_filename, validate_extension
 from mathion.markdown import linked_names
@@ -74,6 +75,7 @@ def upload_run_asset(
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    writable_run(db, user, run)
 
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -164,6 +166,7 @@ def replace_run_asset(
     """
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    writable_run(db, user, run)
 
     asset = get_or_404(db, RunAsset, asset_id)
     if asset.run_id != run_id:
@@ -332,6 +335,9 @@ def delete_run_asset(
 ):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
+    if force:
+        require_course_admin_for_run(db, user, run)
+    run = writable_run(db, user, run)
     if force:
         require_course_admin_for_run(db, user, run)
     asset = get_or_404(db, RunAsset, asset_id)
