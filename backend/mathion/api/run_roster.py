@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.block_state import RUN_NOTHING_PUBLISHED, require_published_block
-from mathion.api.current_run import locked_run
+from mathion.api.current_run import locked_run, require_version_enabled
 from mathion.api.lookups import get_or_404, get_or_create_user
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.api.roster_ops import STUDENT_ALREADY_ACTIVE_ERROR_CODE, enroll_user_in_run, find_student_active_conflicts, make_already_active_409_body, remove_run_student
@@ -60,6 +60,7 @@ def add_student(run_id: int, data: RunStudentCreate, db: Session = Depends(get_d
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)   # before get_or_create_user, whose INSERT holds the email index
+    require_version_enabled(run)
     if not run.is_published:
         return JSONResponse(
             status_code=409,
@@ -122,6 +123,7 @@ def patch_student(run_id: int, user_id: int, data: RunStudentUpdate,
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
     rs = db.execute(
         select(RunStudent).where(RunStudent.run_id == run_id, RunStudent.user_id == user_id)
     ).scalar_one_or_none()
@@ -155,6 +157,7 @@ def remove_student(run_id: int, user_id: int, db: Session = Depends(get_db),
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
     if not remove_run_student(db, run, user_id):
         raise HTTPException(status_code=404, detail="Student not in run")
     db.commit()
@@ -180,6 +183,7 @@ def add_students_batch(
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
     if not run.is_published:
         return JSONResponse(
             status_code=409,
@@ -278,6 +282,7 @@ def bulk_delete_students(
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)   # outside the savepoints, whose rollback would release it
+    require_version_enabled(run)
 
     results = []
     for uid in data.user_ids:
@@ -327,6 +332,7 @@ def bulk_move_students(
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
 
     # Pre-flight: validate target group (whole-call failure on bad target).
     # Frontend contract: if target is disabled, filter user_ids client-side

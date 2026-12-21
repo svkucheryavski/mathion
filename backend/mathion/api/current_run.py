@@ -33,6 +33,12 @@ def locked_run(db: Session, run: Run) -> Run:
     return fresh
 
 
+def require_version_enabled(run: Run) -> None:
+    """A run on a disabled version is read-only for everyone."""
+    if run.version.is_disabled:
+        raise HTTPException(status_code=403, detail="Run version is disabled")
+
+
 def enrol(db: Session, user_id: int, version: CourseVersion, run: Run | None) -> StudentEnrollment:
     """Makes this the student's one active enrolment in the course, with this run as the current one."""
     target = None

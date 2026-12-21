@@ -258,22 +258,26 @@ def test_batch_fills_name_only_when_empty(admin_client, db, seed_publishable_ver
     assert names == {"nameless@example.com": "From List", "named@example.com": "Own Name"}
 
 
-def test_batch_savepoint_rolls_back_auto_group_on_failure(admin_client, db, seed_publishable_version):
+def test_batch_savepoint_rolls_back_auto_group_on_failure(admin_client, db, seed_publishable_version, monkeypatch):
     """Regression: when enroll_user_in_run raises mid-row, a group auto-created
     in the same row must roll back with the savepoint — no orphan groups."""
     from mathion.models import Group
-    course, version = seed_publishable_version()
+    course, _ = seed_publishable_version()
     run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-01",
               "groups_enabled": True}).json()
 
-    # Publish run first (§8 gate); then disable the version so enroll_user_in_run
-    # will raise 403 on the per-row path.
     admin_client.post(f"/api/runs/{run['id']}/teachers", json={"email": "teach@example.com"})
     pub = admin_client.post(f"/api/runs/{run['id']}/publish")
     assert pub.status_code == 200, pub.json()
 
-    # Disable the version so enroll_user_in_run will raise 403.
-    admin_client.post(f"/api/versions/{version['id']}/disable")
+    # Make the per-row enrolment fail after the group is auto-created.
+    from fastapi import HTTPException
+    from mathion.api import run_roster
+
+    def _fail(*args, **kwargs):
+        raise HTTPException(status_code=409, detail="Enrolment failed")
+
+    monkeypatch.setattr(run_roster, "enroll_user_in_run", _fail)
 
     # Single row with a brand-new group name. Enrollment will fail → savepoint
     # must roll back the auto-created group.

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from mathion.api import advisory
 from mathion.api.block_state import ARCHIVED_RUN, NOTHING_PUBLISHED, RUN_NOTHING_PUBLISHED, require_published_block
-from mathion.api.current_run import after_run_live, before_run_deleted, has_ended, locked_run
+from mathion.api.current_run import after_run_live, before_run_deleted, has_ended, locked_run, require_version_enabled
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_course_admin_for_run, require_main_admin, require_run_admin_or_teacher
 from mathion.api.roster_ops import find_student_active_conflicts, make_already_active_409_body
@@ -133,6 +133,7 @@ def patch_run(run_id: int, data: RunUpdate, db: Session = Depends(get_db), user:
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
     updates = data.model_dump(exclude_unset=True)
 
     if "groups_enabled" in updates and run.is_published:
@@ -168,16 +169,6 @@ def patch_run(run_id: int, data: RunUpdate, db: Session = Depends(get_db), user:
         if has_submissions(db, run):
             raise HTTPException(status_code=409, detail="Cannot shorten run while submissions exist")
 
-    # Phase 7b: extending end_date blocked when version is disabled (would re-activate
-    # a run pinned to a disabled version, contradicting the disabled-version invariant)
-    if "end_date" in updates and updates["end_date"] > run.end_date:
-        version = db.get(CourseVersion, run.version_id)
-        if version is not None and version.is_disabled:
-            raise HTTPException(
-                status_code=409,
-                detail="Cannot extend end_date on a run pinned to a disabled course version",
-            )
-
     # Only an ended run that goes on again can put a student in two running runs.
     if run.is_published and has_ended(run):
         conflicts = _roster_conflicts(db, run, new_end)
@@ -209,6 +200,7 @@ def delete_run(
     run = get_or_404(db, Run, run_id)
     require_course_admin_for_run(db, user, run)
     run = locked_run(db, run)
+    require_version_enabled(run)
 
     # Invariant #5 (spec §5.5): lock every mini-project of the run (ascending id, ns 2)
     # so a concurrent create_submission cannot commit a first submission mid-delete.

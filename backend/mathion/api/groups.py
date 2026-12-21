@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from mathion.api.current_run import locked_run
+from mathion.api.current_run import locked_run, require_version_enabled
 from mathion.api.lookups import get_or_404
 from mathion.api.authz import require_run_admin_or_teacher
 from mathion.database import get_db
@@ -20,8 +20,8 @@ def _to_response(g: Group, count: int) -> dict:
 
 
 def _locked_group(db: Session, group_id: int, run: Run) -> Group:
-    """Takes the course's enrolment lock, then reads the group again."""
-    locked_run(db, run)
+    """Takes the course's enrolment lock, refuses a disabled version, then reads the group again."""
+    require_version_enabled(locked_run(db, run))
     g = db.get(Group, group_id, populate_existing=True)
     if g is None:
         raise HTTPException(status_code=404, detail="Group not found")
@@ -32,7 +32,7 @@ def _locked_group(db: Session, group_id: int, run: Run) -> Group:
 def create_group(run_id: int, data: GroupCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = get_or_404(db, Run, run_id)
     require_run_admin_or_teacher(db, user, run)
-    locked_run(db, run)
+    require_version_enabled(locked_run(db, run))
     g = Group(run_id=run_id, name=data.name)
     db.add(g)
     try:

@@ -318,17 +318,17 @@ def test_publish_run_on_disabled_version_409(admin_client, db, seed_publishable_
     assert "disabled" in response.json()["detail"].lower()
 
 
-def test_extend_end_date_on_disabled_version_run_409(admin_client, db, seed_publishable_version):
+def test_extend_end_date_on_disabled_version_run_403(admin_client, db, seed_publishable_version):
     """Cannot extend end_date on a run pinned to a disabled version."""
     course, version = seed_publishable_version()
     run = new_run(admin_client, course['id'], **{"title": "R", "start_date": "2026-01-01", "end_date": "2026-06-30"}).json()
     # Make run inactive (shortening) so disable succeeds, then disable
     admin_client.patch(f"/api/runs/{run['id']}", json={"end_date": "2026-04-01"})
     admin_client.post(f"/api/versions/{version['id']}/disable")
-    # Now try to extend end_date forward — should 409
+    # Now try to extend end_date forward: the whole run is read-only
     response = admin_client.patch(f"/api/runs/{run['id']}", json={"end_date": "2026-12-31"})
-    assert response.status_code == 409
-    assert "disabled" in response.json()["detail"].lower()
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Run version is disabled"
 
 
 # Polish 3 C10: run dates are checked against the date in force, both ways,
