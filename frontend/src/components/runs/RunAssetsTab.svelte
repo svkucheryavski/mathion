@@ -19,6 +19,7 @@
   import { focusFirst } from '../../lib/focusFirst';
   import { pushToast } from '../../stores/toasts.svelte';
   import { failureText } from '../../lib/api';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import { repairFocus } from '../../lib/askInPlace.svelte';
   // "Delete N selected" and each row's ↻ and 🗑 wait while a bulk delete runs.
   import { WAIT_TITLE as BULK_WAIT } from '../../lib/runTabs';
@@ -40,6 +41,7 @@
     onEditMiniProject,
     onRefetchCourse,
     blocks = [],
+    onVersionOff = () => {},
   }: {
     runId: number;
     assets: RunAssetResponse[];
@@ -51,6 +53,7 @@
     onEditMiniProject: (mp: MiniProjectResponse) => void;
     onRefetchCourse: () => Promise<void>;
     blocks?: BlockResponse[];
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   type FilterPill = 'all' | 'orphan' | 'referenced';
@@ -78,7 +81,7 @@
     | { kind: 'bulk-delete'; orphanCount: number; referencedCount: number };
   let openConfirm = $state<OpenConfirm | null>(null);
 
-  const VERSION_OFF = "This run's course version is disabled.";
+  let rootEl = $state<HTMLElement>();
   let headingEl = $state<HTMLElement>();
   let uploadEl = $state<HTMLButtonElement>();
   let bulkBtnEl = $state<HTMLButtonElement>();
@@ -190,6 +193,7 @@
 
   async function performUpload(files: File[]): Promise<void> {
     if (versionIsDisabled) return;
+    const rid = runId;
     banner = null;
     // The editor's check (lib/assetDrop): one refused file stops them all.
     const refused = assetDropRefusal(files);
@@ -202,13 +206,21 @@
     try {
       for (let i = 0; i < files.length; i++) {
         if (!mounted) return;
+        // The version turned off meanwhile: the rest is not sent.
+        if (versionIsDisabled) {
+          banner = VERSION_OFF;
+          if (anySuccess) await onRefetchAssets();
+          return;
+        }
         try {
-          await uploadRunAsset(runId, files[i]!, controller.signal);
+          await uploadRunAsset(rid, files[i]!, controller.signal);
           if (!mounted) return;
           anySuccess = true;
           uploadProgress = { current: i + 1, total: files.length };
         } catch (e: unknown) {
           const err = e as { name?: string; status?: number } | null;
+          // Reported even if the tab is gone: the page turns read-only.
+          if (isVersionOffError(e)) onVersionOff(rid);
           if (!mounted) return;
           if (err?.name === 'AbortError') {
             if (anySuccess) await onRefetchAssets();
@@ -291,6 +303,19 @@
     void focusRow(replaceEls, assetId);
   }
 
+  // The version turned off: open confirms close; focus lost with them goes to the heading.
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      const a = document.activeElement;
+      const had = rootEl !== undefined && (a === document.body || rootEl.contains(a));
+      openConfirm = null;
+      pendingReplaceAssetId = null;
+      dragOver = false;
+      if (had) void repairFocus(headingEl);
+    });
+  });
+
   function toggleSelectAll(): void {
     if (versionIsDisabled) return;
     const visible = sortedAssets;
@@ -347,7 +372,7 @@
   }
 
   async function performBulkDelete(): Promise<void> {
-    if (openConfirm?.kind !== 'bulk-delete' || selectedIds.size === 0) return;
+    if (openConfirm?.kind !== 'bulk-delete' || selectedIds.size === 0 || versionIsDisabled) return;
     const myRunId = runId;
     const ids = Array.from(selectedIds);
     const bannerAtStart = banner;
@@ -362,6 +387,9 @@
     const failed: string[] = [];
     let done = 0;
     let had404 = false;
+    // Set when the version refuses: the rest is not sent and stays selected.
+    let stopped: string | null = null;
+    let unsent: number[] = [];
     const total = ids.length;
     try {
       for (const aid of ids) {
@@ -370,10 +398,11 @@
           if (mounted) await onRefetchAssets();
           return;
         }
+        if (versionIsDisabled) { stopped = VERSION_OFF; unsent = ids.slice(ids.indexOf(aid)); break; }
         const asset = assets.find((x) => x.id === aid);
         if (!asset) { failed.push(`#${aid}`); continue; }
         try {
-          await deleteRunAsset(runId, aid, {
+          await deleteRunAsset(myRunId, aid, {
             force: asset.is_referenced,
             signal: controller.signal,
           });
@@ -390,11 +419,18 @@
             done++;
             continue;
           }
+          if (isVersionOffError(e)) {
+            stopped = failureText(e, 'Delete failed.');
+            unsent = ids.slice(ids.indexOf(aid));
+            onVersionOff(myRunId);
+            break;
+          }
           failed.push(asset.filename);
         }
       }
       if (!mounted) return;
       if (banner === bannerAtStart) banner = null;
+      if (stopped) banner = stopped;
       // Spec L213: if any 404 fired note404(), the storm timer owns the assets
       // refetch — skip the bulk's own to avoid a duplicate. miniProjects is
       // never refetched by the storm coalescer, so it still runs when needed.
@@ -410,7 +446,7 @@
         ? `Deleted ${done} of ${total}.`
         : `Deleted ${done} of ${total}. Failed: ${failed.join(', ')}.`;
       // A selection made during the run stays; focus moves only if it fell to <body>.
-      selectedIds = new Set([...selectedIds].filter((id) => !ids.includes(id)));
+      selectedIds = new Set([...selectedIds].filter((id) => !ids.includes(id) || unsent.includes(id)));
       await repairFocus(uploadEl, headingEl);
     } finally {
       // Identity guard: only clear if no newer bulk has reassigned.
@@ -432,7 +468,8 @@
   }
 
   async function performDelete(): Promise<void> {
-    if (openConfirm?.kind !== 'delete') return;
+    if (openConfirm?.kind !== 'delete' || versionIsDisabled) return;
+    const rid = runId;
     const { assetId, isReferenced } = openConfirm;
     const force = isReferenced;
     const idx = sortedAssets.findIndex((a) => a.id === assetId);
@@ -444,11 +481,21 @@
     // (e.g., from an in-flight upload validation) replaced ours during await.
     const bannerAtStart = banner;
     try {
-      await deleteRunAsset(runId, assetId, { force });
+      await deleteRunAsset(rid, assetId, { force });
     } catch (e: unknown) {
       const err = e as { name?: string; status?: number } | null;
-      if (err?.name === 'AbortError' || !mounted) return;
-      if (err?.status === 403) {
+      if (err?.name === 'AbortError') return;
+      const off = isVersionOffError(e);
+      // Reported even if the tab is gone: the page turns read-only.
+      if (off) {
+        // No toast once the tab shows another run.
+        if (runId === rid) pushToast(failureText(e, 'Delete failed.'), 'error');
+        onVersionOff(rid);
+      }
+      if (!mounted) return;
+      if (off) {
+        // The toast above says it.
+      } else if (err?.status === 403) {
         // The page stays: a toast, and the course's rights again (Force delete greys out).
         pushToast(force ? 'You no longer have permission to force-delete.' : failureText(e, 'Delete failed.'), 'error');
         try { await onRefetchCourse(); } catch { /* the toast already said it */ }
@@ -478,7 +525,8 @@
   }
 
   async function performReplace(): Promise<void> {
-    if (openConfirm?.kind !== 'replace') return;
+    if (openConfirm?.kind !== 'replace' || versionIsDisabled) return;
+    const rid = runId;
     const { assetId, file } = openConfirm;
     // Clear the confirm slot BEFORE awaiting so the user can't double-submit
     // and a slow request can't clobber state set by newer interactions.
@@ -490,9 +538,10 @@
     const controller = new AbortController();
     activeReplaceController = controller;
     try {
-      await replaceRunAsset(runId, assetId, file, controller.signal);
+      await replaceRunAsset(rid, assetId, file, controller.signal);
     } catch (e: unknown) {
       const err = e as { name?: string; status?: number } | null;
+      if (isVersionOffError(e)) onVersionOff(rid);
       if (err?.name === 'AbortError' || !mounted) return;
       if (err?.status === 404) {
         banner = 'This asset was deleted by another user.';
@@ -637,11 +686,12 @@
 
 <section
   class="run-assets-tab"
+  bind:this={rootEl}
   class:drag-over={dragOver}
   aria-label="Run assets"
   ondragover={(e) => {
     e.preventDefault();
-    dragOver = true;
+    dragOver = !versionIsDisabled;
   }}
   ondragleave={() => (dragOver = false)}
   ondrop={async (e) => {
@@ -734,7 +784,7 @@
 
   {#if assets.length === 0}
     <div class="empty-state">
-      <p>No assets yet. Drop files here or click + Upload.</p>
+      <p>No assets yet.{#if !versionIsDisabled} Drop files here or click + Upload.{/if}</p>
     </div>
   {:else if sortedAssets.length === 0}
     <div class="empty-state">

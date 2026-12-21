@@ -19,11 +19,15 @@
     isAdmin = false,
     isTeacher = false,
     blocks = [],
+    versionIsDisabled = false,
+    onVersionOff = () => {},
   }: {
     runId: number;
     isAdmin?: boolean;
     isTeacher?: boolean;
     blocks?: BlockResponse[];
+    versionIsDisabled?: boolean;
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const canWrite = $derived(isAdmin || isTeacher);
@@ -321,6 +325,8 @@
             {isTeacher}
             onRefetch={refresh}
             blockLabel={blockLabelOf(panelTarget.mp)}
+            {versionIsDisabled}
+            {onVersionOff}
           />
         {/if}
       {/if}

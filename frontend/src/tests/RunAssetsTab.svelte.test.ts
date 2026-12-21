@@ -3140,3 +3140,188 @@ describe('RunAssetsTab — a file used only by mini-projects the tab does not li
     expect(findButton(target, /Orphan \(3\)/)).toBeTruthy();
   });
 });
+
+describe('RunAssetsTab — a disabled version (read-only runs)', () => {
+  const offError = () => new ApiError(403, 'Run version is disabled');
+
+  function mountWith(extra: Record<string, unknown>) {
+    const props = $state({ ...baseProps(), versionIsDisabled: false, onVersionOff: vi.fn(), ...extra });
+    component = mount(RunAssetsTab, { target, props: props as any });
+    flushSync();
+    return props;
+  }
+
+  it('the empty list leaves out the upload invitation', () => {
+    mountWith({ versionIsDisabled: true });
+    expect(target.textContent).toContain('No assets yet.');
+    expect(target.textContent).not.toMatch(/Drop files here|click \+ Upload/);
+  });
+
+  it('a refused upload shows the server\'s words and reports the run', async () => {
+    (uploadRunAsset as any).mockRejectedValue(offError());
+    const props = mountWith({ runId: 5 });
+    target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf')]));
+    await settle();
+    expect(target.textContent).toContain('Run version is disabled');
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('a refused replace shows the server\'s words and reports the run', async () => {
+    (replaceRunAsset as any).mockRejectedValue(offError());
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'doc.pdf')] });
+    replaceBtn()!.click();
+    pickReplaceFile(new File(['y'], 'new.pdf'));
+    flushSync();
+    findButton(target, /^Replace$/)!.click();
+    await settle();
+    expect(target.textContent).toContain('Run version is disabled');
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('a refused force delete shows the server\'s words, not lost permission', async () => {
+    (deleteRunAsset as any).mockRejectedValue(offError());
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'ref.pdf', [10])], miniProjects: [mkMp(10, 'M', '![](ref.pdf)')] });
+    (target.querySelector('button[aria-label="Delete ref.pdf"]') as HTMLButtonElement).click();
+    flushSync();
+    const box = target.querySelector('input[type="checkbox"][data-role="danger-ack"]') as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    findButton(target, /Force delete/i)!.click();
+    await settle();
+    const said = toasts.list.map((t) => t.message).join(' ') + (target.textContent ?? '');
+    expect(said).toContain('Run version is disabled');
+    expect(said).not.toMatch(/no longer have permission/i);
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('the version turning off closes an open delete confirm; focus goes to the heading', async () => {
+    const props = mountWith({ assets: [mkAsset(1, 'a.pdf')] });
+    (target.querySelector('button[aria-label="Delete a.pdf"]') as HTMLButtonElement).click();
+    await settle();
+    expect(target.querySelector('tr.delete-row')).not.toBeNull();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(target.querySelector('tr.delete-row')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
+    expect(deleteRunAsset).not.toHaveBeenCalled();
+  });
+
+  it('a bulk delete stops after the first version refusal', async () => {
+    (deleteRunAsset as any).mockRejectedValue(offError());
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf'), mkAsset(2, 'b.pdf'), mkAsset(3, 'c.pdf')] });
+    (target.querySelector('input[aria-label="Select all"]') as HTMLInputElement).click();
+    flushSync();
+    findButton(target, /Delete 3 selected/i)!.click();
+    flushSync();
+    findButton(target, /^Delete$/)!.click();
+    await settle();
+    expect(deleteRunAsset).toHaveBeenCalledTimes(1);
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+    expect(target.textContent).toContain('Run version is disabled');
+    // Nothing was deleted, so all three stay selected.
+    expect(target.textContent).toContain('3 selected');
+  });
+
+  function held<T>() {
+    let release!: (v: T) => void;
+    let fail!: (e: unknown) => void;
+    const p = new Promise<T>((res, rej) => { release = res; fail = rej; });
+    return { p, release, fail };
+  }
+
+  it('a multi-file upload stops sending once the version turns off', async () => {
+    const first = held<unknown>();
+    (uploadRunAsset as any).mockImplementation(() => first.p);
+    const props = mountWith({ runId: 5 });
+    target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf'), new File(['y'], 'b.pdf')]));
+    await settle();
+    props.versionIsDisabled = true;
+    flushSync();
+    first.release(mkAsset(1, 'a.pdf'));
+    await settle();
+    expect(uploadRunAsset).toHaveBeenCalledTimes(1);
+    expect(props.onRefetchAssets).toHaveBeenCalled();
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe("This run's course version is disabled.");
+  });
+
+  it('a delete refused after the tab closed still reports the run', async () => {
+    const answer = held<unknown>();
+    (deleteRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf')] });
+    (target.querySelector('button[aria-label="Delete a.pdf"]') as HTMLButtonElement).click();
+    await settle();
+    findButton(target, /^Delete$/)!.click();
+    await settle();
+    unmount(component!);
+    component = null;
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('a bulk delete that the flag stops part-way keeps the unsent files selected', async () => {
+    const first = held<unknown>();
+    (deleteRunAsset as any).mockImplementation(() => first.p);
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf'), mkAsset(2, 'b.pdf'), mkAsset(3, 'c.pdf')] });
+    (target.querySelector('input[aria-label="Select all"]') as HTMLInputElement).click();
+    flushSync();
+    findButton(target, /Delete 3 selected/i)!.click();
+    flushSync();
+    findButton(target, /^Delete$/)!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    flushSync();
+    first.release(undefined);
+    await settle();
+    expect(deleteRunAsset).toHaveBeenCalledTimes(1);
+    expect(target.textContent).toContain('Deleted 1 of 3.');
+    expect(target.textContent).toContain('2 selected');
+    expect(target.textContent).toContain("This run's course version is disabled.");
+  });
+
+  it('an upload refused after the tab closed still reports the run', async () => {
+    const answer = held<unknown>();
+    (uploadRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5 });
+    target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf')]));
+    await settle();
+    unmount(component!);
+    component = null;
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('a replace refused after the tab closed still reports the run', async () => {
+    const answer = held<unknown>();
+    (replaceRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'doc.pdf')] });
+    replaceBtn()!.click();
+    pickReplaceFile(new File(['y'], 'new.pdf'));
+    flushSync();
+    findButton(target, /^Replace$/)!.click();
+    await settle();
+    unmount(component!);
+    component = null;
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  it('a delete refused after the tab moved to another run reports the first run without a toast', async () => {
+    const answer = held<unknown>();
+    (deleteRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf')] });
+    (target.querySelector('button[aria-label="Delete a.pdf"]') as HTMLButtonElement).click();
+    await settle();
+    findButton(target, /^Delete$/)!.click();
+    await settle();
+    props.runId = 6;
+    flushSync();
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+    expect(toasts.list.some((t) => t.message.includes('Run version is disabled'))).toBe(false);
+  });
+});

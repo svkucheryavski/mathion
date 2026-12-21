@@ -1049,3 +1049,27 @@ describe('RunSubmissionTab (Polish 3 — loading)', () => {
     expect(host.textContent).not.toContain('Refreshing…');
   });
 });
+
+describe('RunSubmissionTab — a disabled version', () => {
+  it('passes the flag to the side panel: the form shows, Save disabled with the reason', async () => {
+    const body = submissionMock();
+    body.mini_projects[0]!.groups[0] = {
+      group_id: 1, group_name: 'G1', group_is_disabled: false, status: 'awaiting_eval',
+      latest_submission: {
+        id: 50, submission_number: 1, submitted_at: '2026-06-04T10:00:00Z',
+        submitted_by: { user_id: 5, full_name: 'A', email: 'a@x.com', photo: null },
+        is_late: false, is_resubmission: false, file_size: 10,
+      },
+      latest_evaluation: null,
+    } as never;
+    vi.stubGlobal('fetch', routedTabFetch([body], [{ submissions: [] }]));
+    mountTab(1, { isAdmin: true, versionIsDisabled: true, onVersionOff: vi.fn() });
+    await settle();
+    (host.querySelector('.status-cell-btn') as HTMLButtonElement).click();
+    await settle();
+    const save = host.querySelector('form[aria-label="Write evaluation"] button[type="submit"]') as HTMLButtonElement;
+    expect(save).not.toBeNull();
+    expect(save.disabled).toBe(true);
+    expect(save.getAttribute('title')).toBe("This run's course version is disabled.");
+  });
+});

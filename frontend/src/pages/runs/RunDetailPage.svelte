@@ -557,7 +557,8 @@
       {:else if activeTab === 'progress'}
         <RunProgressTab runId={run.id} {isAdmin} isTeacher={isThisRunTeacher} blocks={blocks ?? []} />
       {:else if activeTab === 'submissions'}
-        <RunSubmissionTab runId={run.id} {isAdmin} isTeacher={isThisRunTeacher} blocks={blocks ?? []} />
+        <RunSubmissionTab runId={run.id} {isAdmin} isTeacher={isThisRunTeacher} blocks={blocks ?? []}
+                          {versionIsDisabled} onVersionOff={markVersionOff} />
       {:else if activeTab === 'roster'}
         <RunRosterTab
           runId={runIdInt!}
@@ -614,6 +615,7 @@
           miniProjects={miniProjects ?? []}
           course={course!}
           {versionIsDisabled}
+          onVersionOff={markVersionOff}
           onRefetchAssets={refetchAssets}
           onRefetchMiniProjects={refetchMiniProjects}
           onEditMiniProject={(mp) => void setTab('mini-projects', { editTarget: mp, focusTab: true })}

@@ -2683,3 +2683,158 @@ describe('DashboardSidePanel — leaving with an unsaved evaluation (Polish 1 D3
     expect(host.querySelector('.sp-discard .warning')!.textContent!.trim()).toBe('Discard unsaved changes?');
   });
 });
+
+describe('DashboardSidePanel — a disabled version (read-only runs)', () => {
+  const OFF = "This run's course version is disabled.";
+
+  function mountOff(target: PanelTarget, versionIsDisabled: boolean, flip = false) {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const props = $state({
+      target, onClose: vi.fn(), isAdmin: true, isTeacher: false, onRefetch: vi.fn(),
+      versionIsDisabled, onVersionOff: vi.fn(),
+    });
+    if (flip) props.onVersionOff = vi.fn(() => { props.versionIsDisabled = true; });
+    component = mount(DashboardSidePanel, { target: host, props });
+    flushSync();
+    return props;
+  }
+
+  it('an existing evaluation keeps Edit, disabled with the reason', async () => {
+    const t = submissionTarget({ status: 'needs_revision', latest_evaluation: NEEDS_REVISION_EVAL as DashboardMpGroupEntry['latest_evaluation'] });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    mountOff(t, true);
+    await settle();
+    const edit = host.querySelector('button[data-test="edit-evaluation"]') as HTMLButtonElement;
+    expect(edit).not.toBeNull();
+    expect(edit.disabled).toBe(true);
+    expect(edit.getAttribute('title')).toBe(OFF);
+  });
+
+  it('the new-evaluation form shows, disabled, with the reason', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    mountOff(t, true);
+    await settle();
+    const form = host.querySelector('form[aria-label="Write evaluation"]') as HTMLFormElement;
+    expect(form).not.toBeNull();
+    expect(form.textContent).toContain(OFF);
+    expect(resultRadio('accepted').matches(':disabled')).toBe(true);
+    expect((host.querySelector('textarea[name="evaluation-feedback"]') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect((host.querySelector('input[name="evaluation-score"]') as HTMLInputElement).readOnly).toBe(true);
+    expect((host.querySelector('[data-action="attach-feedback-file"]') as HTMLButtonElement).disabled).toBe(true);
+    const save = form.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(save.getAttribute('title')).toBe(OFF);
+  });
+
+  it('a refused save reports the run, shows the server\'s words and disables the form', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    const fetchMock = routedFetch({ thread: echoThread(t), evalResponse: { status: 403, body: { detail: 'Run version is disabled' } } });
+    vi.stubGlobal('fetch', fetchMock);
+    const props = mountOff(t, false, true);
+    await settle();
+    pickResult('accepted');
+    (host.querySelector('form[aria-label="Write evaluation"] button[type="submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(1);
+    expect(host.textContent).toContain('Run version is disabled');
+    const save = host.querySelector('form[aria-label="Write evaluation"] button[type="submit"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(resultRadio('accepted').matches(':disabled')).toBe(true);
+    expect(document.activeElement).toBe(closeX());
+  });
+
+  it('Save does nothing while the version is disabled', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    const fetchMock = routedFetch({ thread: echoThread(t) });
+    vi.stubGlobal('fetch', fetchMock);
+    const props = mountOff(t, false);
+    await settle();
+    pickResult('accepted');
+    props.versionIsDisabled = true;
+    flushSync();
+    (host.querySelector('form[aria-label="Write evaluation"]') as HTMLFormElement).requestSubmit();
+    await settle();
+    expect(evalCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it('a submit on the disabled form shows no field errors', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    mountOff(t, true);
+    await settle();
+    (host.querySelector('form[aria-label="Write evaluation"]') as HTMLFormElement).requestSubmit();
+    await settle();
+    expect(host.textContent).not.toContain('Result is required.');
+  });
+
+  it('an open edit without a feedback file names the version, not the lock, once the version is off', async () => {
+    const t = submissionTarget({
+      status: 'accepted',
+      latest_evaluation: { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'accepted', score: 85, feedback_text: null, has_feedback_file: false },
+    });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    const props = mountOff(t, false);
+    await settle();
+    (host.querySelector('button[data-test="edit-evaluation"]') as HTMLButtonElement).click();
+    await settle();
+    expect(host.querySelector('#evaluation-result-lock')).not.toBeNull();
+    props.versionIsDisabled = true;
+    flushSync();
+    expect(host.querySelector('#evaluation-result-lock')).toBeNull();
+    expect(resultRadio('rejected').title).toBe(OFF);
+    expect(host.querySelector('#evaluation-result')!.getAttribute('aria-describedby') ?? '').not.toContain('evaluation-result-lock');
+  });
+
+  it('a chosen feedback file cannot be removed once the version is off', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    const props = mountOff(t, false);
+    await settle();
+    const input = host.querySelector('input#evaluation-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File(['%PDF'], 'f.pdf', { type: 'application/pdf' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    props.versionIsDisabled = true;
+    flushSync();
+    const x = host.querySelector('[data-action="remove-feedback-file"]') as HTMLButtonElement;
+    expect(x.disabled).toBe(true);
+    expect(x.getAttribute('title')).toBe(OFF);
+    expect(x.getAttribute('aria-label')).toBe('Remove f.pdf');
+  });
+
+  it('the Result group is described by the version line while the version is off', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    mountOff(t, true);
+    await settle();
+    const line = host.querySelector('[data-test="version-off"]') as HTMLElement;
+    const ids = (host.querySelector('#evaluation-result')!.getAttribute('aria-describedby') ?? '').split(/\s+/);
+    expect(ids).toContain(line.id);
+  });
+
+  it('a file picked after the version turned off changes nothing', async () => {
+    const t = submissionTarget({ latest_evaluation: null });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t) }));
+    mountOff(t, true);
+    await settle();
+    const input = host.querySelector('input#evaluation-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File(['%PDF'], 'late.pdf', { type: 'application/pdf' })], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(host.textContent).not.toContain('late.pdf');
+  });
+
+  it('a refused edit save moves focus to Cancel', async () => {
+    const t = submissionTarget({ status: 'needs_revision', latest_evaluation: NEEDS_REVISION_EVAL as DashboardMpGroupEntry['latest_evaluation'] });
+    vi.stubGlobal('fetch', routedFetch({ thread: echoThread(t), evalResponse: { status: 403, body: { detail: 'Run version is disabled' } } }));
+    mountOff(t, false, true);
+    await settle();
+    (host.querySelector('button[data-test="edit-evaluation"]') as HTMLButtonElement).click();
+    await settle();
+    (host.querySelector('form[aria-label="Write evaluation"] button[type="submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(document.activeElement).toBe(host.querySelector('button[data-test="cancel-button"]'));
+  });
+});

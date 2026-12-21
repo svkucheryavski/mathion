@@ -43,6 +43,7 @@
   import { type EvaluationResult, createEvaluation, patchEvaluation, type Evaluation } from '../../lib/evaluations';
   import { uploadLimit, overUploadLimit, overLimitSentence, tooLargeSentence } from '../../lib/uploadLimit.svelte';
   import { ApiError, failureText } from '../../lib/api';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import { pushToast } from '../../stores/toasts.svelte';
   import { tick, untrack } from 'svelte';
 
@@ -67,6 +68,8 @@
     isTeacher = false,
     onRefetch = () => {},
     blockLabel = undefined,
+    versionIsDisabled = false,
+    onVersionOff = () => {},
   }: {
     target: PanelTarget;
     onClose: () => void;
@@ -76,6 +79,9 @@
     // R35: the block's "B2" from the Submissions tab; none when the block is
     // not in the run's pinned version.
     blockLabel?: string;
+    // The run's version is disabled: Edit and the form show, but disabled.
+    versionIsDisabled?: boolean;
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const canWrite = $derived(isAdmin || isTeacher);
@@ -429,7 +435,7 @@
   );
 
   const resultDescribedby = $derived(
-    [errors.result ? 'evaluation-result-error' : null, resultLocked ? 'evaluation-result-lock' : null]
+    [versionIsDisabled ? `${uid}-off` : null, errors.result ? 'evaluation-result-error' : null, resultLocked && !versionIsDisabled ? 'evaluation-result-lock' : null]
       .filter(Boolean)
       .join(' ') || undefined,
   );
@@ -459,14 +465,16 @@
   }
 
   async function handleSave() {
+    if (versionIsDisabled) return;
     formSubmitAttempted = true; // surfaces errors.result = 'Result is required.' if blank
     // R44: a second submit while saving does nothing.
     if (!valid || submitting) return;
+    const rid = target.runId;
     submitting = true;
     serverError = null;
     submitController = new AbortController();
     timeoutHandle = setTimeout(() => submitController?.abort('timeout'), SUBMIT_TIMEOUT_MS);
-    let outcome: 'saved' | 'race' | 'failed' = 'failed';
+    let outcome: 'saved' | 'race' | 'failed' | 'off' = 'failed';
     const before = newest?.evaluation ?? null;
     try {
       let result: Evaluation;
@@ -516,6 +524,10 @@
         if (reason === 'timeout') serverError = 'Upload timed out. Try again.';
       } else if (e instanceof ApiError && e.status === 413) {
         serverError = tooLargeSentence(e); // Settings D11a
+      } else if (isVersionOffError(e)) {
+        serverError = failureText(e, 'Unexpected error');
+        outcome = 'off';
+        onVersionOff(rid);
       } else {
         serverError = failureText(e, 'Unexpected error');
       }
@@ -531,10 +543,12 @@
     await tick();
     if (outcome === 'saved') focusFirst([editBtn(), evalHead()]);
     else if (outcome === 'race') focusFirst([evalHead(), closeX()]);
+    else if (outcome === 'off') focusFirst([find<HTMLButtonElement>('button[data-test="cancel-button"]'), closeX()]);
     else focusFirst([firstErroredField(), saveEl]);
   }
 
   function startEdit() {
+    if (versionIsDisabled) return;
     raceFocusPending = false;
     editing = true;
   }
@@ -601,6 +615,8 @@
 
   async function handleFileChange(e: Event) {
     const input = e.target as HTMLInputElement;
+    // A picker opened before the version turned off changes nothing.
+    if (versionIsDisabled) { input.value = ''; return; }
     const file = input.files?.[0] ?? null;
     fileError = null;
     if (!file) { formFeedbackFile = null; return; }
@@ -749,7 +765,8 @@
     <div class="sp-card-head">
       <h3 class="sp-h" id="{uid}-eval" tabindex="-1">Evaluation</h3>
       {#if withEdit}
-        <Button variant="secondary" data-test="edit-evaluation" onclick={startEdit}>Edit</Button>
+        <Button variant="secondary" data-test="edit-evaluation" disabled={versionIsDisabled}
+                title={versionIsDisabled ? VERSION_OFF : undefined} onclick={startEdit}>Edit</Button>
       {/if}
     </div>
     <div class="sp-card-body">{@render evaluationContent(ev, evaluated)}</div>
@@ -763,20 +780,22 @@
       <h3 class="sp-h" id="{uid}-form">Evaluate</h3>
     </div>
     <form class="sp-form" aria-label="Write evaluation" onsubmit={(e) => { e.preventDefault(); void handleSave(); }}>
+      {#if versionIsDisabled}<p class="sp-lock" id="{uid}-off" data-test="version-off">{VERSION_OFF}</p>{/if}
       <fieldset
         id="evaluation-result"
         class="sp-result"
         role="radiogroup"
         aria-required="true"
         aria-describedby={resultDescribedby}
-        disabled={submitting}
+        disabled={submitting || versionIsDisabled}
         {@attach freeze}
       >
         <legend class="sp-legend">Result <span class="sp-hint">(required)</span></legend>
         <div class="sp-seg">
           {#each RESULT_ORDER as r (r)}
             {@const locked = resultLocked && r !== 'accepted'}
-            <label class="sp-seg-opt" class:checked={formResult === r} class:locked title={locked ? LOCK_TEXT : undefined}>
+            {@const why = versionIsDisabled ? VERSION_OFF : locked ? LOCK_TEXT : undefined}
+            <label class="sp-seg-opt" class:checked={formResult === r} class:locked={locked || versionIsDisabled} title={why}>
               <input
                 class="sp-radio"
                 type="radio"
@@ -784,14 +803,14 @@
                 value={r}
                 bind:group={formResult}
                 disabled={locked}
-                title={locked ? LOCK_TEXT : undefined}
+                title={why}
               />
               <span>{RESULT_LABEL[r]}</span>
             </label>
           {/each}
         </div>
         {#if errors.result}<p class="sp-field-err" id="evaluation-result-error" role="alert">{errors.result}</p>{/if}
-        {#if resultLocked}<p class="sp-lock" id="evaluation-result-lock">{LOCK_TEXT}</p>{/if}
+        {#if resultLocked && !versionIsDisabled}<p class="sp-lock" id="evaluation-result-lock">{LOCK_TEXT}</p>{/if}
       </fieldset>
 
       <div class="sp-fields" {@attach freeze}>
@@ -802,7 +821,7 @@
             name="evaluation-feedback"
             class="sp-textarea"
             maxlength="1000"
-            readonly={submitting}
+            readonly={submitting || versionIsDisabled}
             bind:value={formFeedbackText}
             aria-invalid={errors.feedbackText ? 'true' : undefined}
             aria-describedby={errors.feedbackText ? 'evaluation-feedback-count evaluation-feedback-error' : 'evaluation-feedback-count'}
@@ -823,7 +842,7 @@
             min="0"
             max="100"
             step="1"
-            readonly={submitting}
+            readonly={submitting || versionIsDisabled}
             value={formScore ?? ''}
             oninput={(e) => {
               const v = e.currentTarget.value;
@@ -853,7 +872,9 @@
                     glyph="close"
                     size="sm"
                     borderless
-                    title="Remove {formFeedbackFile.name}"
+                    aria-label="Remove {formFeedbackFile.name}"
+                    title={versionIsDisabled ? VERSION_OFF : `Remove ${formFeedbackFile.name}`}
+                    disabled={versionIsDisabled}
                     data-action="remove-feedback-file"
                     onclick={removeFile}
                   />
@@ -864,6 +885,8 @@
                   type="button"
                   class="sp-link text-action"
                   data-action="attach-feedback-file"
+                  disabled={versionIsDisabled}
+                  title={versionIsDisabled ? VERSION_OFF : undefined}
                   aria-describedby="{uid}-file-label {uid}-file-help{errors.feedbackFile ? ` ${uid}-file-err` : ''}"
                   onclick={() => fileInputEl?.click()}
                 >attach PDF</button>
@@ -894,8 +917,8 @@
             bind:element={saveEl}
             loading={submitting}
             aria-disabled={submitting}
-            disabled={!valid && !submitting}
-            title={submitting ? SAVE_WAIT : saveTitle}
+            disabled={versionIsDisabled || (!valid && !submitting)}
+            title={submitting ? SAVE_WAIT : versionIsDisabled ? VERSION_OFF : saveTitle}
           >{submitting ? 'Saving…' : 'Save'}</Button>
         </div>
         {/if}
@@ -1098,6 +1121,7 @@
     background: var(--primary-soft);
   }
   .sp-seg-opt.locked { color: var(--faint); cursor: not-allowed; }
+  .sp-link:disabled { color: var(--faint); cursor: not-allowed; }
   .sp-seg-opt:has(.sp-radio:focus-visible) { box-shadow: inset 0 0 0 2px var(--primary); }
   /* The radio is hidden with clip(), which clips its outline too. */
   @media (forced-colors: active) {
