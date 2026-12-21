@@ -1676,6 +1676,68 @@ describe('RunMiniProjectsTab — a disabled version (read-only runs)', () => {
     expect(document.activeElement).toBe(target.querySelector('h2'));
   });
 
+  it.each([
+    ['refresh works', true],
+    ['refresh fails', false],
+  ])('a delete 409 landing after the version turned off names the version (%s)', async (_n, refetchOk) => {
+    let answer!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    clearToasts();
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: refetchOk ? vi.fn().mockResolvedValue(undefined) : vi.fn().mockRejectedValue(new TypeError('offline')),
+      onRefetchAssets: vi.fn().mockResolvedValue(undefined), onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    answer(await jres({ detail: 'Mini-project has submissions' }, 409));
+    await settle();
+    expect(toasts.list).toEqual([]);
+    expect(target.querySelector('[data-role="delete-error-banner"]')?.textContent).toContain(OFF);
+    // Enabled again: the note goes with the lock; focus on its Dismiss moves to the heading.
+    byAction(target, 'dismiss-delete-error')!.focus();
+    props.versionIsDisabled = false;
+    await settle();
+    expect(target.querySelector('[data-role="delete-error-banner"]')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
+  });
+
+  it.each([
+    ['the force-delete hint', 'Mini-project has submissions', true],
+    ['the refresh note', 'Mini-project has submissions', false],
+  ])('the version turning off clears %s, which asks for a step no longer possible', async (_what, detail, refetchOk) => {
+    fetchSpy.mockImplementationOnce(() => jres({ detail }, 409));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: { ...baseCourse, is_main_admin: false },
+      onRefetchMiniProjects: vi.fn(), onRefetchAssets: vi.fn().mockResolvedValue(undefined), onNavigateToTab: vi.fn(),
+    });
+    props.onRefetchMiniProjects = refetchOk
+      ? vi.fn(async () => { props.miniProjects = [mkMp({ id: 2, block_id: 2, first_submitted_at: '2026-05-22T00:00:00Z' })]; })
+      : vi.fn().mockRejectedValue(new TypeError('offline'));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    expect(target.querySelector('[data-role="delete-error-banner"]')).not.toBeNull();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(target.querySelector('[data-role="delete-error-banner"]')).toBeNull();
+  });
+
   it('a plain delete failing after the version turned off puts focus on the heading', async () => {
     let answer!: (r: Response) => void;
     fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
@@ -1698,5 +1760,65 @@ describe('RunMiniProjectsTab — a disabled version (read-only runs)', () => {
     answer(await jres({ detail: 'boom' }, 500));
     await settle();
     expect(document.activeElement).toBe(target.querySelector('h2'));
+  });
+});
+
+describe('a delete refused after the tab closed', () => {
+  it.each([[true, 1], [false, 0]])('toasts its words only while the page shows the run (%s)', async (shown, count) => {
+    let answer!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    clearToasts();
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(), onVersionOff: () => shown,
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RunMiniProjectsTab, { target, props });
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    unmount(cmp);
+    answer(await jres({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(toasts.list.filter((t) => t.message === 'Could not delete the mini-project: Run version is disabled')).toHaveLength(count);
+  });
+});
+
+describe('the server words of a version refusal', () => {
+  it.each(['delete', 'force'])('go when the version is enabled again (%s)', async (kind) => {
+    fetchSpy.mockImplementation(() => jres({ detail: 'Run version is disabled' }, 403));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, course: baseCourse,
+      miniProjects: [mkMp({ id: 2, block_id: 2, ...(kind === 'force' ? { first_submitted_at: '2026-03-01T00:00:00Z' } : {}) })],
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(), onVersionOff: () => { props.versionIsDisabled = true; return true; },
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(RunMiniProjectsTab, { target, props });
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    if (kind === 'force') {
+      const box = target.querySelector('input[type="checkbox"][data-role="danger-ack"]') as HTMLInputElement;
+      box.checked = true;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+      flushSync();
+      byAction(target, 'force-delete')!.click();
+    } else {
+      byAction(target, 'confirm-delete')!.click();
+    }
+    await settle();
+    expect(target.querySelector('[data-role="delete-error-banner"]')?.textContent).toContain('Run version is disabled');
+    props.versionIsDisabled = false;
+    await settle();
+    expect(target.querySelector('[data-role="delete-error-banner"]')).toBeNull();
+    unmount(cmp);
   });
 });

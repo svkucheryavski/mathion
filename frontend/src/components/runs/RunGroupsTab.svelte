@@ -22,7 +22,7 @@
     runIsPublished,
     onGotoOverview = undefined,
     versionIsDisabled = false,
-    onVersionOff = () => {},
+    onVersionOff = () => false,
   }: {
     runId: number;
     groups: GroupResponse[];
@@ -35,7 +35,7 @@
     // A disabled version: every write is off.
     versionIsDisabled?: boolean;
     // A write refused for the version; the page turns read-only.
-    onVersionOff?: (runId: number) => void;
+    onVersionOff?: (runId: number) => boolean;
   } = $props();
 
   // One editor at a time (R11): the add row or one group's rename. Switching
@@ -69,9 +69,9 @@
   const sorted = $derived([...groups].sort((a, b) => a.name.localeCompare(b.name)));
   const addOpen = $derived(editor?.kind === 'add' && !versionIsDisabled);
 
-  // A refusal for the version tells the page, then fails as before.
-  function refusedFor(rid: number, e: unknown): unknown {
-    if (isVersionOffError(e)) onVersionOff(rid);
+  // A refusal for the version tells the page; `what` toasts its words, as the flip closes the editor.
+  function refusedFor(rid: number, e: unknown, what?: string): unknown {
+    if (isVersionOffError(e) && onVersionOff(rid) && what) pushToast(`${what}: ${failureText(e, '')}`, 'error');
     return e;
   }
 
@@ -96,7 +96,7 @@
     try {
       await createGroup(rid, name);
     } catch (e) {
-      refusedFor(rid, e);
+      refusedFor(rid, e, 'Could not add the group');
       if (e instanceof ApiError && e.status === 409) {
         throw new Error('A group with that name already exists in this run.');
       }
@@ -128,7 +128,7 @@
     try {
       await updateGroup(id, { name });
     } catch (e) {
-      throw refusedFor(rid, e);
+      throw refusedFor(rid, e, 'Could not rename the group');
     }
     // The rename stands even when the refetch fails.
     try { await onRefetchGroups(); } catch { pushToast('Saved (refresh failed — reload to see latest)', 'info'); }
@@ -156,8 +156,9 @@
     try {
       await deleteGroup(groupId);
     } catch (e) {
-      refusedFor(rid, e);
-      pushToast(failureText(e, 'Could not delete the group.'), 'error');
+      // A version refusal toasts only while the page shows this run.
+      if (isVersionOffError(e)) refusedFor(rid, e, 'Could not delete the group');
+      else pushToast(failureText(e, 'Could not delete the group.'), 'error');
       const msg = e instanceof ApiError && e.status === 409 && typeof e.detail === 'string' ? e.detail : '';
       try {
         if (/students/i.test(msg)) await onRefetchGroupsAndStudents();

@@ -16,15 +16,15 @@ const blocks: BlockResponse[] = [
   { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 9, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
-// A draft whose publish preconditions are all met (2027 deadlines, before runEndDate).
+// A draft whose publish preconditions are all met (2099 deadlines, before runEndDate).
 function mp(o: Partial<MiniProjectResponse> = {}): MiniProjectResponse {
   return {
     id: 99, run_id: 10, block_id: 2, title: 'Mini project for Block 2',
     assignment_md: 'orig text', assignment_html: '<p>orig text</p>',
-    soft_deadline: '2027-06-01T10:00:00Z', hard_deadline: '2027-06-15T10:00:00Z',
-    resubmission_deadline: '2027-06-20T10:00:00Z',
+    soft_deadline: '2099-06-01T10:00:00Z', hard_deadline: '2099-06-15T10:00:00Z',
+    resubmission_deadline: '2099-06-20T10:00:00Z',
     is_published: false, first_submitted_at: null,
-    created_at: '2027-05-01T00:00:00Z', updated_at: '2027-05-01T00:00:00Z',
+    created_at: '2099-05-01T00:00:00Z', updated_at: '2099-05-01T00:00:00Z',
     ...o,
   };
 }
@@ -59,7 +59,7 @@ afterEach(() => {
 function open(over: Record<string, unknown> = {}) {
   const props: Record<string, unknown> = {
     runId: 10, mode: 'edit', initial: mp(), availableBlocks: [], currentBlock: blocks[1], blocks,
-    runIsPublished: true, versionIsDisabled: false, runEndDate: '2027-06-30', course,
+    runIsPublished: true, versionIsDisabled: false, runEndDate: '2099-06-30', course,
     onClose: vi.fn(), onSaved: vi.fn().mockResolvedValue(undefined), onNavigateToTab: vi.fn(),
     ...over,
   };
@@ -281,7 +281,7 @@ describe('MiniProjectModal — Save keeps the editor open (D19)', () => {
 
   it('a text-only save sends no deadlines, so a stored value with seconds is not re-sent (beta pass F3)', async () => {
     patchOk();
-    open({ initial: mp({ hard_deadline: '2027-06-15T10:00:42.123456Z' }) });
+    open({ initial: mp({ hard_deadline: '2099-06-15T10:00:42.123456Z' }) });
     await settle();
     type('new text');
     await settle();
@@ -295,7 +295,7 @@ describe('MiniProjectModal — Save keeps the editor open (D19)', () => {
     patchOk();
     open();
     await settle();
-    hardInput().value = '2027-06-16T10:00';
+    hardInput().value = '2099-06-16T10:00';
     hardInput().dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
     btn('save')!.click();
@@ -404,7 +404,7 @@ describe('MiniProjectModal — Discard and failed saves (D12, R20)', () => {
     open();
     await settle();
     const before = hardInput().value;
-    hardInput().value = '2027-06-16T10:00';
+    hardInput().value = '2099-06-16T10:00';
     hardInput().dispatchEvent(new Event('input', { bubbles: true }));
     type('bad');
     await settle();

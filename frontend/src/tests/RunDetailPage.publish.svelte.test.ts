@@ -1464,6 +1464,38 @@ describe('a page opened before the disable', () => {
     unmount(page.cmp);
   });
 
+  it('a publish refused for the version reads the versions once, through the refusal', async () => {
+    let refuse = false;
+    let lists = 0;
+    const page = mountWith((url, init) => {
+      if (isPost(url, init, '/publish')) { refuse = true; return jres({ detail: 'Cannot publish run on a disabled course version' }, 409); }
+      if (refuse && url.includes('/versions') && !url.includes('/blocks')) { lists++; return jres([{
+        id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: true, label: 'Spring 2026',
+      }]); }
+      return null;
+    });
+    await settle();
+    q(page.target, 'publish')!.click();
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    // A second, unsequenced reader could undo a later refusal's list.
+    expect(lists).toBe(1);
+    unmount(page.cmp);
+  });
+
+  it('a publish refused for the version after the page was left shows no toast', async () => {
+    const answer = held();
+    const page = mountWith((url, init) => isPost(url, init, '/publish') ? answer.p : null);
+    await settle();
+    q(page.target, 'publish')!.click();
+    await settle();
+    unmount(page.cmp);
+    (pushToast as any).mockClear();
+    answer.release(resp({ detail: 'Cannot publish run on a disabled course version' }, 409));
+    await settle();
+    expect(pushToast).not.toHaveBeenCalled();
+  });
+
   it('a refused save refetches the versions and shows the banner', async () => {
     let off = false;
     let refetched = 0;
@@ -1489,8 +1521,13 @@ describe('a page opened before the disable', () => {
   });
 
   it('a refused delete turns the page read-only and closes the delete panel', async () => {
+    let off = false;
     const page = mountWith((url, init) => {
-      if (url.match(/\/api\/runs\/10(\?.*)?$/) && init?.method === 'DELETE') return jres({ detail: 'Run version is disabled' }, 403);
+      if (url.match(/\/api\/runs\/10(\?.*)?$/) && init?.method === 'DELETE') { off = true; return jres({ detail: 'Run version is disabled' }, 403); }
+      // The refetch finds the version disabled, as the server would.
+      if (off && url.includes('/versions') && !url.includes('/blocks')) return jres([{
+        id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', is_disabled: true, label: 'Spring 2026',
+      }]);
       return null;
     });
     await settle();
@@ -1528,6 +1565,199 @@ describe('a page opened before the disable', () => {
     await settle();
     expect(page.target.querySelector('.run-banner-warn')).toBeNull();
     expect(q(page.target, 'delete-run')!.disabled).toBe(false);
+    unmount(page.cmp);
+  });
+});
+
+describe('a refusal whose refetch finds the version enabled again', () => {
+  const VER = { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', label: 'Spring 2026' };
+  const stu = (user_id: number, email: string) => ({
+    id: user_id, run_id: 10, user_id, user_email: email, user_full_name: null, user_is_disabled: false, photo: null, group_id: null, created_at: '2026-01-01',
+  });
+  const pick = (t: HTMLElement, email: string, value: string) => {
+    const sel = t.querySelector(`select[aria-label="Group for ${email}"]`) as HTMLSelectElement;
+    sel.value = value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it('lifts the read-only state when the latest list shows the version enabled', async () => {
+    let off = false;
+    const list = held();
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10$/) && init?.method === 'PATCH') { off = true; return jres({ detail: 'Run version is disabled' }, 403); }
+      if (off && url.includes('/versions') && !url.includes('/blocks')) return list.p;
+      return null;
+    });
+    await settle();
+    q(page.target, 'edit-title')!.click();
+    flushSync();
+    const input = page.target.querySelector('.ov-edit input') as HTMLInputElement;
+    input.value = 'New';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    // Read-only at once, while the list is out.
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    list.release(resp([{ ...VER, is_disabled: false }]));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
+    expect(q(page.target, 'delete-run')!.disabled).toBe(false);
+    unmount(page.cmp);
+  });
+
+  it('an older refetch landing last cannot lift the flag a later refusal set', async () => {
+    const first = held();
+    const second = held();
+    const lists: ReturnType<typeof held>[] = [];
+    const rows: ReturnType<typeof held>[] = [held(), held()];
+    let patches = 0;
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10\/students\/\d+$/) && init?.method === 'PATCH') return rows[patches++].p;
+      if (patches > 0 && url.includes('/versions') && !url.includes('/blocks')) { const h = lists.length === 0 ? first : second; lists.push(h); return h.p; }
+      return null;
+    }, {
+      run: { groups_enabled: true },
+      groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 0, is_disabled: false }],
+      students: [stu(5, 'a@x'), stu(6, 'b@x')],
+    });
+    await settle();
+    (page.target.querySelector('#run-tab-roster') as HTMLButtonElement).click();
+    await settle();
+    pick(page.target, 'a@x', '1');
+    pick(page.target, 'b@x', '1');
+    await settle();
+    expect(patches).toBe(2);
+    rows[0].release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    rows[1].release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(lists.length).toBe(2);
+    second.release(resp([{ ...VER, is_disabled: true }]));
+    await settle();
+    first.release(resp([{ ...VER, is_disabled: false }]));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')?.textContent).toContain('read-only');
+    unmount(page.cmp);
+  });
+
+  it.each([
+    ['newest first', true],
+    ['oldest first', false],
+  ])('an older list saying disabled cannot undo the latest list saying enabled (%s)', async (_n, newestFirst) => {
+    const first = held();
+    const second = held();
+    const lists: ReturnType<typeof held>[] = [];
+    const rows: ReturnType<typeof held>[] = [held(), held()];
+    let patches = 0;
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10\/students\/\d+$/) && init?.method === 'PATCH') return rows[patches++].p;
+      if (patches > 0 && url.includes('/versions') && !url.includes('/blocks')) { const h = lists.length === 0 ? first : second; lists.push(h); return h.p; }
+      return null;
+    }, {
+      run: { groups_enabled: true },
+      groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 0, is_disabled: false }],
+      students: [stu(5, 'a@x'), stu(6, 'b@x')],
+    });
+    await settle();
+    (page.target.querySelector('#run-tab-roster') as HTMLButtonElement).click();
+    await settle();
+    pick(page.target, 'a@x', '1');
+    pick(page.target, 'b@x', '1');
+    await settle();
+    rows[0].release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    rows[1].release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(lists.length).toBe(2);
+    const older = () => first.release(resp([{ ...VER, is_disabled: true }]));
+    const newest = () => second.release(resp([{ ...VER, is_disabled: false }]));
+    if (newestFirst) { newest(); await settle(); older(); } else { older(); await settle(); newest(); }
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
+    unmount(page.cmp);
+  });
+});
+
+describe('a publish 409 read-back racing a version refusal', () => {
+  it("a read-back's late version list cannot undo a newer refusal's enabled list", async () => {
+    const VER = { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', label: 'Spring 2026' };
+    const row = held();
+    const lists: ReturnType<typeof held>[] = [];
+    let published = false;
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10\/students\/\d+$/) && init?.method === 'PATCH') return row.p;
+      if (isPost(url, init, '/publish')) { published = true; return jres({ detail: 'Run already published' }, 409); }
+      if (published && url.includes('/versions') && !url.includes('/blocks')) { const h = held(); lists.push(h); return h.p; }
+      return null;
+    }, {
+      run: { groups_enabled: true },
+      groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 1, is_disabled: false }, { id: 2, run_id: 10, name: 'Beta', student_count: 0, is_disabled: false }],
+      students: [{ id: 5, run_id: 10, user_id: 5, user_email: 'a@x', user_full_name: null, user_is_disabled: false, photo: null, group_id: 1, created_at: '2026-01-01' }],
+    });
+    await settle();
+    (page.target.querySelector('#run-tab-roster') as HTMLButtonElement).click();
+    await settle();
+    const sel = page.target.querySelector('select[aria-label="Group for a@x"]') as HTMLSelectElement;
+    sel.value = '2';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    (page.target.querySelector('#run-tab-overview') as HTMLButtonElement).click();
+    await settle();
+    q(page.target, 'publish')!.click();
+    await settle();
+    expect(lists.length).toBe(1);
+    // The roster move in flight is refused for the version: a newer reader starts.
+    row.release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(lists.length).toBe(2);
+    lists[1].release(resp([{ ...VER, is_disabled: false }]));
+    await settle();
+    lists[0].release(resp([{ ...VER, is_disabled: true }]));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
+    unmount(page.cmp);
+  });
+
+  it("a refusal landing while the publish is out keeps the read-back from writing the versions", async () => {
+    const VER = { id: 99, course_id: 1, created_at: '2026-01-01', published_at: '2026-01-02', label: 'Spring 2026' };
+    const row = held();
+    const pub = held();
+    const lists: ReturnType<typeof held>[] = [];
+    let published = false;
+    const page = mountWith((url, init) => {
+      if (url.match(/\/api\/runs\/10\/students\/\d+$/) && init?.method === 'PATCH') return row.p;
+      if (isPost(url, init, '/publish')) { published = true; return pub.p; }
+      if (published && url.includes('/versions') && !url.includes('/blocks')) { const h = held(); lists.push(h); return h.p; }
+      return null;
+    }, {
+      run: { groups_enabled: true },
+      groups: [{ id: 1, run_id: 10, name: 'Alpha', student_count: 1, is_disabled: false }, { id: 2, run_id: 10, name: 'Beta', student_count: 0, is_disabled: false }],
+      students: [{ id: 5, run_id: 10, user_id: 5, user_email: 'a@x', user_full_name: null, user_is_disabled: false, photo: null, group_id: 1, created_at: '2026-01-01' }],
+    });
+    await settle();
+    (page.target.querySelector('#run-tab-roster') as HTMLButtonElement).click();
+    await settle();
+    const sel = page.target.querySelector('select[aria-label="Group for a@x"]') as HTMLSelectElement;
+    sel.value = '2';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    (page.target.querySelector('#run-tab-overview') as HTMLButtonElement).click();
+    await settle();
+    q(page.target, 'publish')!.click();
+    await settle();
+    // The roster move is refused while the publish is out; then the publish answers 409.
+    row.release(resp({ detail: 'Run version is disabled' }, 403));
+    await settle();
+    expect(lists.length).toBe(1);
+    pub.release(resp({ detail: 'Run already published' }, 409));
+    await settle();
+    expect(lists.length).toBe(2);
+    lists[0].release(resp([{ ...VER, is_disabled: false }]));
+    await settle();
+    lists[1].release(resp([{ ...VER, is_disabled: true }]));
+    await settle();
+    expect(page.target.querySelector('.run-banner-warn')).toBeNull();
     unmount(page.cmp);
   });
 });

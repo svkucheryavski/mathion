@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { failureText } from '../../lib/api';
   import { NEW_RUN_REASON, createRun } from '../../lib/runs';
   import { versionStateLabel } from '../../lib/blockPublishing';
@@ -34,8 +34,13 @@
   let submitError: string | null = $state(null);
   let submitting = $state(false);
 
-  // The newest is preselected; the run keeps the one chosen.
-  let versionId = $derived<number | null>(versions[0]?.id ?? null);
+  // The newest is preselected; the run keeps the one shown while it is offered.
+  let picked = $state<number | null>(untrack(() => versions[0]?.id ?? null));
+  const pickGone = $derived(picked !== null && !versions.some((v) => v.id === picked));
+  const goneText = $derived(!pickGone ? '' : versions.length > 0
+    ? `v. ${picked} is now disabled: the newest version is chosen instead.`
+    : `v. ${picked} is now disabled: no version is left to choose.`);
+  const versionId = $derived<number | null>(pickGone ? versions[0]?.id ?? null : picked ?? versions[0]?.id ?? null);
   // The id too: labels need not be unique.
   const optionText = (v: Version) =>
     `${v.label ? `${v.label} · ` : ''}v. ${v.id} · ${versionStateLabel(v.state, v.block_count, v.published_block_count)}`;
@@ -113,7 +118,7 @@
     data-action="create"
     loading={submitting}
     disabled={!submitting && versionId === null}
-    title={!submitting && versionId === null ? NEW_RUN_REASON : undefined}
+    title={!submitting && versionId === null ? goneText || NEW_RUN_REASON : undefined}
   >{submitting ? 'Creating…' : 'Create run'}</Button>
 {/snippet}
 
@@ -193,16 +198,19 @@
     {#if versions.length > 0}
       <div class="nr-field">
         <label class="nr-label" for={fid('version')}>Version</label>
-        <select id={fid('version')} class="nr-input" name="version_id" disabled={submitting} bind:value={versionId}>
+        <select id={fid('version')} class="nr-input" name="version_id" disabled={submitting} bind:value={() => versionId, (v) => (picked = v)}>
           {#each versions as v (v.id)}<option value={v.id}>{optionText(v)}</option>{/each}
         </select>
+        {#if goneText}<span class="nr-help" aria-hidden="true">{goneText}</span>{/if}
       </div>
     {:else}
       <p class="nr-strip version-row">
         <span class="nr-strip-key">Version</span>
-        <span class="nr-strip-val wrap">{NEW_RUN_REASON}</span>
+        <span class="nr-strip-val wrap" aria-hidden={goneText ? 'true' : undefined}>{goneText || NEW_RUN_REASON}</span>
       </p>
     {/if}
+    <!-- Always mounted, so the filled text is announced; shown above. -->
+    <span class="nr-sr" role="status" data-role="version-gone">{goneText}</span>
   </form>
 </Modal>
 
@@ -220,6 +228,8 @@
   }
   .nr-form { display: flex; flex-direction: column; gap: 12px; margin: 0; }
   .nr-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  /* Read only by screen readers; out of the flex flow, so no gap. */
+  .nr-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; }
   .nr-label {
     font-size: 12.5px;
     font-weight: 500;

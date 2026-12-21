@@ -58,7 +58,7 @@ Belongs to one Course. Fields:
 
 **Access lockout (`is_disabled`):** An independent operational flag on CourseVersion, separate from the state machine. Default false. Can be set on a version in any state (though most useful for archived versions). When enabled, blocks all user access to the version content — students, teachers, and run operations are all suspended. The version state does not change. Data is preserved. Admin can toggle it back at any time. Think of it as an emergency circuit breaker, not a lifecycle state. A disabled published version is still published — it's just temporarily inaccessible. **The UI must require explicit high-risk confirmation before disabling** (e.g., "This will immediately suspend access for N students, N teachers, and N active runs. Are you sure?"), showing the actual impact counts.
 
-*Note (2026-12-21):* teachers keep read access to the runs of a disabled version, but every write that reaches students or changes their records (roster, groups, settings, mini-projects, run files, grading, run deletion) is refused, and students get no emails. Unpublishing a run and adding or removing its teachers still work. See `2026-12-21-disabled-version-read-only-runs-design.md`.
+*Note (2026-12-21):* teachers keep read access to the runs of a disabled version, but every write that reaches students or changes their records (roster, groups, settings, mini-projects, run files, grading, run deletion) is refused, and emails to its students stop while the version is disabled. Unpublishing a run and adding or removing its teachers still work. See `2026-12-21-disabled-version-read-only-runs-design.md`.
 
 **Editing rules by state:**
 

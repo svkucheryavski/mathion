@@ -400,3 +400,59 @@ def test_grade_with_file_waiting_on_run_delete_is_404(live, admin_client, db, su
     assert (first, second) == ("ok", (404, "Run not found"))
     db.expire_all()
     assert db.get(Run, live["run"]["id"]) is None
+
+
+def test_grade_on_a_resubmission_is_refused_for_the_version_first(admin_client, db, frozen):
+    """The version answers before the auto-accepted resubmission's 409."""
+    db.get(Submission, frozen["bob_sub"]["id"]).is_resubmission = True
+    db.commit()
+    _refused(admin_client.post(f"/api/submissions/{frozen['bob_sub']['id']}/evaluation", data={"result": "accepted"}))
+
+
+def test_grade_refused_for_the_version_reads_no_block_or_group(admin_client, db, frozen):
+    """The version answers before the feedback file's block and group lookups."""
+    from sqlalchemy import event
+
+    reads = []
+
+    def record(conn, cursor, statement, *args):
+        if statement.lstrip().startswith("SELECT") and ("FROM groups" in statement or "FROM blocks" in statement):
+            reads.append(statement.split("FROM ")[1].split()[0])
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = WORK_WRITES["grade with feedback file"](admin_client, frozen)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    _refused(response)
+    assert reads == []
+
+
+@pytest.mark.parametrize("write", ["grade", "edit grade"])
+def test_grade_answers_even_when_a_force_delete_lands_right_after_its_commit(write, admin_client, db, live):
+    """The answer is read before the commit, so a delete just after it cannot turn a saved grade into a 500."""
+    from sqlalchemy import delete, event
+
+    sub_id = live["bob_sub"]["id"] if write == "grade" else live["sub"]["id"]
+    engine = db.get_bind()
+    deleted = []
+
+    def gone(session):
+        if deleted:
+            return
+        with engine.begin() as conn:
+            deleted.append(conn.execute(delete(Evaluation).where(Evaluation.submission_id == sub_id)).rowcount)
+
+    # The request shares the test's session: its commit is the one heard.
+    event.listen(db, "after_commit", gone)
+    try:
+        response = WORK_WRITES[write](admin_client, live)
+    finally:
+        event.remove(db, "after_commit", gone)
+    assert deleted == [1]
+    assert response.status_code == (201 if write == "grade" else 200), response.text
+    body = response.json()
+    assert body["submission_id"] == sub_id
+    if write == "edit grade":
+        assert body["score"] == 50

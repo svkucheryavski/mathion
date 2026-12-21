@@ -173,9 +173,12 @@ def create_evaluation(
             },
         ))
 
-    db.commit()
+    # Read before the commit: a force delete right after it cannot turn this into a 500.
+    db.flush()
     db.refresh(ev)
-    return _serialize_evaluation(ev)
+    out = _serialize_evaluation(ev)
+    db.commit()
+    return out
 
 
 @router.get("/api/submissions/{sid}/evaluation", response_model=EvaluationResponse)
@@ -226,9 +229,12 @@ def patch_evaluation(
         )
     for field, value in updates.items():
         setattr(ev, field, value)
-    db.commit()
+    # Read before the commit: a force delete right after it cannot turn this into a 500.
+    db.flush()
     db.refresh(ev)
-    return _serialize_evaluation(ev)
+    out = _serialize_evaluation(ev)
+    db.commit()
+    return out
 
 
 @router.get("/api/evaluations/{eid}/feedback-file")

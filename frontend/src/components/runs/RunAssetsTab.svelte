@@ -41,7 +41,7 @@
     onEditMiniProject,
     onRefetchCourse,
     blocks = [],
-    onVersionOff = () => {},
+    onVersionOff = () => false,
   }: {
     runId: number;
     assets: RunAssetResponse[];
@@ -53,7 +53,8 @@
     onEditMiniProject: (mp: MiniProjectResponse) => void;
     onRefetchCourse: () => Promise<void>;
     blocks?: BlockResponse[];
-    onVersionOff?: (runId: number) => void;
+    // True when the page still shows that run.
+    onVersionOff?: (runId: number) => boolean;
   } = $props();
 
   type FilterPill = 'all' | 'orphan' | 'referenced';
@@ -205,7 +206,8 @@
     let anySuccess = false;
     try {
       for (let i = 0; i < files.length; i++) {
-        if (!mounted) return;
+        // Gone, or now showing another run: the rest is not sent.
+        if (!mounted || runId !== rid) return;
         // The version turned off meanwhile: the rest is not sent.
         if (versionIsDisabled) {
           banner = VERSION_OFF;
@@ -214,15 +216,22 @@
         }
         try {
           await uploadRunAsset(rid, files[i]!, controller.signal);
-          if (!mounted) return;
+          if (!mounted || runId !== rid) return;
           anySuccess = true;
-          uploadProgress = { current: i + 1, total: files.length };
+          if (activeUploadController === controller) uploadProgress = { current: i + 1, total: files.length };
         } catch (e: unknown) {
           const err = e as { name?: string; status?: number } | null;
           // Reported even if the tab is gone: the page turns read-only.
-          if (isVersionOffError(e)) onVersionOff(rid);
-          if (!mounted) return;
+          const shown = isVersionOffError(e) && onVersionOff(rid);
+          // Gone, but the page shows that run: its words go to a toast.
+          if (!mounted && shown) pushToast(`Could not upload '${files[i]!.name}': ${failureText(e, '')}`, 'error');
+          if (!mounted || runId !== rid) return;
           if (err?.name === 'AbortError') {
+            if (anySuccess) await onRefetchAssets();
+            return;
+          }
+          // The version is off: its banner stays, other advice cannot be followed now.
+          if (versionIsDisabled && banner !== null && !isVersionOffError(e)) {
             if (anySuccess) await onRefetchAssets();
             return;
           }
@@ -239,11 +248,15 @@
           return;
         }
       }
-      if (mounted) await onRefetchAssets();
+      if (!mounted || runId !== rid) return;
+      await onRefetchAssets();
       if (mounted && banner === bannerAtStart) banner = null;
     } finally {
-      if (activeUploadController === controller) activeUploadController = null;
-      if (mounted) uploadProgress = null;
+      // Only the upload that owns the bar clears it.
+      if (activeUploadController === controller) {
+        activeUploadController = null;
+        if (mounted) uploadProgress = null;
+      }
     }
   }
 
@@ -363,9 +376,12 @@
       storm404Timer = null;
       storm404Seen = 0;
       if (!mounted) return;
-      banner = seen > 1
-        ? 'Some assets were deleted by another user.'
-        : 'This asset was deleted by another user.';
+      // On a disabled version the banner holds the refusal: keep it.
+      if (!(versionIsDisabled && banner)) {
+        banner = seen > 1
+          ? 'Some assets were deleted by another user.'
+          : 'This asset was deleted by another user.';
+      }
       await onRefetchAssets();
       await rescueFocus();
     }, 500);
@@ -488,9 +504,8 @@
       const off = isVersionOffError(e);
       // Reported even if the tab is gone: the page turns read-only.
       if (off) {
-        // No toast once the tab shows another run.
-        if (runId === rid) pushToast(failureText(e, 'Delete failed.'), 'error');
-        onVersionOff(rid);
+        // No toast once the tab shows another run, or the page is gone.
+        if (onVersionOff(rid) && runId === rid) pushToast(failureText(e, 'Delete failed.'), 'error');
       }
       if (!mounted) return;
       if (off) {
@@ -528,6 +543,7 @@
     if (openConfirm?.kind !== 'replace' || versionIsDisabled) return;
     const rid = runId;
     const { assetId, file } = openConfirm;
+    const name = assets.find((a) => a.id === assetId)?.filename ?? file.name;
     // Clear the confirm slot BEFORE awaiting so the user can't double-submit
     // and a slow request can't clobber state set by newer interactions.
     openConfirm = null;
@@ -541,11 +557,14 @@
       await replaceRunAsset(rid, assetId, file, controller.signal);
     } catch (e: unknown) {
       const err = e as { name?: string; status?: number } | null;
-      if (isVersionOffError(e)) onVersionOff(rid);
-      if (err?.name === 'AbortError' || !mounted) return;
+      const shown = isVersionOffError(e) && onVersionOff(rid);
+      // Gone, but the page shows that run: its words go to a toast.
+      if (!mounted && shown) pushToast(`Could not replace '${name}': ${failureText(e, '')}`, 'error');
+      if (err?.name === 'AbortError' || !mounted || runId !== rid) return;
       if (err?.status === 404) {
         banner = 'This asset was deleted by another user.';
         await onRefetchAssets();
+        if (!mounted || runId !== rid) return;
         await rescueFocus();
       } else if (err?.status === 422) {
         banner = 'New file must have the same extension as the original.';
@@ -558,9 +577,10 @@
     } finally {
       if (activeReplaceController === controller) activeReplaceController = null;
     }
-    if (!mounted) return;
+    if (!mounted || runId !== rid) return;
     if (banner === bannerAtStart) banner = null;
     await onRefetchAssets();
+    if (!mounted || runId !== rid) return;
     // A new size or date can move the row under that sort, which blurs its ↻.
     await rescueFocus(replaceEls[assetId]);
   }

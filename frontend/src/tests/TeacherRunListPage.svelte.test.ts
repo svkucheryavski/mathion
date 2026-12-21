@@ -136,7 +136,7 @@ describe('TeacherRunListPage', () => {
     const active = row({
       run: makeRun({
         id: 1, title: 'A',
-        start_date: '2026-01-01', end_date: '2030-01-01',
+        start_date: '2026-01-01', end_date: '2098-01-01',
         is_published: true,
       }),
     });
@@ -216,14 +216,14 @@ describe('TeacherRunListPage', () => {
     const a = row({
       run: makeRun({
         id: 1, title: 'Later',
-        start_date: '2026-01-01', end_date: '2030-12-31',
+        start_date: '2026-01-01', end_date: '2099-06-30',
         is_published: true,
       }),
     });
     const b = row({
       run: makeRun({
         id: 2, title: 'Sooner',
-        start_date: '2026-01-01', end_date: '2026-12-31',
+        start_date: '2026-01-01', end_date: '2098-12-31',
         is_published: true,
       }),
     });
@@ -243,14 +243,14 @@ describe('TeacherRunListPage', () => {
     const second = row({
       run: makeRun({
         id: 7, title: 'Seven',
-        start_date: '2026-01-01', end_date: '2027-06-15',
+        start_date: '2026-01-01', end_date: '2098-06-15',
         is_published: true,
       }),
     });
     const first = row({
       run: makeRun({
         id: 3, title: 'Three',
-        start_date: '2026-01-01', end_date: '2027-06-15',
+        start_date: '2026-01-01', end_date: '2098-06-15',
         is_published: true,
       }),
     });

@@ -816,6 +816,7 @@ describe('DashboardSidePanel', () => {
     const initialEval = { id: 42, evaluated_at: '2026-06-01T10:00:00Z', evaluated_by: { user_id: 1, full_name: 'Prof', email: 'prof@example.com', photo: null }, result: 'major_revision', score: 60, feedback_text: 'Needs work', has_feedback_file: true };
     const updatedEval = { id: 42, submission_id: 100, result: 'accepted', score: 95, feedback_text: 'Good', has_feedback_file: true, evaluated_at: '2026-06-04T12:00:00Z', evaluated_by: 1 };
     vi.stubGlobal('fetch', routedFetch({ evalResponse: { status: 200, body: updatedEval } }));
+    vi.mocked(pushToast).mockClear();
     const onRefetch = vi.fn();
     mountPanel({
       target: submissionTarget({
@@ -836,6 +837,9 @@ describe('DashboardSidePanel', () => {
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
     expect(onRefetch).toHaveBeenCalledTimes(1);
+    // An edit sends no email: the toast says only that it saved.
+    expect(pushToast).toHaveBeenCalledWith('Evaluation saved.', 'success');
+    expect(pushToast).not.toHaveBeenCalledWith('Evaluation saved; group notified', 'success');
   });
 
   // T26: onRefetch invoked once on POST success

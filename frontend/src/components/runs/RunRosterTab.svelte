@@ -57,7 +57,7 @@
     onOpenImport,
     importOpen = false,
     versionIsDisabled = false,
-    onVersionOff = () => {},
+    onVersionOff = () => false,
   }: {
     runId: number;
     runIsPublished: boolean;
@@ -77,7 +77,7 @@
     // A disabled version: every write is off.
     versionIsDisabled?: boolean;
     // A write refused for the version; the page turns read-only.
-    onVersionOff?: (runId: number) => void;
+    onVersionOff?: (runId: number) => boolean;
   } = $props();
 
   const uid = $props.id();
@@ -90,9 +90,9 @@
   // Why adding is off, the version first; null while it is on.
   const addBlock = $derived(versionIsDisabled ? VERSION_OFF : runIsPublished ? null : draftTitle);
   const draftHint = $derived(!runIsPublished && !versionIsDisabled);
-  // A refusal for the version tells the page.
-  function noteRefusal(rid: number, e: unknown) {
-    if (isVersionOffError(e)) onVersionOff(rid);
+  // A refusal for the version tells the page; true while the page shows that run.
+  function noteRefusal(rid: number, e: unknown): boolean {
+    return isVersionOffError(e) && onVersionOff(rid);
   }
   const enabledGroups = $derived(groups.filter((g) => !g.is_disabled));
   const unassignedCount = $derived(students.filter((s) => s.group_id === null).length);
@@ -166,6 +166,10 @@
       if (addOpen || toolsEl?.contains(a) || emptyLinksEl?.contains(a)) void repairFocus(toggleEl, searchEl);
     });
   });
+
+  // False once the tab is gone.
+  let alive = true;
+  $effect(() => () => { alive = false; });
 
   const pendingGroupId = new SvelteMap<number, number | null>();
   const selected = new SvelteSet<number>();
@@ -357,6 +361,11 @@
 
     for (let ci = 0; ci < chunks.length; ci++) {
       const chunk = chunks[ci];
+      // The tab is gone: the rest is not sent, but the page refreshes what was sent.
+      if (!alive) {
+        if (ci > 0) try { await onRefetchRosterData(); } catch { /* the page shows what it had */ }
+        return;
+      }
       // The version turned off meanwhile: the rest is not sent.
       if (versionIsDisabled) {
         cancelledIds = chunks.slice(ci).flat();
@@ -391,7 +400,8 @@
         cancelledIds = [...remainingFromThisChunk, ...remainingFromLaterChunks];
         chunkLevelError = e;
         chunkFailed = true;
-        noteRefusal(rid, e);
+        // The banner says it while the tab is here; once it is gone, a toast does.
+        if (noteRefusal(rid, e) && !alive) pushToast(`Could not ${kind === 'move' ? 'move' : 'remove'} the students: ${failureText(e, '')}`, 'error');
         break;
       }
     }
@@ -582,10 +592,14 @@
         newEmail = '';
         newGroupId = '__unassigned';
       } catch (e) {
-        noteRefusal(rid, e);
-        // Every ApiError shows its displayMessage; a network failure says so (Polish 3).
-        addError = failureText(e, 'Could not add the student.');
-        addInvalid = e instanceof ApiError && (e.status === 422 || e.errorCode === 'student_already_active_in_course');
+        if (isVersionOffError(e)) {
+          // The flip closes the add row: its words go to a toast, not to the row.
+          if (noteRefusal(rid, e)) pushToast(`Could not add the student: ${failureText(e, '')}`, 'error');
+        } else {
+          // Every ApiError shows its displayMessage; a network failure says so (Polish 3).
+          addError = failureText(e, 'Could not add the student.');
+          addInvalid = e instanceof ApiError && (e.status === 422 || e.errorCode === 'student_already_active_in_course');
+        }
       }
       // The add stands even when the refetch fails (slice6c §3).
       if (added) {
@@ -623,11 +637,12 @@
     try {
       await removeRunStudent(rid, userId);
     } catch (e) {
-      noteRefusal(rid, e);
+      // A version refusal for a run the page no longer shows: no toast.
+      const quiet = isVersionOffError(e) && !noteRefusal(rid, e);
       pendingDelete = null;
       removing = false;
       removingId = null;
-      pushToast(failureText(e, 'Could not remove the student.'), 'error');
+      if (!quiet) pushToast(failureText(e, 'Could not remove the student.'), 'error');
       await tick();
       if (focusIsFree()) focusFirst([trashEls[userId], toggleEl, searchEl]);
       return;
@@ -671,8 +686,8 @@
       // Delete from pendingGroupId on EVERY error path (incl. network failures),
       // otherwise a TypeError thrown by fetch would leave the row permanently disabled.
       pendingGroupId.delete(s.user_id);
-      noteRefusal(s.run_id, e);
-      pushToast(failureText(e, 'Could not change the group.'), 'error');
+      // A version refusal for a run the page no longer shows: no toast.
+      if (!isVersionOffError(e) || noteRefusal(s.run_id, e)) pushToast(failureText(e, 'Could not change the group.'), 'error');
       repairGroupFocus();
       return;
     }

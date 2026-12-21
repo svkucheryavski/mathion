@@ -56,7 +56,7 @@
     // Read-only, fixed when the dialog opens.
     view?: boolean;
     // A write was refused because the run's version is disabled.
-    onVersionOff?: (runId: number) => void;
+    onVersionOff?: (runId: number) => boolean | void;
   } = $props();
 
   const uid = $props.id();
@@ -132,29 +132,53 @@
   const dirty = $derived(JSON.stringify(currentFormSnapshot()) !== JSON.stringify(baseline));
   // A write was refused for the version here.
   let refusedHere = $state(false);
+  // The refusal's words, cleared when the lock lifts.
+  let offWords: string | null = null;
   // An open dialog on a disabled version: the text stays, every write control goes.
   const locked = $derived(!viewOnly && (versionIsDisabled || refusedHere));
+  // Each change of `locked` remounts the editor (it can lift again: the version re-enabled).
+  let wasLocked: boolean | undefined;
   $effect.pre(() => {
-    if (!locked) return;
+    const now = locked;
+    if (wasLocked === undefined || now === wasLocked) { wasLocked = now; return; }
+    wasLocked = now;
     untrack(() => {
       const a = document.activeElement;
       const had = a === document.body || !!panel()?.contains(a);
-      pendingPublishConfirm = false;
-      // The remount drops the old editor, which would leave these set.
-      uploadAbortController?.abort();
-      uploadAbortController = null;
-      uploading = false;
-      // After the remount: the field is a new element.
-      if (had) void tick().then(() => repairFocus(assignmentField(), closeX()));
+      if (!now && serverError === offWords) serverError = null;
+      if (now) {
+        pendingPublishConfirm = false;
+        // The remount drops the old editor, which would leave these set.
+        uploadAbortController?.abort();
+        uploadAbortController = null;
+        uploading = false;
+      }
+      // After the remount: the field is a new element; it keeps the old cursor and scroll.
+      const old = assignmentField();
+      const sel = old instanceof HTMLTextAreaElement
+        ? { start: old.selectionStart, end: old.selectionEnd, dir: old.selectionDirection, top: old.scrollTop } : null;
+      if (had) void tick().then(async () => {
+        const field = assignmentField();
+        await repairFocus(field, closeX());
+        // Only on the field that holds focus: a selection set elsewhere can pull focus in Safari.
+        if (sel && field instanceof HTMLTextAreaElement && document.activeElement === field) {
+          field.setSelectionRange(sel.start, sel.end, sel.dir);
+          field.scrollTop = sel.top;
+        }
+      });
     });
   });
 
-  // Shows the server's words and turns the write controls off.
-  function refuseFor(e: unknown): boolean {
+  // Shows the server's words and turns the write controls off; once closed, a toast says them.
+  function refuseFor(e: unknown, what = 'Could not change the files'): boolean {
     if (!isVersionOffError(e)) return false;
-    serverError = (e as ApiError).displayMessage;
+    const words = (e as ApiError).displayMessage;
+    serverError = offWords = words;
     refusedHere = true;
-    onVersionOff?.(myRunId);
+    const shown = onVersionOff?.(myRunId) === true;
+    // The page holds the lock now, and lifts it if the version is enabled again.
+    if (shown) refusedHere = false;
+    if (!mounted && shown) pushToast(`${what}: ${words}`, 'error');
     return true;
   }
   const saving = $derived(submitting && !publishing);
@@ -456,7 +480,7 @@
     try {
       await publishMiniProject(initial!.id);
     } catch (e: unknown) {
-      const off = refuseFor(e);
+      const off = refuseFor(e, 'Could not publish the mini-project');
       if (!mounted) return;
       if (!off) serverError = failureText(e, 'Publish failed');
       submitting = false;
@@ -508,11 +532,12 @@
         await updateMiniProject(initial!.id, patchBody);
       }
     } catch (e: unknown) {
-      if (refuseFor(e)) {
+      if (refuseFor(e, mode === 'create' ? 'Could not create the mini-project' : 'Could not save the mini-project')) {
         if (!mounted) return;
         submitting = false;
+        // After the remount, and only focus that was lost: a moved focus stays.
         await tick();
-        focusFirst([assignmentField(), closeX()]);
+        await repairFocus(assignmentField(), closeX());
         return;
       }
       if (!mounted) return;
@@ -697,7 +722,7 @@
           noAssets={locked}
           bind:uploading
           bind:uploadAbortController
-          onRefused={refuseFor}
+          onRefused={(e) => refuseFor(e)}
           ariaLabel="Assignment"
           ariaDescribedby={ariaDescribedFor('assignment_md')}
         />

@@ -116,6 +116,10 @@
     return rows.length === 1 ? `Row ${rows[0]} will skip.` : `Rows ${firstFive(rows)} will skip.`;
   }
 
+  // False once the dialog is gone: a late refetch sends nothing.
+  let alive = true;
+  $effect(() => () => { alive = false; });
+
   async function onImport() {
     if (!parsed || !parsed.ok || parsed.validCount === 0 || submitting || versionIsDisabled) return;
     const rid = runId;
@@ -129,8 +133,8 @@
     let switched = false;
     try {
       const fresh = await onRefetchBeforeSubmit();
-      // The version turned off meanwhile: nothing is sent.
-      if (versionIsDisabled) return;
+      // Closed meanwhile, or the version turned off: nothing is sent.
+      if (!alive || versionIsDisabled) return;
       const rows = snapshot.rows
         .filter((r) => r.valid)
         .map((r) => buildBatchRow(r, fresh.students, fresh.groups));

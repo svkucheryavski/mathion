@@ -40,6 +40,10 @@
 
   const versionById = $derived(new Map((versions ?? []).map((v) => [v.id, v])));
   const hasPublishedVersion = $derived((runVersions ?? []).length > 0);
+  // The last offered version turned out disabled here: say that, not the first-block advice.
+  let goneVersion = $state<number | null>(null);
+  const newRunReason = $derived(goneVersion !== null
+    ? `v. ${goneVersion} is now disabled: no version is left to choose.` : NEW_RUN_REASON);
   const count = $derived(course?.is_main_admin ? (runs?.length ?? 0) : (teacherRows?.length ?? 0));
   const runHref = (id: number) => `/teaching/${course!.slug}/runs/${id}`;
 
@@ -100,12 +104,26 @@
       pendingDelete = null;
       deletingId = null;
       pushToast(failureText(e, 'Could not delete the run.'), 'error');
-      // Refused for the version: this page marks it disabled too.
+      // Refused for the version: this page marks it disabled and leaves it out of New run.
       const vid = before[idx]?.version_id;
-      if (isVersionOffError(e) && versions) versions = versions.map((v) => (v.id === vid ? { ...v, is_disabled: true } : v));
+      if (isVersionOffError(e)) {
+        if (versions) versions = versions.map((v) => (v.id === vid ? { ...v, is_disabled: true } : v));
+        if (runVersions) {
+          const left = runVersions.filter((v) => v.id !== vid);
+          if (left.length === 0 && runVersions.length > 0 && vid !== undefined) goneVersion = vid;
+          runVersions = left;
+        }
+      }
       await tick();
       if (focusIsFree()) focusFirst([trashEls[runId], newRunEl, headingEl]);
     }
+  }
+
+  // The dialog returns focus to New run; if that turned off meanwhile, the heading takes it.
+  async function closeNewRun() {
+    showNewRun = false;
+    await tick();
+    if (focusIsFree()) focusFirst([newRunEl, headingEl]);
   }
 
   onMount(load);
@@ -117,7 +135,7 @@
 
 {#snippet firstRun()}
   <Button variant="primary" data-action="create-first-run" disabled={!hasPublishedVersion}
-          title={hasPublishedVersion ? undefined : NEW_RUN_REASON} onclick={() => (showNewRun = true)}>Create the first run</Button>
+          title={hasPublishedVersion ? undefined : newRunReason} onclick={() => (showNewRun = true)}>Create the first run</Button>
 {/snippet}
 
 <div class="runs-page">
@@ -133,7 +151,7 @@
       <h1 tabindex="-1" bind:this={headingEl}>Runs <span class="runs-count">{count}</span></h1>
       {#if course.is_main_admin}
         <IconButton glyph="plus" primary size="md" aria-label="New run" data-action="new-run"
-                    title={hasPublishedVersion ? 'New run' : NEW_RUN_REASON}
+                    title={hasPublishedVersion ? 'New run' : newRunReason}
                     disabled={!hasPublishedVersion} bind:element={newRunEl}
                     onclick={() => (showNewRun = true)} />
       {/if}
@@ -219,7 +237,7 @@
     {/if}
 
     {#if showNewRun && runVersions}
-      <NewRunModal course={course} versions={runVersions} onClose={() => (showNewRun = false)} />
+      <NewRunModal course={course} versions={runVersions} onClose={closeNewRun} />
     {/if}
   {/if}
 </div>

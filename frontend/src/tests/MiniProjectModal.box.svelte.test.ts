@@ -5,6 +5,7 @@ import modalSource from '../components/runs/MiniProjectModal.svelte?raw';
 import { __resetGuardsForTests } from '../lib/router.svelte';
 import type { Course, MiniProjectResponse, BlockResponse } from '../lib/types';
 import { settle } from './support/settle';
+import { toasts, clearToasts } from '../stores/toasts.svelte';
 
 type ModalProps = ComponentProps<typeof MiniProjectModal>;
 
@@ -14,15 +15,15 @@ const blocks: BlockResponse[] = [
   { id: 2, version_id: 7, title: 'Theory', slug: 'theory', order: 9, info: '', info_html: '', published_at: '2026-12-03T10:00:00Z' },
 ];
 
-// A draft whose publish preconditions are all met (2027 deadlines, before runEndDate).
+// A draft whose publish preconditions are all met (2099 deadlines, before runEndDate).
 function mp(o: Partial<MiniProjectResponse> = {}): MiniProjectResponse {
   return {
     id: 99, run_id: 10, block_id: 2, title: 'Mini project for Block 2',
     assignment_md: 'orig text', assignment_html: '<p>orig text</p>',
-    soft_deadline: '2027-06-01T10:00:00Z', hard_deadline: '2027-06-15T10:00:00Z',
-    resubmission_deadline: '2027-06-20T10:00:00Z',
+    soft_deadline: '2099-06-01T10:00:00Z', hard_deadline: '2099-06-15T10:00:00Z',
+    resubmission_deadline: '2099-06-20T10:00:00Z',
     is_published: false, first_submitted_at: null,
-    created_at: '2027-05-01T00:00:00Z', updated_at: '2027-05-01T00:00:00Z',
+    created_at: '2099-05-01T00:00:00Z', updated_at: '2099-05-01T00:00:00Z',
     ...o,
   };
 }
@@ -56,7 +57,7 @@ afterEach(() => {
 function baseProps(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     runId: 10, mode: 'edit', initial: mp(), availableBlocks: [], currentBlock: blocks[1], blocks,
-    runIsPublished: true, versionIsDisabled: false, runEndDate: '2027-06-30', course,
+    runIsPublished: true, versionIsDisabled: false, runEndDate: '2099-06-30', course,
     onClose: vi.fn(), onSaved: vi.fn().mockResolvedValue(undefined), onNavigateToTab: vi.fn(),
     ...over,
   };
@@ -105,7 +106,7 @@ describe('MiniProjectModal — the precondition box up front (D13, D21, R22)', (
   it('follows the fields on screen: fixing a deadline removes its line, clearing the assignment adds one (D21)', async () => {
     open(baseProps({ initial: mp({ hard_deadline: null }) }));
     await settle();
-    hardInput().value = '2027-06-16T10:00';
+    hardInput().value = '2099-06-16T10:00';
     hardInput().dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
     expect(box()).toBeNull();
@@ -201,7 +202,7 @@ function routes(refuse: string[], html = '<p>Rendered</p>') {
     if (u.endsWith('/render')) return jres({ html });
     if (refuse.includes(`${m} ${u.replace(/^.*\/api/, '/api')}`)) return jres({ detail: OFF_DETAIL }, 403);
     if (u.endsWith('/api/runs/10/assets') && m === 'GET') {
-      return jres([{ id: 5, run_id: 10, filename: 'a.png', file_size: 10, mime_type: 'image/png', uploaded_at: '2027-05-01T00:00:00Z',
+      return jres([{ id: 5, run_id: 10, filename: 'a.png', file_size: 10, mime_type: 'image/png', uploaded_at: '2099-05-01T00:00:00Z',
         uploaded_by: 1, uploaded_by_email: null, is_referenced: false, referenced_by: [] }]);
     }
     return jres({});
@@ -296,6 +297,92 @@ describe('MiniProjectModal — a disabled version', () => {
     expect(fetchSpy.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 
+  it('the freeze keeps the cursor and selection where they were', async () => {
+    routes([]);
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    type('new text');
+    ta().focus();
+    ta().setSelectionRange(2, 5, 'backward');
+    ta().scrollTop = 40;
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(document.activeElement).toBe(ta());
+    expect([ta().selectionStart, ta().selectionEnd, ta().selectionDirection]).toEqual([2, 5, 'backward']);
+    expect(ta().scrollTop).toBe(40);
+  });
+
+  it('a dialog frozen by its own refused save opens again when the page finds the version enabled', async () => {
+    routes(['PATCH /api/mini-projects/99']);
+    const props = $state(baseProps());
+    props.onVersionOff = () => { props.versionIsDisabled = true; return true; };
+    open(props);
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expectFrozen('new text');
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(OFF_DETAIL);
+    // The page's latest version list shows it enabled again.
+    props.versionIsDisabled = false;
+    await settle();
+    expect(ta().readOnly).toBe(false);
+    expect(ta().value).toBe('new text');
+    expect(btn('save')).not.toBeNull();
+    expect(panel().querySelector('.mpm-banner')).toBeNull();
+  });
+
+  it('a freeze lifted again (version re-enabled) keeps the cursor and focus', async () => {
+    routes([]);
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    type('new text');
+    ta().focus();
+    ta().setSelectionRange(2, 5);
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    props.versionIsDisabled = false;
+    await settle();
+    expect(ta().readOnly).toBe(false);
+    expect(ta().value).toBe('new text');
+    expect(document.activeElement).toBe(ta());
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([2, 5]);
+  });
+
+  it('a freeze while focus is on the dialog panel puts the cursor back in the text', async () => {
+    routes([]);
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    type('new text');
+    ta().setSelectionRange(2, 5);
+    panel().focus();
+    await settle();
+    expect(document.activeElement).toBe(panel());
+    props.versionIsDisabled = true;
+    await settle();
+    expect(document.activeElement).toBe(ta());
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([2, 5]);
+  });
+
+  it('a refused save keeps the cursor where it was in the text', async () => {
+    routes(['PATCH /api/mini-projects/99']);
+    open(baseProps());
+    await settle();
+    type('new text');
+    ta().setSelectionRange(4, 4);
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expect(document.activeElement).toBe(ta());
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([4, 4]);
+  });
+
   it('an upload refused for the version shows the server words and freezes', async () => {
     routes(['POST /api/runs/10/assets']);
     const onVersionOff = vi.fn();
@@ -360,6 +447,27 @@ describe('MiniProjectModal — a disabled version', () => {
     expect(onVersionOff).not.toHaveBeenCalledWith(11);
   });
 
+  it.each([[true, 1], [false, 0]])('a save refused after the dialog closed toasts its words only while the run is shown (%s)', async (shown, count) => {
+    let answer!: (r: Response) => void;
+    routes([]);
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? new Promise<Response>((r) => { answer = r; }) : base(url, init));
+    clearToasts();
+    open(baseProps({ onVersionOff: () => shown }));
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    // The tab unmounts the dialog (another tab of the same run, or another run).
+    unmount(cmp!);
+    cmp = null;
+    answer(await jres({ detail: OFF_DETAIL }, 403));
+    await settle();
+    expect(toasts.list.filter((t) => t.message === `Could not save the mini-project: ${OFF_DETAIL}`)).toHaveLength(count);
+  });
+
   it('the version turning off between the Publish confirm and the send sends nothing', async () => {
     routes([]);
     const props = $state(baseProps());
@@ -410,6 +518,26 @@ describe('MiniProjectModal — a disabled version', () => {
     expect(onVersionOff).toHaveBeenCalledWith(10);
   });
 
+  it('a create refused while focus is on Cancel leaves focus there', async () => {
+    let answer!: (r: Response) => void;
+    routes([]);
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'POST' && String(url).endsWith('/api/runs/10/mini-projects')
+        ? new Promise<Response>((r) => { answer = r; }) : base(url, init));
+    open(baseProps({ mode: 'create', initial: null, currentBlock: null, availableBlocks: [blocks[0]] }));
+    await settle();
+    type('draft');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    btn('cancel')!.focus();
+    answer(await jres({ detail: OFF_DETAIL }, 403));
+    await settle();
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(OFF_DETAIL);
+    expect(document.activeElement).toBe(btn('cancel'));
+  });
+
   it('an upload still running when the dialog locks adds nothing to the text', async () => {
     let done!: (r: Response) => void;
     let signal: AbortSignal | undefined;
@@ -432,7 +560,7 @@ describe('MiniProjectModal — a disabled version', () => {
     props.versionIsDisabled = true;
     await settle();
     expect(signal?.aborted).toBe(true);
-    done(await jres({ id: 6, run_id: 10, filename: 'b.png', file_size: 1, mime_type: 'image/png', uploaded_at: '2027-05-01T00:00:00Z',
+    done(await jres({ id: 6, run_id: 10, filename: 'b.png', file_size: 1, mime_type: 'image/png', uploaded_at: '2099-05-01T00:00:00Z',
       uploaded_by: 1, uploaded_by_email: null, is_referenced: false, referenced_by: [] }));
     await settle();
     expectFrozen('orig text');

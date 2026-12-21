@@ -476,9 +476,11 @@
     timeoutHandle = setTimeout(() => submitController?.abort('timeout'), SUBMIT_TIMEOUT_MS);
     let outcome: 'saved' | 'race' | 'failed' | 'off' = 'failed';
     const before = newest?.evaluation ?? null;
+    // Only a new evaluation emails the group.
+    const creating = effectiveEvaluation == null;
     try {
       let result: Evaluation;
-      if (effectiveEvaluation == null) {
+      if (creating) {
         if (target.kind !== 'submission' || newest == null) throw new Error('handleSave called with no submission');
         result = await createEvaluation({
           submission_id: newest.id,
@@ -500,7 +502,7 @@
       // Reset form/dirty state so a later × or Esc doesn't trip the dirty
       // check against stale post-save values. Edit re-prefills from the bridge.
       resetForm();
-      pushToast('Evaluation saved; group notified', 'success');
+      pushToast(creating ? 'Evaluation saved; group notified' : 'Evaluation saved.', 'success');
       onRefetch();
       if (submissionRunId != null && submissionMpId != null && submissionGroupId != null) {
         loadThread(submissionRunId, submissionMpId, submissionGroupId);

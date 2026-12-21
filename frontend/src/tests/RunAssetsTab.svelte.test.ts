@@ -3162,7 +3162,8 @@ describe('RunAssetsTab — a disabled version (read-only runs)', () => {
   const offError = () => new ApiError(403, 'Run version is disabled');
 
   function mountWith(extra: Record<string, unknown>) {
-    const props = $state({ ...baseProps(), versionIsDisabled: false, onVersionOff: vi.fn(), ...extra });
+    // The page shows the run unless a test says otherwise.
+    const props = $state({ ...baseProps(), versionIsDisabled: false, onVersionOff: vi.fn(() => true), ...extra });
     component = mount(RunAssetsTab, { target, props: props as any });
     flushSync();
     return props;
@@ -3240,6 +3241,30 @@ describe('RunAssetsTab — a disabled version (read-only runs)', () => {
     expect(target.textContent).toContain('3 selected');
   });
 
+  it('a 404 earlier in the bulk cannot overwrite its refusal banner when the timer fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      (deleteRunAsset as any)
+        .mockRejectedValueOnce(Object.assign(new Error('not found'), { status: 404 }))
+        .mockRejectedValueOnce(offError());
+      const props = mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf'), mkAsset(2, 'b.pdf')] });
+      props.onVersionOff = vi.fn(() => { props.versionIsDisabled = true; return true; });
+      (target.querySelector('input[aria-label="Select all"]') as HTMLInputElement).click();
+      flushSync();
+      findButton(target, /Delete 2 selected/i)!.click();
+      flushSync();
+      findButton(target, /^Delete$/)!.click();
+      await settle();
+      expect(target.textContent).toContain('Run version is disabled');
+      await vi.advanceTimersByTimeAsync(500);
+      flushSync();
+      expect(target.textContent).toContain('Run version is disabled');
+      expect(target.textContent).not.toMatch(/deleted by another user/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   function held<T>() {
     let release!: (v: T) => void;
     let fail!: (e: unknown) => void;
@@ -3310,6 +3335,31 @@ describe('RunAssetsTab — a disabled version (read-only runs)', () => {
     expect(props.onVersionOff).toHaveBeenCalledWith(5);
   });
 
+  it.each([[true, 1], [false, 0]])('an upload or replace refused after the tab closed toasts its words only while the run is shown (%s)', async (shown, count) => {
+    for (const kind of ['upload', 'replace'] as const) {
+      const answer = held<unknown>();
+      (uploadRunAsset as any).mockImplementation(() => answer.p);
+      (replaceRunAsset as any).mockImplementation(() => answer.p);
+      clearToasts();
+      mountWith({ runId: 5, assets: [mkAsset(1, 'doc.pdf')], onVersionOff: vi.fn(() => shown) });
+      if (kind === 'upload') {
+        target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf')]));
+      } else {
+        replaceBtn()!.click();
+        pickReplaceFile(new File(['y'], 'new.pdf'));
+        flushSync();
+        findButton(target, /^Replace$/)!.click();
+      }
+      await settle();
+      unmount(component!);
+      component = null;
+      answer.fail(offError());
+      await settle();
+      const said = kind === 'upload' ? "Could not upload 'a.pdf': Run version is disabled" : "Could not replace 'doc.pdf': Run version is disabled";
+      expect(toasts.list.filter((t) => t.message === said)).toHaveLength(count);
+    }
+  });
+
   it('a replace refused after the tab closed still reports the run', async () => {
     const answer = held<unknown>();
     (replaceRunAsset as any).mockImplementation(() => answer.p);
@@ -3324,6 +3374,152 @@ describe('RunAssetsTab — a disabled version (read-only runs)', () => {
     answer.fail(offError());
     await settle();
     expect(props.onVersionOff).toHaveBeenCalledWith(5);
+  });
+
+  // The mocks ignore the abort signal: an overlapping request the run change did not abort.
+  it('an upload refused after the tab moved to another run shows nothing there', async () => {
+    const answer = held<unknown>();
+    (uploadRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5 });
+    target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf'), new File(['y'], 'b.pdf')]));
+    await settle();
+    props.runId = 6;
+    flushSync();
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(uploadRunAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it('a multi-file upload sends no more files once the tab shows another run', async () => {
+    const answer = held<unknown>();
+    (uploadRunAsset as any).mockImplementationOnce(() => answer.p).mockResolvedValue(mkAsset(2, 'b.pdf'));
+    const props = mountWith({ runId: 5 });
+    target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], 'a.pdf'), new File(['y'], 'b.pdf')]));
+    await settle();
+    props.runId = 6;
+    flushSync();
+    // The first file lands fine; the second is never sent to the old run.
+    answer.release(mkAsset(1, 'a.pdf'));
+    await settle();
+    expect(uploadRunAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it("an upload ending after the tab moved to another run leaves that run's upload bar", async () => {
+    const first = held<unknown>();
+    const second = held<unknown>();
+    (uploadRunAsset as any).mockImplementationOnce(() => first.p).mockImplementationOnce(() => second.p);
+    const props = mountWith({ runId: 5 });
+    const drop = (name: string) =>
+      target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], name)]));
+    drop('a.pdf');
+    await settle();
+    props.runId = 6;
+    flushSync();
+    drop('b.pdf');
+    await settle();
+    expect(target.textContent).toContain('Uploading 0 of 1');
+    first.release(mkAsset(1, 'a.pdf'));
+    await settle();
+    expect(target.textContent).toContain('Uploading 0 of 1');
+    second.release(mkAsset(2, 'b.pdf'));
+    await settle();
+    expect(target.textContent).not.toContain('Uploading');
+  });
+
+  it('an older upload on the same run cannot bring back a bar the newer one cleared', async () => {
+    const older = held<unknown>();
+    const newer = held<unknown>();
+    (uploadRunAsset as any).mockImplementationOnce(() => older.p).mockImplementationOnce(() => newer.p)
+      .mockImplementation(() => Promise.resolve(mkAsset(9, 'c.pdf')));
+    mountWith({ runId: 5 });
+    const drop = (...names: string[]) =>
+      target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent(names.map((n) => new File(['x'], n))));
+    drop('a.pdf', 'c.pdf');
+    await settle();
+    drop('b.pdf');
+    await settle();
+    newer.release(mkAsset(2, 'b.pdf'));
+    await settle();
+    expect(target.textContent).not.toContain('Uploading');
+    older.release(mkAsset(1, 'a.pdf'));
+    await settle();
+    expect(target.textContent).not.toContain('Uploading');
+  });
+
+  it.each([['saved', true], ['gone (404)', false]])('a replace (%s) whose refresh lands after the tab moved to another run leaves focus alone there', async (_n, ok) => {
+    const refresh = held<void>();
+    (replaceRunAsset as any).mockImplementation(() => ok
+      ? Promise.resolve(mkAsset(1, 'doc.pdf'))
+      : Promise.reject(Object.assign(new Error('gone'), { status: 404 })));
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'doc.pdf')], onRefetchAssets: vi.fn(() => refresh.p) });
+    replaceBtn()!.click();
+    pickReplaceFile(new File(['y'], 'new.pdf'));
+    flushSync();
+    findButton(target, /^Replace$/)!.click();
+    await settle();
+    props.runId = 6;
+    flushSync();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    refresh.release();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a replace refused after the tab moved to another run shows nothing there', async () => {
+    const answer = held<unknown>();
+    (replaceRunAsset as any).mockImplementation(() => answer.p);
+    const props = mountWith({ runId: 5, assets: [mkAsset(1, 'doc.pdf')] });
+    replaceBtn()!.click();
+    pickReplaceFile(new File(['y'], 'new.pdf'));
+    flushSync();
+    findButton(target, /^Replace$/)!.click();
+    await settle();
+    props.runId = 6;
+    flushSync();
+    answer.fail(offError());
+    await settle();
+    expect(props.onVersionOff).toHaveBeenCalledWith(5);
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("a parallel upload's late 409 keeps the version banner", async () => {
+    const first = held<unknown>();
+    const second = held<unknown>();
+    (uploadRunAsset as any).mockImplementationOnce(() => first.p).mockImplementationOnce(() => second.p);
+    const props = mountWith({ runId: 5 });
+    props.onVersionOff = vi.fn(() => { props.versionIsDisabled = true; return true; });
+    const drop = (name: string) =>
+      target.querySelector('section.run-assets-tab')!.dispatchEvent(makeDropEvent([new File(['x'], name)]));
+    drop('a.pdf');
+    await settle();
+    drop('b.pdf');
+    await settle();
+    first.fail(offError());
+    await settle();
+    expect(target.textContent).toContain('Run version is disabled');
+    second.fail(Object.assign(new Error('exists'), { status: 409 }));
+    await settle();
+    expect(target.textContent).toContain('Run version is disabled');
+    expect(target.textContent).not.toContain("An asset named 'b.pdf' already exists");
+  });
+
+  it('a delete refused after the page was left shows no toast', async () => {
+    const answer = held<unknown>();
+    (deleteRunAsset as any).mockImplementation(() => answer.p);
+    clearToasts();
+    mountWith({ runId: 5, assets: [mkAsset(1, 'a.pdf')], onVersionOff: vi.fn(() => false) });
+    (target.querySelector('button[aria-label="Delete a.pdf"]') as HTMLButtonElement).click();
+    await settle();
+    findButton(target, /^Delete$/)!.click();
+    await settle();
+    unmount(component!);
+    component = null;
+    answer.fail(offError());
+    await settle();
+    expect(toasts.list.some((t) => t.message.includes('Run version is disabled'))).toBe(false);
   });
 
   it('a delete refused after the tab moved to another run reports the first run without a toast', async () => {

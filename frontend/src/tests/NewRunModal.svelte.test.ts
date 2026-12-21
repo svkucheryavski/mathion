@@ -409,3 +409,61 @@ describe('NewRunModal — on ui/Modal (10k)', () => {
     unmount(cmp);
   });
 });
+
+describe('the version list changes while the dialog is open', () => {
+  it.each([
+    ['keeps a chosen version that is still offered', '97', '97', true],
+    ['falls back to the newest when the chosen one goes', '99', '98', true],
+    ['says so when the preselected version goes', '99', '98', false],
+  ])('%s', async (_n, chosen, after, pick) => {
+    let list = $state([runVersion(99, 'C', 2, 2), runVersion(98, 'B', 2, 2), runVersion(97, 'A', 2, 2)]);
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(NewRunModal, { target, props: { course, get versions() { return list; }, onClose: vi.fn() } });
+    await settle();
+    const sel = versionSelect(target);
+    // Mounted empty with the select, so its later text is announced.
+    expect(target.querySelector('[data-role="version-gone"]')?.textContent).toBe('');
+    if (pick) {
+      sel.value = chosen;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      flushSync();
+    }
+    // A refused delete on the list page drops version 99.
+    list = list.filter((v) => v.id !== 99);
+    flushSync();
+    expect(versionSelect(target).value).toBe(after);
+    // A pick that went is said, not swapped silently.
+    const note = target.querySelector('[data-role="version-gone"]');
+    if (chosen === after) expect(note?.textContent).toBe('');
+    else expect(note?.textContent).toBe(`v. ${chosen} is now disabled: the newest version is chosen instead.`);
+    fetchSpy.mockImplementation(() => created());
+    fillValid(target);
+    createBtn(target).click();
+    await settle();
+    const body = JSON.parse(fetchSpy.mock.calls.find(([u]) => String(u).endsWith('/runs'))![1].body);
+    expect(body.version_id).toBe(Number(after));
+    unmount(cmp);
+  });
+});
+
+describe('the last offered version goes while the dialog is open', () => {
+  it('says the version went, not the first-block advice, and announces it', async () => {
+    let list = $state([runVersion(99, 'C', 2, 2)]);
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const cmp = mount(NewRunModal, { target, props: { course, get versions() { return list; }, onClose: vi.fn() } });
+    await settle();
+    const live = target.querySelector('[data-role="version-gone"]');
+    expect(live?.textContent).toBe('');
+    list = [];
+    flushSync();
+    const said = 'v. 99 is now disabled: no version is left to choose.';
+    expect(target.querySelector('[data-role="version-gone"]')).toBe(live);
+    expect(live?.textContent).toBe(said);
+    expect(target.querySelector('.version-row')?.textContent).toContain(said);
+    expect(target.textContent).not.toContain(NO_VERSION);
+    expect(createBtn(target).title).toBe(said);
+    unmount(cmp);
+  });
+});

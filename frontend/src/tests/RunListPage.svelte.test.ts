@@ -591,4 +591,57 @@ describe('RunListPage on a disabled version', () => {
     expect(t.getAttribute('title')).toBe("This run's course version is disabled.");
     unmount(cmp);
   });
+
+  it('a Delete refused for the version leaves that version out of New run', async () => {
+    adminFetch([draftRun], [v99, v98], (_url, init) => init?.method === 'DELETE' ? err(403, 'Run version is disabled') : null);
+    const { target, cmp } = open();
+    await settle();
+    trash(target)[0]!.click();
+    flushSync();
+    (target.querySelector('button.ic-btn.confirm') as HTMLButtonElement).click();
+    await settle();
+    (target.querySelector('[data-action="new-run"]') as HTMLButtonElement).click();
+    await settle();
+    const ids = Array.from(target.querySelectorAll('select[name="version_id"] option')).map((o) => (o as HTMLOptionElement).value);
+    expect(ids).toEqual(['98']);
+    unmount(cmp);
+  });
+
+  it('a Delete refused for the last offered version says so on New run, not the first-block advice', async () => {
+    adminFetch([draftRun], [v99], (_url, init) => init?.method === 'DELETE' ? err(403, 'Run version is disabled') : null);
+    const { target, cmp } = open();
+    await settle();
+    trash(target)[0]!.click();
+    flushSync();
+    (target.querySelector('button.ic-btn.confirm') as HTMLButtonElement).click();
+    await settle();
+    const newRun = target.querySelector('[data-action="new-run"]') as HTMLButtonElement;
+    expect(newRun.disabled).toBe(true);
+    expect(newRun.title).toBe('v. 99 is now disabled: no version is left to choose.');
+    unmount(cmp);
+  });
+
+  it('closing New run after its last version went puts focus on the heading', async () => {
+    let answer!: (r: Response) => void;
+    adminFetch([draftRun], [v99], (_url, init) =>
+      init?.method === 'DELETE' ? new Promise<Response>((r) => { answer = r; }) : null);
+    const { target, cmp } = open();
+    await settle();
+    trash(target)[0]!.click();
+    flushSync();
+    (target.querySelector('button.ic-btn.confirm') as HTMLButtonElement).click();
+    await settle();
+    const newRun = target.querySelector('[data-action="new-run"]') as HTMLButtonElement;
+    newRun.focus();
+    newRun.click();
+    await settle();
+    answer(await err(403, 'Run version is disabled'));
+    await settle();
+    expect(newRun.disabled).toBe(true);
+    (document.querySelector('section.modal-panel button[aria-label="Close"]') as HTMLButtonElement).click();
+    await settle();
+    expect(document.querySelector('section.modal-panel')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('h1'));
+    unmount(cmp);
+  });
 });

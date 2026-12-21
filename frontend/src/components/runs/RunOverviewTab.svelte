@@ -51,7 +51,7 @@
     onDatesRefused,
     onDeleteRun,
     versionIsDisabled = false,
-    onVersionOff = () => {},
+    onVersionOff = () => false,
   }: {
     run: RunResponse;
     setRun: (r: RunResponse) => void;
@@ -72,7 +72,7 @@
     // A disabled version: every write is off.
     versionIsDisabled?: boolean;
     // A write refused for the version; the page turns read-only.
-    onVersionOff?: (runId: number) => void;
+    onVersionOff?: (runId: number) => boolean;
   } = $props();
 
   const uid = $props.id();
@@ -190,7 +190,11 @@
     try {
       updated = await send({ [field]: value } as RunUpdateRequest);
     } catch (e) {
-      if (isVersionOffError(e)) onVersionOff(runId);
+      if (isVersionOffError(e)) {
+        // The flip closes the field: its words go to a toast while this run is shown.
+        if (onVersionOff(runId)) pushToast(`Could not save ${NOUN[field]}: ${failureText(e, '')}`, 'error');
+        return;
+      }
       const clashes = runClashes(e);
       if (clashes.length > 0) {
         editing = null;
@@ -217,9 +221,9 @@
     try {
       setRun(await send({ groups_enabled: next }));
     } catch (e) {
-      if (isVersionOffError(e)) onVersionOff(runId);
+      const shown = isVersionOffError(e) ? onVersionOff(runId) : true;
       if (alive) groupsOn = run.groups_enabled;
-      pushToast(e instanceof ApiError ? `Could not update setting: ${e.displayMessage}` : OFFLINE_MESSAGE, 'error');
+      if (shown) pushToast(e instanceof ApiError ? `Could not update setting: ${e.displayMessage}` : OFFLINE_MESSAGE, 'error');
     }
   }
 

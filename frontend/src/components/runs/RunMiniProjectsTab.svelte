@@ -32,7 +32,7 @@
     pendingEditTarget,
     onPendingEditConsumed,
     course,
-    onVersionOff = () => {},
+    onVersionOff = () => false,
   }: {
     runId: number;
     runIsPublished: boolean;
@@ -48,7 +48,7 @@
     pendingEditTarget?: MiniProjectResponse | null;
     onPendingEditConsumed?: () => void;
     course: Course;
-    onVersionOff?: (runId: number) => void;
+    onVersionOff?: (runId: number) => boolean;
   } = $props();
 
   async function refetchAll(): Promise<void> {
@@ -202,11 +202,43 @@
     try { await refetchAll(); } catch { pushToast('Deleted (refresh failed — reload to see latest)', 'info'); }
   }
 
-  // The version turning off closes an open delete question.
+  let mounted = true;
+  $effect(() => () => { mounted = false; });
+
+  // A version refusal after the tab closed: its words go to a toast while the page shows the run.
+  function refusedGone(rid: number, e: unknown, what: string): boolean {
+    const shown = isVersionOffError(e) && onVersionOff(rid);
+    if (mounted) return false;
+    if (shown) pushToast(`${what}: ${failureText(e, '')}`, 'error');
+    return true;
+  }
+
+  // Delete notes that ask for a step a disabled version refuses.
+  const LOCKED_NOTE = 'This mini-project now has submissions and cannot be deleted. Ask the main admin to force-delete.';
+  const REFRESH_NOTE = 'Could not refresh. Please retry.';
+
+  // The server's words for a version refusal, so re-enabling clears them too.
+  let offNote: string | null = null;
+
+  // Enabled again: the version note goes with the lock.
+  $effect.pre(() => {
+    if (versionIsDisabled) return;
+    untrack(() => {
+      if (deleteError === null || (deleteError !== VERSION_OFF && deleteError !== offNote)) return;
+      const a = document.activeElement;
+      const had = !!a && !!rootEl?.querySelector('[data-role="delete-error-banner"]')?.contains(a);
+      deleteError = null;
+      // Its Dismiss goes with it.
+      if (had) void repairFocus(headingEl);
+    });
+  });
+
+  // The version turning off closes an open delete question and clears those notes.
   $effect.pre(() => {
     if (!versionIsDisabled) return;
     untrack(() => {
       if (!deleteBusy && !forceBusy) deleteConfirmId = null;
+      if (deleteError === LOCKED_NOTE || deleteError === REFRESH_NOTE) deleteError = null;
       // An open dialog repairs its own focus.
       if (modalMode != null) return;
       const a = document.activeElement;
@@ -238,8 +270,9 @@
       forceBusy = false;
       await focusAfterRemoval(idx, mpId);
     } catch (e) {
-      if (isVersionOffError(e)) onVersionOff(rid);
+      if (refusedGone(rid, e, 'Could not force-delete the mini-project')) return;
       deleteError = failureText(e, 'Could not force-delete the mini-project.');
+      if (isVersionOffError(e)) offNote = deleteError;
       // The panel stays; DangerConfirm puts focus back on its box (R45).
       forceBusy = false;
     }
@@ -258,7 +291,7 @@
       deleteBusy = false;
       await focusAfterRemoval(idx, mp.id);
     } catch (e) {
-      if (isVersionOffError(e)) onVersionOff(rid);
+      if (refusedGone(rid, e, 'Could not delete the mini-project')) return;
       if (e instanceof ApiError && e.status === 409) {
         let refetched = true;
         try { await onRefetchMiniProjects(); } catch { refetched = false; }
@@ -270,31 +303,36 @@
             // Someone else deleted it: the row is gone, focus moves on.
             deleteConfirmId = null;
             await focusAfterRemoval(idx, mp.id);
+          } else if (versionIsDisabled) {
+            // The version now refuses any delete: say that, not the 409's reason.
+            deleteConfirmId = null;
+            deleteError = VERSION_OFF;
+            void repairFocus(headingEl);
           } else if (!row.first_submitted_at) {
             // Still not locked: no danger panel comes, so say the server's reason.
             pushToast(e.displayMessage, 'error');
             deleteConfirmId = null;
             await focusTrash(mp.id);
-          } else if (versionIsDisabled) {
-            // Locked meanwhile, but the version refuses any delete: say that instead.
-            deleteConfirmId = null;
-            deleteError = VERSION_OFF;
-            void repairFocus(headingEl);
           } else if (!course.is_main_admin) {
             // Locked: a teacher gets a banner; the main admin's row stays open for the danger panel.
             deleteConfirmId = null;
-            deleteError =
-              'This mini-project now has submissions and cannot be deleted. Ask the main admin to force-delete.';
+            deleteError = LOCKED_NOTE;
             await focusTrash(mp.id);
           }
+        } else if (versionIsDisabled) {
+          // No retry is possible now: name the version, not the refresh.
+          deleteConfirmId = null;
+          deleteError = VERSION_OFF;
+          void repairFocus(headingEl);
         } else {
-          deleteError = 'Could not refresh. Please retry.';
+          deleteError = REFRESH_NOTE;
           deleteConfirmId = null;
           await focusTrash(mp.id);
         }
       } else {
         deleteBusy = false;
         deleteError = failureText(e, 'Could not delete the mini-project.');
+        if (isVersionOffError(e)) offNote = deleteError;
         deleteConfirmId = null;
         await focusTrash(mp.id);
       }

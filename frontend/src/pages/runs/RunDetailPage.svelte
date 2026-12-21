@@ -252,17 +252,25 @@
   const versionIsDisabled = $derived(pinned?.is_disabled === true || versionOff);
 
   // A write refused for the version: read-only at once, then the versions again.
-  async function markVersionOff(rid: number): Promise<void> {
-    if (gone || rid !== runIdInt || !course || !run) return;
+  // True when this page shows that run.
+  let offSeq = 0;
+  function markVersionOff(rid: number): boolean {
+    if (gone || rid !== runIdInt || !course || !run) return false;
     versionOff = true;
+    const mySeq = ++offSeq;
     const myToken = loadToken;
     const courseId = course.id;
     const versionId = run.version_id;
-    try {
-      const vs = await withVersions(courseId, [versionId], await listVersions(courseId));
-      if (myToken !== loadToken || rid !== runIdInt) return;
-      versions = vs;
-    } catch { /* the page stays read-only with what it has */ }
+    void (async () => {
+      try {
+        const vs = await withVersions(courseId, [versionId], await listVersions(courseId));
+        // Only the latest refusal's list counts: an older one is stale.
+        if (myToken !== loadToken || rid !== runIdInt || mySeq !== offSeq) return;
+        versions = vs;
+        if (vs.some((v) => v.id === versionId && !v.is_disabled)) versionOff = false;
+      } catch { /* the page stays read-only with what it has */ }
+    })();
+    return true;
   }
   const pinnedAvailable = $derived(versions == null || pinned != null);
 
@@ -350,7 +358,8 @@
   }
 
   // After a publish 409 the page may be stale: read back what the rows use.
-  async function refetchReadiness(rid: number, myToken: number): Promise<void> {
+  // `seq`: the refusal count when the write began; a refusal since then owns the versions.
+  async function refetchReadiness(rid: number, myToken: number, seq: number): Promise<void> {
     if (!course) return;
     try {
       const [r, firstVs, ts, gs, ss] = await Promise.all([
@@ -363,7 +372,9 @@
       const pv = vs.find((v) => v.id === r.version_id);
       const bs = pv ? await listBlocks(pv.id) : [];
       if (myToken !== loadToken) return;
-      run = r; versions = vs; teachers = ts; groups = gs; students = ss;
+      run = r; teachers = ts; groups = gs; students = ss;
+      // A refusal meanwhile reads the versions itself: this list is older.
+      if (seq === offSeq) versions = vs;
       blocks = bs.filter((b) => b.published_at !== null);
     } catch { /* the toast already said why; the page keeps what it had */ }
   }
@@ -372,6 +383,7 @@
     if (runIdInt === null || publishing || unpublishing) return 'failed';
     const myToken = loadToken;
     const rid = runIdInt;
+    const seq = offSeq;
     publishing = true;
     try {
       const r = await publishRun(rid);
@@ -385,12 +397,14 @@
         showClashes('publish', clashes);
         return 'conflicts';
       }
-      if (isVersionOffError(e)) void markVersionOff(rid);
+      // A version refusal for a run the page no longer shows: no toast.
+      if (isVersionOffError(e) && !markVersionOff(rid)) return 'failed';
       if (e instanceof ApiError) {
         pushToast(e.displayMessage, 'error');
         // Published elsewhere, or a check this page missed: read the run back.
-        if (e.status === 409) {
-          await refetchReadiness(rid, myToken);
+        // A version refusal reads the versions through markVersionOff only.
+        if (e.status === 409 && !isVersionOffError(e)) {
+          await refetchReadiness(rid, myToken, seq);
           if (myToken === loadToken && run?.is_published) return 'published';
         }
       } else {
@@ -469,7 +483,7 @@
     } catch (e) {
       // Deleted elsewhere meanwhile: the same end.
       if (e instanceof ApiError && e.status === 404) return deleted();
-      if (isVersionOffError(e)) void markVersionOff(rid);
+      if (isVersionOffError(e)) markVersionOff(rid);
       if (e instanceof ApiError && e.status === 409) {
         try {
           const r = await getRun(rid);

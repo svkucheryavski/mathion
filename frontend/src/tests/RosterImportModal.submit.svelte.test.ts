@@ -468,6 +468,21 @@ describe('RosterImportModal — a disabled version', () => {
     expect(target.querySelector('p.error[role="alert"]')?.textContent).toContain('Run version is disabled');
     unmount(cmp);
   });
+
+  it('a dialog closed while its refetch runs sends nothing', async () => {
+    let release!: (v: unknown) => void;
+    const late = new Promise((r) => { release = r; });
+    const onRefetchBeforeSubmit = vi.fn(() => late);
+    const { target, cmp } = mountModal({ onRefetchBeforeSubmit });
+    await settle();
+    await importWith(target, 'a@x.com');
+    // The submit is waiting on the refetch when the dialog goes.
+    expect(onRefetchBeforeSubmit).toHaveBeenCalledTimes(1);
+    unmount(cmp);
+    release({ students: [], groups: [] });
+    await settle();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe('RosterImportModal — result stage (10g)', () => {
