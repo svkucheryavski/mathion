@@ -562,6 +562,23 @@ describe('RunAssetsTab — uses badge + sub-panel', () => {
     expect(onEditMiniProject.mock.calls[0]![0]).toMatchObject({ id: 10 });
   });
 
+  it('a disabled version: the sub-panel shortcut reads View and still opens the mini-project', () => {
+    const onEditMiniProject = vi.fn();
+    component = mount(RunAssetsTab, {
+      target,
+      props: baseProps({ assets: subPanelAssets, miniProjects: subPanelMps, onEditMiniProject, versionIsDisabled: true }),
+    });
+    flushSync();
+    findButton(target, /2 uses/)!.click();
+    flushSync();
+    expect(findAllButtons(target, /^Edit$/)).toHaveLength(0);
+    const view = findAllButtons(target, /^View$/);
+    expect(view).toHaveLength(2);
+    view[0]!.click();
+    flushSync();
+    expect(onEditMiniProject.mock.calls[0]![0]).toMatchObject({ id: 10 });
+  });
+
   it('only one sub-panel open at a time (opening another closes the first)', () => {
     component = mount(RunAssetsTab, {
       target,

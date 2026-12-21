@@ -21,6 +21,7 @@
     cursorReady = false,
     onInsert,
     onUploadFile,
+    onRefused = undefined,
     uploading = $bindable<boolean>(false),
     uploadProgress = $bindable<UploadProgress>(null),
     uploadError = $bindable<UploadError>(null),
@@ -31,6 +32,8 @@
     cursorReady?: boolean;
     onInsert: (snippet: string) => void;
     onUploadFile: (file: File, batch?: { current: number; total: number }) => Promise<AssetItem | null>;
+    // Told about a failed delete.
+    onRefused?: (e: unknown) => void;
     uploading?: boolean;
     uploadProgress?: UploadProgress;
     uploadError?: UploadError;
@@ -202,6 +205,7 @@
       ok = true;
     } catch (e) {
       deleteErrorMsg = failureText(e, 'Delete failed');
+      onRefused?.(e);
     } finally {
       // Focus in this row (its question or insert button) is lost when the question or the row goes.
       const row = asideEl?.querySelector(`[data-testid="asset-row-${id}"]`);

@@ -607,6 +607,7 @@
           pendingEditTarget={pendingEditTarget}
           onPendingEditConsumed={() => (pendingEditTarget = null)}
           course={course!}
+          onVersionOff={markVersionOff}
         />
       {:else if activeTab === 'assets'}
         <RunAssetsTab

@@ -5,7 +5,9 @@
   import { deleteMiniProject } from '../../lib/miniProjects';
   import { blockPositions } from '../../lib/blockNumbers';
   import { focusFirst } from '../../lib/focusFirst';
-  import { focusIsFree } from '../../lib/askInPlace.svelte';
+  import { focusIsFree, repairFocus } from '../../lib/askInPlace.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
+  import { routeClick } from '../../lib/routeClick';
   import { WAIT_TITLE as WAIT } from '../../lib/runTabs';
   import { pushToast } from '../../stores/toasts.svelte';
   import MiniProjectModal from './MiniProjectModal.svelte';
@@ -30,6 +32,7 @@
     pendingEditTarget,
     onPendingEditConsumed,
     course,
+    onVersionOff = () => {},
   }: {
     runId: number;
     runIsPublished: boolean;
@@ -45,6 +48,7 @@
     pendingEditTarget?: MiniProjectResponse | null;
     onPendingEditConsumed?: () => void;
     course: Course;
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   async function refetchAll(): Promise<void> {
@@ -91,11 +95,14 @@
   // R12: one zone in the header when every shown deadline shares it.
   const dlHeader = $derived(deadlinesHeader(rows.flatMap((r) => deadlineParts(r.mp).map((p) => p.iso))));
 
+  // A disabled version opens every row read-only, so it blocks nothing here.
   function editReason(mp: MiniProjectResponse): string | undefined {
+    if (versionIsDisabled) return undefined;
     if (rowStatus(mp) === 'locked') return 'Has submissions — editing is off';
-    if (versionIsDisabled) return "This run's course version is disabled.";
     return undefined;
   }
+  const verb = $derived(versionIsDisabled ? 'View' : 'Edit');
+  const editorHref = $derived(`/courses/${encodeURIComponent(course.slug)}/edit`);
 
   let modalMode = $state<'create' | 'edit' | null>(null);
   let editTarget = $state<MiniProjectResponse | null>(null);
@@ -108,6 +115,7 @@
   let deleteError = $state<string | null>(null);
 
   let headingEl = $state<HTMLElement>();
+  let rootEl = $state<HTMLElement>();
   let newEl = $state<HTMLButtonElement>();
   const trashEls: Record<number, HTMLButtonElement | undefined> = $state({});
   const pencilEls: Record<number, HTMLButtonElement | undefined> = $state({});
@@ -120,15 +128,19 @@
     editTarget = null;
     const id = createdId;
     createdId = null;
-    if (id === null) return;
+    // The opener may now be disabled (a frozen create): fall back to the heading.
+    if (id === null) {
+      void repairFocus(headingEl);
+      return;
+    }
     await tick();
     focusFirst([pencilEls[id], headingEl]);
   }
 
   // Parent (RunDetailPage) hands us a MP to open in edit mode when the
   // Assets tab's [Edit] action navigates here. P17: open the tab's own row
-  // (fresh from miniProjects), not the parent's copy. A locked row or a
-  // disabled version opens nothing and toasts the reason its pencil shows.
+  // (fresh from miniProjects), not the parent's copy. A locked row opens
+  // nothing and toasts the reason its pencil shows; a disabled version opens it read-only.
   // A row that is gone (refetch dropped it) opens nothing. In every case
   // onPendingEditConsumed fires so the parent clears the reference; the
   // early-return on null prevents re-entry once it has. Only the target is
@@ -157,21 +169,21 @@
   );
   // A published run without groups: only the main admin can change that, so the tip sends anyone else to them.
   const newDisabledTitle = $derived.by(() => {
+    if (versionIsDisabled) return VERSION_OFF;
     if (!runGroupsEnabled) {
       return (!runIsPublished || course.is_main_admin)
         ? 'Mini-projects require groups. Enable groups on Overview.'
         : 'Mini-projects require groups. Ask the main admin to unpublish the run and enable groups.';
     }
-    if (versionIsDisabled) return "This run's course version is disabled.";
     if (availableBlocks.length === 0)
       return 'All blocks in this course version already have a mini-project.';
     return '';
   });
 
-  // Only while focus is free (the user may have moved on).
+  // Only while focus is free (the user may have moved on); a disabled trash falls back to the heading.
   async function focusTrash(mpId: number) {
     await tick();
-    if (focusIsFree()) trashEls[mpId]?.focus();
+    if (focusIsFree()) focusFirst([trashEls[mpId], headingEl]);
   }
 
   // §Focus after a removal: the next row's trash, the previous row's, +, the h2.
@@ -190,8 +202,21 @@
     try { await refetchAll(); } catch { pushToast('Deleted (refresh failed — reload to see latest)', 'info'); }
   }
 
+  // The version turning off closes an open delete question.
+  $effect.pre(() => {
+    if (!versionIsDisabled) return;
+    untrack(() => {
+      if (!deleteBusy && !forceBusy) deleteConfirmId = null;
+      // An open dialog repairs its own focus.
+      if (modalMode != null) return;
+      const a = document.activeElement;
+      const had = rootEl !== undefined && (a === document.body || rootEl.contains(a));
+      if (had) void repairFocus(headingEl);
+    });
+  });
+
   function askDelete(mpId: number) {
-    if (deleteBusy || forceBusy) return;
+    if (deleteBusy || forceBusy || versionIsDisabled) return;
     deleteConfirmId = mpId;
   }
 
@@ -201,7 +226,8 @@
   }
 
   async function handleForceDelete(mpId: number) {
-    if (deleteBusy || forceBusy) return;
+    if (deleteBusy || forceBusy || versionIsDisabled) return;
+    const rid = runId;
     const idx = rows.findIndex((r) => r.mp.id === mpId);
     deleteError = null;
     forceBusy = true;
@@ -212,6 +238,7 @@
       forceBusy = false;
       await focusAfterRemoval(idx, mpId);
     } catch (e) {
+      if (isVersionOffError(e)) onVersionOff(rid);
       deleteError = failureText(e, 'Could not force-delete the mini-project.');
       // The panel stays; DangerConfirm puts focus back on its box (R45).
       forceBusy = false;
@@ -219,7 +246,8 @@
   }
 
   async function handleDeleteConfirm(mp: MiniProjectResponse) {
-    if (deleteBusy || forceBusy) return;
+    if (deleteBusy || forceBusy || versionIsDisabled) return;
+    const rid = runId;
     const idx = rows.findIndex((r) => r.mp.id === mp.id);
     deleteError = null;
     deleteBusy = true;
@@ -230,6 +258,7 @@
       deleteBusy = false;
       await focusAfterRemoval(idx, mp.id);
     } catch (e) {
+      if (isVersionOffError(e)) onVersionOff(rid);
       if (e instanceof ApiError && e.status === 409) {
         let refetched = true;
         try { await onRefetchMiniProjects(); } catch { refetched = false; }
@@ -246,6 +275,11 @@
             pushToast(e.displayMessage, 'error');
             deleteConfirmId = null;
             await focusTrash(mp.id);
+          } else if (versionIsDisabled) {
+            // Locked meanwhile, but the version refuses any delete: say that instead.
+            deleteConfirmId = null;
+            deleteError = VERSION_OFF;
+            void repairFocus(headingEl);
           } else if (!course.is_main_admin) {
             // Locked: a teacher gets a banner; the main admin's row stays open for the danger panel.
             deleteConfirmId = null;
@@ -273,7 +307,7 @@
 {#if !pinnedAvailable}
   <div class="mp-banner mp-banner-err" role="alert">Cannot load — pinned version not found.</div>
 {:else}
-  <section class="mp-tab">
+  <section class="mp-tab" bind:this={rootEl}>
     <div class="sec-head">
       <h2 tabindex="-1" bind:this={headingEl}>Mini-projects <span class="sec-count">{rows.length} of {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}</span></h2>
       <IconButton glyph="plus" primary size="md" aria-label="New mini-project"
@@ -283,10 +317,11 @@
 
     {#if versionIsDisabled && course.is_main_admin}
       <p class="mp-note">
-        <button type="button" class="linklike text-action" data-action="nav-overview-version" onclick={() => onNavigateToTab('overview')}>See Overview</button>
+        <a class="text-action" data-action="nav-editor-version" href={editorHref} onclick={(e) => routeClick(e, editorHref)}>Enable it in the course editor</a>
       </p>
     {/if}
-    {#if !runGroupsEnabled}
+    <!-- The version comes first: no pointers to steps it refuses. -->
+    {#if !runGroupsEnabled && !versionIsDisabled}
       <div class="mp-banner">
         Mini-projects require groups.
         {#if !runIsPublished || course.is_main_admin}
@@ -294,7 +329,7 @@
         {/if}
       </div>
     {/if}
-    {#if !runIsPublished}
+    {#if !runIsPublished && !versionIsDisabled}
       <div class="mp-banner">
         Run is not yet published.
         {#if course.is_main_admin}
@@ -312,7 +347,7 @@
     {#if rows.length === 0}
       <p class="mp-empty">
         No mini-projects yet. A mini-project is a PDF assignment that each group submits and you grade.
-        <strong>Click + New mini-project to assign one to a block.</strong>
+        {#if !versionIsDisabled}<strong>Click + New mini-project to assign one to a block.</strong>{/if}
       </p>
     {:else}
       <div class="table-scroll">
@@ -340,11 +375,12 @@
                 <td><span class="mp-chip chip-{status}">{status}</span></td>
                 <td class="mp-actions">
                   <span class="row-icons">
-                    <IconButton glyph="pencil" size="sm" aria-label="Edit {r.aria}" title={reason ?? (deletingMpId === r.mp.id ? WAIT : 'Edit')}
+                    <IconButton glyph="pencil" size="sm" aria-label="{verb} {r.aria}" title={reason ?? (deletingMpId === r.mp.id ? WAIT : verb)}
                                 disabled={reason !== undefined} aria-disabled={deletingMpId === r.mp.id} data-action="edit" bind:element={pencilEls[r.mp.id]}
                                 onclick={() => { if (deletingMpId !== r.mp.id) { editTarget = r.mp; modalMode = 'edit'; } }} />
                     <IconButton glyph="trash" size="sm" danger aria-label="Delete {r.aria}"
-                                title={deleteBusy || forceBusy ? WAIT : 'Delete'} aria-disabled={deleteBusy || forceBusy}
+                                title={versionIsDisabled ? VERSION_OFF : deleteBusy || forceBusy ? WAIT : 'Delete'}
+                                disabled={versionIsDisabled} aria-disabled={deleteBusy || forceBusy}
                                 data-action="delete" bind:element={trashEls[r.mp.id]}
                                 onclick={() => askDelete(r.mp.id)} />
                   </span>
@@ -357,7 +393,7 @@
                   <td colspan="4">
                     {#if status === 'locked'}
                       <DangerConfirm message={forceMessage} busy={forceBusy || deleteBusy}
-                                     disabledReason={course.is_main_admin ? undefined : 'Only the main admin can force delete.'}
+                                     disabledReason={versionIsDisabled ? VERSION_OFF : course.is_main_admin ? undefined : 'Only the main admin can force delete.'}
                                      onConfirm={() => handleForceDelete(r.mp.id)} onCancel={() => cancelDelete(r.mp.id)} />
                     {:else}
                       <InlineConfirm row align="end" takeFocus warning={`Delete "${r.label}"?`} confirmLabel="Delete"
@@ -383,6 +419,8 @@
       currentBlock={editTarget ? (blocks.find((b) => b.id === editTarget!.block_id) ?? null) : null}
       {runIsPublished}
       {versionIsDisabled}
+      view={versionIsDisabled && modalMode === 'edit'}
+      onVersionOff={(rid) => onVersionOff(rid)}
       {runEndDate}
       {course}
       {blocks}

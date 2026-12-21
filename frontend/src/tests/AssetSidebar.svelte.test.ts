@@ -1500,3 +1500,20 @@ describe('AssetSidebar — search', () => {
     expect(document.activeElement).toBe(target.querySelector('[data-testid="drop-zone"]'));
   });
 });
+
+describe('AssetSidebar — a disabled version', () => {
+  it('a failed delete calls onRefused with the error', async () => {
+    const { ApiError } = await import('../lib/api');
+    const refusal = new ApiError(403, 'Run version is disabled');
+    (stubCtx.remove as ReturnType<typeof vi.fn>).mockRejectedValue(refusal);
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockResolvedValue([mkAsset({ id: 1, filename: 'a.png' })]);
+    const onRefused = vi.fn();
+    const { target } = mountSidebar({ onRefused });
+    await settle();
+    target.querySelector<HTMLElement>('[data-testid="asset-row-1"] [data-testid="delete-trash"] button')!.click();
+    flushSync();
+    target.querySelector<HTMLElement>('.inline-confirm button.confirm')!.click();
+    await settle();
+    expect(onRefused).toHaveBeenCalledWith(refusal);
+  });
+});

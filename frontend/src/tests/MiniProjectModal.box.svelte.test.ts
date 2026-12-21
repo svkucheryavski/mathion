@@ -77,7 +77,6 @@ const panel = () => document.querySelector<HTMLElement>('section.modal-panel')!;
 const box = () => panel().querySelector<HTMLElement>('[data-testid="publish-preconditions"]');
 const bullets = () => [...box()!.querySelectorAll('li')].map((li) => li.textContent);
 const btn = (a: string) => panel().querySelector<HTMLButtonElement>(`button[data-action="${a}"]`);
-const closeX = () => panel().querySelector<HTMLButtonElement>('header.modal-head button[aria-label="Close"]')!;
 const ta = () => panel().querySelector<HTMLTextAreaElement>('textarea')!;
 const hardInput = () => panel().querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')[1];
 function type(text: string) {
@@ -166,13 +165,276 @@ describe('MiniProjectModal — the precondition box up front (D13, D21, R22)', (
     await settle();
     btn('publish')!.click();
     await settle();
-    props.versionIsDisabled = true;
+    props.runIsPublished = false;
     await settle();
     btn('confirm-publish')!.click();
     await settle();
     expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes('/publish'))).toBe(false);
-    expect(bullets()).toContain("This run's course version is disabled — Open Overview to re-enable it.");
+    expect(bullets()).toContain('Run must be published — Open Overview to publish.');
     expect(btn('publish')!.disabled).toBe(true);
-    expect(document.activeElement).toBe(closeX());
+    expect(document.activeElement).toBe(panel().querySelector('header.modal-head button[aria-label="Close"]'));
+  });
+
+  it('the version turning off closes an open publish confirm; nothing is sent (D13)', async () => {
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    btn('publish')!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(btn('confirm-publish')).toBeNull();
+    expect(btn('publish')).toBeNull();
+    expect(box()).toBeNull();
+    expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes('/publish'))).toBe(false);
+    expect(panel().contains(document.activeElement)).toBe(true);
+  });
+});
+
+const OFF_DETAIL = 'Run version is disabled';
+const dates = () => [...panel().querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')];
+// Routes the dialog calls; `refuse` lists the writes that answer the version refusal.
+function routes(refuse: string[], html = '<p>Rendered</p>') {
+  fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
+    const u = String(url);
+    const m = init?.method ?? 'GET';
+    if (u.endsWith('/render')) return jres({ html });
+    if (refuse.includes(`${m} ${u.replace(/^.*\/api/, '/api')}`)) return jres({ detail: OFF_DETAIL }, 403);
+    if (u.endsWith('/api/runs/10/assets') && m === 'GET') {
+      return jres([{ id: 5, run_id: 10, filename: 'a.png', file_size: 10, mime_type: 'image/png', uploaded_at: '2027-05-01T00:00:00Z',
+        uploaded_by: 1, uploaded_by_email: null, is_referenced: false, referenced_by: [] }]);
+    }
+    return jres({});
+  });
+}
+function expectFrozen(text: string) {
+  expect(ta().readOnly).toBe(true);
+  expect(ta().value).toBe(text);
+  expect(panel().querySelector('[data-testid="asset-sidebar"]')).toBeNull();
+  for (const d of dates()) expect(d.disabled).toBe(true);
+  expect(box()).toBeNull();
+  for (const a of ['save', 'discard', 'publish']) expect(btn(a)).toBeNull();
+}
+
+describe('MiniProjectModal — a disabled version', () => {
+  it('view: the rendered text, disabled dates, no box or buttons; heading reads View', async () => {
+    routes([]);
+    open(baseProps({ view: true, versionIsDisabled: true, initial: mp({ hard_deadline: null }) }));
+    await settle();
+    expect(panel().querySelector('#mp-modal-title')!.textContent).toBe('View — Block 2 — Theory');
+    expect(panel().querySelector('.preview')!.textContent).toBe('Rendered');
+    expect(panel().querySelector('.md-card')!.getAttribute('tabindex')).toBe('0');
+    expect(panel().querySelector('textarea')).toBeNull();
+    expect(panel().querySelector('.tabs')).toBeNull();
+    expect(dates()).toHaveLength(3);
+    for (const d of dates()) expect(d.disabled).toBe(true);
+    expect(box()).toBeNull();
+    for (const a of ['save', 'discard', 'publish']) expect(btn(a)).toBeNull();
+  });
+
+  it('view: a failed render shows the saved HTML', async () => {
+    fetchSpy.mockImplementation((url: string) =>
+      String(url).endsWith('/render') ? jres({ detail: 'Unknown asset' }, 422) : jres([]));
+    open(baseProps({ view: true, versionIsDisabled: true }));
+    await settle();
+    expect(panel().querySelector('.preview')!.textContent).toBe('orig text');
+  });
+
+  it('view stays read-only when the version comes back on', async () => {
+    routes([]);
+    const props = $state(baseProps({ view: true, versionIsDisabled: true }));
+    open(props);
+    await settle();
+    props.versionIsDisabled = false;
+    props.view = false;
+    await settle();
+    expect(panel().querySelector('textarea')).toBeNull();
+    expect(btn('save')).toBeNull();
+  });
+
+  it('a save refused for the version freezes the dialog, keeps the text and reports the run', async () => {
+    routes(['PATCH /api/mini-projects/99']);
+    const onVersionOff = vi.fn();
+    open(baseProps({ onVersionOff }));
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expectFrozen('new text');
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(OFF_DETAIL);
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+    expect(document.activeElement).toBe(ta());
+  });
+
+  it('a save from Preview comes back to the source text', async () => {
+    routes(['PATCH /api/mini-projects/99']);
+    open(baseProps());
+    await settle();
+    type('new text');
+    await settle();
+    btn('preview')!.click();
+    await settle();
+    expect(panel().querySelector('textarea')).toBeNull();
+    btn('save')!.click();
+    await settle();
+    expectFrozen('new text');
+  });
+
+  it('the version turning off freezes an open edit dialog at once', async () => {
+    routes([]);
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    type('new text');
+    ta().focus();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    expectFrozen('new text');
+    expect(document.activeElement).toBe(ta());
+    expect(fetchSpy.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
+  });
+
+  it('an upload refused for the version shows the server words and freezes', async () => {
+    routes(['POST /api/runs/10/assets']);
+    const onVersionOff = vi.fn();
+    open(baseProps({ onVersionOff }));
+    await settle();
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File(['x'], 'b.png', { type: 'image/png' })] } });
+    ta().dispatchEvent(ev);
+    await settle();
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(OFF_DETAIL);
+    expectFrozen('orig text');
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+  });
+
+  it('an asset delete refused for the version shows the server words and freezes', async () => {
+    routes(['DELETE /api/runs/10/assets/5']);
+    const onVersionOff = vi.fn();
+    open(baseProps({ onVersionOff }));
+    await settle();
+    panel().querySelector<HTMLElement>('[data-testid="asset-row-5"] [data-testid="delete-trash"] button')!.click();
+    await settle();
+    panel().querySelector<HTMLElement>('[data-testid="asset-row-5"] .inline-confirm button.confirm')!.click();
+    await settle();
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(OFF_DETAIL);
+    expectFrozen('orig text');
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+  });
+
+  it('a create dialog freezes too: no Create, the block select disabled', async () => {
+    routes([]);
+    const props = $state(baseProps({ mode: 'create', initial: null, currentBlock: null, availableBlocks: [blocks[0]] }));
+    open(props);
+    await settle();
+    type('draft');
+    props.versionIsDisabled = true;
+    await settle();
+    expect(ta().readOnly).toBe(true);
+    expect(ta().value).toBe('draft');
+    expect(btn('save')).toBeNull();
+    expect(panel().querySelector<HTMLSelectElement>('select')!.disabled).toBe(true);
+    expect(btn('cancel')).not.toBeNull();
+  });
+
+  it('a refusal that lands after the run changed reports the run it was sent for', async () => {
+    let answer!: (r: Response) => void;
+    routes([]);
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? new Promise<Response>((r) => { answer = r; }) : base(url, init));
+    const onVersionOff = vi.fn();
+    const props = $state(baseProps({ onVersionOff }));
+    open(props);
+    await settle();
+    type('new text');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    props.runId = 11;
+    answer(await jres({ detail: OFF_DETAIL }, 403));
+    await settle();
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+    expect(onVersionOff).not.toHaveBeenCalledWith(11);
+  });
+
+  it('the version turning off between the Publish confirm and the send sends nothing', async () => {
+    routes([]);
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    btn('publish')!.click();
+    await settle();
+    btn('confirm-publish')!.click();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes('/publish'))).toBe(false);
+    expect(btn('publish')).toBeNull();
+  });
+
+  it.each([
+    [403, OFF_DETAIL],
+    [409, 'Cannot publish run on a disabled course version'],
+  ])('a publish refused for the version (%i) freezes the dialog with the server words', async (status, words) => {
+    routes([]);
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith('/publish') ? jres({ detail: words }, status) : base(url, init));
+    const onVersionOff = vi.fn();
+    open(baseProps({ onVersionOff }));
+    await settle();
+    btn('publish')!.click();
+    await settle();
+    btn('confirm-publish')!.click();
+    await settle();
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(words);
+    expectFrozen('orig text');
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+  });
+
+  it('a create refused for the version freezes the dialog and keeps the text', async () => {
+    routes(['POST /api/runs/10/mini-projects']);
+    const onVersionOff = vi.fn();
+    open(baseProps({ mode: 'create', initial: null, currentBlock: null, availableBlocks: [blocks[0]], onVersionOff }));
+    await settle();
+    type('draft');
+    await settle();
+    btn('save')!.click();
+    await settle();
+    expect(panel().querySelector('.mpm-banner')!.textContent).toBe(OFF_DETAIL);
+    expect(ta().readOnly).toBe(true);
+    expect(ta().value).toBe('draft');
+    expect(btn('save')).toBeNull();
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+  });
+
+  it('an upload still running when the dialog locks adds nothing to the text', async () => {
+    let done!: (r: Response) => void;
+    let signal: AbortSignal | undefined;
+    routes([]);
+    const base = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/api/runs/10/assets')) {
+        signal = init.signal ?? undefined;
+        return new Promise<Response>((r) => { done = r; });
+      }
+      return base(url, init);
+    });
+    const props = $state(baseProps());
+    open(props);
+    await settle();
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File(['x'], 'b.png', { type: 'image/png' })] } });
+    ta().dispatchEvent(ev);
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(signal?.aborted).toBe(true);
+    done(await jres({ id: 6, run_id: 10, filename: 'b.png', file_size: 1, mime_type: 'image/png', uploaded_at: '2027-05-01T00:00:00Z',
+      uploaded_by: 1, uploaded_by_email: null, is_referenced: false, referenced_by: [] }));
+    await settle();
+    expectFrozen('orig text');
   });
 });

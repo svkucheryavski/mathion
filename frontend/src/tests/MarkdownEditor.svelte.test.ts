@@ -890,3 +890,81 @@ describe('MarkdownEditor math preview (math plan T7)', () => {
     await vi.waitFor(() => expect(target.querySelector('.preview .math-error')?.getAttribute('title')).toBe('unknown command `\\foo`'));
   });
 });
+
+describe('MarkdownEditor — a disabled version', () => {
+  it('readOnly with fallbackHtml shows that HTML when the render fails', async () => {
+    (stubCtx.renderPreview as ReturnType<typeof vi.fn>).mockRejectedValue(new ApiError(422, 'Unknown asset'));
+    const { target } = mountEditor({ readOnly: true, value: 'x', fallbackHtml: '<p>Saved copy</p>' });
+    await settle();
+    const pv = target.querySelector('.preview')!;
+    expect(pv.textContent).toBe('Saved copy');
+    expect(pv.classList.contains('err')).toBe(false);
+  });
+
+  it('a failed upload calls onRefused with the error', async () => {
+    const refusal = new ApiError(403, 'Run version is disabled');
+    (stubCtx.upload as ReturnType<typeof vi.fn>).mockRejectedValueOnce(refusal);
+    const onRefused = vi.fn();
+    const { target } = mountEditor({ value: 'abc', onRefused });
+    await settle();
+    const ta = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    ta.dispatchEvent(ev);
+    await settle();
+    expect(onRefused).toHaveBeenCalledWith(refusal);
+  });
+
+  it('an upload refused after the editor closed still reaches onRefused', async () => {
+    const refusal = new ApiError(403, 'Run version is disabled');
+    let reject!: (e: unknown) => void;
+    (stubCtx.upload as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((_r, j) => { reject = j; }));
+    const onRefused = vi.fn();
+    const { target } = mountEditor({ value: 'abc', onRefused });
+    await settle();
+    const ta = target.querySelector<HTMLTextAreaElement>('textarea')!;
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    ta.dispatchEvent(ev);
+    await settle();
+    cleanup?.();
+    cleanup = null;
+    reject(refusal);
+    await settle();
+    expect(onRefused).toHaveBeenCalledWith(refusal);
+  });
+
+  it('a sidebar batch stops when the editor closes between files', async () => {
+    (stubCtx.upload as ReturnType<typeof vi.fn>).mockResolvedValue({ ...mkAsset({ id: 7, filename: 'a.png' }) });
+    let listed!: (v: AssetResponse[]) => void;
+    const { target } = mountEditor({ value: 'abc' });
+    await settle();
+    (stubCtx.list as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise((r) => { listed = r; }));
+    const zone = target.querySelector<HTMLElement>('[data-testid="drop-zone"]')!;
+    const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [
+      new File(['x'], 'a.png', { type: 'image/png' }), new File(['y'], 'b.png', { type: 'image/png' })] } });
+    zone.dispatchEvent(ev);
+    await settle();
+    expect(stubCtx.upload).toHaveBeenCalledTimes(1);
+    cleanup?.();
+    cleanup = null;
+    listed([]);
+    await settle();
+    expect(stubCtx.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read-only card asked to take focus does, so a keyboard can scroll it', async () => {
+    const { target } = mountEditor({ readOnly: true, value: 'x', ariaLabel: 'Assignment', scrollFocus: true });
+    await settle();
+    const card = target.querySelector<HTMLElement>('.md-card')!;
+    expect(card.getAttribute('tabindex')).toBe('0');
+    expect(card.getAttribute('aria-label')).toBe('Assignment');
+  });
+
+  it('a read-only card is no Tab stop unless asked (the course editor)', async () => {
+    const { target } = mountEditor({ readOnly: true, value: 'x', ariaLabel: 'Content' });
+    await settle();
+    expect(target.querySelector('.md-card')!.hasAttribute('tabindex')).toBe(false);
+  });
+});

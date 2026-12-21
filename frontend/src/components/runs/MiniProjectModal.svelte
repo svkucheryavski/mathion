@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { ApiError, failureText } from '../../lib/api';
   import { runAssetContext } from '../../lib/assetContext';
   import { localInputToISO, isoToLocalInput, localTzLabel } from '../../lib/datetime';
@@ -10,7 +10,8 @@
   import MarkdownEditor from '../editor/MarkdownEditor.svelte';
   import DirtyGuard from '../editor/DirtyGuard.svelte';
   import { DISCARD, DISCARD_CONTINUE } from '../../lib/editorReasons';
-  import { refused, type GuardAsk } from '../../lib/askInPlace.svelte';
+  import { refused, repairFocus, type GuardAsk } from '../../lib/askInPlace.svelte';
+  import { VERSION_OFF, isVersionOffError } from '../../lib/runReasons';
   import Button from '../ui/Button.svelte';
   import InlineConfirm from '../ui/InlineConfirm.svelte';
   import Modal from '../ui/Modal.svelte';
@@ -31,6 +32,8 @@
     onSaved,
     onCreated = undefined,
     onNavigateToTab,
+    view = false,
+    onVersionOff = undefined,
   }: {
     runId: number;
     mode: 'create' | 'edit';
@@ -50,6 +53,10 @@
     // can focus its row once the modal closes (§Focus › After Create).
     onCreated?: (mp: MiniProjectResponse) => void;
     onNavigateToTab: (tab: 'overview' | 'teachers' | 'groups' | 'roster') => void;
+    // Read-only, fixed when the dialog opens.
+    view?: boolean;
+    // A write was refused because the run's version is disabled.
+    onVersionOff?: (runId: number) => void;
   } = $props();
 
   const uid = $props.id();
@@ -71,6 +78,9 @@
     ? isoToLocalInput(initial.resubmission_deadline)
     : '';
   const initialAssignmentMd = initial?.assignment_md ?? '';
+  const viewOnly = untrack(() => view);
+  // The run this dialog writes to, for a refusal that lands after a run change.
+  const myRunId = untrack(() => runId);
 
   let formData = $state({
     block_id: initialBlockId,
@@ -120,6 +130,33 @@
   let publishing = $state(false);
 
   const dirty = $derived(JSON.stringify(currentFormSnapshot()) !== JSON.stringify(baseline));
+  // A write was refused for the version here.
+  let refusedHere = $state(false);
+  // An open dialog on a disabled version: the text stays, every write control goes.
+  const locked = $derived(!viewOnly && (versionIsDisabled || refusedHere));
+  $effect.pre(() => {
+    if (!locked) return;
+    untrack(() => {
+      const a = document.activeElement;
+      const had = a === document.body || !!panel()?.contains(a);
+      pendingPublishConfirm = false;
+      // The remount drops the old editor, which would leave these set.
+      uploadAbortController?.abort();
+      uploadAbortController = null;
+      uploading = false;
+      // After the remount: the field is a new element.
+      if (had) void tick().then(() => repairFocus(assignmentField(), closeX()));
+    });
+  });
+
+  // Shows the server's words and turns the write controls off.
+  function refuseFor(e: unknown): boolean {
+    if (!isVersionOffError(e)) return false;
+    serverError = (e as ApiError).displayMessage;
+    refusedHere = true;
+    onVersionOff?.(myRunId);
+    return true;
+  }
   const saving = $derived(submitting && !publishing);
   const confirmOpen = $derived(pendingClose || pendingPublishConfirm);
 
@@ -129,12 +166,13 @@
     const n = positions.get(b.id);
     return n === undefined ? b.title : `Block ${n} — ${b.title}`;
   }
+  const verb = viewOnly ? 'View' : 'Edit';
   const heading = $derived(
     mode === 'create'
       ? 'New mini-project'
       : currentBlock
-        ? `Edit — ${blockLabel(currentBlock)}`
-        : 'Edit mini-project',
+        ? `${verb} — ${blockLabel(currentBlock)}`
+        : `${verb} mini-project`,
   );
 
   const saveError = $derived.by((): string | null => {
@@ -181,7 +219,7 @@
   type PreconditionBullet = { text: string; field?: FieldKey; adminOnly?: boolean };
 
   const publishCheckResult = $derived.by((): PreconditionBullet[] | null => {
-    if (mode !== 'edit' || initial?.is_published) return null;
+    if (mode !== 'edit' || initial?.is_published || viewOnly || locked) return null;
     const unmet: PreconditionBullet[] = [];
     // Spec lines 491-497: "For Publish, ALL of the above PLUS" — the full
     // Save validation re-runs here so empty assignment_md / inverted
@@ -228,11 +266,6 @@
     }
     if (!runIsPublished) {
       unmet.push({ text: 'Run must be published — Open Overview to publish.', adminOnly: true });
-    }
-    // Spec line 548: versionIsDisabled blocks the modal-only publish, even for
-    // a modal already open when it flips.
-    if (versionIsDisabled) {
-      unmet.push({ text: "This run's course version is disabled — Open Overview to re-enable it.", adminOnly: true });
     }
     // R22: unsaved edits are not a bullet. The backend publishes the persisted
     // mini-project, so Publish is disabled while dirty ("Save your changes
@@ -379,7 +412,7 @@
 
   // D12: put back the saved values (§Focus › After Discard).
   async function discard() {
-    if (submitting || uploading || !dirty) return;
+    if (submitting || uploading || !dirty || locked) return;
     Object.assign(formData, $state.snapshot(baseline));
     serverError = null;
     fieldErrors = {};
@@ -388,7 +421,7 @@
   }
 
   function handlePublishClick() {
-    if (submitting || publishReason) return;
+    if (submitting || publishReason || locked) return;
     pendingPublishConfirm = true;
   }
 
@@ -399,7 +432,7 @@
   }
 
   async function confirmPublish() {
-    if (submitting) return;
+    if (submitting || locked) return;
     pendingPublishConfirm = false;
     // Re-check: the parent may have flipped versionIsDisabled (or
     // runIsPublished) since the click, and R22 refuses while dirty.
@@ -414,11 +447,18 @@
     // P11: the confirm's buttons unmount under the focus; the busy Publish takes it.
     await tick();
     publishEl?.focus();
+    // The version may have turned off during that tick.
+    if (locked || !mounted) {
+      submitting = false;
+      publishing = false;
+      return;
+    }
     try {
       await publishMiniProject(initial!.id);
     } catch (e: unknown) {
+      const off = refuseFor(e);
       if (!mounted) return;
-      serverError = failureText(e, 'Publish failed');
+      if (!off) serverError = failureText(e, 'Publish failed');
       submitting = false;
       publishing = false;
       return;
@@ -441,7 +481,7 @@
   }
 
   async function handleSave() {
-    if (submitting || saveReason) return;
+    if (submitting || saveReason || viewOnly || locked) return;
     const sent = currentFormSnapshot();
     const saved = $state.snapshot(baseline);
     submitting = true;
@@ -468,6 +508,13 @@
         await updateMiniProject(initial!.id, patchBody);
       }
     } catch (e: unknown) {
+      if (refuseFor(e)) {
+        if (!mounted) return;
+        submitting = false;
+        await tick();
+        focusFirst([assignmentField(), closeX()]);
+        return;
+      }
       if (!mounted) return;
       if (e instanceof ApiError && e.status === 404) {
         serverError =
@@ -553,15 +600,15 @@
     />
   {:else if mode === 'create'}
     <Button variant="ghost" data-action="cancel" onclick={requestClose}>Cancel</Button>
-    <Button
+    {#if !locked}<Button
       variant="primary"
       data-action="save"
       loading={saving}
       disabled={!saving && !!saveReason}
       title={saving ? undefined : (saveReason ?? undefined)}
       onclick={() => void handleSave()}
-    >{saving ? 'Creating…' : 'Create'}</Button>
-  {:else}
+    >{saving ? 'Creating…' : 'Create'}</Button>{/if}
+  {:else if !locked}
     {#if initial && !initial.is_published}
       <Button
         variant="secondary"
@@ -600,7 +647,7 @@
   bodyInert={confirmOpen}
   autofocusSelector={'textarea, header.modal-head button[aria-label="Close"]'}
   header={head}
-  footer={foot}
+  footer={viewOnly ? undefined : foot}
 >
   <!-- At the top of the body, scrolled into view when it appears. -->
   {#if serverError}
@@ -614,7 +661,8 @@
         class="mpm-input"
         class:mpm-invalid={!!fieldErrors.block_id}
         bind:value={formData.block_id}
-        disabled={submitting}
+        disabled={submitting || locked}
+        title={locked ? VERSION_OFF : undefined}
         aria-invalid={fieldErrors.block_id ? 'true' : undefined}
         aria-describedby={fieldErrors.block_id ? 'err-block_id' : undefined}
       >
@@ -637,15 +685,24 @@
 
   <div class="mpm-field">
     <span class="mpm-label">Assignment</span>
-    <MarkdownEditor
-      {assetContext}
-      bind:value={formData.assignment_md}
-      frozen={submitting}
-      bind:uploading
-      bind:uploadAbortController
-      ariaLabel="Assignment"
-      ariaDescribedby={ariaDescribedFor('assignment_md')}
-    />
+    {#if viewOnly}
+      <MarkdownEditor {assetContext} value={formData.assignment_md} readOnly scrollFocus fallbackHtml={initial?.assignment_html} ariaLabel="Assignment" />
+    {:else}
+      <!-- Locking remounts the editor, so it shows the source text. -->
+      {#key locked}
+        <MarkdownEditor
+          {assetContext}
+          bind:value={formData.assignment_md}
+          frozen={submitting || locked}
+          noAssets={locked}
+          bind:uploading
+          bind:uploadAbortController
+          onRefused={refuseFor}
+          ariaLabel="Assignment"
+          ariaDescribedby={ariaDescribedFor('assignment_md')}
+        />
+      {/key}
+    {/if}
     {#if fieldErrors.assignment_md}
       <span id="err-assignment_md" class="field-error mpm-error" role="alert">{fieldErrors.assignment_md}</span>
     {/if}
@@ -662,6 +719,8 @@
           type="datetime-local"
           bind:value={formData[d.local]}
           readonly={submitting}
+          disabled={viewOnly || locked}
+          title={viewOnly || locked ? VERSION_OFF : undefined}
           aria-invalid={fieldErrors[d.field] ? 'true' : undefined}
           aria-describedby={ariaDescribedFor(d.field)}
         />
@@ -751,6 +810,8 @@
     font-size: 13px;
   }
   .mpm-input[aria-invalid='true'] { border-color: var(--danger); }
+  /* The values stay readable: View is for reading them. */
+  .mpm-input:disabled { background: var(--bg); border-color: var(--border-faint); color: var(--muted); cursor: not-allowed; }
   .mpm-date { font-family: var(--font-mono); font-size: 12.5px; }
   .mpm-input.mpm-invalid {
     border-color: var(--danger);

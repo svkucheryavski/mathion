@@ -105,19 +105,17 @@ describe('RunMiniProjectsTab', () => {
     expect(onNav).toHaveBeenCalledWith('overview');
   });
 
-  it('versionIsDisabled (admin): only the "See Overview" line; [+ New] disabled with tooltip (R7)', async () => {
-    const onNav = vi.fn();
-    const { target } = mountMpTab({ versionIsDisabled: true, onNavigateToTab: onNav });
+  it('versionIsDisabled (admin): only the "Enable it in the course editor" link; [+ New] disabled with the reason (R7)', async () => {
+    const { target } = mountMpTab({ versionIsDisabled: true });
     await settle();
     // R7: the frame shows the version banner once; the tab keeps only the admin's link.
     expect(target.textContent).not.toContain("This run's course version is disabled");
-    expect(target.querySelector('.mp-note button[data-action="nav-overview-version"]')?.textContent).toBe('See Overview');
-    const link = target.querySelector('button[data-action="nav-overview-version"]') as HTMLElement;
-    link.click();
-    expect(onNav).toHaveBeenCalledWith('overview');
+    const link = target.querySelector('.mp-note a[data-action="nav-editor-version"]') as HTMLAnchorElement;
+    expect(link.textContent).toBe('Enable it in the course editor');
+    expect(link.getAttribute('href')).toBe('/courses/c/edit');
     const newBtn = target.querySelector('button[data-action="new-mp"]') as HTMLButtonElement;
     expect(newBtn.disabled).toBe(true);
-    expect(newBtn.getAttribute('title')).toContain("course version is disabled");
+    expect(newBtn.getAttribute('title')).toBe("This run's course version is disabled.");
     expect(target.querySelector('button[data-action="publish"]')).toBeNull();
   });
 
@@ -714,16 +712,16 @@ describe('RunMiniProjectsTab — T12 teacher-gating (spec §6.2)', () => {
     });
     await settle();
     expect(target.textContent).not.toContain("This run's course version is disabled");
-    expect(target.querySelector('button[data-action="nav-overview-version"]')).toBeNull();
+    expect(target.querySelector('[data-action="nav-editor-version"]')).toBeNull();
   });
 
-  it('admin + versionIsDisabled: "See Overview" link IS rendered', async () => {
+  it('admin + versionIsDisabled: the course-editor link IS rendered', async () => {
     const { target } = mountMpTab({
       course: { is_admin: true, is_main_admin: true },
       versionIsDisabled: true,
     });
     await settle();
-    expect(target.querySelector('button[data-action="nav-overview-version"]')).toBeTruthy();
+    expect(target.querySelector('a[data-action="nav-editor-version"]')).toBeTruthy();
   });
 
   it.each(NOT_MAIN)('teacher + runIsPublished + !runGroupsEnabled: newDisabledTitle on [+ New] says "Ask the main admin…" (%s)', async (_who, flags) => {
@@ -948,12 +946,13 @@ describe('RunMiniProjectsTab — 6a restyle', () => {
     expect(target.querySelectorAll('.mp-dl .dl')).toHaveLength(0);
   });
 
-  it('a disabled version: ✎ on a draft row is disabled with the version reason', async () => {
+  it('a disabled version: ✎ on a draft row is enabled and reads View', async () => {
     const { target } = mountMpTab({ versionIsDisabled: true, miniProjects: [mkMp()] });
     await settle();
     const edit = byAction(target, 'edit')!;
-    expect(edit.disabled).toBe(true);
-    expect(edit.getAttribute('title')).toBe("This run's course version is disabled.");
+    expect(edit.disabled).toBe(false);
+    expect(edit.getAttribute('title')).toBe('View');
+    expect(edit.getAttribute('aria-label')).toBe('View mini-project for Block 1');
   });
 
   it.each(NOT_MAIN)('every row shows its 🗑, named by the block (%s)', async (_who, flags) => {
@@ -1105,18 +1104,20 @@ describe('RunMiniProjectsTab — 6b editor hand-off', () => {
     unmount(cmp);
   });
 
-  it('"used by → Edit" with a disabled version opens nothing and toasts the version reason', async () => {
+  it('"used by → View" with a disabled version opens the row read-only, locked or not', async () => {
     clearToasts();
+    fetchSpy.mockImplementation(() => jres({ html: '<p>R</p>' }));
     const onPendingEditConsumed = vi.fn();
-    const { target, cmp } = mountMpTab({
-      miniProjects: [draft],
+    const locked = { ...draft, first_submitted_at: '2026-06-01T00:00:00Z' };
+    const { cmp } = mountMpTab({
+      miniProjects: [locked],
       versionIsDisabled: true,
-      pendingEditTarget: draft,
+      pendingEditTarget: locked,
       onPendingEditConsumed,
     });
     await settle();
-    expect(target.querySelector('[role="dialog"]')).toBeNull();
-    expect(toasts.list.map((t) => t.message)).toContain("This run's course version is disabled.");
+    expect(document.querySelector('#mp-modal-title')?.textContent).toBe('View — Block 1 — Intro');
+    expect(toasts.list).toHaveLength(0);
     expect(onPendingEditConsumed).toHaveBeenCalledTimes(1);
     unmount(cmp);
   });
@@ -1435,5 +1436,267 @@ describe('RunMiniProjectsTab — plain and force lock each other (fix-pass revie
     const after = target.querySelector('input[data-role="danger-ack"]') as HTMLInputElement;
     expect(after.disabled).toBe(false);
     expect(document.activeElement).toBe(after);
+  });
+});
+
+describe('RunMiniProjectsTab — a disabled version (read-only runs)', () => {
+  const OFF = "This run's course version is disabled.";
+  const lockedMp = mkMp({ id: 1, block_id: 1, first_submitted_at: '2026-05-22T00:00:00Z', is_published: true,
+    hard_deadline: '2026-06-01T10:00:00Z', assignment_md: 'Do ![](f.png)', assignment_html: '<p>Saved copy</p>' });
+
+  it('a locked row opens the read-only View: rendered text, disabled dates, no box or buttons', async () => {
+    fetchSpy.mockImplementation(() => jres({ html: '<p>Rendered</p>' }));
+    const { target } = mountMpTab({ versionIsDisabled: true, miniProjects: [lockedMp] });
+    await settle();
+    const pencil = byAction(target, 'edit')!;
+    expect(pencil.disabled).toBe(false);
+    pencil.click();
+    await settle();
+    const panel = document.querySelector('section.modal-panel') as HTMLElement;
+    expect(panel.querySelector('#mp-modal-title')?.textContent).toBe('View — Block 1 — Intro');
+    expect(panel.textContent).toContain('Rendered');
+    expect(panel.querySelector('textarea')).toBeNull();
+    expect(panel.querySelector('.tabs')).toBeNull();
+    for (const d of panel.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')) expect(d.disabled).toBe(true);
+    expect(panel.querySelector('[data-testid="publish-preconditions"]')).toBeNull();
+    for (const a of ['save', 'discard', 'publish']) expect(panel.querySelector(`button[data-action="${a}"]`)).toBeNull();
+  });
+
+  it('a failed render shows the saved HTML instead', async () => {
+    fetchSpy.mockImplementation(() => jres({ detail: 'Unknown asset f.png' }, 422));
+    const { target } = mountMpTab({ versionIsDisabled: true, miniProjects: [lockedMp] });
+    await settle();
+    byAction(target, 'edit')!.click();
+    await settle();
+    expect(document.querySelector('section.modal-panel')!.textContent).toContain('Saved copy');
+  });
+
+  it('+ New names the version first, even without groups', async () => {
+    const { target } = mountMpTab({ versionIsDisabled: true, runGroupsEnabled: false });
+    await settle();
+    expect(byAction(target, 'new-mp')!.getAttribute('title')).toBe(OFF);
+  });
+
+  it('leaves out the groups and publish banners and the create invitation', async () => {
+    const { target } = mountMpTab({ versionIsDisabled: true, runGroupsEnabled: false, runIsPublished: false });
+    await settle();
+    expect(target.querySelector('[data-action="nav-overview-groups"]')).toBeNull();
+    expect(target.querySelector('[data-action="nav-overview-publish"]')).toBeNull();
+    expect(target.textContent).not.toContain('Mini-projects require groups');
+    expect(target.textContent).not.toContain('Run is not yet published');
+    expect(target.textContent).toContain('No mini-projects yet.');
+    expect(target.textContent).not.toContain('Click + New mini-project');
+  });
+
+  it('Delete is disabled with the reason on plain and locked rows', async () => {
+    const { target } = mountMpTab({ versionIsDisabled: true, miniProjects: [lockedMp, mkMp({ id: 2, block_id: 2 })] });
+    await settle();
+    const trash = [...target.querySelectorAll<HTMLButtonElement>('button[data-action="delete"]')];
+    expect(trash).toHaveLength(2);
+    for (const t of trash) {
+      expect(t.disabled).toBe(true);
+      expect(t.getAttribute('title')).toBe(OFF);
+    }
+  });
+
+  it('a refused plain delete reports the run and shows the server\'s words', async () => {
+    fetchSpy.mockImplementation(() => jres({ detail: 'Run version is disabled' }, 403));
+    const onVersionOff = vi.fn();
+    const { target } = mountMpTab({ miniProjects: [mkMp({ id: 2, block_id: 2 })], onVersionOff });
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+    expect(target.textContent).toContain('Run version is disabled');
+  });
+
+  it('a refused force delete reports the run', async () => {
+    fetchSpy.mockImplementation(() => jres({ detail: 'Run version is disabled' }, 403));
+    const onVersionOff = vi.fn();
+    const { target } = mountMpTab({ miniProjects: [lockedMp], onVersionOff });
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    const box = target.querySelector('input[data-role="danger-ack"]') as HTMLInputElement;
+    box.click();
+    await settle();
+    (target.querySelector('.dc-force') as HTMLButtonElement).click();
+    await settle();
+    expect(onVersionOff).toHaveBeenCalledWith(10);
+    expect(target.textContent).toContain('Run version is disabled');
+  });
+
+  it('the version turning off closes an open delete confirm; focus goes to the heading', async () => {
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    expect(byAction(target, 'confirm-delete')).not.toBeNull();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(byAction(target, 'confirm-delete')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
+  });
+
+  it('the version turning off while a dialog is open leaves focus to the dialog', async () => {
+    fetchSpy.mockImplementation(() => jres([]));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'edit')!.click();
+    await settle();
+    (document.activeElement as HTMLElement | null)?.blur();
+    props.versionIsDisabled = true;
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector('section.modal-panel textarea'));
+  });
+
+  it('a force delete that fails after the version turned off cannot be sent again', async () => {
+    let fail!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { fail = r; }));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [lockedMp], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    (target.querySelector('input[data-role="danger-ack"]') as HTMLInputElement).click();
+    await settle();
+    (target.querySelector('.dc-force') as HTMLButtonElement).click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    fail({ ok: false, status: 500, json: () => Promise.resolve({ detail: 'boom' }), headers: new Headers({ 'content-type': 'application/json' }) } as unknown as Response);
+    await settle();
+    const ack = target.querySelector('input[data-role="danger-ack"]') as HTMLInputElement | null;
+    if (ack && !ack.checked) ack.click();
+    await settle();
+    const force = target.querySelector('.dc-force') as HTMLButtonElement | null;
+    expect(force?.title).toBe(OFF);
+    force?.click();
+    await settle();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing a create dialog the version froze puts focus on the heading', async () => {
+    fetchSpy.mockImplementation(() => jres([]));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [] as MiniProjectResponse[], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    const plus = byAction(target, 'new-mp')!;
+    plus.focus();
+    plus.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    (document.querySelector('section.modal-panel button[data-action="cancel"]') as HTMLButtonElement).click();
+    await settle();
+    expect(document.querySelector('section.modal-panel')).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
+  });
+
+  it.each(NOT_MAIN)('a delete 409 that lands after the version turned off names the version, not force delete (%s)', async (_who, flags) => {
+    let answer!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: { ...baseCourse, ...flags },
+      onRefetchMiniProjects: vi.fn(), onRefetchAssets: vi.fn().mockResolvedValue(undefined), onNavigateToTab: vi.fn(),
+    });
+    props.onRefetchMiniProjects = vi.fn(async () => {
+      props.miniProjects = [mkMp({ id: 2, block_id: 2, first_submitted_at: '2026-05-22T00:00:00Z' })];
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    answer(await jres({ detail: 'Mini-project has submissions' }, 409));
+    await settle();
+    expect(target.textContent).not.toContain('force-delete');
+    expect(target.querySelector('[data-role="delete-error-banner"]')?.textContent).toContain(OFF);
+  });
+
+  it('a delete 409 on a row still without submissions, after the version turned off, puts focus on the heading', async () => {
+    let answer!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    answer(await jres({ detail: 'Conflict' }, 409));
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
+  });
+
+  it('a plain delete failing after the version turned off puts focus on the heading', async () => {
+    let answer!: (r: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    const props = $state({
+      runId: 10, runIsPublished: true, runGroupsEnabled: true, runEndDate: '2026-06-30', versionIsDisabled: false,
+      pinnedAvailable: true, blocks, miniProjects: [mkMp({ id: 2, block_id: 2 })], course: baseCourse,
+      onRefetchMiniProjects: vi.fn().mockResolvedValue(undefined), onRefetchAssets: vi.fn().mockResolvedValue(undefined),
+      onNavigateToTab: vi.fn(),
+    });
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    mountedTabs.push(mount(RunMiniProjectsTab, { target, props }));
+    await settle();
+    byAction(target, 'delete')!.click();
+    await settle();
+    byAction(target, 'confirm-delete')!.click();
+    await settle();
+    props.versionIsDisabled = true;
+    await settle();
+    answer(await jres({ detail: 'boom' }, 500));
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('h2'));
   });
 });

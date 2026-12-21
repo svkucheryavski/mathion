@@ -383,7 +383,7 @@ describe('MiniProjectModal publish — preconditions', () => {
     expect(fetchSpy.mock.calls.find((c) => String(c[0]).includes('/publish'))).toBeFalsy();
   });
 
-  it('versionIsDisabled flips while modal already open: confirm-publish blocked + bullet shows (spec line 548)', async () => {
+  it('versionIsDisabled flips while modal already open: the confirm and Publish go, nothing is sent (spec line 548)', async () => {
     fetchSpy.mockImplementation((url, init) => {
       if (String(url).includes('/publish') && (init as RequestInit | undefined)?.method === 'POST') {
         return jres({ ok: true });
@@ -396,18 +396,14 @@ describe('MiniProjectModal publish — preconditions', () => {
     const propsRef: any = $state(defaultProps({ versionIsDisabled: false }));
     trackedMount(MiniProjectModal, { target, props: propsRef as ModalProps });
     await settle();
-    // Click [Publish…] — preconditions met, InlineConfirm should appear
     (target.querySelector('button[data-action="publish"]') as HTMLButtonElement).click();
     await settle();
     expect(target.querySelector('button[data-action="confirm-publish"]')).toBeTruthy();
-    // Parent flips versionIsDisabled to true
     propsRef.versionIsDisabled = true;
     await settle();
-    // Click confirm — must be blocked by re-evaluated publishCheckResult
-    (target.querySelector('button[data-action="confirm-publish"]') as HTMLButtonElement).click();
-    await settle();
+    expect(target.querySelector('button[data-action="confirm-publish"]')).toBeNull();
+    expect(target.querySelector('button[data-action="publish"]')).toBeNull();
     expect(fetchSpy.mock.calls.find((c) => String(c[0]).includes('/publish'))).toBeFalsy();
-    expect(target.textContent).toContain("This run's course version is disabled");
   });
 
   it('aria-describedby wires precondition bullet IDs onto the offending field inputs (spec line 512)', async () => {

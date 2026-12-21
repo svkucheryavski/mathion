@@ -127,33 +127,6 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
     expect(publishBullet!.querySelector('button[data-action="publish-nav-overview"]')).toBeNull();
   });
 
-  it.each(NOT_MAIN)('teacher + versionIsDisabled: bullet "course version is disabled" present, "Open Overview to re-enable" link NOT rendered (%s)', async (_who, flags) => {
-    fetchSpy.mockImplementation(() => jres([]));
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-    trackedMount(MiniProjectModal, {
-      target,
-      props: defaultProps({
-        versionIsDisabled: true,
-        course: { ...baseCourse, ...flags },
-      }) as ModalProps,
-    });
-    await settle();
-    (target.querySelector('button[data-action="publish"]') as HTMLButtonElement).click();
-    await settle();
-    const banner = target.querySelector('[data-testid="publish-preconditions"]') as HTMLElement;
-    expect(banner).toBeTruthy();
-    // T12 R1 fix: full verbatim bullet text for teachers, no truncation.
-    const versionBullet = Array.from(banner.querySelectorAll('li')).find((li) =>
-      li.textContent?.includes('course version is disabled'),
-    ) as HTMLElement | undefined;
-    expect(versionBullet).toBeTruthy();
-    expect(versionBullet!.textContent?.trim()).toBe(
-      "This run's course version is disabled — Open Overview to re-enable it.",
-    );
-    expect(versionBullet!.querySelector('button[data-action="publish-nav-overview"]')).toBeNull();
-  });
-
   it.each(NOT_MAIN)('teacher + runEndDate=null: bullet "Run end date must be set" present AND "Open Overview to set it" link IS rendered (teacher-editable) (%s)', async (_who, flags) => {
     fetchSpy.mockImplementation(() => jres([]));
     const target = document.createElement('div');
@@ -177,7 +150,7 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
     expect(endDateBullet!.querySelector('button[data-action="publish-nav-overview"]')).toBeTruthy();
   });
 
-  it('admin: all three admin-aware bullets render their "Open Overview" links (regression)', async () => {
+  it('admin: both admin-aware bullets render their "Open Overview" links (regression)', async () => {
     fetchSpy.mockImplementation(() => jres([]));
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -185,7 +158,6 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
       target,
       props: defaultProps({
         runIsPublished: false,
-        versionIsDisabled: true,
         runEndDate: null,
         course: { ...baseCourse, is_admin: true, is_main_admin: true },
       }) as ModalProps,
@@ -197,10 +169,9 @@ describe('MiniProjectModal teacher-gating (spec §6.2)', () => {
     expect(banner).toBeTruthy();
     const bullets = Array.from(banner.querySelectorAll('li'));
     const publishBullet = bullets.find((li) => li.textContent?.includes('Run must be published'));
-    const versionBullet = bullets.find((li) => li.textContent?.includes('course version is disabled'));
     const endDateBullet = bullets.find((li) => li.textContent?.includes('Run end date must be set'));
     expect(publishBullet?.querySelector('button[data-action="publish-nav-overview"]')).toBeTruthy();
-    expect(versionBullet?.querySelector('button[data-action="publish-nav-overview"]')).toBeTruthy();
+    expect(bullets.some((li) => li.textContent?.includes('course version is disabled'))).toBe(false);
     expect(endDateBullet?.querySelector('button[data-action="publish-nav-overview"]')).toBeTruthy();
   });
 });

@@ -27,6 +27,9 @@
     frozen = false,
     noAssets = false,
     variant = 'page',
+    fallbackHtml = undefined,
+    onRefused = undefined,
+    scrollFocus = false,
   }: {
     assetContext: AssetContext;
     value?: string;
@@ -54,6 +57,12 @@
     // Polish 2 D51: which student surface the rendered preview matches, in
     // class (`prose`, `prose compact`) and text metrics.
     variant?: 'page' | 'prompt' | 'explanation';
+    // Shown in place of the error when the render call fails.
+    fallbackHtml?: string;
+    // Told about a failed upload or asset delete.
+    onRefused?: (e: unknown) => void;
+    // A plain or read-only card takes focus, so a keyboard can scroll a long text.
+    scrollFocus?: boolean;
   } = $props();
 
   let _mode = $state<'edit' | 'preview'>('edit');
@@ -132,7 +141,8 @@
     file: File,
     batch?: { current: number; total: number },
   ): Promise<AssetItem | null> {
-    if (frozen || noAssets) return null;
+    // A batch that outlived the editor stops here.
+    if (!editorMounted || frozen || noAssets) return null;
     if (uploading) { flashOverlay(); return null; }
     const controller = new AbortController();
     uploadAbortController = controller;
@@ -148,10 +158,12 @@
       if (!editorMounted) return null;
       return item;
     } catch (e: unknown) {
-      if (!editorMounted) return null;
       // jsdom DOMException doesn't extend Error — duck-check .name.
       const name = typeof e === 'object' && e !== null ? (e as { name?: string }).name : undefined;
       if (name === 'AbortError') return null;
+      // Even after the editor closed: the page still needs to hear it.
+      onRefused?.(e);
+      if (!editorMounted) return null;
       // Spec line 260: String(e?.detail ?? e?.message ?? e). ApiError uses
       // displayMessage (the validation-aware accessor); everything else
       // walks the .detail → .message → String(e) chain so plain objects
@@ -265,7 +277,8 @@
       html = res.html;
     } catch (e) {
       if (reqId !== latestReq) return;
-      error = e instanceof ApiError ? e.displayMessage : 'Could not render preview.';
+      if (fallbackHtml !== undefined) html = fallbackHtml;
+      else error = e instanceof ApiError ? e.displayMessage : 'Could not render preview.';
     } finally {
       if (reqId === latestReq) loading = false;
     }
@@ -293,7 +306,9 @@
 </script>
 
 <!-- No field to carry the name when plain or read-only: the card is the named group. -->
-<div class="md-card" role={plain || readOnly ? 'group' : undefined} aria-label={plain || readOnly ? ariaLabel : undefined}>
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="md-card" role={plain || readOnly ? 'group' : undefined} aria-label={plain || readOnly ? ariaLabel : undefined}
+     tabindex={(plain || readOnly) && scrollFocus ? 0 : undefined}>
   {#if plain}
     <pre class="plain-src" data-testid="markdown-plain">{value}</pre>
   {:else}
@@ -335,6 +350,7 @@
             onUploadFile={uploadOne}
             {refreshKey}
             {cursorReady}
+            {onRefused}
             bind:uploading
             bind:uploadProgress
             bind:uploadError

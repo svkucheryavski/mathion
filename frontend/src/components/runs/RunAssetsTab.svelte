@@ -666,6 +666,8 @@
     return miniProjects.find((m) => m.id === id);
   }
 
+  // A disabled version opens the mini-project read-only.
+  const mpVerb = $derived(versionIsDisabled ? 'View' : 'Edit');
   const positions = $derived(blockPositions(blocks));
   function mpLabel(mp: MiniProjectResponse): string {
     const n = positions.get(mp.block_id);
@@ -933,7 +935,7 @@
                                 openSubPanelAssetId = null;
                                 onEditMiniProject(mp);
                               }}
-                            >Edit</button>
+                            >{mpVerb}</button>
                           </li>
                         {/if}
                       {/each}
