@@ -103,8 +103,8 @@ export function checkPngBytes(
   }
   const advice: string[] = [];
   if (kind === 'logo') {
-    if (height < 56) advice.push(`This logo is ${height} px tall, so it may look soft (56 px or more recommended).`);
-    if (width > 8 * height) advice.push('This logo is very wide, so it will show less than 20 px tall.');
+    if (height < 66) advice.push(`This logo is ${height} px tall, so it may look soft (66 px or more recommended).`);
+    if (width > 8 * height) advice.push('This logo is very wide, so it will show less than 33 px tall.');
   } else {
     const shorter = Math.min(width, height);
     if (shorter < 180) advice.push(`This icon is ${shorter} px, so it may look soft in tabs and on phones (180 px or more recommended).`);

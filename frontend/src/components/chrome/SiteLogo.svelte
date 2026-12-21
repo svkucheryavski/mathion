@@ -2,8 +2,9 @@
   // Branding D4: the uploaded logo, or Mathion's drawn lockup (the mark plus the
   // "Mathion" wordmark, which the site name never replaces). Used by the app
   // header, the panel shell ('header') and the sign-in page ('login').
-  // The image hugs its width: 20px tall up to 160px wide (28/224 on the sign-in
-  // page). width/height give only its shape, so its space is kept while it loads.
+  // The image is 33px tall (5px above and below in the 44px bar), up to 264px wide
+  // (44vw on phones, less when the header is full). width/height give only its shape,
+  // so its space is kept while it loads.
   // `image` is for the panel's previews (D2): a given image, or null for the
   // lockup, instead of the store's logo.
   import { branding, PRODUCT_NAME } from '../../lib/branding.svelte';
@@ -43,17 +44,17 @@
 <style>
   .logo-header {
     display: block;
-    height: 20px;
+    height: 33px;
     width: auto;
-    max-width: 160px;
+    max-width: min(264px, 44vw, 100%);
     object-fit: contain;
     object-position: left center;
   }
   .logo-login {
     display: block;
-    height: 28px;
+    height: 33px;
     width: auto;
-    max-width: 224px;
+    max-width: min(264px, 100%);
     object-fit: contain;
     object-position: left center;
   }

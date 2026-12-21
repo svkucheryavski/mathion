@@ -83,8 +83,8 @@
     border: 1px dashed var(--border-strong);
     background: var(--surface);
   }
-  .im-box.header { width: 160px; height: 20px; }
-  .im-box.login { width: 224px; height: 28px; margin-bottom: 6px; }
+  .im-box.header { width: 264px; height: 33px; }
+  .im-box.login { width: 264px; height: 33px; margin-bottom: 6px; }
   .im-strip {
     display: flex;
     align-items: center;

@@ -296,7 +296,7 @@ describe('the Edit logo and Edit tab icon dialogs (D2, D4-D6)', () => {
     return b;
   };
 
-  it("the logo dialog shows the saved logo's two sizes, a Choose button, the hint, and no Reset for the default", async () => {
+  it("the logo dialog shows the default logo's header and sign-in previews, a Choose button, the hint, and no Reset for the default", async () => {
     await render();
     await open('Logo');
     expect(panel()!.querySelector('h2')?.textContent).toBe('Edit logo');
@@ -304,7 +304,7 @@ describe('the Edit logo and Edit tab icon dialogs (D2, D4-D6)', () => {
     expect(panel()!.querySelectorAll('.im-box svg.logo')).toHaveLength(2);
     expect([...panel()!.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Choose a PNG…')).toBe(true);
     expect(panel()!.querySelector('.im-hint')?.textContent).toBe(
-      "One PNG with your logo and name, at least 56 px tall so it stays sharp, also on the sign-in page. It's scaled to fit and never stretched. Up to 1 MB.");
+      "One PNG with your logo and name. It's shown up to 33 px tall, including any empty space in the PNG, in the header and on the sign-in page; at least 66 px tall keeps it sharp. It's scaled to fit and never stretched. Up to 1 MB.");
     expect(panel()!.querySelector<HTMLInputElement>('input[type="file"]')!.accept).toBe('image/png');
     expect(footButton('Reset to default')).toBeUndefined();
     expect(blocked()).toBe(true);
@@ -348,7 +348,7 @@ describe('the Edit logo and Edit tab icon dialogs (D2, D4-D6)', () => {
     await choose(pngOf(64, 16));
     decodes[0].resolve(); await settle();
     expect([...panel()!.querySelectorAll('.im-advice li')].map((l) => l.textContent)).toEqual([
-      'This logo is 16 px tall, so it may look soft (56 px or more recommended).',
+      'This logo is 16 px tall, so it may look soft (66 px or more recommended).',
     ]);
     expect(blocked()).toBe(false);
   });

@@ -70,14 +70,24 @@
   }
   /* SuperuserShell.svelte copies this bar and nav pills (its Dashboard, Users
      and Courses pills, D23); change both. The logo or lockup is SiteLogo's
-     (Branding D4); it never shrinks, the name gives way instead. */
+     (Branding D4); the name text gives way first, then an uploaded logo shrinks. */
   .brand {
     display: inline-flex;
     align-items: center;
     flex: none;
     text-decoration: none;
   }
-  .links { display: flex; gap: var(--space-2); flex: 1; }
+  .brand:has(> :global(img)) {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: min(264px, 44vw);
+  }
+  .links { display: flex; gap: var(--space-2); flex: none; }
+  /* Narrow phones: tighter gaps keep the photo and Logout in the bar. */
+  @media (max-width: 479px) {
+    nav { gap: var(--space-2); }
+    .links { gap: var(--space-1); }
+  }
   /* Nav pills: inactive = muted, no chrome. */
   .links a {
     text-decoration: none;
@@ -93,10 +103,19 @@
     background: var(--gold-soft);
     font-weight: 500;
   }
-  .right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  /* Takes the rest of the row; its floor is the photo and Logout: the name's text gives way first. */
+  .right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1 0 0;
+    min-width: min-content;
+    justify-content: flex-end;
+  }
   /* A photo and plain-text button that opens Your profile; a long name gets an ellipsis at 400px (Branding D4). */
   .name {
-    display: inline-flex;
+    display: inline-grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
     gap: 6px;
     position: relative; /* clips the hidden .vh text, which would widen the page */

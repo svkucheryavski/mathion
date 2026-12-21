@@ -87,7 +87,7 @@ cd "${SELF:h}/.." || { echo "FAIL  cannot cd to frontend/"; exit 1 }
 # checks are added, which is the failure this exists to catch (codex-r1-M2,
 # tightened by codex-r2-M). Bump EXPECTED_CHECKS when you add assertions; that
 # speed bump is intentional.
-EXPECTED_CHECKS=3337
+EXPECTED_CHECKS=3351
 if [[ -z ${VRGATE_IS_CHILD_7f3a:-} ]]; then
   log=$(mktemp "${TMPDIR:-/tmp}/vrgate.XXXXXX") || { echo "FAIL  cannot create temp log"; exit 1 }
   # EXIT cleans up; INT/TERM additionally re-raise so the caller sees a real
@@ -373,6 +373,10 @@ else:
 #      appear below, reviewed. A new one reds this check BY DESIGN — that is the
 #      prompt to check whether it can wrap a T3 subtree.
 GLOBAL_ALLOW = {
+    # 2026-12-21: the header brand shrinks only when it holds SiteLogo's uploaded
+    # <img> (a child component's element); scoped under its own hashed .brand,
+    # never a quiz.
+    ('src/components/chrome/AppHeader.svelte', 'img'),
     # Slice-6a: DangerConfirm styles the <code> in its caller's message snippet
     # (a filename). Ancestor-scoped under its own .dc-msg, which wraps only that
     # text, never a quiz.
@@ -464,6 +468,14 @@ else:
     print('FAIL  the set of :global rules outside T3 changed — review each for T3 reach')
     for f, p in sorted(got_global - GLOBAL_ALLOW): print('        new:     %s  :global(%s)' % (f, p))
     for f, p in sorted(GLOBAL_ALLOW - got_global): print('        gone:    %s  :global(%s)' % (f, p))
+# The set above keeps one entry per payload: AppHeader's img may appear once, in its reviewed rule.
+_hdr = os.path.normpath('src/components/chrome/AppHeader.svelte')
+_hs = re.sub(r'/\*.*?\*/', ' ', re.search(r'<style[^>]*>(.*?)</style>', open(_hdr).read(), re.S).group(1), flags=re.S)
+if len(re.findall(r':global\(', _hs)) == 1 and re.search(r'\.brand:has\(>\s*:global\(img\)\)\s*\{', _hs):
+    print('PASS  AppHeader has one :global, in .brand:has(> :global(img))')
+else:
+    bad = 1
+    print('FAIL  AppHeader has one :global, in .brand:has(> :global(img))')
 
 
 # (b4) THE WHOLE HASHLESS INVENTORY. The (a) inventory keys on T3's scope hash,
@@ -4768,11 +4780,16 @@ if [[ -n $REPLY ]]; then
   N=AppHeader; H=$REPLY
   d '\.app-header' '' 'background:var\(--surface\)' 'border-bottom:1px solid var\(--border\)'
   d 'nav' '' 'max-width:var\(--page-max\)' 'margin:0 auto' 'padding:0 var\(--space-3\)'
-  # Branding D4: the logo never shrinks; a long name gets an ellipsis at 400px
-  # (on the text, so the photo beside it stays whole).
+  # Branding D4: a long name gets an ellipsis at 400px (on the text, so the photo
+  # beside it stays whole, a 24px profile button); an uploaded logo shrinks only
+  # after the name's text, and Logout never leaves the bar (2026-12-21). Under
+  # 480px the gaps narrow so the drawn default with both pills still fits.
+  check "AppHeader @media (max-width:479px) narrows the nav and pill gaps" "@media \(max-width: ?479px\) ?\{nav\.${H}\{([^}]*;)?gap:var\(--space-2\)\}\.links\.${H}\{([^}]*;)?gap:var\(--space-1\)[;}]"
   d '\.brand' '' 'flex:none'
-  d '\.right' '' 'min-width:0'
-  d '\.name' '' 'display:inline-flex' 'min-width:0' 'overflow:hidden' 'white-space:nowrap'
+  chk "\.brand\.${H}:has\(> ?img\)" 'flex-shrink:1' 'min-width:0' 'max-width:min\(264px, ?44vw\)'
+  d '\.links' '' 'flex:none'
+  d '\.right' '' 'flex:1 0 0' 'min-width:min-content' 'justify-content:flex-end'
+  d '\.name' '' 'display:inline-grid' 'grid-template-columns:max-content minmax\(0, ?1fr\)' 'min-width:0' 'overflow:hidden' 'white-space:nowrap'
   d '\.text' '' 'min-width:0' 'overflow:hidden' 'text-overflow:ellipsis'
   # The photo and name are a plain button that opens Your profile.
   d '\.name' '' 'padding:0' 'border:0' 'background:none' 'cursor:pointer' '--ring: var\(--muted\)' 'position:relative'
@@ -6380,7 +6397,9 @@ if [[ -n $REPLY ]]; then
   none "SuperuserShell has no .su-label rule left (D23)" "\.su-label\."
   # The lockup moved to SiteLogo (Branding D4); the brand only holds it.
   d '\.brand' '' 'flex:none'
-  d '\.name' '' 'font-size:12\.5px'
+  # A long name gets an ellipsis; Sign out stays whole (2026-12-21, the logo grew).
+  d '\.right' '' 'min-width:0'
+  d '\.name' '' 'font-size:12\.5px' 'min-width:0' 'overflow:hidden' 'text-overflow:ellipsis' 'white-space:nowrap'
   d '\.su-main' '' 'max-width:var\(--page-max\)' 'margin:0 auto'
   sweep SuperuserShell $H
 fi
@@ -6390,8 +6409,8 @@ own logo-header SiteLogo.svelte
 uniq1 logo-header
 if [[ -n $REPLY ]]; then
   N=SiteLogo; H=$REPLY
-  d '\.logo-header' '' 'height:20px' 'width:auto' 'max-width:160px' 'object-fit:contain'
-  d '\.logo-login' '' 'height:28px' 'width:auto' 'max-width:224px' 'object-fit:contain'
+  d '\.logo-header' '' 'height:33px' 'width:auto' 'max-width:min\(264px, ?44vw, ?100%\)' 'object-fit:contain'
+  d '\.logo-login' '' 'height:33px' 'width:auto' 'max-width:min\(264px, ?100%\)' 'object-fit:contain'
   d '\.mark-header' '' 'transform:translateY\(-4\.35px\)'
   d '\.wordmark-header' '' 'font-size:14px' 'font-weight:600'
   d '\.wordmark-login' '' 'font-size:15px'
@@ -6666,7 +6685,7 @@ if [[ -n $REPLY ]]; then
   chk "dl\.${H}" 'display:grid' 'grid-template-columns:210px 1fr' 'padding:6px 16px 10px'
   chk "dt\.${H}" 'padding:5px 0' 'color:var\(--muted\)'
   chk "dd\.${H}" 'padding:5px 0' 'color:var\(--text\)'
-  d '\.b-box' '' 'width:160px' 'height:20px' 'border:1px dashed var\(--border-strong\)'
+  d '\.b-box' '' 'width:264px' 'height:33px' 'border:1px dashed var\(--border-strong\)'
   d '\.b-note' '' 'font-size:12\.5px' 'color:var\(--muted\)'
   d '\.b-foot' '' 'font-size:12\.5px' 'color:var\(--muted\)'
   d '\.b-warnings' '' 'color:var\(--gold-text\)'
@@ -6700,8 +6719,8 @@ uniq1 im-box
 if [[ -n $REPLY ]]; then
   N=LogoPicker; H=$REPLY
   d '\.im-box' '' 'border:1px dashed var\(--border-strong\)' 'background:var\(--surface\)'
-  d '\.im-box\.header' '' 'width:160px' 'height:20px'
-  d '\.im-box\.login' '' 'width:224px' 'height:28px'
+  d '\.im-box\.header' '' 'width:264px' 'height:33px'
+  d '\.im-box\.login' '' 'width:264px' 'height:33px'
   d '\.im-strip' '' 'background:var\(--surface\)'
   d '\.im-strip\.dark' '' 'background:var\(--text\)'
   d '\.im-advice' '' 'color:var\(--gold-text\)'

@@ -278,8 +278,9 @@
     background: var(--gold-soft);
     font-weight: 500;
   }
-  .right { display: flex; align-items: center; gap: var(--space-2); }
-  .name { font-size: 12.5px; color: var(--muted); }
+  .right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  /* A long name gets an ellipsis; Sign out keeps its width. */
+  .name { font-size: 12.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The teaching list's page column. */
   .su-main {
     max-width: var(--page-max);

@@ -171,8 +171,8 @@
     display: flex;
     align-items: center;
     box-sizing: content-box;
-    width: 160px;
-    height: 20px;
+    width: 264px;
+    height: 33px;
     padding: 2px;
     border: 1px dashed var(--border-strong);
   }

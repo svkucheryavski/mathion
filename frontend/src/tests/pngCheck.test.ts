@@ -125,17 +125,18 @@ describe('checkPngBytes: advice that never blocks (D4, D6)', () => {
   const advice = (w: number, h: number, kind: 'logo' | 'icon') =>
     (checkPngBytes(sized(w, h), kind) as { advice: string[] }).advice;
 
-  it('a logo under 56 px tall may look soft', () => {
-    expect(advice(64, 16, 'logo')).toEqual(['This logo is 16 px tall, so it may look soft (56 px or more recommended).']);
-    expect(advice(200, 56, 'logo')).toEqual([]);
+  it('a logo under 66 px tall may look soft', () => {
+    expect(advice(64, 16, 'logo')).toEqual(['This logo is 16 px tall, so it may look soft (66 px or more recommended).']);
+    expect(advice(200, 66, 'logo')).toEqual([]);
+    expect(advice(200, 65, 'logo')).toEqual(['This logo is 65 px tall, so it may look soft (66 px or more recommended).']);
   });
 
-  it('a logo wider than 8:1 shows less than 20 px tall', () => {
+  it('a logo wider than 8:1 shows less than 33 px tall', () => {
     expect(advice(560, 70, 'logo')).toEqual([]);
-    expect(advice(561, 70, 'logo')).toEqual(['This logo is very wide, so it will show less than 20 px tall.']);
+    expect(advice(561, 70, 'logo')).toEqual(['This logo is very wide, so it will show less than 33 px tall.']);
     expect(advice(800, 40, 'logo')).toEqual([
-      'This logo is 40 px tall, so it may look soft (56 px or more recommended).',
-      'This logo is very wide, so it will show less than 20 px tall.',
+      'This logo is 40 px tall, so it may look soft (66 px or more recommended).',
+      'This logo is very wide, so it will show less than 33 px tall.',
     ]);
   });
 

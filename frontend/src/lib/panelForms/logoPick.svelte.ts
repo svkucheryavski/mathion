@@ -13,7 +13,7 @@ import type { PanelImageSize } from '../superuser';
 export const IMAGE_TEXT = {
   logo: {
     title: 'Edit logo',
-    hint: "One PNG with your logo and name, at least 56 px tall so it stays sharp, also on the sign-in page. It's scaled to fit and never stretched. Up to 1 MB.",
+    hint: "One PNG with your logo and name. It's shown up to 33 px tall, including any empty space in the PNG, in the header and on the sign-in page; at least 66 px tall keeps it sharp. It's scaled to fit and never stretched. Up to 1 MB.",
   },
   icon: {
     title: 'Edit tab icon',
