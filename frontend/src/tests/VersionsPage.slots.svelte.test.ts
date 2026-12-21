@@ -455,7 +455,7 @@ describe('VersionsPage — row actions through the slots', () => {
     await settle();
     expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/versions/7/disable-impact');
     expect(askRow()!.querySelector('.warning')!.textContent!.trim())
-      .toBe('This will suspend access for 34 students. Its 3 runs have ended. Disable version 7?');
+      .toBe('This will suspend access for 34 students. Its 3 runs have ended. Teachers can still read them but can no longer grade or change them. Disable version 7?');
     expect(rowBtn('confirm').classList.contains('danger')).toBe(true);
     expect(document.activeElement).toBe(rowBtn('cancel'));
   });
