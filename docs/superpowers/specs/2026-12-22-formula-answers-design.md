@@ -169,6 +169,9 @@ Own recursive-descent parser in Python and TypeScript (no `eval`, no libraries);
   is converted to a complex number before the tolerance comparison; one too large to convert fails to evaluate.
   Python's OverflowError, ZeroDivisionError and ValueError are all treated as "fails to evaluate".
 - Samples at most 100, redraws bounded, variables at most 20.
+- Ranges: bounds are stored as plain numbers (floats) and lie within ±10^100 (my call), so drawing a point can never
+  overflow. Tolerance is a finite, non-negative number in plain or scientific notation, optionally followed by `%`.
+- A comparison that would overflow (huge complex values) counts as not matching.
 
 ## Where formulas are drawn
 
@@ -209,9 +212,9 @@ Own recursive-descent parser in Python and TypeScript (no `eval`, no libraries);
   Text answers keep today's inline edit.
 - The shape of the `formula` settings (names, finite numbers, types) is checked on every write, empty formula or
   not. The check: the correct formula reads, uses only its variables, each variable is a valid name and not a function
-  name, no two variables differ only in case (when case is off), unique names, at most 20 variables, each with finite low < high, samples 1–100, a valid tolerance, and enough defined sample points. It runs
+  name, no two variables differ only in case (when case is off), unique names, at most 20 variables, each with finite low < high within ±10^100, samples 1–100, a valid tolerance (see Safety), and enough defined sample points. It runs
   whenever a maths question is saved with a non-empty correct formula, and on upload; publishing also requires the
-  correct formula to be present, as it requires `correct_text` today. A draft may hold an empty formula, and upload
+  correct formula to be present, as it requires `correct_text` today. A draft may hold an empty formula (Live preview scores such a question 0), and upload
   accepts what a draft may hold, so every downloaded course uploads again. Version clone copies both fields as
   they are, without re-checking (they were checked when saved).
 - Course download/upload (archive) carries `text_kind` and `formula`; archive format goes to 4. Archives of format
