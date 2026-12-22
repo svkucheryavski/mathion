@@ -25,6 +25,7 @@ from mathion.api.dnd_files import refresh_frame, sync_question_references
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem, ArchiveQuestion
 from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
 from mathion.config import settings
+from mathion.formula.check import clean_formula, settings_problem, shape_problem
 from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, check_board, render_board
 from mathion.markdown import extract_asset_filenames, is_data_url, move_own_addresses, render_markdown
 from mathion.models import AnswerOption, Asset, Block, CourseVersion, Item, Question, Sequence
@@ -158,7 +159,7 @@ def _slug(slug: str, loc: tuple, seen: set[str], out: _Reasons) -> None:
     seen.add(slug)
 
 
-def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons, notes: _Reasons) -> None:
+def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons, notes: _Reasons, fmt: int) -> None:
     if item.type not in ITEM_TYPES:
         out.append(_line((*loc, "type"), f"{_q(item.type)} is not an item type"))
     app = item.type == "interactive_app"
@@ -198,12 +199,39 @@ def _item(item: ArchiveItem, loc: tuple, names: set[str], out: _Reasons, notes: 
         if q.options and q.type in ("numeric_answer", "text_answer", "drag_and_drop"):
             out.append(_line((*qloc, "options"), "only a choice question has options"))
         _board(q, qloc, out)
+        _kind(q, qloc, out, fmt)
         if q.type == "single_choice" and sum(o.is_correct for o in q.options) > 1:
             notes.append(_line((*qloc, "options"),
                                "a single-choice question with several correct options; publishing asks for one"))
         for on, o in enumerate(q.options):
             if not 1 <= len(o.text) <= 500:
                 out.append(_line((*qloc, "options", on, "text"), "must be 1 to 500 characters"))
+
+
+def _kind(q: ArchiveQuestion, qloc: tuple, out: _Reasons, fmt: int) -> None:
+    """Format 4 carries text_kind and formula on every question; older formats never do."""
+    sent = q.model_fields_set & {"text_kind", "formula"}
+    if fmt < 4:
+        for key in sorted(sent):
+            out.append(_line((*qloc, key), f"is not part of archive format {fmt}"))
+        return
+    for key in ("text_kind", "formula"):
+        if key not in sent:
+            out.append(_line((*qloc, key), "is missing"))
+    if q.text_kind not in ("plain", "math", "chem"):
+        out.append(_line((*qloc, "text_kind"), f"{_q(q.text_kind)} is not a kind of text answer"))
+        return
+    if q.text_kind != "plain" and q.type != "text_answer":
+        out.append(_line((*qloc, "text_kind"), "only a text answer can be a formula"))
+    if q.text_kind != "math":
+        if q.formula is not None:
+            out.append(_line((*qloc, "formula"), "only a maths formula question has formula settings"))
+        return
+    problem = shape_problem(q.formula)
+    if problem is None and (q.correct_text or "").strip():
+        problem = settings_problem(q.correct_text, q.formula)
+    if problem is not None:
+        out.append(_line((*qloc, "formula"), problem))
 
 
 def _board(q: ArchiveQuestion, qloc: tuple, out: _Reasons) -> None:
@@ -261,7 +289,7 @@ def _rules(doc: ArchiveDoc, names: set[str], out: _Reasons, notes: _Reasons) -> 
                 iloc = (*sloc, "items", n)
                 _title(item.title, iloc, out)
                 _slug(item.slug, iloc, item_slugs, out)
-                _item(item, iloc, names, out, notes)
+                _item(item, iloc, names, out, notes, doc.format)
 
 
 def file_name_reason(name: str) -> str | None:
@@ -400,6 +428,8 @@ def _write_item(db: Session, version_id: int, sequence_id: int, order: int, p: A
                             correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text)
         if q.board is not None:
             question.board = render_board(check_board(q.board.model_dump()))
+        question.text_kind = q.text_kind
+        question.formula = None if q.formula is None else clean_formula(q.formula)
         db.add(question)
         db.flush()
         refresh_frame(db, version_id, question)

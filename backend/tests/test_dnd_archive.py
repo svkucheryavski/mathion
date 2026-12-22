@@ -115,7 +115,7 @@ def test_round_trip_renders_the_items(admin_client, db, source):
 def test_download_carries_the_board_without_html(admin_client, source):
     _, vid, _ = source
     doc, files = _read(admin_client.get(f"/api/versions/{vid}/archive").content)
-    assert doc["format"] == FORMAT == 3
+    assert doc["format"] == FORMAT == 4
     qs = doc["blocks"][0]["sequences"][0]["items"][0]["questions"]
     assert [q["board"] is None for q in qs] == [False] * 5 + [True]
     assert "html" not in str(qs[0]["board"]) and qs[0]["board"]["frame"] == {"width": 424, "height": 445}
@@ -227,7 +227,7 @@ def test_check_refuses_a_background_not_in_the_archive(admin_client, source):
     assert reasons == ["The course links to files the archive does not hold: “map.png”."]
 
 
-@pytest.mark.parametrize("fmt", [1, 2])
+@pytest.mark.parametrize("fmt", [1, 2, 3])
 def test_older_formats_still_upload(admin_client, db, fmt):
     from tests.test_version_clone import _build_full_source
     _, v, _ = _build_full_source(admin_client, db)
@@ -237,7 +237,9 @@ def test_older_formats_still_upload(admin_client, db, fmt):
         for s in b["sequences"]:
             for i in s["items"]:
                 for q in i["questions"]:
-                    assert q.pop("board") is None
+                    assert (q.pop("text_kind"), q.pop("formula")) == ("plain", None)
+                    if fmt < 3:
+                        assert q.pop("board") is None
     got = _upload_saved(admin_client, doc, files)
     boards = _boards(db, got)
     assert boards and boards == _boards(db, v["id"]) and all(b is None for _, b in boards)

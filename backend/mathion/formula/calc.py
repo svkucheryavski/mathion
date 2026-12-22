@@ -17,6 +17,11 @@ _SPACE = " \t\r\n"
 _ALLOWED = set("+-*/^().%'_|") | set(_SPACE)
 
 
+def shown(name: str) -> str:
+    """A name as messages echo it, cut to 40 characters."""
+    return name if len(name) <= 40 else name[:39] + "…"
+
+
 class FormulaError(Exception):
     def __init__(self, kind: str, message: str):
         super().__init__(message)
@@ -279,14 +284,14 @@ def _resolve(node: Node, names: Collection[str] | None, case_sensitive: bool, us
         if n in CONSTANTS:
             return Name(n, const=True)
         if names is not None:
-            raise FormulaError("unknown_name", f"{node.name} is not a variable of this question.")
+            raise FormulaError("unknown_name", f"{shown(node.name)} is not a variable of this question.")
         if n not in used:
             used.append(n)
         return Name(n)
     if isinstance(node, Call):
         fn = fold(node.fn)
         if fn not in FUNCTIONS:
-            raise FormulaError("not_function", f"{node.fn} is not a function.")
+            raise FormulaError("not_function", f"{shown(node.fn)} is not a function.")
         return Call(fn, _resolve(node.arg, names, case_sensitive, used))
     if isinstance(node, Sign):
         return Sign(node.op, _resolve(node.arg, names, case_sensitive, used))

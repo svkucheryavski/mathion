@@ -12,7 +12,7 @@ import sys
 from decimal import Decimal
 
 from mathion.formula.calc import (
-    _SPACE, FUNCTIONS, MAX_LENGTH, Call, Chain, FormulaError, Name, Node, Num, Sign, names_in, parse,
+    _SPACE, FUNCTIONS, MAX_LENGTH, Call, shown, Chain, FormulaError, Name, Node, Num, Sign, names_in, parse,
 )
 
 MAX_POWER_BITS = sys.float_info.max_exp
@@ -285,10 +285,11 @@ def shape_problem(formula: object) -> str | None:
             return "A variable needs a name, a low value and a high value."
         name = v["name"]
         if not isinstance(name, str) or not _NAME.fullmatch(name):
-            return f"{name!r} cannot be a variable name: use a letter, then letters, digits or _."
-        if name.lower() in FUNCTIONS:
+            return f"{shown(str(name))!r} cannot be a variable name: use a letter, then letters, digits or _."
+        name = shown(name)                             # every message below echoes it
+        if v["name"].lower() in FUNCTIONS:
             return f"{name} is a function, so it cannot be a variable name."
-        key = name if cs else name.lower()
+        key = v["name"] if cs else v["name"].lower()
         if key in seen:
             return (f"Two variables are named {name}." if cs
                     else f"Two variables differ only in capital letters ({name}); make capital letters count or rename one.")

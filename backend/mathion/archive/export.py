@@ -41,6 +41,7 @@ def _question(q: Question) -> ArchiveQuestion:
         correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text,
         options=[ArchiveOption(text=o.text, is_correct=o.is_correct) for o in q.options],
         board=None if q.board is None else without_html(q.board),
+        text_kind=q.text_kind, formula=q.formula,
     )
 
 

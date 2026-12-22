@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, field_serializer
 
 from mathion.dnd.board import BoardShape as ArchiveBoard
 
-FORMAT = 3                                             # 2: version.source_version_id and source_site; 3: board
+FORMAT = 4                                             # 2: source_version_id and source_site; 3: board; 4: text_kind
 DOC_NAME = "mathion-course.json"
 ASSET_DIR = "assets/"
 ARCHIVE_UNFINISHED = "Archive (unfinished): "
@@ -32,6 +32,8 @@ class ArchiveQuestion(_Strict):
     correct_text: str | None
     options: list[ArchiveOption]
     board: ArchiveBoard | None = None                  # drag_and_drop only (format 3)
+    text_kind: str = "plain"                           # format 4: both keys on every question
+    formula: dict | None = None
 
     @field_serializer("correct_numeric")
     def _plain(self, v: Decimal | None) -> str | None:

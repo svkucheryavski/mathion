@@ -105,7 +105,7 @@ def test_archive_records_its_version_and_site(admin_client, db, monkeypatch):
     monkeypatch.setattr(settings, "base_url", A)
     vid, _ = _source(admin_client, db, A)
     doc, _ = _read(admin_client.get(f"/api/versions/{vid}/archive").content)
-    assert doc["format"] == 3
+    assert doc["format"] == 4
     assert (doc["version"]["source_version_id"], doc["version"]["source_site"]) == (vid, A)
 
 

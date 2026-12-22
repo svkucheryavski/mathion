@@ -211,3 +211,10 @@ def test_sign_keeps_complex_branch():
     import mathion.formula.check as chk
     assert chk._eval(parse("-i^4", [], False), {}) == complex(-1, 0)
     assert str(chk._eval(parse("-i^4", [], False), {}).imag) == "0.0"
+
+
+def test_messages_shorten_long_names():
+    long = "a" * 400
+    assert len(shape_problem({**f("x"), "variables": [{"name": "1" + long, "low": 1, "high": 2}]})) < 150
+    assert len(shape_problem({**f("x"), "variables": [{"name": long, "low": 2, "high": 1}]})) < 150
+    assert len(settings_problem(long, f("x"))) < 150

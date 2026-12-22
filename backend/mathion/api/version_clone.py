@@ -174,6 +174,7 @@ def clone_version_content(db: Session, source, new, user_id: int) -> None:
                         correct_numeric=sq.correct_numeric, precision=sq.precision,
                         correct_text=sq.correct_text,
                         board=None if sq.board is None else render_board(without_html(sq.board)),
+                        text_kind=sq.text_kind, formula=sq.formula,
                     )
                     db.add(nq)
                     db.flush()
