@@ -7,6 +7,21 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Formula answers
+
+- A Text question can now take a maths formula or a chemical formula as its answer, chosen under "Kind of
+  answer" when the question is added or in its answer dialog while the block is unpublished.
+- Students type formulas the Open edX way (`x^2/(1+sqrt(x))`, `SO4^2-`), never LaTeX, and see the formula
+  drawn under the field as they type. A formula that cannot be read is pointed out before the quiz is
+  submitted, and no attempt is used.
+- A maths answer counts as right when it gives the same value as the correct formula at random points, so
+  `a*a*a` is right for `a^3`. The author sets each variable's range, the number of points, the tolerance
+  and whether capital letters count. A chemical answer must match exactly: capital letters count, spaces
+  do not.
+- Open edX formula questions now import as maths formula questions instead of being skipped. Course
+  download and upload carry the kind and the settings (archive format 4; older archives import every Text
+  answer as plain text).
+
 ## v0.11.0 — 2026-12-22 · CLI cli-v0.11.6
 
 ### Runs of a disabled version are read-only
