@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, DecimalException
 from html import escape
 from typing import Literal
 
+from mathion.formula.check import DEFAULT_TOLERANCE, MAX_SAMPLES, MAX_VARIABLES, clean_formula, settings_problem
 from mathion.olx.html_md import html_to_markdown, parse_html, text_only
 from mathion.olx.links import LinkTargets
 from mathion.olx.mdtext import (
@@ -16,7 +17,8 @@ from mathion.olx.mdtext import (
 )
 from mathion.olx.report import Report
 
-SUPPORTED = {"multiplechoiceresponse", "optionresponse", "choiceresponse", "numericalresponse", "stringresponse"}
+SUPPORTED = {"multiplechoiceresponse", "optionresponse", "choiceresponse", "numericalresponse", "stringresponse",
+             "formularesponse"}
 INPUTS = {"choicegroup", "checkboxgroup", "radiogroup", "optioninput", "textline", "formulaequationinput"}
 HINTS = {"correcthint", "choicehint", "stringequalhint", "optionhint", "hintgroup", "demandhint", "compoundhint",
          "targetedfeedbackset", "targetedfeedback", "regexphint"}
@@ -25,6 +27,7 @@ _OWN_NUMBER = re.compile(r"(\d{1,3})\\[.)][ \t\xa0]+(?=\S)")        # a typed "1
 PLAIN_TAGS = {"span", "p", "div", "br", "text"}       # choice content that carries no formatting
 OPTION_MAX = 500
 TEXT_MAX = 500
+SAMPLES_MAX = 2000                                     # Open edX's samples attribute, read before splitting
 OPTIONS_MAX = 20_000                                  # the old options="(...)" text; its parser is slow on more
 MAX_P = 10
 DO_BY_HAND = "add this question in the quiz editor"
@@ -50,6 +53,8 @@ class PlanQuestion:
     precision: int | None = None
     correct_text: str | None = None
     board: dict | None = None
+    text_kind: str = "plain"
+    formula: dict | None = None
 
 
 def option_text(source: str, report: Report, where: str) -> str:
@@ -67,6 +72,35 @@ def option_segments(segs: list[Seg], report: Report, where: str) -> str:
 
 class _Skip(Exception):
     pass
+
+
+def formula_settings(answer: str, samples: str | None, tolerance: str | None, cs: bool) -> tuple[dict, str | None]:
+    """Open edX's samples ("x,y@1,2:3,4#10") as Mathion settings, and a note when the count was lowered."""
+    if samples is None or not samples.strip():
+        raise _Skip("it has no sample ranges")
+    if len(samples) > SAMPLES_MAX or samples.count(",") > 3 * MAX_VARIABLES:
+        raise _Skip(f"its sample ranges are longer than Mathion allows ({MAX_VARIABLES} variables)")
+    try:
+        names_part, rest = samples.split("@")
+        ranges_part, count_part = rest.split("#")
+        lows, highs = ([float(b) for b in side.split(",")] for side in ranges_part.split(":"))
+        count = int(count_part.strip())
+    except ValueError:
+        raise _Skip(f"its sample ranges “{samples[:60]}” cannot be read") from None
+    names = [n.strip() for n in names_part.split(",")]
+    if not len(names) == len(lows) == len(highs):
+        raise _Skip(f"its sample ranges “{samples[:60]}” cannot be read")
+    note = None
+    if count > MAX_SAMPLES:
+        shown = f"{count} " if count < 10**6 else ""
+        note, count = f"its {shown}sample points were lowered to {MAX_SAMPLES}", MAX_SAMPLES
+    formula = {"variables": [{"name": n, "low": lo, "high": hi} for n, lo, hi in zip(names, lows, highs)],
+               "samples": count, "tolerance": (tolerance or "").strip() or DEFAULT_TOLERANCE, "case_sensitive": cs}
+    if len(answer) > TEXT_MAX:
+        raise _Skip(f"its answer is longer than {TEXT_MAX} characters")
+    if (problem := settings_problem(answer, formula)) is not None:
+        raise _Skip(problem.rstrip("."))
+    return clean_formula(formula), note
 
 
 def precision_for(width: Decimal) -> tuple[int, bool]:
@@ -355,7 +389,21 @@ class _Quiz:
             return self.choices(resp, inputs, i)
         if resp.tag == "numericalresponse":
             return self.numeric(resp, i)
+        if resp.tag == "formularesponse":
+            return self.formula(resp, i)
         return self.string(resp, i)
+
+    def formula(self, resp: ET.Element, i: int) -> dict:
+        answer = (resp.get("answer") or "").strip()
+        if not answer:
+            raise _Skip("it has no answer")
+        tol = next((r.get("default") for r in resp.iter("responseparam") if r.get("type") == "tolerance"), None)
+        kinds = [k.strip().lower() for k in (resp.get("type") or "").split(",")]
+        formula, note = formula_settings(answer, resp.get("samples"), tol, "cs" in kinds and "ci" not in kinds)
+        if note:
+            self.report.add("changed", self.where, f"Question {i}: {note}")
+        self.others(resp, i)
+        return {"type": "text_answer", "text_kind": "math", "correct_text": answer, "formula": formula}
 
     def explanation(self, solutions: list[ET.Element]) -> str:
         return "\n\n".join(md for md in (_drop_explanation_head(self.md(_inner(s, EXCLUDED))) for s in solutions) if md)

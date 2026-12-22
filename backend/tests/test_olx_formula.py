@@ -1,0 +1,84 @@
+"""Open edX formularesponse imports as a maths formula question, or is skipped alone with its reason."""
+import pytest
+
+from tests.test_olx_quiz import conv, texts
+
+
+def fx(answer="x^2+y", samples="x,y@1,2:3,4#10", extra="", typ=""):
+    s = "" if samples is None else f' samples="{samples}"'
+    t = f' type="{typ}"' if typ else ""
+    return (f'<problem><p>Q</p><formularesponse answer="{answer}"{s}{t}>{extra}'
+            f'<formulaequationinput/></formularesponse><p>R</p><numericalresponse answer="1"><textline/>'
+            f'</numericalresponse></problem>')
+
+
+def test_imports_as_maths():
+    qs, rep = conv(fx())
+    q = qs[0]
+    assert (q.type, q.text_kind, q.correct_text) == ("text_answer", "math", "x^2+y")
+    assert q.formula == {"variables": [{"name": "x", "low": 1.0, "high": 3.0}, {"name": "y", "low": 2.0, "high": 4.0}],
+                         "samples": 10, "tolerance": "0.001%", "case_sensitive": False}
+    assert not [t for t in texts(rep) if "skipped" in t]
+
+
+def test_tolerance_and_case_carry_over():
+    qs, _ = conv(fx(extra='<responseparam type="tolerance" default="1%"/>', typ="cs"))
+    assert (qs[0].formula["tolerance"], qs[0].formula["case_sensitive"]) == ("1%", True)
+    qs, _ = conv(fx(typ="ci,cs"))
+    assert qs[0].formula["case_sensitive"] is False                 # Open edX: ci wins
+
+
+def test_many_samples_lowered():
+    qs, rep = conv(fx(samples="x,y@1,2:3,4#200"))
+    assert qs[0].formula["samples"] == 100
+    assert any("100" in t and "Question 1" in t for t in texts(rep))
+
+
+def test_capital_variable_kept():
+    qs, _ = conv(fx(answer="I*R", samples="I,R@1,1:2,2#5"))
+    assert [v["name"] for v in qs[0].formula["variables"]] == ["I", "R"]
+
+
+@pytest.mark.parametrize("answer,samples,typ", [
+    ("x^2+y", None, ""),                                # no samples
+    ("x^2+y", "x,y@1,2:3#10", ""),                      # malformed
+    ("x^2+y", "x,y@1,2:3,4", ""),                       # no count
+    ("x^2+y", "x,y@1,2:3,4#ten", ""),
+    ("x^2+y", "x,y@3,2:1,4#10", ""),                    # low >= high
+    ("x^2+y+z", "x,y@1,2:3,4#10", ""),                  # z has no range
+    ("sin+x", "sin,x@1,2:3,4#10", ""),                  # a function name
+    ("x+X", "x,X@1,2:3,4#10", ""),                      # case-only twins with case off
+    ("+".join(f"v{k}" for k in range(21)), ",".join(f"v{k}" for k in range(21)) + "@"
+     + ",".join(["1"] * 21) + ":" + ",".join(["2"] * 21) + "#5", ""),
+    ("2x", "x,y@1,2:3,4#10", ""),                       # unreadable
+    ("U_{ij}", "U_{ij}@1:2#5", ""),                     # a tensor name
+    ("$a", "x@1:2#5", ""),
+])
+def test_skips_only_that_question(answer, samples, typ):
+    qs, rep = conv(fx(answer=answer, samples=samples, typ=typ))
+    assert [q.text_md for q in qs] == ["R"]
+    assert any("Question 1 was skipped" in t for t in texts(rep)), texts(rep)
+
+
+def test_twins_kept_with_case():
+    qs, _ = conv(fx(answer="x+X", samples="x,X@1,2:3,4#10", typ="cs"))
+    assert [v["name"] for v in qs[0].formula["variables"]] == ["x", "X"]
+
+
+def test_huge_samples_refused_before_splitting():
+    big = "x" + ",x" * 200000 + "@1:2#5"
+    qs, rep = conv(fx(answer="x", samples=big))
+    assert [q.text_md for q in qs] == ["R"]
+    assert any("Question 1 was skipped" in t and len(t) < 400 for t in texts(rep))
+
+
+def test_huge_count_not_echoed():
+    qs, rep = conv(fx(samples="x,y@1,2:3,4#" + "9" * 1900))
+    assert qs[0].formula["samples"] == 100
+    assert all(len(t) < 400 for t in texts(rep))
+
+
+def test_other_answers_reported():
+    qs, rep = conv(fx(extra='<additional_answer answer="y+x^2"/>'))
+    assert qs[0].correct_text == "x^2+y"
+    assert any("other accepted answers were dropped" in t for t in texts(rep))

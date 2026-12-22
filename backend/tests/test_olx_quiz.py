@@ -154,10 +154,10 @@ def test_stringresponse():
 
 
 def test_unsupported_response_and_script_skipped():
-    qs, rep = conv("<problem><p>Q</p><formularesponse answer='x'><textline/></formularesponse>"
+    qs, rep = conv("<problem><p>Q</p><symbolicresponse answer='x'><textline/></symbolicresponse>"
                    "<p>R</p><numericalresponse answer='1'><textline/></numericalresponse></problem>")
     assert [q.text_md for q in qs] == ["R"]
-    assert any("formularesponse" in x and "add this question in the quiz editor" in x for x in texts(rep))
+    assert any("symbolicresponse" in x and "add this question in the quiz editor" in x for x in texts(rep))
     qs, rep = conv("<problem><script type='loncapa/python'>a = 1</script><p>Q</p>"
                    "<numericalresponse answer='1'><textline/></numericalresponse></problem>")
     assert qs == [] and any("script" in x and "quiz editor" in x for x in texts(rep))

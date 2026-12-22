@@ -123,7 +123,8 @@ def _item(db: Session, version_id: int, sequence_id: int, order: int, p: PlanIte
                             type=q.type, order=qn, explanation_md=q.explanation_md,
                             explanation_html=render_with_assets(db, version_id, q.explanation_md),
                             correct_numeric=q.correct_numeric, precision=q.precision, correct_text=q.correct_text,
-                            board=render_board(q.board) if q.board is not None else None)
+                            board=render_board(q.board) if q.board is not None else None,
+                            text_kind=q.text_kind, formula=q.formula)
         db.add(question)
         db.flush()
         if not (q.board and q.board["background"] and q.board["background"]["file"] in drawn):
