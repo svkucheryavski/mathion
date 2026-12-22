@@ -20,14 +20,34 @@ from mathion.dnd.write import (
     PUBLISHED_PICTURE, BackgroundWrite, BoardWrite, OutOfDate, Stale, apply_write, published_problem,
 )
 from mathion.dependencies import get_current_user
+from mathion.formula.check import clean_formula, default_formula, settings_problem, shape_problem
 from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
 from mathion.schemas import OptionCreate, OptionResponse, OptionUpdate, QuestionCreate, QuestionResponse, QuestionUpdate, ReorderRequest
 
 router = APIRouter(tags=["questions"])
 
-_QUESTION_EDITABLE_PUBLISHED = {"text_md", "explanation_md", "correct_numeric", "precision", "correct_text"}
+_QUESTION_EDITABLE_PUBLISHED = {"text_md", "explanation_md", "correct_numeric", "precision", "correct_text", "formula"}
 _OPTION_EDITABLE_PUBLISHED = {"text", "is_correct"}
+
+
+def _apply_kind(question: Question, sent_formula: bool) -> None:
+    """The kind and formula rules after any write; a 422 names what is wrong."""
+    if question.text_kind != "plain" and question.type != "text_answer":
+        raise HTTPException(status_code=422, detail="Only a text answer can be a maths or chemical formula.")
+    if question.text_kind != "math":
+        if sent_formula and question.formula is not None:
+            raise HTTPException(status_code=422, detail="Only a maths formula question has formula settings.")
+        question.formula = None
+        return
+    if question.formula is None:
+        question.formula = default_formula(question.correct_text or "")
+    problem = shape_problem(question.formula)
+    if problem is None and (question.correct_text or "").strip():
+        problem = settings_problem(question.correct_text, question.formula)
+    if problem is not None:
+        raise HTTPException(status_code=422, detail=problem)
+    question.formula = clean_formula(question.formula)
 
 
 def _get_version_for_item(db: Session, item_id: int) -> tuple[Item, CourseVersion]:
@@ -144,7 +164,10 @@ def create_question(item_id: int, data: QuestionCreate, db: Session = Depends(ge
         precision=data.precision,
         correct_text=data.correct_text,
         board=new_board() if data.type == "drag_and_drop" else None,
+        text_kind=data.text_kind,
+        formula=data.formula,
     )
+    _apply_kind(question, data.formula is not None)
     db.add(question)
     db.flush()
     sync_question_references(db, version.id, question)
@@ -185,8 +208,14 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
         if disallowed:
             raise HTTPException(status_code=409, detail=f"Cannot edit {disallowed} in published state")
 
+    was_math = question.text_kind == "math"
     for field, value in updates.items():
         setattr(question, field, value)
+    if "text_kind" in updates and "formula" not in updates and (question.text_kind == "math") != was_math:
+        question.formula = None                        # leaving maths drops the settings, entering fills them
+    if question.type == "text_answer" and not (question.correct_text or "").strip():
+        raise HTTPException(status_code=422, detail="correct_text cannot be empty for text_answer questions")
+    _apply_kind(question, "formula" in updates)        # before any query, so nothing unchecked is flushed
 
     if "text_md" in updates:
         question.text_html = render_with_assets(db, version.id, question.text_md)
@@ -198,8 +227,6 @@ def update_question(question_id: int, data: QuestionUpdate, db: Session = Depend
     # Validate invariants after update (prevent breaking published quiz)
     if question.type == "numeric_answer" and question.correct_numeric is None:
         raise HTTPException(status_code=422, detail="correct_numeric cannot be null for numeric_answer questions")
-    if question.type == "text_answer" and not (question.correct_text or "").strip():
-        raise HTTPException(status_code=422, detail="correct_text cannot be empty for text_answer questions")
 
     _raise_item(db, version, question.item_id, user)
     if "text_md" in updates or "explanation_md" in updates:

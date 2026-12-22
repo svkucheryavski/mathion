@@ -23,6 +23,7 @@ MAX_VARIABLES = 20
 MAX_BOUND = 1e100
 DEFAULT_TOLERANCE = "0.001%"
 DEFAULT_SAMPLES = 20
+MAX_TOLERANCE = 40
 RANGES = "the ranges do not suit the formula: too few points where it can be computed"
 _TOLERANCE = re.compile(r"^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?%?$")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*'*$")
@@ -147,7 +148,8 @@ def _eval(node: Node, values: dict[str, float]) -> Value:
         return _CONSTANTS[node.name] if node.const else _finite(values[node.name])
     if isinstance(node, Sign):
         v = _eval(node.arg, values)
-        return _finite(0 - v if node.op == "-" else 0 + v)       # as Open edX's eval_sum, so -0j never appears
+        zero = 0j if isinstance(v, complex) else 0
+        return _finite(zero - v if node.op == "-" else zero + v)  # as Open edX's eval_sum, so -0j never appears
     if isinstance(node, Call):
         return _finite(_FUNCS[node.fn](_eval(node.arg, values)))
     if isinstance(node, Chain):
@@ -271,7 +273,7 @@ def shape_problem(formula: object) -> str | None:
     if not isinstance(samples, int) or isinstance(samples, bool) or not 1 <= samples <= MAX_SAMPLES:
         return f"Samples must be a whole number from 1 to {MAX_SAMPLES}."
     tol = formula["tolerance"]
-    if not isinstance(tol, str) or not _TOLERANCE.fullmatch(tol) or not math.isfinite(float(tol.rstrip("%"))):
+    if not isinstance(tol, str) or len(tol) > MAX_TOLERANCE or not _TOLERANCE.fullmatch(tol) or not math.isfinite(float(tol.rstrip("%"))):
         return "The tolerance must be a number, optionally followed by %, for example 0.001%."
     rows = formula["variables"]
     if not isinstance(rows, list) or len(rows) > MAX_VARIABLES:

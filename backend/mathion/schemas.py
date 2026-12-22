@@ -379,6 +379,8 @@ class QuestionCreate(BaseModel):
     correct_numeric: Decimal | None = Field(default=None, max_digits=20, decimal_places=10)
     precision: int | None = Field(default=None, ge=0, le=10)
     correct_text: str | None = Field(default=None, max_length=500)
+    text_kind: Literal["plain", "math", "chem"] = "plain"
+    formula: dict | None = None
 
 
 class QuestionUpdate(BaseModel):
@@ -388,8 +390,10 @@ class QuestionUpdate(BaseModel):
     correct_numeric: Decimal | None = Field(default=None, max_digits=20, decimal_places=10)
     precision: int | None = Field(default=None, ge=0, le=10)
     correct_text: str | None = Field(default=None, max_length=500)
+    text_kind: Literal["plain", "math", "chem"] | None = None
+    formula: dict | None = None
 
-    _no_null = field_validator("text_md", mode="before")(_reject_null)
+    _no_null = field_validator("text_md", "text_kind", mode="before")(_reject_null)
 
 
 class QuestionResponse(BaseModel):
@@ -405,6 +409,8 @@ class QuestionResponse(BaseModel):
     precision: int | None
     correct_text: str | None
     board: dict | None = None
+    text_kind: str = "plain"
+    formula: dict | None = None
 
     model_config = {"from_attributes": True}
 

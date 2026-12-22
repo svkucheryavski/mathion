@@ -200,3 +200,14 @@ def test_tolerance_overflow_and_integers():
 
 def test_spaces_do_not_hide_length():
     assert answer_problem(" " * 501, f("x"))
+
+
+def test_long_tolerance_refused():
+    assert shape_problem(f("x", tolerance="0" * 4301 + "1"))
+    assert shape_problem(f("x", tolerance="1" * 41))
+
+
+def test_sign_keeps_complex_branch():
+    import mathion.formula.check as chk
+    assert chk._eval(parse("-i^4", [], False), {}) == complex(-1, 0)
+    assert str(chk._eval(parse("-i^4", [], False), {}).imag) == "0.0"

@@ -26,6 +26,7 @@ from mathion.dnd.board import render_board, without_html
 from mathion.dnd.score import publish_problem
 from mathion.dependencies import get_current_user, snapshot_user
 from mathion.markdown import move_own_addresses, render_markdown
+from mathion.formula.check import settings_problem
 from mathion.models import (
     AnswerOption, Asset, Block, Course, CourseAdmin, CourseVersion, Item, MiniProject, Question, Run, RunTeacher, Sequence,
 )
@@ -372,6 +373,8 @@ def _check_block(db: Session, block: Block) -> None:
                         status_code=409,
                         detail=f"Question '{q.text_md[:50]}' is missing correct_text to publish.",
                     )
+                if q.text_kind == "math" and (problem := settings_problem(q.correct_text, q.formula)):
+                    raise HTTPException(status_code=409, detail=f"Question '{q.text_md[:50]}': {problem}")
             elif q.type == "drag_and_drop":
                 picture = q.board["background"]
                 phrase = publish_problem(

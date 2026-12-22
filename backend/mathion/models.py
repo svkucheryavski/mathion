@@ -175,6 +175,9 @@ class Question(Base):
 
     # text_answer fields
     correct_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # plain, math or chem; math keeps its sampling settings in formula (mathion/formula/check.py)
+    text_kind: Mapped[str] = mapped_column(String(10), nullable=False, server_default="plain", default="plain")
+    formula: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     # drag_and_drop: the whole board (mathion/dnd/board.py); null for other types
     board: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
