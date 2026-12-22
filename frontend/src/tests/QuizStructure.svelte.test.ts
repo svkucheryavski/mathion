@@ -126,6 +126,45 @@ describe('Adding a question (5d T8)', () => {
     expect(posts(s).map((c) => c.body)).toEqual([{ text_md: 'Name it', type: 'text_answer', correct_text: 'vector' }]);
   });
 
+  it('Text kinds: a maths answer is drawn and created with its kind; the kind alone is no change', async () => {
+    const s = new QuizServer([]);
+    const r = await renderQuiz(s);
+    addQ().click();
+    await settle();
+    radio('Text').click();
+    await settle();
+    radio('Maths formula').click();
+    await settle();
+    expect(r.anyDirty()).toBe('false');
+    expect(text(topPanel().querySelector('.nq-hint'))).toBe('Checked at 20 random points, within 0.001%.');
+    typeInto(area(), 'Area?');
+    const f = topPanel().querySelector<HTMLInputElement>('input[aria-label="Answer"]')!;
+    expect([f.maxLength, f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]).toEqual([500, 'off', 'false']);
+    typeInto(f, 'x^');
+    await settle();
+    expect(f.getAttribute('aria-invalid')).toBe('true');
+    expect(text(document.getElementById(f.getAttribute('aria-describedby') ?? ''))).not.toBe('');
+    typeInto(f, 'x^2/2');
+    await settle();
+    expect(topPanel().querySelector('.formula-box math mfrac')).not.toBeNull();
+    expect([f.getAttribute('aria-invalid'), f.getAttribute('aria-describedby')]).toEqual([null, null]);
+    footBtn('Add question').click();
+    await settle();
+    expect(posts(s).map((c) => c.body)).toEqual([{ text_md: 'Area?', type: 'text_answer', correct_text: 'x^2/2', text_kind: 'math' }]);
+    expect(text(cards()[0].querySelector('.qchip'))).toBe('Text · maths formula');
+  });
+
+  it('Text kinds: a chemistry answer gets its hint', async () => {
+    await renderQuiz(new QuizServer([]));
+    addQ().click();
+    await settle();
+    radio('Text').click();
+    await settle();
+    radio('Chemical formula').click();
+    await settle();
+    expect(text(topPanel().querySelector('.nq-hint'))).toBe('Exact match: capital letters count, spaces do not.');
+  });
+
   it('fields the chosen type hides are not unsaved work', async () => {
     const r = await renderQuiz(new QuizServer([]));
     addQ().click();
@@ -736,7 +775,9 @@ describe('Unsaved work across edit kinds (5d T8)', () => {
       [opt(11, 1, 'A', true)],
     );
     const r = await renderQuiz(s);
-    const field = () => panel().querySelector<HTMLInputElement>('input.inline-input, input[aria-label="Answer"]')!;
+    // A draft's Text answer edits in its answer dialog.
+    const FIELDS = 'input.inline-input, input[aria-label="Answer"], input[aria-label="Correct answer"]';
+    const field = () => document.querySelector<HTMLInputElement>(FIELDS)!;
     const openers: [string, () => HTMLButtonElement][] = [
       ['answer text', () => rows(cards()[0])[0].querySelector<HTMLButtonElement>('button.ans-edit')!],
       ['add answer', () => cards()[0].querySelector<HTMLButtonElement>('button.ans-add-btn')!],
@@ -751,7 +792,7 @@ describe('Unsaved work across edit kinds (5d T8)', () => {
       expect([kind, r.anyDirty()]).toEqual([kind, 'true']);
       r.registry().discardAll();
       await settle();
-      expect([kind, r.anyDirty(), panel().querySelector('input.inline-input, input[aria-label="Answer"]')])
+      expect([kind, r.anyDirty(), document.querySelector(FIELDS)])
         .toEqual([kind, 'false', null]);
     }
     addQ().click();
@@ -769,7 +810,8 @@ describe('403/409 and the focus fallback (5d T8)', () => {
   it('a 409 on save keeps the field open with its text and reloads the tree; it survives the permission flip', async () => {
     const s = new QuizServer([q({ id: 1, type: 'text_answer', correct_text: 'old' })]);
     s.failNext('PATCH', /\/api\/questions\/1$/, 409, 'Version is not editable');
-    const r = await renderQuiz(s);
+    // Published: a plain Text answer edits in place there.
+    const r = await renderQuiz(s, { version: { state: 'published' } });
     const trees = () => s.calls.filter((c) => c.path.endsWith('/admin-tree')).length;
     const before = trees();
     byName(cards()[0], 'Edit the answer to question 1')!.click();
@@ -777,6 +819,8 @@ describe('403/409 and the focus fallback (5d T8)', () => {
     const f = () => cards()[0].querySelector<HTMLInputElement>('input[aria-label="Answer"]')!;
     typeInto(f(), 'new');
     press(f(), 'Enter');
+    await settle();
+    cards()[0].querySelector<HTMLButtonElement>('.inline-confirm button.confirm')!.click();
     await settle();
     expect(trees()).toBe(before + 1);
     expect(f().value).toBe('new');

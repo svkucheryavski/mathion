@@ -14,7 +14,17 @@ import type { AuthorBoard, AuthorItem, AuthorZone, ItemCore, ItemZones } from '.
 import { normaliseZone, oneZoneEach, zoneCore } from '../../lib/dnd/authoring';
 import type { DirtyRegistry } from '../../lib/dirtyRegistry.svelte';
 import { settle } from './settle';
+import { namesIn } from '../../lib/formula/calc';
 import { mark } from './mark';
+
+/** As _apply_kind (api/questions.py): settings for maths only, defaults from the correct formula. */
+function kindRules(qq: AuthoringQuestion, sentFormula: boolean) {
+  if (qq.text_kind !== 'math') { if (!sentFormula || qq.formula === null) qq.formula = null; return; }
+  if (qq.formula === null) {
+    const names = namesIn(qq.correct_text ?? '', false) ?? [];
+    qq.formula = { variables: names.map((name) => ({ name, low: 1, high: 10 })), samples: 20, tolerance: '0.001%', case_sensitive: false };
+  }
+}
 
 export function resp(body: unknown, status = 200): Response {
   return {
@@ -31,6 +41,7 @@ export function q(over: Partial<AuthoringQuestion> & { id: number }): AuthoringQ
   return {
     item_id: 7, text_md: `Q${over.id}`, text_html: `<p>Q${over.id}</p>`, type: 'single_choice', order: over.id,
     explanation_md: null, explanation_html: null, correct_numeric: null, precision: null, correct_text: null, board: null,
+    text_kind: 'plain', formula: null,
     ...over,
   };
 }
@@ -340,6 +351,7 @@ export class QuizServer {
         text_html: html(body.text_md)!, explanation_html: html(body.explanation_md ?? null),
         board: body.type === 'drag_and_drop' ? board({ background: null }) : null,
       });
+      kindRules(created, false);
       this.questions.push(created);
       return resp(structuredClone(created), 201);
     }
@@ -355,7 +367,13 @@ export class QuizServer {
         this.options = this.options.filter((o) => o.question_id !== qq.id);
         return resp(null, 204);
       }
+      // As update_question: a published block takes no kind; settings belong to maths only.
+      if (this.published && 'text_kind' in body) return resp({ detail: "Cannot edit {'text_kind'} in published state" }, 409);
+      if (body.formula != null && (body.text_kind ?? qq.text_kind) !== 'math') {
+        return resp({ detail: 'Only a maths formula question has formula settings.' }, 422);
+      }
       Object.assign(qq, body);
+      kindRules(qq, 'formula' in body);
       if ('text_md' in body) qq.text_html = html(body.text_md)!;
       if ('explanation_md' in body) qq.explanation_html = html(body.explanation_md);
       return resp(structuredClone(qq));

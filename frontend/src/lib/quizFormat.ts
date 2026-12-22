@@ -1,6 +1,7 @@
 // Slice-5d display rules for the quiz overview (spec §A question card,
 // §Answers): the type chips, the Number line and the light hints.
-import { validateNumericAnswer, type AuthoringOption, type QuestionType } from './quizAuthoring';
+import { validateNumericAnswer, type AuthoringOption, type QuestionType, type TextKind } from './quizAuthoring';
+import { DEFAULT_SAMPLES, DEFAULT_TOLERANCE, type FormulaSettings } from './formula/settings';
 import { graphemes } from './graphemes';
 import { boardHints, type AuthorBoard } from './dnd/authoring';
 
@@ -11,6 +12,23 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   text_answer: 'Text',
   drag_and_drop: 'Drag and drop',
 };
+
+const KIND_LABEL: Record<TextKind, string> = {
+  plain: 'Text', math: 'Text · maths formula', chem: 'Text · chemical formula',
+};
+
+/** The chip and dialog label: a text answer names its kind. */
+export function typeLabel(q: { type: QuestionType; text_kind?: TextKind }): string {
+  return q.type === 'text_answer' ? KIND_LABEL[q.text_kind ?? 'plain'] : TYPE_LABEL[q.type];
+}
+
+/** How a text answer is compared, under its field. */
+export function answerHint(kind: TextKind, formula: FormulaSettings | null): string {
+  if (kind === 'chem') return 'Exact match: capital letters count, spaces do not.';
+  if (kind === 'plain') return 'Case-insensitive, trimmed match.';
+  const f = formula ?? { samples: DEFAULT_SAMPLES, tolerance: DEFAULT_TOLERANCE, case_sensitive: false };
+  return `Checked at ${f.samples} random points, within ${f.tolerance}.${f.case_sensitive ? ' Capital letters count.' : ''}`;
+}
 
 // The stored answer is a JSON float; this prints it as authors typed it and
 // never in exponent notation (String(1e-7) would give "1e-7").

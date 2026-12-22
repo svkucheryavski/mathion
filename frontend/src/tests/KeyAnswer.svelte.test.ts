@@ -57,7 +57,7 @@ describe('Number answer (5d T6)', () => {
   });
 
   it('Number key 5.0 over a stored 5 is unchanged', async () => {
-    const s = new QuizServer([num(), txt()]);
+    const s = new QuizServer([num(), num({ id: 2 })]);
     await renderQuiz(s);
     pencil(0).click();
     await settle();
@@ -65,7 +65,7 @@ describe('Number answer (5d T6)', () => {
     typeInto(input(0, 'Decimals'), '02');
     pencil(1).click();
     await settle();
-    // Not unsaved work: no D10 question; the Text editor opens at once.
+    // Not unsaved work: no D10 question; the other editor opens at once.
     expect(cards()[0].querySelector('.inline-confirm')).toBeNull();
     expect(cards()[0].querySelector('.key-edit')).toBeNull();
     expect(document.activeElement).toBe(input(1, 'Answer'));
@@ -124,7 +124,8 @@ describe('Number answer (5d T6)', () => {
   });
 
   it('the ✕ Cancel rings gray in the number and the text key editors (VR-B, call 10)', async () => {
-    await renderQuiz(new QuizServer([num(), txt()]));
+    // A plain Text answer edits in place in a published block (a draft opens the answer dialog).
+    await renderQuiz(new QuizServer([num(), txt()]), { version: { state: 'published' } });
     pencil().click(); await settle();
     expect(byName(cards()[0], 'Cancel')!.classList.contains('cancel')).toBe(true);
     byName(cards()[0], 'Cancel')!.click(); await settle();
@@ -196,10 +197,11 @@ describe('Answer key after a 403/409 (5d T6, R10)', () => {
   });
 });
 
+// A plain Text answer edits in place only in a published block; a draft opens the answer dialog.
 describe('Text answer (5d T6)', () => {
   it('opens with the stored answer and the hint; Enter saves only correct_text', async () => {
     const s = new QuizServer([num(), txt()]);
-    await renderQuiz(s);
+    await renderQuiz(s, { version: { state: 'published' } });
     pencil(1).click();
     await settle();
     expect(input(1, 'Answer').value).toBe('unit vector');
@@ -207,13 +209,15 @@ describe('Text answer (5d T6)', () => {
     typeInto(input(1, 'Answer'), ' basis ');
     press(input(1, 'Answer'), 'Enter');
     await settle();
+    cards()[1].querySelector<HTMLButtonElement>('.inline-confirm button.confirm')!.click();
+    await settle();
     expect(qWrites(s).map((c) => c.body)).toEqual([{ correct_text: 'basis' }]);
     expect(line(1)).toBe('Answer basis');
   });
 
   it('an empty unset answer closes silently', async () => {
     const s = new QuizServer([txt({ id: 1, correct_text: null })]);
-    await renderQuiz(s);
+    await renderQuiz(s, { version: { state: 'published' } });
     pencil().click();
     await settle();
     press(input(0, 'Answer'), 'Enter');
@@ -370,11 +374,13 @@ describe('Answer key — changed elsewhere (overwrite protection P4)', () => {
   it('Text: a refused key save; Keep mine resends with the named number', async () => {
     const s = new QuizServer([txt({ id: 1 })]);
     s.refuseNext('PATCH', /^\/api\/questions\/1$/);
-    await renderQuiz(s, { item: { change: mark(4) } });
+    await renderQuiz(s, { version: { state: 'published' }, item: { change: mark(4) } });
     pencil().click();
     await settle();
     typeInto(textField(), 'unit');
     press(textField(), 'Enter');
+    await settle();
+    btn('confirm').click();
     await settle();
     expect(text(ask()!.querySelector('.warning'))).toBe(CHANGED);
     btn('confirm').click();
@@ -421,11 +427,13 @@ describe('Answer key — changed elsewhere (overwrite protection P4)', () => {
   it('Cancel on a refused key save keeps the typed key (Text)', async () => {
     const s = new QuizServer([txt({ id: 1 })]);
     s.refuseNext('PATCH', /^\/api\/questions\/1$/);
-    await renderQuiz(s, { item: { change: mark(4) } });
+    await renderQuiz(s, { version: { state: 'published' }, item: { change: mark(4) } });
     pencil().click();
     await settle();
     typeInto(textField(), 'unit');
     press(textField(), 'Enter');
+    await settle();
+    btn('confirm').click();
     await settle();
     btn('cancel').click();
     await settle();

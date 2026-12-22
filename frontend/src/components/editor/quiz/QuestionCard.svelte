@@ -13,8 +13,9 @@
   import BoardAnswers from './board/BoardAnswers.svelte';
   import QuestionTextModal from './QuestionTextModal.svelte';
   import ExplanationModal from './ExplanationModal.svelte';
+  import FormulaAnswerModal from './FormulaAnswerModal.svelte';
   import { externalLinks } from '../../../lib/externalLinks';
-  import { TYPE_LABEL, questionHints } from '../../../lib/quizFormat';
+  import { typeLabel, questionHints } from '../../../lib/quizFormat';
   import { WAIT_TITLE } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import type { AuthoringOption, AuthoringQuestion } from '../../../lib/quizAuthoring';
@@ -46,7 +47,8 @@
   const hasExpl = $derived((q.explanation_md ?? '').trim() !== '');
 
   // ---- Level 3 ----
-  let l3 = $state<'text' | 'expl' | null>(null);
+  type L3 = 'text' | 'expl' | 'answer';
+  let l3 = $state<L3 | null>(null);
   let cardEl = $state<HTMLElement>();
   const openReason = $derived(ctx.edits.lockReason);
   // Structure: the per-quiz lock, and this question's own lock (its answer writes).
@@ -54,7 +56,7 @@
   const upReason = $derived((moving ? null : structWait) ?? (n === 1 ? 'Move up — already first' : null));
   const downReason = $derived((moving ? null : structWait) ?? (n === count ? 'Move down — already last' : null));
   const deleteReason = $derived(deleting ? null : structWait);
-  async function open(kind: 'text' | 'expl') {
+  async function open(kind: L3) {
     if (l3 !== null || openReason !== null) return;
     const still = () => l3 === null && openReason === null && alive();
     if (!(await ctx.edits.requestDialog({ still, back: () => void focusAfter(() => ctx.fallbackTarget(q.id)) }))) return;
@@ -62,14 +64,15 @@
     if (l3 !== null || openReason !== null || !alive()) return;
     l3 = kind;
   }
-  async function closeL3(kind: 'text' | 'expl', refocus: boolean) {
+  async function closeL3(kind: L3, refocus: boolean) {
     l3 = null;
     if (!refocus) return;
     await tick();
     if (!alive() || !cardEl) return;
     const target = cardEl.querySelector<HTMLButtonElement>(
       kind === 'text' ? '.qhead button[data-glyph="pencil"]'
-        : '.qexpl button[data-glyph="pencil"], button.qexpl-add',
+        : kind === 'answer' ? '.qanswers button[data-glyph="pencil"]'
+          : '.qexpl button[data-glyph="pencil"], button.qexpl-add',
     );
     if (target && !target.disabled) target.focus();
     else ctx.focusFallback(q.id);
@@ -85,7 +88,7 @@
       <div class="qtext prose compact" id={textId} {@attach externalLinks(q.text_html)}>{@html q.text_html}</div>
     {/if}
     <span class="qmeta">
-      <span class="qchip">{TYPE_LABEL[q.type]}</span>
+      <span class="qchip">{typeLabel(q)}</span>
       {#each hints as h (h)}<span class="qhint">{h}</span>{/each}
       <span class="qacts">
         {#if ctx.canText}
@@ -113,7 +116,7 @@
     {:else if q.type === 'drag_and_drop'}
       <BoardAnswers {q} {n} />
     {:else}
-      <KeyAnswer {q} {n} />
+      <KeyAnswer {q} {n} onDialog={() => void open('answer')} />
     {/if}
   </div>
 
@@ -141,6 +144,7 @@
   <!-- Level 3 stays mounted whatever a 403/409 reload does to the permissions. -->
   {#if l3 === 'text'}<QuestionTextModal {q} {n} onClose={(r) => void closeL3('text', r)} />{/if}
   {#if l3 === 'expl'}<ExplanationModal {q} {n} onClose={(r) => void closeL3('expl', r)} />{/if}
+  {#if l3 === 'answer'}<FormulaAnswerModal {q} {n} onClose={(r) => void closeL3('answer', r)} />{/if}
 </li>
 
 <style>

@@ -1,8 +1,10 @@
 import { api } from './api';
 import type { AuthorBoard } from './dnd/authoring';
+import type { FormulaSettings } from './formula/settings';
 
 export type QuestionType =
   | 'single_choice' | 'multiple_choice' | 'numeric_answer' | 'text_answer' | 'drag_and_drop';
+export type TextKind = 'plain' | 'math' | 'chem';
 
 export interface AuthoringOption {
   id: number; question_id: number; text: string; text_html: string; is_correct: boolean; order: number;
@@ -17,16 +19,20 @@ export interface AuthoringQuestion {
   correct_numeric: number | null;   // JSON number on the wire (float-safe subset)
   precision: number | null; correct_text: string | null;
   board: AuthorBoard | null;       // drag_and_drop only
+  text_kind: TextKind;             // plain for every type but a formula text answer
+  formula: FormulaSettings | null; // maths only
 }
 
 export interface QuestionCreateBody {
   text_md: string; type: QuestionType;
   explanation_md?: string | null;
   correct_numeric?: number | null; precision?: number | null; correct_text?: string | null;
+  text_kind?: TextKind;
 }
 export interface QuestionUpdateBody {
   text_md?: string; explanation_md?: string | null;
   correct_numeric?: number | null; precision?: number | null; correct_text?: string | null;
+  text_kind?: TextKind; formula?: FormulaSettings | null;
 }
 export interface OptionCreateBody { text: string; is_correct: boolean; }
 export interface OptionUpdateBody { text?: string; is_correct?: boolean; }

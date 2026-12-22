@@ -14,7 +14,12 @@
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
   import { pushToast } from '../../../stores/toasts.svelte';
-  import { validateNumericAnswer, type QuestionCreateBody, type QuestionType } from '../../../lib/quizAuthoring';
+  import { validateNumericAnswer, type QuestionCreateBody, type QuestionType, type TextKind } from '../../../lib/quizAuthoring';
+  import FormulaPreview from '../../formula/FormulaPreview.svelte';
+  import { namesIn, parseFormula } from '../../../lib/formula/calc';
+  import { previewMessage } from '../../../lib/formula/mathml';
+  import { isBlank } from '../../../lib/formula/problem';
+  import { answerHint } from '../../../lib/quizFormat';
 
   let { onCreate, onClose }: {
     onCreate: (body: QuestionCreateBody) => Promise<void>;   // throws on failure
@@ -31,6 +36,12 @@
   let numeric = $state('');
   let decimals = $state('0');
   let answer = $state('');
+  // A Text answer's kind; choosing it alone is no change.
+  let kind = $state<TextKind>('plain');
+  // The preview's message for a maths answer that cannot be read; names are not checked here.
+  const problem = $derived(kind === 'math' && !isBlank(answer)
+    ? previewMessage(answer, parseFormula(answer, namesIn(answer, false) ?? [], false)) !== null : false);
+  const KINDS: [TextKind, string][] = [['plain', 'Plain text'], ['math', 'Maths formula'], ['chem', 'Chemical formula']];
   let saving = $state(false);
   let uploading = $state(false);
   let error = $state<string | null>(null);
@@ -90,7 +101,9 @@
     if (type === 'numeric_answer' && numCheck.ok) {
       return { ...base, correct_numeric: Number(numCheck.canonical), precision: Number(decimals) };
     }
-    if (type === 'text_answer') return { ...base, correct_text: answer.trim() };
+    if (type === 'text_answer') {
+      return kind === 'plain' ? { ...base, correct_text: answer.trim() } : { ...base, correct_text: answer.trim(), text_kind: kind };
+    }
     return base;   // choice: answers are added on the card
   }
 
@@ -185,11 +198,27 @@
     {#if numError}<p class="nq-err" id={numErrId}>{numError}</p>{/if}
     {#if !decimalsOk}<p class="nq-err" id={decErrId}>Decimals must be a whole number from 0 to 10.</p>{/if}
   {:else if type === 'text_answer'}
+    <fieldset class="nq-kinds" disabled={saving}>
+      <legend class="nq-label">Kind of answer</legend>
+      {#each KINDS as [value, label] (value)}
+        <label class="nq-kind"><input type="radio" name={`${uid}-kind`} {value} bind:group={kind} /> {label}</label>
+      {/each}
+    </fieldset>
     <label class="nq-field">
       <span class="nq-label">Answer</span>
-      <input class="nq-input" type="text" aria-label="Answer" maxlength="500" readonly={saving} bind:value={answer} />
+      {#if kind === 'plain'}
+        <input class="nq-input" type="text" aria-label="Answer" maxlength="500" readonly={saving} bind:value={answer} />
+      {:else}
+        <input class="nq-input nq-formula mono" type="text" aria-label="Answer" maxlength="500" readonly={saving}
+               autocapitalize="off" autocorrect="off" spellcheck="false"
+               aria-invalid={problem || undefined} aria-describedby={problem ? `${uid}-preview` : undefined} bind:value={answer} />
+      {/if}
     </label>
-    <p class="nq-hint">Case-insensitive, trimmed match.</p>
+    {#if kind !== 'plain'}
+      <!-- No variables yet: they come from this answer, so names are not checked. -->
+      <FormulaPreview text={answer} {kind} names={[]} caseSensitive={false} checkNames={false} errorId={`${uid}-preview`} />
+    {/if}
+    <p class="nq-hint">{answerHint(kind, null)}</p>
   {/if}
   {#if error}<p class="nq-err" role="alert">{error}</p>{/if}
 </Modal>
@@ -218,4 +247,8 @@
   .nq-input[aria-invalid="true"] { border: 1.5px solid var(--danger); }
   .nq-err { margin: 0; font-size: 12px; color: var(--danger); }
   .nq-hint { margin: 0; font-size: 12px; color: var(--muted); }
+  .nq-kinds { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .nq-kinds legend { padding: 0; margin-bottom: 4px; }
+  .nq-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-2); }
+  .nq-formula { width: 100%; max-width: 480px; }
 </style>

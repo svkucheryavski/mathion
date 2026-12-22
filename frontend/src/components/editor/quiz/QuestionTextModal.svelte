@@ -10,7 +10,7 @@
   import MarkdownEditor from '../MarkdownEditor.svelte';
   import { FORBIDDEN_TITLE, type EditHandle } from '../../../lib/quizEdits.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
-  import { TYPE_LABEL } from '../../../lib/quizFormat';
+  import { typeLabel } from '../../../lib/quizFormat';
   import { pushToast } from '../../../stores/toasts.svelte';
   import type { AuthoringQuestion } from '../../../lib/quizAuthoring';
   import { updateQuestion } from '../../../lib/checkedWrites';
@@ -132,7 +132,7 @@
 
 {#snippet head()}
   <h2 id={labelId} class="qt-title">Question {n}</h2>
-  <span class="qt-sub">{TYPE_LABEL[q.type]}</span>
+  <span class="qt-sub">{typeLabel(q)}</span>
 {/snippet}
 
 {#snippet foot()}

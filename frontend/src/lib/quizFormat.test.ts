@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  TYPE_LABEL, formatNumber, decimalsText, toleranceText, cutName, questionHints, sameNumber,
+  TYPE_LABEL, typeLabel, answerHint, formatNumber, decimalsText, toleranceText, cutName, questionHints, sameNumber,
 } from './quizFormat';
 import type { AuthoringOption } from './quizAuthoring';
 
@@ -93,5 +93,21 @@ describe('quizFormat', () => {
     expect(sameNumber('', null)).toBe(true);
     expect(sameNumber('4', null)).toBe(false);
     expect(sameNumber('abc', 5)).toBe(false);
+  });
+});
+
+describe('text kinds', () => {
+  const text = (text_kind: 'plain' | 'math' | 'chem') => ({ type: 'text_answer' as const, text_kind });
+  it('labels each kind of text answer', () => {
+    expect([typeLabel(text('plain')), typeLabel(text('math')), typeLabel(text('chem'))])
+      .toEqual(['Text', 'Text · maths formula', 'Text · chemical formula']);
+    expect(typeLabel({ type: 'numeric_answer' })).toBe('Number');
+  });
+  it('gives each kind its own answer hint', () => {
+    expect(answerHint('plain', null)).toBe('Case-insensitive, trimmed match.');
+    expect(answerHint('math', null)).toBe('Checked at 20 random points, within 0.001%.');
+    expect(answerHint('math', { variables: [], samples: 5, tolerance: '0.1', case_sensitive: true }))
+      .toBe('Checked at 5 random points, within 0.1. Capital letters count.');
+    expect(answerHint('chem', null)).toBe('Exact match: capital letters count, spaces do not.');
   });
 });

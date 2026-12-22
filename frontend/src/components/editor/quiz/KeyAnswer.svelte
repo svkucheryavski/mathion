@@ -13,13 +13,14 @@
   import { FORBIDDEN_TITLE, InlineEdit, NOT_SAVED, WAIT_TITLE, whenFree } from '../../../lib/quizEdits.svelte';
   import type { Ask, InPlaceAsk } from '../../../lib/askInPlace.svelte';
   import { QUIZ_CTX, type QuizCtx } from '../../../lib/quizContext';
-  import { decimalsText, formatNumber, sameNumber, toleranceText } from '../../../lib/quizFormat';
+  import { answerHint, decimalsText, formatNumber, sameNumber, toleranceText } from '../../../lib/quizFormat';
   import {
     validateNumericAnswer, type AuthoringQuestion, type QuestionUpdateBody,
   } from '../../../lib/quizAuthoring';
   import { updateQuestion } from '../../../lib/checkedWrites';
 
-  let { q, n }: { q: AuthoringQuestion; n: number } = $props();
+  // onDialog: the card's answer dialog, for a formula answer or a plain one in an unpublished block.
+  let { q, n, onDialog }: { q: AuthoringQuestion; n: number; onDialog?: () => void } = $props();
   const ctx = getContext<QuizCtx>(QUIZ_CTX);
   const uid = $props.id();
   const errId = `${uid}-err`;
@@ -36,6 +37,7 @@
   // re-reads one tick after an input (T4).
 
   const isNumber = $derived(q.type === 'numeric_answer');
+  const inDialog = $derived(!isNumber && onDialog !== undefined && (q.text_kind !== 'plain' || ctx.canStruct));
   const shown = $derived(
     isNumber ? (q.correct_numeric == null ? null : formatNumber(q.correct_numeric)) : q.correct_text,
   );
@@ -193,7 +195,7 @@
     {:else if numEdit.error}<span class="key-err" id={errId} role="alert">{numEdit.error}</span>{/if}
   </div>
 {:else if textEdit}
-  <InlineInput edit={textEdit} label="Answer" saveTitle="Save answer" hint="Case-insensitive, trimmed match." />
+  <InlineInput edit={textEdit} label="Answer" saveTitle="Save answer" hint={answerHint('plain', null)} />
 {:else}
   <div class="key-row">
     <p class="key-line">
@@ -202,7 +204,7 @@
     {#if ctx.canText}
       <IconButton glyph="pencil" size="sm" borderless bind:element={pencil}
                   title={editReason ?? 'Edit the answer'} aria-label={`Edit the answer to question ${n}`}
-                  disabled={editReason !== null} onclick={isNumber ? openNumber : openText} />
+                  disabled={editReason !== null} onclick={isNumber ? openNumber : inDialog ? onDialog : openText} />
     {/if}
   </div>
 {/if}
