@@ -2,6 +2,8 @@ import logging
 from decimal import Decimal, DecimalException, InvalidOperation
 
 from mathion.dnd.score import score_board
+from mathion.formula.chem import chem_equal
+from mathion.formula.check import formula_correct
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +17,8 @@ def evaluate_question(
     precision: int | None,
     correct_text: str | None,
     board: dict | None = None,
+    text_kind: str = "plain",
+    formula: dict | None = None,
 ) -> tuple[int, int]:
     """Evaluate a single question answer.
 
@@ -67,6 +71,10 @@ def evaluate_question(
         except DecimalException:  # an exponent too large to compare
             return (0, 1)
 
+    if q_type == "text_answer" and text_kind == "math":
+        return (1 if formula_correct(correct_text, student_answer, formula) else 0, 1)
+    if q_type == "text_answer" and text_kind == "chem":
+        return (1 if chem_equal(student_answer, correct_text) else 0, 1)
     if q_type == "text_answer":
         if isinstance(student_answer, dict) or correct_text is None:
             return (0, 1)

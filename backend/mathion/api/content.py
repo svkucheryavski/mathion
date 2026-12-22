@@ -238,6 +238,11 @@ def _question(q, version_id: int) -> dict:
         if q.type in ("single_choice", "multiple_choice")
         else [],
     }
+    if q.type == "text_answer":
+        out["text_kind"] = q.text_kind
+        if q.text_kind == "math" and q.formula is not None:
+            out["formula"] = {"names": [v["name"] for v in q.formula["variables"]],
+                              "case_sensitive": q.formula["case_sensitive"]}
     if q.type == "drag_and_drop":
         picture = q.board["background"]
         out["board"] = student_board(q.board, picture and picture_url(version_id, picture["file"]))

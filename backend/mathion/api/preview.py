@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from mathion.api.formula_refusal import refuse_unreadable
 from mathion.api.content import build_version_content
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
@@ -71,6 +72,7 @@ def check_preview_quiz(item_id: int, data: QuizSubmitRequest, db: Session = Depe
     if set(data.answers.keys()) != q_ids:
         missing = q_ids - set(data.answers.keys())
         raise HTTPException(status_code=422, detail=f"Missing answers for questions: {missing}")
+    refuse_unreadable(questions, data.answers)
     score_correct = score_total = 0
     for q in questions:
         all_ids, correct_ids = _options(db, q)
@@ -83,6 +85,8 @@ def check_preview_quiz(item_id: int, data: QuizSubmitRequest, db: Session = Depe
             precision=q.precision,
             correct_text=q.correct_text,
             board=q.board,
+            text_kind=q.text_kind,
+            formula=q.formula,
         )
         score_correct += picks
         score_total += total

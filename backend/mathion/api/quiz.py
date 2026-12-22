@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from mathion.api.formula_refusal import refuse_unreadable
 from mathion.api import advisory
 from mathion.api.block_state import ITEM_NOT_FOUND, block_of_item, lock_block_for_students, published_item_or_404
 from mathion.api.lookups import get_or_404
@@ -65,7 +66,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
     # Load questions for this item
     questions = db.execute(
-        select(Question).where(Question.item_id == item_id)
+        select(Question).where(Question.item_id == item_id).order_by(Question.order, Question.id)
     ).scalars().all()
 
     if not questions:
@@ -77,6 +78,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
     if submitted_ids != q_ids:
         missing = q_ids - submitted_ids
         raise HTTPException(status_code=422, detail=f"Missing answers for questions: {missing}")
+    refuse_unreadable(list(questions), data.answers)
 
     if not state:
         advisory.interleave_hook("quiz_first_row")
@@ -113,6 +115,8 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
             precision=q.precision,
             correct_text=q.correct_text,
             board=q.board,
+            text_kind=q.text_kind,
+            formula=q.formula,
         )
         score_correct += picks
         score_total += total

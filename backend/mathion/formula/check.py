@@ -12,7 +12,7 @@ import sys
 from decimal import Decimal
 
 from mathion.formula.calc import (
-    FUNCTIONS, MAX_LENGTH, Call, Chain, FormulaError, Name, Node, Num, Sign, names_in, parse,
+    _SPACE, FUNCTIONS, MAX_LENGTH, Call, Chain, FormulaError, Name, Node, Num, Sign, names_in, parse,
 )
 
 MAX_POWER_BITS = sys.float_info.max_exp
@@ -273,7 +273,8 @@ def shape_problem(formula: object) -> str | None:
     if not isinstance(samples, int) or isinstance(samples, bool) or not 1 <= samples <= MAX_SAMPLES:
         return f"Samples must be a whole number from 1 to {MAX_SAMPLES}."
     tol = formula["tolerance"]
-    if not isinstance(tol, str) or len(tol) > MAX_TOLERANCE or not _TOLERANCE.fullmatch(tol) or not math.isfinite(float(tol.rstrip("%"))):
+    if (not isinstance(tol, str) or len(tol) > MAX_TOLERANCE or not _TOLERANCE.fullmatch(tol)
+            or not math.isfinite(float(tol.rstrip("%")))):
         return "The tolerance must be a number, optionally followed by %, for example 0.001%."
     rows = formula["variables"]
     if not isinstance(rows, list) or len(rows) > MAX_VARIABLES:
@@ -329,7 +330,7 @@ def answer_problem(answer: object, formula: dict) -> str | None:
         return "Write the answer as a formula."
     if len(answer) > MAX_LENGTH:
         return f"A formula can be at most {MAX_LENGTH} characters long."
-    if not answer.strip():
+    if not answer.strip(_SPACE):
         return None
     try:
         parse(answer, _names(formula), formula["case_sensitive"])
@@ -339,7 +340,9 @@ def answer_problem(answer: object, formula: dict) -> str | None:
 
 
 def formula_correct(correct: str | None, answer: object, formula: dict | None) -> bool:
-    if not correct or not correct.strip() or formula is None or not isinstance(answer, str) or not answer.strip():
+    if not correct or not correct.strip(_SPACE) or formula is None:
+        return False
+    if not isinstance(answer, str) or not answer.strip(_SPACE):
         return False
     cs = formula["case_sensitive"]
     try:

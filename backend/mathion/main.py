@@ -13,6 +13,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.engine import make_url
 from starlette.datastructures import MutableHeaders
 
+from mathion.api.formula_refusal import FormulaUnreadable
 from mathion.api.auth import router as auth_router
 from mathion.api.branding import favicon_ico, router as branding_router
 from mathion.api.change_marks import CHANGED_ELSEWHERE, ChangedElsewhere
@@ -227,6 +228,13 @@ async def _group_changed(request: Request, exc: GroupChanged):
 async def _run_changed(request: Request, exc: RunChanged):
     """Progress named another run than the student's current one."""
     return JSONResponse(status_code=409, content={"detail": exc.detail, "error_code": "run_changed"})
+
+
+@app.exception_handler(FormulaUnreadable)
+async def _formula_unreadable(request: Request, exc: FormulaUnreadable):
+    """A maths answer that cannot be read; nothing was counted."""
+    return JSONResponse(status_code=422, content={
+        "detail": exc.detail, "error_code": "formula_unreadable", "question_id": exc.question_id})
 
 
 @app.exception_handler(ChangedElsewhere)
