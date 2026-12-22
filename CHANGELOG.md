@@ -2,7 +2,8 @@
 
 What changed in each Mathion release, newest first. A version is the server image tag (`ghcr.io/svkucheryavski/mathion:vX.Y.Z`);
 the `mathion` CLI released alongside it is named next to the date. Changes not yet released are under Unreleased. Versions before v0.3.0 have no notes.
-When an image is released, its section here becomes the text of its GitHub Release.
+When an image is released, its section here becomes the text of its GitHub Release. `sh scripts/release.sh vX.Y.Z`
+prepares a release: it turns Unreleased into that version's section, pins the CLI to the image and tags both.
 
 ## Unreleased
 

@@ -42,8 +42,32 @@ jobs:
     environment: release
     permissions:
       contents: write
+    env:
+      # The server image this CLI installs; scripts/release.sh sets it.
+      APP_IMAGE: v0.10.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Before any secret: check the tags, then wait for the pinned image's release.
+      - name: Tags valid + pinned image released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI_TAG: ${{ github.ref_name }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/mathion
+        run: |
+          echo "$CLI_TAG" | grep -Eq '^cli-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            || { echo "refusing to release a non cli-vX.Y.Z tag: $CLI_TAG" >&2; exit 1; }
+          echo "$APP_IMAGE" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            || { echo "APP_IMAGE must be vX.Y.Z: $APP_IMAGE" >&2; exit 1; }
+          # Images after v0.10.0 get a GitHub Release only when their build succeeded: wait for it, up to 30 min.
+          if printf '%s\n' "${APP_IMAGE#v}" | awk -F. '{ exit !($1 > 0 || $2 > 10 || ($2 == 10 && $3 > 0)) }'; then
+            i=0
+            until [ "$(gh release view "$APP_IMAGE" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; do
+              i=$((i + 1)); [ $i -le 60 ] || { echo "no server release $APP_IMAGE after 30 min: check the Release workflow" >&2; exit 1; }
+              sleep 30
+            done
+          fi
+          docker buildx imagetools inspect "$IMAGE:$APP_IMAGE" > /dev/null \
+            || { echo "image $IMAGE:$APP_IMAGE is not available" >&2; exit 1; }
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with: { go-version: "1.24" }
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
@@ -86,12 +110,9 @@ jobs:
         working-directory: cli
         env:
           CLI_TAG: ${{ github.ref_name }}
-          APP_IMAGE: v0.10.0
           GPG_FINGERPRINT: ${{ vars.S_REL_FPR }}!
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          echo "$CLI_TAG" | grep -Eq '^cli-v[0-9]+\.[0-9]+\.[0-9]+$' \
-            || { echo "refusing to release a non cli-vX.Y.Z tag: $CLI_TAG" >&2; exit 1; }
           SEMVER="v${CLI_TAG#cli-v}"                 # cli-v0.2.0 -> v0.2.0
           # skip=validate: goreleaser's git-state check looks up a tag literally named
           # "$SEMVER" on HEAD, which collides with the app's own v* tag. We pass
