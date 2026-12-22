@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.0 — 2026-12-22 · CLI cli-v0.11.7
+
 ### Formula answers
 
 - A Text question can now take a maths formula or a chemical formula as its answer, chosen under "Kind of
