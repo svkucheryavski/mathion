@@ -22,6 +22,7 @@ function optionIds(q: QuizItem['questions'][number]): number[] {
 
 function sentence(e: unknown): unknown {
   if (e instanceof ApiError) {
+    if (e.status === 422 && e.errorCode === 'formula_unreadable') return e;   // shown at its question
     if (e.status === 409 || e.status === 422) return new ApiError(409, PREVIEW_CHANGED);
     if (e.status === 403 || e.status === 404) return new ApiError(403, PREVIEW_GONE);
   }

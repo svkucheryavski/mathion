@@ -167,6 +167,14 @@ describe('preview source', () => {
     expect(saved['12']).toMatchObject({ attempt_count: 1, last_answers: ANSWERS, last_score: { correct: 1, total: 2 }, is_covered: true });
   });
 
+  it('submit passes an unreadable formula through', async () => {
+    const body = { detail: 'Question 2: Put * between the two parts, for example 2*x.', error_code: 'formula_unreadable', question_id: 102 };
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(422, body.detail, body.error_code, body));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));
+    expect([e.status, e.errorCode, e.displayMessage]).toEqual([422, 'formula_unreadable', body.detail]);
+    expect(e.body).toEqual(body);
+  });
+
   it('submit maps 422 to the changed sentence', async () => {
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(422, "Missing answers for questions: {'101'}"));
     const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));

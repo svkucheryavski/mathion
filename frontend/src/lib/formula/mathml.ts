@@ -92,7 +92,9 @@ function draw(n: FNode): MathMLElement {
 }
 
 export function mathFor(node: FNode): MathMLElement {
-  return el('math', draw(node));
+  const math = el('math', draw(node));
+  math.setAttribute('displaystyle', 'true');   // full-size fractions, still inline
+  return math;
 }
 
 /** The preview's wording for two common slips; null when the formula reads. */

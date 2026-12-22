@@ -148,8 +148,12 @@ export type NumericQuestion = QuestionBase & {
   type: 'numeric_answer';
 };
 
+export type TextKind = 'plain' | 'math' | 'chem';
+
 export type TextQuestion = QuestionBase & {
   type: 'text_answer';
+  text_kind?: TextKind;                                // absent reads as plain
+  formula?: { names: string[]; case_sensitive: boolean };   // maths only
 };
 
 // Zone geometry is in hundredths of a percent of the picture (0 to 10000).

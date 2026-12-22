@@ -8,12 +8,14 @@
   import Text from './TextQuestion.svelte';
   import DragDrop from './DragDropQuestion.svelte';
 
-  let { questions, valueFor, onanswer, disabled, revealById }: {
+  let { questions, valueFor, onanswer, disabled, revealById, serverErrors = {} }: {
     questions: Question[];
     valueFor: (questionId: number) => Answer | undefined;
     onanswer: (questionId: number, answer: Answer) => void;
     disabled: boolean;
     revealById: Record<number, QuestionReveal> | null;
+    /** The server's refusal of an answer, by question id. */
+    serverErrors?: Record<number, string>;
   } = $props();
 
   // Exhaustiveness check — keep `assertNever` reachable so future Question.type
@@ -51,7 +53,7 @@
         {disabled} correctValue={r?.correct_numeric ?? null} />
     {:else if q.type === 'text_answer'}
       <Text question={q} value={valueFor(q.id)} onanswer={(a) => onanswer(q.id, a)}
-        {disabled} correctValue={r?.correct_text ?? null} />
+        {disabled} correctValue={r?.correct_text ?? null} serverError={serverErrors[q.id] ?? null} />
     {:else if q.type === 'drag_and_drop'}
       <DragDrop question={q} value={valueFor(q.id)} onanswer={(a) => onanswer(q.id, a)}
         {disabled} boardKey={r?.board_key ?? null} />

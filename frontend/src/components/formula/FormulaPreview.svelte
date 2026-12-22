@@ -1,6 +1,7 @@
 <script lang="ts">
   import { namesIn, parseFormula } from '../../lib/formula/calc';
   import { mathFor, previewMessage } from '../../lib/formula/mathml';
+  import { isBlank } from '../../lib/formula/problem';
   import { chemFor } from '../../lib/formula/chem';
 
   interface Props {
@@ -16,7 +17,7 @@
   let { text, kind, names, caseSensitive, checkNames = true, errorId }: Props = $props();
 
   const drawn = $derived.by((): { el: MathMLElement | null; message: string | null } => {
-    if (!text.trim()) return { el: null, message: null };
+    if (isBlank(text)) return { el: null, message: null };
     if (kind === 'chem') {
       const c = chemFor(text);
       return { el: c.el, message: c.hint };

@@ -8,6 +8,7 @@
   import { tick, untrack } from 'svelte';
   import { repairFocus } from '../../lib/askInPlace.svelte';
   import QuestionList from './quiz/QuestionList.svelte';
+  import { formulaProblem } from '../../lib/formula/problem';
   import { knownPlacements } from '../../lib/dnd/board';
   import Button from '../ui/Button.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
@@ -128,9 +129,21 @@
     return out;
   }
 
+  // A formula the server refused, shown at its question until it is edited.
+  let serverErrors = $state<Record<number, string>>({});
+
   const allAnswered = $derived.by(() => {
     const a = fitted(answers);
     return item.questions.every((q) => holdsAnswers(a[String(q.id)]));
+  });
+
+  // The first maths answer that cannot be read yet, by the browser or the server, numbered as shown.
+  const unreadable = $derived.by(() => {
+    const n = item.questions.findIndex((q) => {
+      const v = answers[String(q.id)];
+      return q.id in serverErrors || (q.type === 'text_answer' && typeof v === 'string' && formulaProblem(q, v) !== null);
+    });
+    return n < 0 ? null : n + 1;
   });
 
   // VR-B: an untouched form takes up a draft a failed submit put back.
@@ -146,6 +159,7 @@
 
   function setAnswer(qid: number, ans: Answer): void {
     touched = true;
+    if (qid in serverErrors) delete serverErrors[qid];
     answers[String(qid)] = ans;
     setDraft(key, $state.snapshot(answers));
   }
@@ -159,6 +173,15 @@
 
   // ITEM_NOT_FOUND in backend/mathion/api/block_state.py.
   const ITEM_NOT_FOUND = 'Item not found';
+  // FormulaUnreadable in backend/mathion/api/formula_refusal.py.
+  // Only for a maths question on this page; any other goes to the usual toast.
+  function formulaRefusal(e: unknown): { id: number; detail: string } | null {
+    if (!(e instanceof ApiError) || e.status !== 422 || e.errorCode !== 'formula_unreadable') return null;
+    const id = (e.body as { question_id?: unknown } | undefined)?.question_id;
+    const q = item.questions.find((x) => x.id === id);
+    if (!q || q.type !== 'text_answer' || q.text_kind !== 'math' || typeof e.detail !== 'string') return null;
+    return { id: q.id, detail: e.detail };
+  }
   const QUIZ_GONE = 'This quiz is no longer in the course. Reload the page.';
   const inCourse = (itemId: number): boolean =>
     currentCourse.value?.blocks.some((b) => b.sequences.some((sq) => sq.items.some((i) => i.id === itemId))) ?? false;
@@ -227,6 +250,12 @@
           clearDraft(key);
         }
       } else if (!stillIn(place) || !exhausted(id)) restoreDraft(key, held);
+      // An answer the server cannot read: shown at its question, not as a toast.
+      const refusal = formulaRefusal(e);
+      if (refusal) {
+        if (sendStillOwned(held)) serverErrors[refusal.id] = refusal.detail;
+        return;
+      }
       const msg = failureText(e, 'Submit failed.');
       // No toast for another student's send or a 401.
       const signedOut = (e instanceof ApiError && e.status === 401) || isOtherAccount(e);
@@ -287,7 +316,7 @@
 {:else}
   <article class="quiz">
     <h2>{item.title}</h2>
-    <QuestionList questions={item.questions} {valueFor} onanswer={setAnswer} disabled={frozen} {revealById} />
+    <QuestionList questions={item.questions} {valueFor} onanswer={setAnswer} disabled={frozen} {revealById} {serverErrors} />
 
     {#if !locked}
       <div class="submit-row">
@@ -297,8 +326,10 @@
           <Button
             onclick={submit}
             loading={inflight !== null}
-            disabled={!allAnswered || inflight !== null}
-            title={!allAnswered ? 'Answer every question first' : inflight !== null ? 'Submitting…' : undefined}
+            disabled={!allAnswered || unreadable !== null || inflight !== null}
+            title={unreadable !== null ? `Fix the formula in question ${unreadable}`
+              : !allAnswered ? 'Answer every question first'
+              : inflight !== null ? 'Submitting…' : undefined}
           >
             Submit answer
           </Button>

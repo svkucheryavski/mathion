@@ -44,6 +44,10 @@ describe('maths drawing', () => {
     expect(flat(draw('sin(x)'))).toBe('sin(x)');
   });
 
+  it('draws fractions at full size', () => {
+    expect(draw('x^2/2').getAttribute('displaystyle')).toBe('true');
+  });
+
   it('keeps brackets that change the result', () => {
     expect(flat(draw('1-(2+3)'))).toBe('1−(2+3)');
     expect(flat(draw('(2*3)||4'))).toBe('(2·3)∥4');

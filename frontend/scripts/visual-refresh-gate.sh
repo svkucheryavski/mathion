@@ -286,6 +286,14 @@ for name, h, field, width in SPECS:
         # forced-colors: the offset keeps the global forced-colors outline inside the field.
         (FC, '.%s.%s:focus-visible' % (field, h), 'outline:2px solid Highlight;outline-offset:-2px'),
     ]
+    if name == 'Text':
+        # formula answers: the field's column, the invalid border, the server's refusal, the drawn correct answer
+        want += [
+            ('', '.formula-field.%s' % h, 'display:flex;flex-direction:column;max-width:480px'),
+            ('', '.txt[aria-invalid=true].%s' % h, 'border-color:var(--danger)'),
+            ('', '.server-error.%s' % h, 'margin:var(--space-1) 0 0;font-size:13px;color:var(--danger)'),
+            ('', 'div.correct-line.%s p:where(.%s)' % (h, h), 'margin:0'),
+        ]
     for _m, _s, _b in want:
         PINNED_TOKENS |= set(re.findall(r'var\((--[\w-]+)\)', _b))
     got = sorted((' >> '.join(a), s) for s, b, a in ALL if h in s)
@@ -1710,10 +1718,10 @@ const SIG = {
   "QuizItem.svelte":
     ["#if:", "article:quiz[class=\"quiz\"]", "h2:", "EmptyState:[title]", "#else:",
      "article:quiz[class=\"quiz\"]", "h2:",
-     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById}]", "#if:",
+     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById} {serverErrors}]", "#if:",
      "div:submit-row[class=\"submit-row\"]", "#if:",
      "Button:[variant=\"secondary\" loading={revealing} aria-disabled={revealing} onclick]", "#else:",
-     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || inflight !== null} title]",
+     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || inflight !== null} title]",
      "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#else:", "#if:",
      "div:result[class=\"result\" tabindex=\"-1\"]", "p:[id]", "strong:", "span:mono[class=\"mono\"]",
      "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
@@ -1736,7 +1744,7 @@ const SIG = {
      "#else:", "#if:",
      "Numeric:[question={q} value={valueFor(q.id)} onanswer {disabled} correctValue={r?.correct_numeric ?? null}]",
      "#else:", "#if:",
-     "Text:[question={q} value={valueFor(q.id)} onanswer {disabled} correctValue={r?.correct_text ?? null}]",
+     "Text:[question={q} value={valueFor(q.id)} onanswer {disabled} correctValue={r?.correct_text ?? null} serverError={serverErrors[q.id] ?? null}]",
      "#else:", "#if:",
      "DragDrop:[question={q} value={valueFor(q.id)} onanswer {disabled} boardKey={r?.board_key ?? null}]",
      "#if:", "div:exp.prose.compact[class=\"exp prose compact\"]", "@html:r.explanation_html"],
@@ -1809,8 +1817,15 @@ const SIG = {
      "#if:", "p:correct-line[class=\"correct-line\"]", "strong:mono[class=\"mono\"]"],
   "TextQuestion.svelte":
     ["div:row[class=\"row\"]", "div:text.prose.compact[class=\"text prose compact\" id]", "@html:question.text_html",
+     "#if:", "div:formula-field[class=\"formula-field\"]",
+     "input:txt[class=\"txt\" type=\"text\" aria-labelledby aria-invalid={invalid || undefined} aria-describedby={invalid ? messageId : undefined} maxlength=\"500\" autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\" value={text} {disabled} oninput]",
+     "#if:", "FormulaPreview:[{text} {kind} {names} {caseSensitive} checkNames={false} errorId=\"{messageId}-drawing\"]",
+     "p:server-error[class=\"server-error\" id]", "#else:",
+     "FormulaPreview:[{text} {kind} {names} {caseSensitive} checkNames={!disabled} errorId={messageId}]", "#else:",
      "input:txt[class=\"txt\" type=\"text\" aria-labelledby value={text} {disabled} oninput]",
-     "#if:", "p:correct-line[class=\"correct-line\"]", "strong:"],
+     "#if:", "#if:", "div:correct-line[class=\"correct-line\"]", "p:", "strong:",
+     "FormulaPreview:[text={correctValue} {kind} {names} {caseSensitive} checkNames={false} errorId=\"q-{question.id}-correct\"]",
+     "#else:", "p:correct-line[class=\"correct-line\"]", "strong:"],
   "MultiChoiceQuestion.svelte":
     ["fieldset:", "legend:", "div:text.prose.compact[class=\"text prose compact\"]", "@html:question.text_html",
      "div:opts[class=\"opts\"]", "#each:",
@@ -1917,7 +1932,8 @@ const TEXT = {
      "p:notice:This app couldn'\''t be loaded.", "p:notice:No app uploaded yet."],
   "UnsupportedItem.svelte": ["p::This item isn'\''t available in this view yet."],
   "NumericQuestion.svelte": ["p:correct-line:Correct answer:", "strong:mono:{expr}"],
-  "TextQuestion.svelte": ["p:correct-line:Correct answer:", "strong::{expr}"],
+  "TextQuestion.svelte": ["p:server-error:{expr}", "p::Correct answer:", "strong::{expr}",
+                          "p:correct-line:Correct answer:", "strong::{expr}"],
   "CourseCard.svelte":
     ["a:foot-link:Edit", "a:foot-link:Runs", "span:badge-draft:DRAFT", "span:badge-admin:ADMIN",
      "span:badge-admin:CO-ADMIN", "a:title-link:{expr}", "span:hint:No active enrolment",

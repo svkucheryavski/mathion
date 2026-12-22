@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Answer, TextQuestion } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
+  import { formulaProblem } from '../../../lib/formula/problem';
+  import FormulaPreview from '../../formula/FormulaPreview.svelte';
 
-  let { question, value, onanswer, disabled = false, correctValue = null }: {
+  let { question, value, onanswer, disabled = false, correctValue = null, serverError = null }: {
     question: TextQuestion;
     value: Answer | undefined;
     onanswer: (ans: string) => void;
     disabled?: boolean;
     correctValue?: string | null;
+    /** The server's refusal of this answer; the list clears it on the next edit. */
+    serverError?: string | null;
   } = $props();
 
   const text = $derived(typeof value === 'string' ? value : '');
@@ -15,20 +19,58 @@
   // id to point at. Derived from question.id so two of these on one page
   // cannot collide (the choice questions get this from fieldset/legend).
   const promptId = $derived(`q-${question.id}-prompt`);
+  const kind = $derived(question.text_kind === 'math' || question.text_kind === 'chem' ? question.text_kind : null);
+  const names = $derived(question.formula?.names ?? []);
+  const caseSensitive = $derived(question.formula?.case_sensitive ?? false);
+  const messageId = $derived(`q-${question.id}-formula`);
+  // A stored answer is drawn without the name check: the variables may have changed since.
+  const invalid = $derived(serverError !== null || (!disabled && formulaProblem(question, text) !== null));
 </script>
 
 <div class="row">
   <div class="text prose compact" id={promptId} {@attach externalLinks(question.text_html)}>{@html question.text_html}</div>
-  <input
-    class="txt"
-    type="text"
-    aria-labelledby={promptId}
-    value={text}
-    {disabled}
-    oninput={(e) => onanswer((e.currentTarget as HTMLInputElement).value)}
-  />
+  {#if kind}
+    <div class="formula-field">
+      <input
+        class="txt"
+        type="text"
+        aria-labelledby={promptId}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? messageId : undefined}
+        maxlength="500"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        value={text}
+        {disabled}
+        oninput={(e) => onanswer((e.currentTarget as HTMLInputElement).value)}
+      />
+      {#if serverError !== null}
+        <FormulaPreview {text} {kind} {names} {caseSensitive} checkNames={false} errorId="{messageId}-drawing" />
+        <p class="server-error" id={messageId}>{serverError}</p>
+      {:else}
+        <FormulaPreview {text} {kind} {names} {caseSensitive} checkNames={!disabled} errorId={messageId} />
+      {/if}
+    </div>
+  {:else}
+    <input
+      class="txt"
+      type="text"
+      aria-labelledby={promptId}
+      value={text}
+      {disabled}
+      oninput={(e) => onanswer((e.currentTarget as HTMLInputElement).value)}
+    />
+  {/if}
   {#if correctValue !== null}
-    <p class="correct-line">Correct answer: <strong>{correctValue}</strong></p>
+    {#if kind}
+      <div class="correct-line">
+        <p>Correct answer: <strong>{correctValue}</strong></p>
+        <FormulaPreview text={correctValue} {kind} {names} {caseSensitive} checkNames={false} errorId="q-{question.id}-correct" />
+      </div>
+    {:else}
+      <p class="correct-line">Correct answer: <strong>{correctValue}</strong></p>
+    {/if}
   {/if}
 </div>
 
@@ -100,6 +142,8 @@
      combined `.num,.txt` list: the absent member would warn, exactly as for
      `:disabled`. */
   .txt:focus-visible { border-color: var(--primary); }
+  /* A formula the browser or the server cannot read. */
+  .txt[aria-invalid="true"] { border-color: var(--danger); }
   /* Forced colors drop box-shadow and force border colours. This offset keeps
      the global forced-colors outline (base.css) inside the field. */
   @media (forced-colors: active) {
@@ -117,5 +161,8 @@
      column flex container whose ancestors are all definite-width, so its
      min-content contribution is never consulted. `anywhere` is the superset
      and costs nothing: ordinary prose still breaks only at word boundaries. */
+  .formula-field { display: flex; flex-direction: column; max-width: 480px; }
+  .server-error { margin: var(--space-1) 0 0; font-size: 13px; color: var(--danger); }
+  div.correct-line p { margin: 0; }
   .correct-line { overflow-wrap: anywhere; margin: 0; color: var(--status-accepted-fg); font-size: 13px; /* Constraint 5(b) no-ref — the same 13px step as QuizItem's .exp rule — cited by selector, not by line: this citation named :248 and has gone stale twice as comment blocks landed above it */ }
 </style>
