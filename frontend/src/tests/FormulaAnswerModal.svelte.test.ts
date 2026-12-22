@@ -191,6 +191,8 @@ describe('the answer dialog in a published block', () => {
     await renderQuiz(new QuizServer([maths()]));
     await open();
     await click(byName(dialog()!, 'Add variable'));
+    // As long as a formula, the server's limit too.
+    expect(field('Name of variable 2').maxLength).toBe(500);
     type(field('Name of variable 2'), 'x');
     await settle();
     expect(dialog()!.querySelectorAll('input[aria-label="Name of x"]').length).toBe(2);

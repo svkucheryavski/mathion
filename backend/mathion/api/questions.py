@@ -20,6 +20,7 @@ from mathion.dnd.write import (
     PUBLISHED_PICTURE, BackgroundWrite, BoardWrite, OutOfDate, Stale, apply_write, published_problem,
 )
 from mathion.dependencies import get_current_user
+from mathion.formula.calc import _SPACE
 from mathion.formula.check import clean_formula, default_formula, settings_problem, shape_problem
 from mathion.models import AnswerOption, Block, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
@@ -43,7 +44,7 @@ def _apply_kind(question: Question, sent_formula: bool) -> None:
     if question.formula is None:
         question.formula = default_formula(question.correct_text or "")
     problem = shape_problem(question.formula)
-    if problem is None and (question.correct_text or "").strip():
+    if problem is None and (question.correct_text or "").strip(_SPACE):
         problem = settings_problem(question.correct_text, question.formula)
     if problem is not None:
         raise HTTPException(status_code=422, detail=problem)

@@ -25,6 +25,7 @@ from mathion.api.dnd_files import refresh_frame, sync_question_references
 from mathion.archive.format import ARCHIVE_UNFINISHED, FORMAT, ArchiveDoc, ArchiveItem, ArchiveQuestion
 from mathion.assets import ALLOWED_EXTENSIONS, get_mime_type, sanitize_filename
 from mathion.config import settings
+from mathion.formula.calc import _SPACE
 from mathion.formula.check import clean_formula, settings_problem, shape_problem
 from mathion.dnd.board import IMAGE_EXTENSIONS, BoardError, check_board, render_board
 from mathion.markdown import extract_asset_filenames, is_data_url, move_own_addresses, render_markdown
@@ -228,7 +229,7 @@ def _kind(q: ArchiveQuestion, qloc: tuple, out: _Reasons, fmt: int) -> None:
             out.append(_line((*qloc, "formula"), "only a maths formula question has formula settings"))
         return
     problem = shape_problem(q.formula)
-    if problem is None and (q.correct_text or "").strip():
+    if problem is None and (q.correct_text or "").strip(_SPACE):
         problem = settings_problem(q.correct_text, q.formula)
     if problem is not None:
         out.append(_line((*qloc, "formula"), problem))

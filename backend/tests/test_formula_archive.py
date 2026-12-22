@@ -97,6 +97,9 @@ def test_v4_reason_lines(admin_client):
     bad = copy.deepcopy(doc)
     _questions(bad)[1]["formula"] = {**GOOD, "samples": 0}
     cases.append((bad, "Question 2: formula"))
+    bad = copy.deepcopy(doc)
+    _questions(bad)[1]["correct_text"] = "\u2003"         # not grammar whitespace, so not a blank draft
+    cases.append((bad, "Question 2: formula"))
     for body, where in cases:
         reasons = _check(admin_client, course_id, body)
         assert reasons and any(where in r for r in reasons), (where, reasons)
@@ -134,3 +137,12 @@ def test_format_3_builds_plain(admin_client, db):
     r = admin_client.post(f"/api/versions/{target}/archive-import/build", json={"document": doc, "files": []})
     assert r.status_code == 200, r.text
     assert _kinds(db, target) == [("plain", None, "ada")]
+
+
+def test_long_variable_name_round_trips(admin_client):
+    course_id, vid = _source(admin_client)
+    doc = _doc(admin_client, vid)
+    name = "a" * 60
+    _questions(doc)[1]["formula"] = {**GOOD, "variables": [{"name": name, "low": 1, "high": 10}]}
+    _questions(doc)[1]["correct_text"] = f"{name}^2"
+    assert _check(admin_client, course_id, doc) == []

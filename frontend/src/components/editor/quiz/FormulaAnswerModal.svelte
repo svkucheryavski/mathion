@@ -276,7 +276,7 @@
           {#if r.auto}
             <span class="fa-name mono">{r.name}</span>
           {:else}
-            <input class="fa-input fa-name-in mono" type="text" aria-label="Name of {rowLabel(r, i)}" maxlength="40"
+            <input class="fa-input fa-name-in mono" type="text" aria-label="Name of {rowLabel(r, i)}" maxlength="500"
                    autocapitalize="off" autocorrect="off" spellcheck="false"
                    value={r.name} oninput={(e) => editRow(i, 'name', e.currentTarget.value)} />
           {/if}

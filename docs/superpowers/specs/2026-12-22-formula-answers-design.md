@@ -133,11 +133,14 @@ Answers:
   read" means: longer than 500 characters, a syntax error, an unmatched bracket, a name that is neither a variable
   of the question nor a function or constant, or nesting deeper than the limit. The quiz's Submit answer button is
   off while any maths question shows such an error, and its tooltip says "Fix the formula in question N". The
-  server refuses the same cases, and a maths answer that is not a string at all, with a 422 shaped like the existing
+  server refuses the same cases, and a maths answer the request format reads as a list of numbers or a dictionary of
+  strings, with a 422 shaped like the existing
   `run_changed` error: top-level `{"detail": "Question N: …", "error_code": "formula_unreadable", "question_id": …}`,
   where N is the question's place in the quiz as shown (the submit endpoint loads questions ordered by `order`, then
   `id`, as preview does); the quiz shows the message at that
   question, not as a general toast, and Live preview passes it through instead of its "this quiz changed" message.
+  Any other value the request format cannot read (a number, null, a list of words) gets the request's ordinary
+  422, as for every question type; the student page never sends one, and no attempt is counted (owner, 2026-12-22).
   Nothing is saved and no attempt is counted, in the quiz and in the Live preview check alike.
 - An empty answer is wrong (not refused), as today; the quiz already asks for every question to be answered.
 - A point where the student's formula fails to evaluate (overflow, `fact` of a non-whole number) counts as not

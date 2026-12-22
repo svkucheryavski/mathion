@@ -122,3 +122,10 @@ def test_patch_with_text_checks_formula_first(admin_client, db):
     db.rollback()                                      # tests share one session; a real request gets a fresh one
     r = admin_client.patch(f"/api/questions/{q['id']}", json={"text_md": "New $x$", "formula": GOOD})
     assert r.status_code == 200 and isinstance(r.json()["formula"]["variables"][0]["low"], float)
+
+
+def test_blank_check_uses_the_grammar_spaces(admin_client):
+    _, item = _quiz(admin_client)
+    # U+2003 is not grammar whitespace: it is a formula that cannot be read, not a blank draft.
+    r = _new(admin_client, item, text_kind="math", correct_text="\u2003", formula=GOOD)
+    assert r.status_code == 422, r.text

@@ -118,9 +118,9 @@ def test_shape_problem():
     for formula in bad:
         assert isinstance(shape_problem(formula), str), formula
     assert shape_problem(f("x", "X", cs=True)) is None
-    # A name is at most 40 characters, as the editor allows.
-    assert shape_problem(f("a" * 40)) is None
-    assert shape_problem(f("a" * 41)) == "A variable name can be at most 40 characters."
+    # A name is at most as long as a formula can be.
+    assert shape_problem(f("a" * 500)) is None
+    assert shape_problem(f("a" * 501)) == "A variable name can be at most 500 characters."
 
 
 def test_settings_problem():
