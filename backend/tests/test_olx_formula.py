@@ -97,3 +97,18 @@ def test_samples_over_the_limit_skip():
     qs, rep = conv(fx(answer="x", samples="x@1:2#10" + " " * SAMPLES_MAX))
     assert [q.type for q in qs] == ["numeric_answer"]
     assert any("longer than Mathion allows" in t for t in texts(rep))
+
+
+def test_largest_samples_import():
+    names = [c * 500 for c in "abcdefghijklmnopqrst"]
+    low, high = "1." + "0" * 62, "2." + "0" * 62
+    samples = ",".join(names) + "@" + ",".join([low] * 20) + ":" + ",".join([high] * 20) + "#100"
+    qs, rep = conv(fx(answer=names[0], samples=samples))
+    assert len(qs[0].formula["variables"]) == 20
+    assert not [t for t in texts(rep) if "skipped" in t]
+
+
+def test_unknown_space_in_the_answer_skips():
+    qs, rep = conv(fx(answer="\u2003x", samples="x@1:2#10"))
+    assert [q.type for q in qs] == ["numeric_answer"]
+    assert any("skipped" in t for t in texts(rep))

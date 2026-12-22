@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, DecimalException
 from html import escape
 from typing import Literal
 
-from mathion.formula.calc import MAX_LENGTH
+from mathion.formula.calc import _SPACE, MAX_LENGTH
 from mathion.formula.check import DEFAULT_TOLERANCE, MAX_SAMPLES, MAX_VARIABLES, clean_formula, settings_problem
 from mathion.olx.html_md import html_to_markdown, parse_html, text_only
 from mathion.olx.links import LinkTargets
@@ -28,8 +28,8 @@ _OWN_NUMBER = re.compile(r"(\d{1,3})\\[.)][ \t\xa0]+(?=\S)")        # a typed "1
 PLAIN_TAGS = {"span", "p", "div", "br", "text"}       # choice content that carries no formatting
 OPTION_MAX = 500
 TEXT_MAX = 500
-# Open edX's samples attribute, read before splitting: every name at full length, two bounds each.
-SAMPLES_MAX = MAX_VARIABLES * (MAX_LENGTH + 2 * 64 + 3)
+# Open edX's samples attribute, read before splitting: every name at full length, two bounds each, and the count.
+SAMPLES_MAX = MAX_VARIABLES * (MAX_LENGTH + 2 * 64 + 3) + 64
 OPTIONS_MAX = 20_000                                  # the old options="(...)" text; its parser is slow on more
 MAX_P = 10
 DO_BY_HAND = "add this question in the quiz editor"
@@ -396,7 +396,7 @@ class _Quiz:
         return self.string(resp, i)
 
     def formula(self, resp: ET.Element, i: int) -> dict:
-        answer = (resp.get("answer") or "").strip()
+        answer = (resp.get("answer") or "").strip(_SPACE)
         if not answer:
             raise _Skip("it has no answer")
         tol = next((r.get("default") for r in resp.iter("responseparam") if r.get("type") == "tolerance"), None)
