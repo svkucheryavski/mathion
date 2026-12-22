@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.11.0 — 2026-12-22 · CLI cli-v0.11.6
+
 ### Runs of a disabled version are read-only
 
 - When a course version is disabled, its students lose access as before. Its teachers and admins keep
