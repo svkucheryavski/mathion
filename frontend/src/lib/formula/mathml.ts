@@ -107,7 +107,7 @@ export function previewMessage(text: string, parsed: Parsed): string | null {
   }
   if (parsed.kind === 'implicit_product') {
     // a number then a name, skipping exponents such as 1e3
-    for (const m of text.matchAll(/(?<![A-Za-z0-9_.])(\d+(?:\.\d*)?)\s*([A-Za-z][A-Za-z0-9_]*)/g)) {
+    for (const m of text.matchAll(/(?:^|[^A-Za-z0-9_.])(\d+(?:\.\d*)?)\s*([A-Za-z][A-Za-z0-9_]*)/g)) {
       if (!/^[eE]\d/.test(m[2])) return `Put * between ${m[1]} and ${m[2]}: ${m[1]}*${m[2]}.`;
     }
   }

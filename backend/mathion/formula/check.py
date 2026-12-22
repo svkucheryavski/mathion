@@ -24,6 +24,7 @@ MAX_BOUND = 1e100
 DEFAULT_TOLERANCE = "0.001%"
 DEFAULT_SAMPLES = 20
 MAX_TOLERANCE = 40
+MAX_NAME = 40                                          # as the editor's name field
 RANGES = "the ranges do not suit the formula: too few points where it can be computed"
 _TOLERANCE = re.compile(r"^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?%?$")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*'*$")
@@ -286,6 +287,8 @@ def shape_problem(formula: object) -> str | None:
         name = v["name"]
         if not isinstance(name, str) or not _NAME.fullmatch(name):
             return f"{shown(str(name))!r} cannot be a variable name: use a letter, then letters, digits or _."
+        if len(name) > MAX_NAME:
+            return f"A variable name can be at most {MAX_NAME} characters."
         name = shown(name)                             # every message below echoes it
         if v["name"].lower() in FUNCTIONS:
             return f"{name} is a function, so it cannot be a variable name."
