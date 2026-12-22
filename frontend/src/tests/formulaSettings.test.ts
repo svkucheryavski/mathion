@@ -62,4 +62,10 @@ describe('settings body', () => {
     expect(on.map((r) => r.name)).toEqual(['x', 'X']);
     expect(syncRows(on, namesIn('x+X', false)!, false).map((r) => r.name)).toEqual(['x']);
   });
+
+  it('case off keeps the author-changed row of x and X, whatever its place', () => {
+    const on = syncRows([], namesIn('x+X', true)!, true);
+    on[1] = { ...on[1]!, high: '5', touched: true };
+    expect(syncRows(on, namesIn('x+X', false)!, false).map((r) => [r.name, r.high])).toEqual([['X', '5']]);
+  });
 });

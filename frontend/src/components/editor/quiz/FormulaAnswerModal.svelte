@@ -54,8 +54,8 @@
     return JSON.stringify([kind, answer, kind === 'math' ? [rows.map((r) => [r.name, r.low, r.high]), samples, tolerance, caseSensitive] : null]);
   }
 
-  const fold = (s: string) => (caseSensitive ? s : s.toLowerCase());
-  const names = $derived(rows.map((r) => r.name));
+  const fold = (s: string) => (caseSensitive ? s.trim() : s.trim().toLowerCase());
+  const names = $derived(rows.map((r) => r.name.trim()));
   const used = $derived(kind === 'math' ? (namesIn(answer, caseSensitive) ?? []) : []);
   const constants = $derived(kind === 'math' ? optionalConstants(answer, caseSensitive) : []);
   const problem = $derived(kind === 'math' && !isBlank(answer) ? previewMessage(answer, parseFormula(answer, names, caseSensitive)) : null);
@@ -103,7 +103,7 @@
   function addRow() {
     rows = [...rows, { name: '', low: '1', high: '10', auto: false, touched: true }];
   }
-  const rowLabel = (r: VarRow, i: number) => r.name || `variable ${i + 1}`;
+  const rowLabel = (r: VarRow, i: number) => r.name.trim() || `variable ${i + 1}`;
 
   async function requestClose(from: 'x' | 'cancel') {
     if (saving) return;
@@ -136,8 +136,9 @@
   async function showError(m: string) {
     error = m;
     await tick();
-    modalPanel(labelId)?.querySelector('.fa-err')?.scrollIntoView?.({ block: 'nearest' });
+    reveal();
   }
+  const reveal = () => modalPanel(labelId)?.querySelector('.fa-err')?.scrollIntoView?.({ block: 'nearest' });
 
   async function save() {
     if (saving || asking || !ctx.canText) return;
@@ -184,7 +185,7 @@
       saving = false;
       if (!alive()) { pushToast(m, 'error'); return; }
       error = m;
-      void focusAfter(back);
+      void focusAfter(back).then(reveal);
     } finally {
       if (kq && footAsk.current === kq) footAsk.settle();
     }

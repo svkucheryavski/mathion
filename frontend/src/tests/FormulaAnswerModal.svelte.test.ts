@@ -104,8 +104,23 @@ describe('the answer dialog (formula answers)', () => {
     await open();
     type(field('Correct answer'), 'sqrt(x)');
     await settle();
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = seen;
     await click(byName(foot(), 'Save'));
     expect(text(dialog()!.querySelector('[role="alert"]'))).toBe('The ranges do not suit this formula.');
+    expect(seen.mock.contexts.at(-1)).toBe(dialog()!.querySelector('.fa-err'));
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('a name typed with spaces counts as that name', async () => {
+    const s = new QuizServer([maths({ correct_text: 'x+e', formula: F() })]);
+    await renderQuiz(s);
+    await open();
+    expect(field('Treat e as a variable').checked).toBe(false);
+    await click(byName(dialog()!, 'Add variable'));
+    type(field('Name of variable 2'), ' e ');
+    await settle();
+    expect(field('Treat e as a variable').checked).toBe(true);
   });
 
   it('names a range that is not a number before sending', async () => {

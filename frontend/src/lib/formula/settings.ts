@@ -19,12 +19,12 @@ export function rowsFrom(f: FormulaSettings | null | undefined): VarRow[] {
 
 /** Adds the names the formula uses as 1 to 10 rows; drops untouched added rows it no longer uses or repeats. */
 export function syncRows(rows: VarRow[], used: string[], caseSensitive: boolean): VarRow[] {
-  const fold = (s: string) => (caseSensitive ? s : s.toLowerCase());
+  const fold = (s: string) => (caseSensitive ? s.trim() : s.trim().toLowerCase());
   const uses = (r: VarRow) => used.some((u) => fold(u) === fold(r.name));
-  const kept = rows.filter((r, i) => {
-    if (!r.auto || r.touched) return true;
-    return uses(r) && !rows.slice(0, i).some((o) => fold(o.name) === fold(r.name));
-  });
+  const mine = (r: VarRow) => !r.auto || r.touched;
+  // An untouched added row gives way to the author's row of the same name, or to an earlier added one.
+  const kept = rows.filter((r, i) => mine(r)
+    || (uses(r) && !rows.some((o, k) => k !== i && fold(o.name) === fold(r.name) && (mine(o) || k < i))));
   for (const u of used) {
     if (!kept.some((r) => fold(r.name) === fold(u))) kept.push({ name: u, low: '1', high: '10', auto: true, touched: false });
   }
