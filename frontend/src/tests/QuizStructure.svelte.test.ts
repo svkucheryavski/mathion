@@ -154,6 +154,23 @@ describe('Adding a question (5d T8)', () => {
     expect(text(cards()[0].querySelector('.qchip'))).toBe('Text · maths formula');
   });
 
+  it('Text kinds: a maths answer keeps spaces the formula grammar does not know', async () => {
+    const s = new QuizServer([]);
+    await renderQuiz(s);
+    addQ().click();
+    await settle();
+    radio('Text').click();
+    await settle();
+    radio('Maths formula').click();
+    await settle();
+    typeInto(area(), 'Area?');
+    typeInto(topPanel().querySelector<HTMLInputElement>('input[aria-label="Answer"]')!, ' \u2003x ');
+    await settle();
+    footBtn('Add question').click();
+    await settle();
+    expect(posts(s).map((c) => (c.body as { correct_text: string }).correct_text)).toEqual(['\u2003x']);
+  });
+
   it('Text kinds: a chemistry answer gets its hint', async () => {
     await renderQuiz(new QuizServer([]));
     addQ().click();

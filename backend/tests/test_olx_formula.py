@@ -82,3 +82,18 @@ def test_other_answers_reported():
     qs, rep = conv(fx(extra='<additional_answer answer="y+x^2"/>'))
     assert qs[0].correct_text == "x^2+y"
     assert any("other accepted answers were dropped" in t for t in texts(rep))
+
+
+def test_long_names_within_the_limits_import():
+    long = [c * 500 for c in "abcd"]
+    samples = "x," + ",".join(long) + "@" + ",".join(["1"] * 5) + ":" + ",".join(["2"] * 5) + "#10"
+    qs, rep = conv(fx(answer="x", samples=samples))
+    assert [v["name"] for v in qs[0].formula["variables"]] == ["x", *long]
+    assert not [t for t in texts(rep) if "skipped" in t]
+
+
+def test_samples_over_the_limit_skip():
+    from mathion.olx.quiz import SAMPLES_MAX
+    qs, rep = conv(fx(answer="x", samples="x@1:2#10" + " " * SAMPLES_MAX))
+    assert [q.type for q in qs] == ["numeric_answer"]
+    assert any("longer than Mathion allows" in t for t in texts(rep))

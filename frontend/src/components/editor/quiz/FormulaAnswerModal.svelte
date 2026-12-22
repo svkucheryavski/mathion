@@ -15,7 +15,7 @@
   import { answerHint, typeLabel } from '../../../lib/quizFormat';
   import { namesIn, parseFormula } from '../../../lib/formula/calc';
   import { previewMessage } from '../../../lib/formula/mathml';
-  import { isBlank } from '../../../lib/formula/problem';
+  import { isBlank, trimFormula } from '../../../lib/formula/problem';
   import {
     DEFAULT_SAMPLES, DEFAULT_TOLERANCE, optionalConstants, rowsFrom, settingsBody, syncRows, type VarRow,
   } from '../../../lib/formula/settings';
@@ -120,9 +120,10 @@
   }
 
   function body(): QuestionUpdateBody | string {
-    if (answer.trim() === '') return 'Enter the answer';
+    const text = kind === 'math' ? trimFormula(answer) : answer.trim();
+    if (text === '') return 'Enter the answer';
     if (kind !== stored.kind && !ctx.canStruct) return 'The block is published now, so the kind of answer cannot change.';
-    const b: QuestionUpdateBody = { correct_text: answer.trim() };
+    const b: QuestionUpdateBody = { correct_text: text };
     if (ctx.canStruct) b.text_kind = kind;
     if (kind === 'math') {
       const s = settingsBody(rows, samples, tolerance, caseSensitive);

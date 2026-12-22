@@ -222,4 +222,13 @@ describe('the answer dialog in a published block', () => {
     expect(text(dialog()!.querySelector('.fa-err'))).toBe('Name variable 2, or remove it.');
     expect(writes(s)).toEqual([]);
   });
+
+  it('a maths answer keeps spaces the formula grammar does not know, so the server sees what the preview saw', async () => {
+    const s = new QuizServer([maths()]);
+    await renderQuiz(s);
+    await open();
+    type(field('Correct answer'), ' \u2003x ');
+    await click(byName(foot(), 'Save'));
+    expect(writes(s).map((b) => (b as { correct_text: string }).correct_text)).toEqual(['\u2003x']);
+  });
 });

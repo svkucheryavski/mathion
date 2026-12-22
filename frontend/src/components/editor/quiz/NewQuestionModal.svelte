@@ -18,7 +18,7 @@
   import FormulaPreview from '../../formula/FormulaPreview.svelte';
   import { namesIn, parseFormula } from '../../../lib/formula/calc';
   import { previewMessage } from '../../../lib/formula/mathml';
-  import { isBlank } from '../../../lib/formula/problem';
+  import { isBlank, trimFormula } from '../../../lib/formula/problem';
   import { answerHint } from '../../../lib/quizFormat';
 
   let { onCreate, onClose }: {
@@ -102,7 +102,8 @@
       return { ...base, correct_numeric: Number(numCheck.canonical), precision: Number(decimals) };
     }
     if (type === 'text_answer') {
-      return kind === 'plain' ? { ...base, correct_text: answer.trim() } : { ...base, correct_text: answer.trim(), text_kind: kind };
+      return kind === 'plain' ? { ...base, correct_text: answer.trim() }
+        : { ...base, correct_text: kind === 'math' ? trimFormula(answer) : answer.trim(), text_kind: kind };
     }
     return base;   // choice: answers are added on the card
   }
