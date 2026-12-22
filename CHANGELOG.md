@@ -19,6 +19,13 @@ When an image is released, its section here becomes the text of its GitHub Relea
 - To finish grading, keep the version enabled until grading is done, or have the main admin enable it
   again in the course editor. The disable question now says what teachers keep.
 
+### A taller header logo
+
+An uploaded logo now shows up to 33 px tall in the header and on the sign-in page (it was 20 px and 28 px),
+with 5 px above and below it in the bar. Empty space inside the PNG counts, so crop it tightly; a logo at
+least 66 px tall stays sharp. On narrow phones the name gives way first, and Logout always stays in the bar.
+Nothing changes for the default Mathion logo.
+
 ## v0.10.0 — 2026-12-20 · CLI cli-v0.11.5
 
 ### Past courses, and a fresh start in every run
