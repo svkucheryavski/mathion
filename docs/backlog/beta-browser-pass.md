@@ -4,7 +4,7 @@ added: 2026-11-14
 ---
 # Browser checks by hand for the beta pass
 
-Only the checks a person must make on real devices and a real proxy. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25. Their fixes are in the beta-pass fix round. The VoiceOver checks are in `beta-voiceover-pass.md`.
+Only the checks a person must make on real devices and a real proxy. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23.
 
 ## Install on the rented server (before the beta)
 
@@ -37,16 +37,11 @@ Chrome's emulation was read on every screen. Only a real theme settles the colou
 
 ## Drag-and-drop board on real devices (on the deployed beta)
 
-Desktop Safari with a trackpad passed on 2026-12-13 (drag, click then click, the 1.15 zoom, stacks, answers).
+Desktop Safari with a trackpad passed on 2026-12-13 (drag, click then click, the 1.15 zoom, stacks, answers). A right click during a drag was checked in WebKit on 2026-12-23, as no mouse was at hand: the right button's release dropped the card, fixed in 810a26b9 (a context menu now cancels a mouse drag).
 
 - **iPad with a trackpad or mouse:** drag a card onto a zone; it lands where it is let go.
 - **iPad touch:** a second finger on the screen during a touch drag does not cancel it.
 - **Apple Pencil:** drag a card; it lands where it is let go.
-- **A mouse with a right button (Mac):** start dragging a card from the list, right-click so the menu opens, close it with Escape, then click once on an empty spot of a zone without moving. The card stays in the list and nothing is placed. Skipped on 2026-12-13 (trackpad only).
-
-## A real video in Safari (on the deployed beta)
-
-- **YouTube player at 1.15 zoom:** Safari, window at least 1400px wide, a video item with a real, playable video (the dev demo videos are unavailable). Start and pause it: the whole control bar shows, with the full-screen button at the right. If its bottom or right edge is cut off, VideoFrame needs the same counter-zoom as the app frame (beta pass F6).
 
 ## Kept on purpose
 
