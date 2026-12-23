@@ -3242,12 +3242,15 @@ def want(h, ctl_radius, selected_ctl, dot):
     if dot:
         L.insert(11, ('.ctl%s .dot:where(%s)' % (W, W),
                       'width:7px;height:7px;border-radius:50%;background:var(--primary)', ()))
+        # Forced colours drop the dot's background; it keeps its own colour there.
+        L.append(('.ctl%s .dot:where(%s)' % (W, W), 'forced-color-adjust:none;background:CanvasText', FC))
     return L
 
 # The divergence set, stated as three facts rather than three magic arguments:
 #   .ctl        -- a radio is round (50%), a checkbox takes the shared --radius.
 #   .ctl .dot   -- the radio's filled centre; a checkbox has no such element
-#                  (its tick is the .mark SVG), so Multi must NOT compile one.
+#                  (its tick is the .mark SVG), so Multi must NOT compile one,
+#                  nor the dot's forced-colours twin.
 #   .opt.selected .ctl -- a selected radio only tints its RING (the dot inside
 #                  already carries --primary, and filling the ring would hide
 #                  it); a selected checkbox FILLS, which is what makes its tick
@@ -3297,6 +3300,7 @@ diverge = {k for k in set(A) | set(B) if A.get(k) != B.get(k)}
 EXPECTED_DIVERGENCE = {
     ((), '.ctl⟨H⟩'),
     ((), '.ctl⟨H⟩ .dot:where(⟨H⟩)'),
+    (('@media (forced-colors:active)',), '.ctl⟨H⟩ .dot:where(⟨H⟩)'),
     ((), '.opt.selected⟨H⟩ .ctl:where(⟨H⟩)'),
 }
 if diverge != EXPECTED_DIVERGENCE:

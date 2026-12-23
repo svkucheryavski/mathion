@@ -278,6 +278,11 @@
     background: var(--gold-soft);
     font-weight: 500;
   }
+  /* AppHeader's forced-colours ring for the current page. */
+  @media (forced-colors: active) {
+    .su-pill[aria-current="page"] { outline: 2px solid; outline-offset: -2px; }
+    .su-pill[aria-disabled="true"] { color: GrayText; }
+  }
   .right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
   /* A long name gets an ellipsis; Sign out keeps its width. */
   .name { font-size: 12.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

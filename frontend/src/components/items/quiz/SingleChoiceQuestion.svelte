@@ -208,5 +208,7 @@
   @media (forced-colors: active) {
     .opt.selected { outline: 2px solid; outline-offset: -2px; }
     .opt:has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+    /* The dot is a background, which forced colours drop. */
+    .ctl .dot { forced-color-adjust: none; background: CanvasText; }
   }
 </style>

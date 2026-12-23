@@ -7,6 +7,13 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### High contrast
+
+- In Windows High Contrast, the current page in the header and in the superuser panel now has a ring, not only
+  bolder text.
+- In Windows High Contrast, a single choice question now shows the dot in the chosen option.
+- In Windows High Contrast, the superuser panel's page links now look greyed out while a save runs.
+
 ## v0.12.3 — 2026-12-23 · CLI cli-v0.11.10
 
 ### Quizzes

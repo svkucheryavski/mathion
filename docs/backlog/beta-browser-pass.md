@@ -4,21 +4,7 @@ added: 2026-11-14
 ---
 # Browser checks by hand for the beta pass
 
-Only the checks a person must make on real devices. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size").
-
-## Windows High Contrast (on the deployed beta)
-
-Chrome's emulation was read on every screen. Only a real theme settles the colours.
-
-- **The selected run tab** has the only Highlight line under the tab row; a hovered tab shows a plain line.
-- **Disabled fields** (Set up step 1 with email off, including the selected encryption option) grey their text and borders with GrayText. So does the student's file drop while a submission is sending.
-- **The Evaluation result** (run side panel): the selected option has a ring, and the focused one has the Highlight ring.
-- **The Switch:** on, off and disabled are all visible. A disabled Switch shows on or off by knob position only (accepted).
-- **The item and question type pickers:** the selected card has a neutral ring and the focused card a Highlight ring. Check that Highlight and black are told apart in a real theme.
-- **The open block or sequence panel:** the parent and the focused panel share one CanvasText ring. Is the focused one still clear?
-- **The student strip:** a done item is solid, a not-done item dashed, and the current item a three-sided Highlight tab.
-- **The header's current page** (Authoring or Teaching) shows by bold weight only, because the fill is dropped.
-- **Drag-and-drop board:** a picked-up card has a Highlight outline. In the answers the light green or red tint on placed cards is dropped and the cards are greyed (disabled buttons); the ✓/✗ marks on them and the words in the rows below stay (Chrome's emulation agrees). Are the greyed cards still easy to read?
+Only the checks a person must make on real devices. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size"). Windows High Contrast (Night sky, Edge in a Windows 11 virtual machine) was checked on the beta the same day; its two findings, the faint current page in the header and the missing single choice dot, are fixed.
 
 ## A real touch device (on the deployed beta)
 

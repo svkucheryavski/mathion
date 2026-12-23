@@ -103,6 +103,10 @@
     background: var(--gold-soft);
     font-weight: 500;
   }
+  /* Forced colours drop the fill, and the weight alone is too faint: ring it, like a picked card. */
+  @media (forced-colors: active) {
+    .links a[aria-current="page"] { outline: 2px solid; outline-offset: -2px; }
+  }
   /* Takes the rest of the row; its floor is the photo and Logout: the name's text gives way first. */
   .right {
     display: flex;
