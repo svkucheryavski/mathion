@@ -883,7 +883,9 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       const ids = (buttonNamed(name).getAttribute('aria-describedby') ?? '').split(' ');
       expect(ids).toHaveLength(2);
       const texts = ids.map((id) => document.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim());
-      expect(texts[0]).toMatch(/^Score: \d+ \/ \d+$/);
+      // A hidden full stop gives VoiceOver its pause before the attempt.
+      expect(texts[0]).toMatch(/^Score: \d+ \/ \d+\.$/);
+      expect(document.getElementById(ids[0])!.querySelector('.vh')?.textContent).toBe('.');
       expect(texts[1]).toBe(`Attempt ${res.attempt_count} of 3`);
     });
   }

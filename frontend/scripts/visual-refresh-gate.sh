@@ -1727,7 +1727,7 @@ const SIG = {
      "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || inflight !== null} title]",
      "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#else:", "#if:",
      "div:result[class=\"result\" tabindex=\"-1\"]", "p:[id]", "strong:", "span:mono[class=\"mono\"]",
-     "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
+     "span:vh[class=\"vh\"]", "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
      "Button:[aria-describedby={resultDesc} onclick]", "#else:", "#if:",
      "Button:[variant=\"secondary\" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick]"],
   "PastQuizItem.svelte":
@@ -1907,7 +1907,7 @@ const TEXT = {
     ["h2::{expr}", "h2::{expr}", "Button::Show correct answers", "Button::Submit answer",
      "span:mono:{expr}", "p:hint:{expr}",
      "p:hint:left", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
-     "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}", "Button::Try again",
+     "span:vh:.", "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}", "Button::Try again",
      "Button::Show correct answers"],
   "PastQuizItem.svelte":
     ["h2::{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
@@ -5206,11 +5206,11 @@ if [[ -n $REPLY ]]; then
   d '\.chip-disabled' '' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)'
   sweep RunProgressTab $H
 fi
-# Own name: a named student's email is the name's tooltip and hidden text after it; rows keep their height.
+# Own name: a named student's email is the name's tooltip and in the row heading's name; rows keep their height.
 if grep -qF '<span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>' src/components/runs/RunProgressTab.svelte \
-  && grep -qF '{#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}' src/components/runs/RunProgressTab.svelte; then
-  echo "PASS  RunProgressTab: the email is a tooltip and hidden text, not a second line"
-else echo "FAIL  RunProgressTab: the email is a tooltip and hidden text, not a second line"; fail=1; fi
+  && grep -qF "aria-label={[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}" src/components/runs/RunProgressTab.svelte; then
+  echo "PASS  RunProgressTab: the email is a tooltip and in the row heading's name, not a second line"
+else echo "FAIL  RunProgressTab: the email is a tooltip and in the row heading's name, not a second line"; fail=1; fi
 
 if grep -q 'disabled-row' src/components/runs/RunSubmissionTab.svelte; then
   echo "FAIL  RunSubmissionTab still has a .disabled-row rule"; fail=1
@@ -6963,9 +6963,9 @@ src1 "VersionEditPage greys Archive for a co-admin, with the tip" $EDIT_PAGE \
 echo
 echo "--- Co-admins — the superuser Courses page shows co-admins ---"
 SU_COURSES=src/pages/superuser/SuperuserCourses.svelte
-src1 "SuperuserCourses shows the co-admins chip as a tab stop with the shared hover list and a hidden list" $SU_COURSES \
-  '<span class="chip-co" tabindex="0" data-tip={co.tip} {@attach tips.anchor}' \
-  '>{coAdminsLabel(c.co_admins.length)}<span class="vh">: {co.items.join('"'"', '"'"')}</span></span>' \
+src1 "SuperuserCourses shows the co-admins chip as a tab stop with the shared hover list, named by the list" $SU_COURSES \
+  '<span class="chip-co" role="group" aria-label="Co-admins: {co.items.join('"'"', '"'"')}" tabindex="0" data-tip={co.tip} {@attach tips.anchor}' \
+  '><span aria-hidden="true">{coAdminsLabel(c.co_admins.length)}</span></span>' \
   '<div class="table-scroll" onscroll={tips.restore}>' '<HoverListBox list={tips} />'
 
 # The summary line is the parent process's (see the re-exec at the top).

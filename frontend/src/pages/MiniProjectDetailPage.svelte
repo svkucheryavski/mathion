@@ -52,6 +52,9 @@
   // its value — browsers ignore re-picking an identical filename when the
   // input's stored value isn't cleared.
   let fileInputEl: HTMLInputElement | undefined = $state();
+  // VoiceOver skips the wrapping label of a file field: the drop line names it.
+  const uid = $props.id();
+  const dropLabelId = `${uid}-drop`;
   let fetchError: ApiError | null = $state(null);
   let isLoading = $state(true);
 
@@ -660,12 +663,13 @@
                         type="file"
                         accept="application/pdf"
                         data-testid="mp-file-input"
+                        aria-labelledby={dropLabelId}
                         disabled={submitState === 'submitting'}
                         onclick={() => { chooserPlace = data ? place(data) : ''; }}
                         onchange={handleFileChange}
                         bind:this={fileInputEl}
                       />
-                      <span class="drop-label">{selectedFile !== null ? selectedFile.name : 'Drop a PDF or click to pick'}</span>
+                      <span class="drop-label" id={dropLabelId}>{selectedFile !== null ? selectedFile.name : 'Drop a PDF or click to pick'}</span>
                     </label>
                     <Button
                       variant="primary"

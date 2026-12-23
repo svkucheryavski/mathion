@@ -105,7 +105,11 @@ it('rows show name, email, the role chips and last active (D14, D22)', async () 
   const chips = [...anna.querySelectorAll<HTMLElement>('.chip')];
   expect(chips.map((c) => c.querySelector('.chip-text')?.textContent?.trim())).toEqual(['Admin (1)', 'Teacher (2)']);
   expect(chips.map(hoverText)).toEqual(['- Statistics 101', '- Statistics 101 · Autumn 2026\n- Statistics 101 · Spring 2026']);
-  expect(chips[1].querySelector('.vh')?.textContent).toBe(': Statistics 101 · Autumn 2026, Statistics 101 · Spring 2026');
+  // VoiceOver reads only the first part of a focused chip: a named group carries the whole list.
+  expect(chips[1].getAttribute('role')).toBe('group');
+  expect(chips[1].getAttribute('aria-label')).toBe('Teacher (2): Statistics 101 · Autumn 2026, Statistics 101 · Spring 2026');
+  expect(chips[1].querySelector('.chip-text')?.getAttribute('aria-hidden')).toBe('true');
+  expect(chips[1].querySelector('.vh')).toBeNull();
   expect(anna.classList.contains('u-disabled')).toBe(false);
   expect(anna.querySelector('.u-last')?.textContent?.trim()).toBe('2 hours ago');
   const fresh = row('new.colleague@uni.dk');
@@ -123,7 +127,7 @@ it('an admin of two courses with the same name lists both on hover, each with it
   await render();
   const chip = row('twin@uni.dk').querySelector<HTMLElement>('.chip')!;
   expect(hoverText(chip)).toBe('- Algebra (algebra)\n- Algebra (algebra-2)');
-  expect(chip.querySelector('.vh')?.textContent).toBe(': Algebra (algebra), Algebra (algebra-2)');
+  expect(chip.getAttribute('aria-label')).toBe('Admin (2): Algebra (algebra), Algebra (algebra-2)');
 });
 
 it('a disabled account\'s row is greyed and says Disabled to a screen reader, with no Disabled chip (D14 rev 8)', async () => {
@@ -891,7 +895,7 @@ it('a co-admin gets a "Co-admin (N)" chip after Admin, in the admin look, with i
   const chips = [...row('lars@uni.dk').querySelectorAll<HTMLElement>('.chip')];
   expect(chips.map((c) => c.querySelector('.chip-text')?.textContent)).toEqual(['Admin (1)', 'Co-admin (2)']);
   expect(chips[1].classList.contains('ad')).toBe(true);
-  expect(chips[1].querySelector('.vh')?.textContent).toBe(': Stats, Geometry');
+  expect(chips[1].getAttribute('aria-label')).toBe('Co-admin (2): Stats, Geometry');
   chips[1].focus(); flushSync();
   expect(document.querySelector('.u-tip')?.textContent).toBe('- Stats\n- Geometry');
 });

@@ -675,10 +675,14 @@ it('a course with two co-admins shows "+ 2 co-admins" after its admin and lists 
   expect(target.querySelector('.table-scroll .u-tip')).toBeNull();
 });
 
-it('the chip holds every name in a hidden list for a screen reader', async () => {
+it('the chip is a group named by every name, for a screen reader (VoiceOver reads only its first part)', async () => {
   routes['GET /courses'] = () => [200, withCo()];
   await render();
-  expect(coChip('Statistics 101')!.querySelector('.vh')?.textContent).toBe(': Lars Holm, maja@uni.dk');
+  const chip = coChip('Statistics 101')!;
+  expect(chip.getAttribute('role')).toBe('group');
+  expect(chip.getAttribute('aria-label')).toBe('Co-admins: Lars Holm, maja@uni.dk');
+  expect(chip.querySelector('[aria-hidden="true"]')?.textContent).toBe('+ 2 co-admins');
+  expect(chip.querySelector('.vh')).toBeNull();
 });
 
 it('a course with co-admins and no main admin shows "No admin" and the chip', async () => {
@@ -702,7 +706,7 @@ it('the panel has no control that edits co-admins: the chip is not a button or a
   await render();
   const chip = coChip('Statistics 101')!;
   expect(chip.tagName).toBe('SPAN');
-  expect(chip.hasAttribute('role')).toBe(false);
+  expect(chip.getAttribute('role')).toBe('group');
   expect(row('Statistics 101').querySelectorAll('button')).toHaveLength(2);
 });
 

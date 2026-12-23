@@ -471,12 +471,13 @@
           {#each visibleStudents as s (s.user_id)}
             {@const off = s.user_is_disabled || s.group_is_disabled}
             <tr>
-              <th scope="row" class="sticky-name">
-                <div class="name-box">
+              <!-- VoiceOver reads only the box's first line: the heading's name says it all. -->
+              <th scope="row" class="sticky-name"
+                aria-label={[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}>
+                <div class="name-box" aria-hidden="true">
                   <Avatar src={s.photo} size={20} />
                   <div class="name-text">
                     <span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>
-                    {#if s.full_name}<span class="sr-only">{` ${s.email}`}</span>{/if}
                     {#if s.user_is_disabled}<span class="chip-disabled">disabled</span>{/if}
                   </div>
                 </div>

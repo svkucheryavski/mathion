@@ -266,9 +266,10 @@
                     {#each chips as chip (chip.kind + chip.text)}
                       {#if chip.items.length}
                         <!-- A tab stop only so a keyboard user can open the list; it does nothing else. -->
+                        <!-- VoiceOver reads only a focused chip's first part: a named group carries the list. -->
                         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                        <span class={['chip', chip.kind]} tabindex="0" data-tip={chip.tip} {@attach tips.anchor}
-                          ><span class="chip-text">{chip.text}</span><span class="vh">: {chip.items.join(', ')}</span></span>
+                        <span class={['chip', chip.kind]} role="group" aria-label="{chip.text}: {chip.items.join(', ')}" tabindex="0" data-tip={chip.tip} {@attach tips.anchor}
+                          ><span class="chip-text" aria-hidden="true">{chip.text}</span></span>
                       {:else}
                         <span class={['chip', chip.kind]}><span class="chip-text">{chip.text}</span></span>
                       {/if}

@@ -7,6 +7,15 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Screen readers
+
+- VoiceOver now reads the courses or runs behind a role chip on the superuser Users page, and the
+  co-admins behind the chip on the Courses page.
+- "Title is required" is read out when a block or sequence is renamed to an empty title.
+- The quiz score and the attempt count after Submit are read with a pause between them.
+- The mini-project file field is read as "Drop a PDF or click to pick", then by the picked file's name.
+- A student's row in the run Progress grid is read with the email and "disabled", not only the name.
+
 ## v0.12.1 — 2026-12-23 · CLI cli-v0.11.8
 
 ### Quizzes

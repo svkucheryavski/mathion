@@ -336,6 +336,16 @@ describe('AccordionHeader — inline title (D8)', () => {
     expect(target.querySelector('.err')!.textContent).toBe('Title is required');
     expect(input()!.getAttribute('aria-invalid')).toBe('true');
   });
+  it('the alert is in place, empty, before the refusal fills it (VoiceOver drops one mounted with its text)', async () => {
+    render();
+    pencil()!.click(); await settle();
+    const alert = target.querySelector('[role="alert"]');
+    expect(alert?.textContent).toBe('');
+    expect(input()!.hasAttribute('aria-describedby')).toBe(false);
+    type(''); key('Enter'); await settle();
+    expect(target.querySelector('[role="alert"]')).toBe(alert);
+    expect(alert!.textContent).toBe('Title is required');
+  });
   it('an unchanged title closes without a request', async () => {
     const p = render();
     pencil()!.click(); await settle();
@@ -351,7 +361,8 @@ describe('AccordionHeader — inline title (D8)', () => {
     expect(target.querySelector('.err')!.textContent).toBe('Save failed');
     expect(document.activeElement).toBe(input());
     type('Newer');
-    expect(target.querySelector('.err')).toBeNull();
+    expect(target.querySelector('.err')!.textContent).toBe('');
+    expect(input()!.hasAttribute('aria-describedby')).toBe(false);
   });
   it('an API error shows its message', async () => {
     render({ onRename: vi.fn(() => Promise.reject(new ApiError(409, 'Title already taken'))) });

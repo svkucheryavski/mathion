@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The fixed box of a HoverList; aria-hidden, as the chip's hidden list is read.
+  // The fixed box of a HoverList; aria-hidden, as the chip's name carries the list.
   import type { HoverList } from '../../lib/hoverList.svelte';
 
   let { list }: { list: HoverList } = $props();

@@ -462,10 +462,13 @@ describe('RunProgressTab', () => {
     // No name: the email shows once, with no tooltip or hidden copy.
     expect(box.querySelector('.pg-name')?.hasAttribute('title')).toBe(false);
     expect(box.querySelector('.sr-only')).toBeNull();
+    // VoiceOver reads only the first line of the box: the heading carries the whole name.
+    expect(th.getAttribute('aria-label')).toBe('s123456@student.university.example, disabled');
+    expect(box.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')).toMatch(/^s123456@student\.university\.example, [^@]*$/);
   });
 
-  it('a named student: the email is a tooltip on the name and hidden text after it, and in the cell labels', async () => {
+  it('a named student: the email is a tooltip on the name, in the heading\'s name and in the cell labels', async () => {
     const body = progressMock({
       students: [
         { user_id: 100, full_name: 'Anna Berg', email: 'anna@example.com', user_is_disabled: false,
@@ -484,9 +487,9 @@ describe('RunProgressTab', () => {
     const name = box.querySelector('.pg-name') as HTMLElement;
     expect(name.textContent).toBe('Anna Berg');
     expect(name.getAttribute('title')).toBe('anna@example.com');
-    const hidden = box.querySelector(':scope > .name-text > .sr-only') as HTMLElement;
-    expect(hidden.textContent).toBe(' anna@example.com');
-    expect(name.nextElementSibling).toBe(hidden);
+    expect(box.querySelector('.sr-only')).toBeNull();
+    expect(th.getAttribute('aria-label')).toBe('Anna Berg, anna@example.com');
+    expect(box.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')?.startsWith('Anna Berg, anna@example.com, ')).toBe(true);
   });
 

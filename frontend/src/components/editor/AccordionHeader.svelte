@@ -251,7 +251,8 @@
     <div class="rename">
       <!-- The field takes the header id inside the heading: the region stays named, focus lookups find a field. -->
       {#if level === 'block'}<h3 class="hd">{@render field()}</h3>{:else}<h4 class="hd">{@render field()}</h4>{/if}
-      {#if error}<p class="err" role="alert" id={errId}>{error}</p>{/if}
+      <!-- In place while renaming: VoiceOver drops an alert mounted with its text. -->
+      <p class="err" role="alert" id={errId}>{error ?? ''}</p>
     </div>
     <span class="actions">
       <IconButton size="sm" glyph="check" primary title="Save" aria-label={`Save the ${level} title`} disabled={saving} onclick={() => void commitRename()} />
@@ -379,4 +380,5 @@
   /* C3: an invalid title keeps a red edge when focused: (0,3,0) beats base.css's focus rule (0,2,1). */
   .title-input[aria-invalid='true'] { border: 1.5px solid var(--danger); }
   .err { margin: var(--space-1) 0 0; font-size: 12.5px; color: var(--danger); }
+  .err:empty { margin: 0; }
 </style>

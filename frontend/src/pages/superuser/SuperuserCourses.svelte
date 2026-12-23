@@ -196,10 +196,10 @@
                 {/if}
                 {#if c.co_admins.length}
                   {@const co = peopleTip(c.co_admins)}
-                  <!-- The list is the tooltip and, hidden, the screen reader's; a tab stop only to open it. -->
+                  <!-- The list is the tooltip and the group's name (VoiceOver reads only a chip's first part); a tab stop only to open it. -->
                   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                  <span class="chip-co" tabindex="0" data-tip={co.tip} {@attach tips.anchor}
-                    >{coAdminsLabel(c.co_admins.length)}<span class="vh">: {co.items.join(', ')}</span></span>
+                  <span class="chip-co" role="group" aria-label="Co-admins: {co.items.join(', ')}" tabindex="0" data-tip={co.tip} {@attach tips.anchor}
+                    ><span aria-hidden="true">{coAdminsLabel(c.co_admins.length)}</span></span>
                 {/if}
               </span>
             </td>
