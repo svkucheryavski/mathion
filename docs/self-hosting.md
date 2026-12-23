@@ -9,8 +9,8 @@ made the GHCR package public.
 
 ## Server size
 
-What to rent. These sizes are recommendations, not tested limits: Mathion has
-not yet been run on a 1 GB or a single-core server.
+What to rent. The minimum was tried on a 1 GB, single-core Debian 12 server
+(a virtual machine); the numbers are under Memory below.
 
 | | Minimum | Recommended |
 |---|---|---|
@@ -21,8 +21,12 @@ not yet been run on a 1 GB or a single-core server.
 - **Memory:** on a 4 GB Ubuntu 24.04 server right after an install, with the
   site idle, the whole server used about 770 MB. Mathion's three containers
   (the app, the database and the HTTPS proxy) used about 130 MB of that. Use
-  grows as the site gets content and users. Importing a large course needs
-  more for a while (not measured yet), so give a 1 GB server a swap file.
+  grows as the site gets content and users. On a 1 GB, single-core Debian 12
+  server the whole server used about 430 MB with the site idle. Importing a
+  218 MB Open edX course took under a minute and raised that to about 450 MB;
+  making a backup of it needed less. Swap was hardly used, but give a
+  1 GB server one anyway, as a margin. That server was a virtual machine on a
+  fast computer, so on a small rented server imports and backups take longer.
 - **Disk:** on the same server the system, Docker and Mathion took about 4 GB.
   The rest is your data: the database, uploaded files, and the backups in
   `/var/lib/mathion/backups`. Each backup is a full copy of the database and
@@ -70,6 +74,11 @@ command instead):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/svkucheryavski/mathion/main/deploy/install.sh | sudo sh
 ```
+
+The one-liner needs `curl` and `gpg`. A minimal Debian has neither: install them
+first with `sudo apt-get install -y curl gnupg`. If you sign in as root and the
+server has no `sudo` command, leave `sudo` out of this and every other command
+in this guide.
 
 Prefer to read before you run? Download, inspect, then execute:
 

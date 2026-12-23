@@ -4,14 +4,7 @@ added: 2026-11-14
 ---
 # Browser checks by hand for the beta pass
 
-Only the checks a person must make on real devices and a real proxy. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23.
-
-## Install on the rented server (before the beta)
-
-Done on 2026-11-26 with `cli-v0.9.0` and image `v0.3.0` on Ubuntu 24.04: the fresh install with its first PIN, the DNS-not-pointing-here path (answer n, then the printed `tls enable` line), re-running the one-liner, `sudo mathion install` again, and `sudo mathion panel` all worked. One check is left:
-
-- **Debian 12, after the provider reinstalls the system:** run the one-liner, press Enter at `Set up Mathion on this server now?`, answer the questions and let it install Docker. Docker's apt key that Mathion writes is accepted (`apt-get update` shows no key error), `systemctl is-enabled docker` says `enabled`, and the ending shows the site address and a first PIN that signs you in.
-- **A 1 GB server with a swap file:** install, import a large Open edX course and make a backup (`sudo mathion backup`), with `sudo docker stats --no-stream` and `free -h` run during each. If it copes, the "Server size" minimum in `docs/self-hosting.md` stands; if not, raise it. Also note how much memory the import took, so the guide can give a number.
+Only the checks a person must make on real devices and a real proxy. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size").
 
 ## Windows High Contrast (on the deployed beta)
 
