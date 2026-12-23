@@ -1374,6 +1374,125 @@ describe('DragDropQuestion: dragging', () => {
     expect(onanswer).not.toHaveBeenCalled();
     expect(ghost()).toBeNull();
   });
+
+  const marked = () => all('.dnd-zone.over').map((z) => z.dataset.key);
+
+  it('the zone under a dragged item is marked, and the mark follows the pointer', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    expect(marked()).toEqual([]);
+    pointer(window, 'pointermove', 300, 100);
+    expect(marked()).toEqual([Z2]);
+    pointer(window, 'pointermove', 100, 100);
+    expect(marked()).toEqual([Z1]);
+    pointer(window, 'pointermove', 100, 400);
+    expect(marked()).toEqual([]);
+    pointer(window, 'pointermove', 100, 100);
+    pointer(window, 'pointerup', 100, 100);
+    expect(marked()).toEqual([]);
+  });
+
+  it('a cancelled drag leaves no mark', () => {
+    render({ value: { [IA]: Z1 } });
+    pointer(chip(IA)!, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 300, 100);
+    pointer(window, 'pointercancel', 300, 100);
+    expect(marked()).toEqual([]);
+  });
+
+  it('a zone without a border is marked too', () => {
+    render({ question: question(board({ show_borders: false })) });
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    expect(marked()).toEqual([Z2]);
+    expect(zoneEl(Z2).classList.contains('bordered')).toBe(false);
+    pointer(window, 'pointerup', 300, 100);
+  });
+
+  it('the mark follows the board while the edge scroll moves it', () => {
+    vi.stubGlobal('scrollBy', vi.fn());
+    vi.stubGlobal('innerHeight', 800);
+    render();
+    stubRect({ left: 0, top: 700, width: 400, height: 200 });
+    pointer(item(IA)!, 'pointerdown', 10, 950);
+    pointer(window, 'pointermove', 300, 790);
+    expect(marked()).toEqual([Z2]);
+    stubRect({ left: 0, top: 500, width: 400, height: 200 });
+    frames.shift()!(0);
+    flushSync();
+    expect(marked()).toEqual([]);
+    pointer(window, 'pointerup', 300, 790);
+  });
+
+  it('with an item picked up, the zone under the mouse is marked until it leaves the board', () => {
+    render();
+    const b = one('.dnd-board')!;
+    pointer(b, 'pointermove', 300, 100, { pointerType: 'mouse' });
+    expect(marked()).toEqual([]);
+    click(item(IA)!);
+    pointer(b, 'pointermove', 300, 100, { pointerType: 'mouse' });
+    expect(marked()).toEqual([Z2]);
+    pointer(b, 'pointerleave', 300, 100, { pointerType: 'mouse' });
+    expect(marked()).toEqual([]);
+    pointer(b, 'pointermove', 100, 100, { pointerType: 'mouse' });
+    click(b, 100, 100);
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z1 });
+    expect(marked()).toEqual([]);
+  });
+
+  it('a new pick-up starts without the last mark', () => {
+    render();
+    const b = one('.dnd-board')!;
+    click(item(IA)!);
+    pointer(b, 'pointermove', 300, 100, { pointerType: 'mouse' });
+    click(b, 300, 100);
+    click(item(IB)!);
+    expect(marked()).toEqual([]);
+  });
+
+  it('the picked chip itself marks nothing, since a click there cancels', () => {
+    render({ value: { [IA]: Z2 } });
+    click(chip(IA)!, 300, 100);
+    pointer(chip(IA)!, 'pointermove', 300, 100, { pointerType: 'mouse' });
+    expect(marked()).toEqual([]);
+  });
+
+  it('a scroll under a still pointer moves the mark', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250);
+    pointer(window, 'pointermove', 300, 100);
+    expect(marked()).toEqual([Z2]);
+    stubRect({ left: 0, top: 300, width: 400, height: 200 });
+    window.dispatchEvent(new Event('scroll'));
+    flushSync();
+    expect(marked()).toEqual([]);
+    pointer(window, 'pointerup', 300, 100);
+  });
+
+  it('in click mode a scroll moves the mark, but not after the pointer left the board', () => {
+    render();
+    const b = one('.dnd-board')!;
+    click(item(IA)!);
+    stubRect({ left: 0, top: 300, width: 400, height: 200 });
+    pointer(b, 'pointermove', 300, 350, { pointerType: 'mouse' });
+    expect(marked()).toEqual([Z2]);
+    stubRect({ left: 0, top: 0, width: 400, height: 200 });
+    window.dispatchEvent(new Event('scroll'));
+    flushSync();
+    expect(marked()).toEqual([]);
+    pointer(b, 'pointerleave', 300, 350, { pointerType: 'mouse' });
+    stubRect({ left: 0, top: 300, width: 400, height: 200 });
+    window.dispatchEvent(new Event('scroll'));
+    flushSync();
+    expect(marked()).toEqual([]);
+  });
+
+  it('a touch on the board marks nothing in click mode', () => {
+    render();
+    click(item(IA)!);
+    pointer(one('.dnd-board')!, 'pointermove', 300, 100, { pointerType: 'touch' });
+    expect(marked()).toEqual([]);
+  });
 });
 
 describe('DragDropQuestion: zone availability', () => {

@@ -40,7 +40,11 @@
   let press: Press | null = null;
   let ghost = $state<{ key: string; left: number; top: number; width: number } | null>(null);
   let dropped = false;
+  let lastX = 0;
   let lastY = 0;
+  // The zone under the pointer while an item is dragged or picked up.
+  let over = $state<string | null>(null);
+  let hovering = false;
   let frame = 0;
   let lastT = 0;
 
@@ -48,6 +52,7 @@
   const showPicture = $derived(url !== null && failedUrl !== url);
   const locked = $derived(disabled || boardKey !== null);
   const picked = $derived(locked || pick === null || !names.has(pick) ? null : pick);
+  const target = $derived(locked || (ghost === null && picked === null) ? null : over);
   // A lock, or the item leaving the board, ends the pick-up for good.
   $effect.pre(() => {
     const known = names;
@@ -107,6 +112,7 @@
 
   async function pickUp(key: string, byKeyboard: boolean): Promise<void> {
     pick = key;
+    over = null;
     live = `${name(key)} picked up; choose a zone; Esc cancels`;
     if (!byKeyboard) return;
     await tick();
@@ -222,6 +228,21 @@
     }
   }
 
+  /** With an item picked up, a mouse or pen over the board marks its zone. */
+  function onBoardMove(e: PointerEvent): void {
+    if (press?.dragging || picked === null || e.pointerType === 'touch') return;
+    hovering = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    // A click on the picked chip cancels, so it marks nothing.
+    over = keyOf(e.target, 'button.dnd-chip') === picked ? null : zoneUnder(lastX, lastY)?.key ?? null;
+  }
+
+  /** A scroll moves the board under a still pointer. */
+  function onScroll(): void {
+    if (press?.dragging || (hovering && picked !== null)) over = zoneUnder(lastX, lastY)?.key ?? null;
+  }
+
   // Dragging.
 
   function onPointerDown(e: PointerEvent): void {
@@ -260,8 +281,10 @@
       lastT = 0;
       frame = requestAnimationFrame(scrollFrame);
     }
+    lastX = e.clientX;
     lastY = e.clientY;
     ghost = { ...ghost!, left: e.clientX / zoom - p.offX, top: e.clientY / zoom - p.offY };
+    over = zoneUnder(lastX, lastY)?.key ?? null;
   }
 
   function onPointerUp(e: PointerEvent): void {
@@ -297,7 +320,10 @@
     const ms = lastT === 0 ? 1000 / 60 : Math.min(t - lastT, 50);
     lastT = t;
     const dy = edgeScroll(lastY, window.innerHeight) * ms * 0.06;
-    if (dy !== 0) window.scrollBy(0, dy);
+    if (dy !== 0) {
+      window.scrollBy(0, dy);
+      over = zoneUnder(lastX, lastY)?.key ?? null;
+    }
     frame = requestAnimationFrame(scrollFrame);
   }
 
@@ -312,8 +338,11 @@
     frame = 0;
     press = null;
     ghost = null;
+    over = null;
   }
 </script>
+
+<svelte:window onscroll={onScroll} />
 
 <div class="dnd" role="group" aria-labelledby="{uid}-prompt" bind:this={rootEl}>
   <div id="{uid}-prompt" class="text prose compact" {@attach externalLinks(question.text_html)}>{@html question.text_html}</div>
@@ -326,6 +355,8 @@
     onclick={onBoardClick}
     onkeydown={onButtonKey}
     onpointerdown={onPointerDown}
+    onpointermove={onBoardMove}
+    onpointerleave={() => { hovering = false; if (!press?.dragging) over = null; }}
   >
     {#if showPicture}
       <img src={url} alt={board.background?.description ?? ''} onerror={() => { failedUrl = url; }} />
@@ -334,7 +365,7 @@
     {/if}
     {#each zones as zone (zone.key)}
       <div
-        class={['dnd-zone', { bordered: board.show_borders || boardKey !== null }]}
+        class={['dnd-zone', { bordered: board.show_borders || boardKey !== null, over: target === zone.key }]}
         data-key={zone.key}
         role="button"
         tabindex={picked !== null ? 0 : -1}
@@ -452,6 +483,10 @@
   }
   .dnd-zone { position: absolute; box-sizing: border-box; border-radius: 4px; pointer-events: none; }
   .dnd-zone.bordered { border: 1.5px dashed var(--border-strong); }
+  /* The zone an item would land in now; shown even when borders are off. */
+  /* Above the chips, so an occupied zone shows it too. */
+  .dnd-zone.over { z-index: 1; border: 2.5px solid var(--primary); }
+  .dnd-zone.over::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--primary); opacity: 0.1; }
   .dnd-board.picking { cursor: pointer; }
   /* Above the chips, so a covered zone still shows its focus. */
   .dnd-zone:focus-visible { z-index: 1; outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -568,5 +603,6 @@
   .dnd-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
   @media (forced-colors: active) {
     .dnd-chip[aria-pressed='true'], .dnd-item[aria-pressed='true'] { outline: 2px solid Highlight; }
+    .dnd-zone.over { border-color: Highlight; }
   }
 </style>

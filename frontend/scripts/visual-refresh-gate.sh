@@ -1041,7 +1041,7 @@ check "PastCourseCard .count is 11.5px, as CourseCard's" "\.count\.${pc[1]}\{([^
 check "PastCourseCard .card is a flex column" "\.card\.${pc[1]}\{([^}]*;)?display:flex;flex-direction:column[;}]"
 check "PastCourseCard .body takes the free height" "\.body\.${pc[1]}\{([^}]*;)?flex:1[;}]"
 
-# --- the 480px answer-control edge -------------------------------------------
+# --- option groups run the full question width ------------------------------
 # Count alone is not identity: a third component gaining `.opts` while Single
 # lost it keeps the count at 2 (laneC-M3). Discriminate by the shape-unique
 # interior rule the spec already pins -- the radio's `.ctl .dot{border-radius:50%}`
@@ -1052,11 +1052,14 @@ mlt=$(grep -ohE '\.opt\.selected\.svelte-[a-z0-9]+ \.ctl:where\(\.svelte-[a-z0-9
 oh=(${(f)"$(grep -ohE '\.opts\.svelte-[a-z0-9]+' $CSS | grep -ohE 'svelte-[a-z0-9]+' | sort -u)"})
 if [[ -n $sgl && -n $mlt && ${#oh[@]} -eq 2 ]] && [[ ${oh[(I)$sgl]} -gt 0 && ${oh[(I)$mlt]} -gt 0 ]]; then
   echo "PASS  the 2 .opts hashes ARE Single ($sgl) and Multi ($mlt), by shape-unique rule"
-  for h in $sgl $mlt; do check "option group $h capped at 480px" "\.opts\.${h}\{([^}]*;)?max-width:480px[;}]" ; done
+  for h in $sgl $mlt; do
+    if grep -qE "\.opts\.${h}\{[^}]*max-width" $CSS; then echo "FAIL  option group $h has a max-width"; fail=1
+    else echo "PASS  option group $h runs the full question width"; fi
+  done
 else
   echo "FAIL  .opts identity unproven (single=$sgl multi=$mlt opts=$oh)"; fail=1
 fi
-check "text field max-width:480px (the value .opts pairs with)" \
+check "text field max-width:480px" \
       '\.txt\.svelte-[a-z0-9]+\{([^}]*;)?max-width:480px[;}]'
 
 # Large-screen zoom (2026-11-17): 115% in windows 1400px and wider, never in print or without CSS zoom.
@@ -3184,7 +3187,7 @@ def want(h, ctl_radius, selected_ctl, dot):
          'display:block;padding:0;margin:0 0 16px;font-size:14.5px;line-height:1.6;'
          'font-weight:400;color:var(--text-2);text-wrap:pretty;max-width:100%', ()),
         ('.text' + W, 'overflow-wrap:anywhere', ()),
-        ('.opts' + W, 'display:flex;flex-direction:column;gap:8px;max-width:480px', ()),
+        ('.opts' + W, 'display:flex;flex-direction:column;gap:8px', ()),
         ('.opt' + W,
          'position:relative;display:flex;align-items:center;gap:10px;'
          'padding:0 9px;border:1px solid var(--border-strong);'

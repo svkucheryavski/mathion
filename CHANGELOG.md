@@ -7,6 +7,12 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Quizzes
+
+- Single and multiple choice options now run the full width of the question, as its text does.
+- In a drag and drop question, the zone an item would land in is highlighted while the student drags it,
+  or moves the mouse over the board with an item picked up, also when zone borders are hidden.
+
 ## v0.12.0 — 2026-12-22 · CLI cli-v0.11.7
 
 ### Formula answers
