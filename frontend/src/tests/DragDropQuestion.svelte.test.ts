@@ -882,6 +882,82 @@ describe('DragDropQuestion: dragging', () => {
     expect(onanswer).not.toHaveBeenCalled();
   });
 
+  it('releasing another button over a zone, the main one still held, drops nothing', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'mouse', buttons: 3 });
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'mouse', button: 2, buttons: 1 });
+    expect(onanswer).not.toHaveBeenCalled();
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'mouse', buttons: 0 });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
+  it('a context menu during a drag ends it with nothing placed, and a still click on a zone after it places nothing', async () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'mouse', buttons: 3 });
+    pointer(window, 'contextmenu', 300, 100, { button: 2, buttons: 3 });
+    expect(ghost()).toBeNull();
+    expect(item(IA)!.classList.contains('lifted')).toBe(false);
+    await new Promise((r) => setTimeout(r, 0)); // the menu is open a while
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'mouse', button: 2, buttons: 1 });
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'mouse', buttons: 0 });
+    click(one('.dnd-board')!, 300, 100);
+    await new Promise((r) => setTimeout(r, 0));
+    pointer(one('.dnd-board')!, 'pointerdown', 300, 100, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'mouse', buttons: 0 });
+    click(one('.dnd-board')!, 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+    expect(item(IA)!.getAttribute('aria-pressed')).not.toBe('true');
+  });
+
+  it('after a context menu, a scroll marks no zone under the old mouse position for a card picked up meanwhile', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'contextmenu', 300, 100, { button: 2, buttons: 3 });
+    click(item(IB)!);
+    expect(item(IB)!.getAttribute('aria-pressed')).toBe('true');
+    window.dispatchEvent(new Event('scroll'));
+    flushSync();
+    expect(all('.dnd-zone.over')).toHaveLength(0);
+  });
+
+  it('after a context menu, the left release over the card does not pick it up', async () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointermove', 20, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'contextmenu', 20, 250, { button: 2, buttons: 3 });
+    await new Promise((r) => setTimeout(r, 0)); // the menu is open a while
+    pointer(window, 'pointermove', 22, 250, { pointerType: 'mouse', buttons: 1 });
+    pointer(window, 'pointerup', 22, 250, { pointerType: 'mouse', buttons: 0 });
+    click(item(IA)!);
+    expect(item(IA)!.getAttribute('aria-pressed')).not.toBe('true');
+    await new Promise((r) => setTimeout(r, 0));
+    click(one('.dnd-board')!, 300, 100);
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a release of another button with every button up ends the drag with nothing placed', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'pen', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'pen', buttons: 1 });
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'pen', button: 2, buttons: 0 });
+    expect(ghost()).toBeNull();
+    expect(onanswer).not.toHaveBeenCalled();
+  });
+
+  it('a context menu during a touch drag keeps it (a long press can raise one)', () => {
+    render();
+    pointer(item(IA)!, 'pointerdown', 10, 250, { pointerType: 'touch', buttons: 1 });
+    pointer(window, 'pointermove', 300, 100, { pointerType: 'touch', buttons: 1 });
+    pointer(window, 'contextmenu', 300, 100);
+    expect(ghost()).not.toBeNull();
+    pointer(window, 'pointerup', 300, 100, { pointerType: 'touch', buttons: 0 });
+    expect(onanswer).toHaveBeenCalledWith({ [IA]: Z2 });
+  });
+
   it('each drag starts its edge scroll with one plain step', () => {
     const scrollBy = vi.fn();
     vi.stubGlobal('scrollBy', scrollBy);

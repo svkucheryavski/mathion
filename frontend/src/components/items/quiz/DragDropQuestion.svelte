@@ -36,7 +36,7 @@
   let boardEl = $state<HTMLElement>();
   let rootEl = $state<HTMLElement>();
   // A press on an item or chip; it becomes a drag after DRAG_THRESHOLD px.
-  type Press = { id: number; type: string; key: string; el: HTMLElement; x: number; y: number; dragging: boolean; offX: number; offY: number };
+  type Press = { id: number; type: string; key: string; el: HTMLElement; x: number; y: number; dragging: boolean; offX: number; offY: number; cancelled: boolean };
   let press: Press | null = null;
   let ghost = $state<{ key: string; left: number; top: number; width: number } | null>(null);
   let dropped = false;
@@ -250,12 +250,13 @@
     const el = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-key]') : null;
     const key = el?.dataset.key;
     if (!el || !key) return;
-    press = { id: e.pointerId, type: e.pointerType, key, el, x: e.clientX, y: e.clientY, dragging: false, offX: 0, offY: 0 };
+    press = { id: e.pointerId, type: e.pointerType, key, el, x: e.clientX, y: e.clientY, dragging: false, offX: 0, offY: 0, cancelled: false };
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('blur', endPress);
     window.addEventListener('pointerdown', onStrayDown, true);
+    window.addEventListener('contextmenu', onContextMenu);
   }
 
   function onPointerMove(e: PointerEvent): void {
@@ -263,10 +264,11 @@
     if (p === null || e.pointerId !== p.id) return;
     // A lost pointerup (context menu, other button held): a mouse or pen moves with the main button up.
     if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && (e.buttons & 1) === 0) {
-      if (p.dragging) swallowNextClick();
+      if (p.dragging || p.cancelled) swallowNextClick();
       endPress();
       return;
     }
+    if (p.cancelled) return;
     const zoom = appZoom();
     if (!p.dragging) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
@@ -290,7 +292,13 @@
   function onPointerUp(e: PointerEvent): void {
     const p = press;
     if (p === null || e.pointerId !== p.id) return;
+    // Only the main button's release drops: Windows opens its menu on a right release.
+    if (e.button > 0) {
+      if ((e.buttons & 1) === 0) { if (p.dragging || p.cancelled) swallowNextClick(); endPress(); }
+      return;
+    }
     endPress();
+    if (p.cancelled) { swallowNextClick(); return; }
     if (!p.dragging || locked) return;
     swallowNextClick();
     const z = zoneUnder(e.clientX, e.clientY);
@@ -314,6 +322,17 @@
     if (e.pointerId === press?.id) endPress();
   }
 
+  /** A context menu cancels a mouse drag; the press stays until its release, whose click is swallowed. */
+  function onContextMenu(): void {
+    if (press === null || press.type !== 'mouse') return;
+    press.cancelled = true;
+    press.dragging = false;
+    if (frame !== 0) cancelAnimationFrame(frame);
+    frame = 0;
+    ghost = null;
+    over = null;
+  }
+
   function scrollFrame(t: number): void {
     if (!press?.dragging) { frame = 0; return; }
     // The step is per 60 fps frame: scaled by the real frame time, a long gap capped at 50 ms.
@@ -334,6 +353,7 @@
     window.removeEventListener('pointercancel', onPointerCancel);
     window.removeEventListener('blur', endPress);
     window.removeEventListener('pointerdown', onStrayDown, true);
+    window.removeEventListener('contextmenu', onContextMenu);
     if (frame !== 0) cancelAnimationFrame(frame);
     frame = 0;
     press = null;

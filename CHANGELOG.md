@@ -7,6 +7,11 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Quizzes
+
+- In a drag and drop question, pressing the right mouse button while dragging an item now cancels the drag:
+  the item goes back to the list instead of dropping where the pointer is.
+
 ## v0.12.2 — 2026-12-23 · CLI cli-v0.11.9
 
 ### Screen readers
