@@ -4,7 +4,7 @@ added: 2026-11-14
 ---
 # Browser checks by hand for the beta pass
 
-Only the checks a person must make on real devices and a real proxy. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size").
+Only the checks a person must make on real devices. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size").
 
 ## Windows High Contrast (on the deployed beta)
 
@@ -19,10 +19,6 @@ Chrome's emulation was read on every screen. Only a real theme settles the colou
 - **The student strip:** a done item is solid, a not-done item dashed, and the current item a three-sided Highlight tab.
 - **The header's current page** (Authoring or Teaching) shows by bold weight only, because the fill is dropped.
 - **Drag-and-drop board:** a picked-up card has a Highlight outline. In the answers the light green or red tint on placed cards is dropped and the cards are greyed (disabled buttons); the ✓/✗ marks on them and the words in the rows below stay (Chrome's emulation agrees). Are the greyed cards still easy to read?
-
-## Real HTTP/1.1 proxy (on the deployed beta)
-
-- **A too-big upload through an old proxy:** HTTP/1.1 nginx can drop the connection instead of sending its 413. Upload 40 MB through one and note which message the student gets: the network copy with Retry, or the limit sentence. If it is the network copy, adjust the D11c paragraph ("Upload limit", `docs/self-hosting.md`) and the v0.3.0 "settings release order" entry in `CHANGELOG.md`, which quote the sentence.
 
 ## A real touch device (on the deployed beta)
 
@@ -41,4 +37,5 @@ Desktop Safari with a trackpad passed on 2026-12-13 (drag, click then click, the
 - Esc in a clean title edit while #19's question asks focuses that question's Cancel instead of cancelling the edit: R53, one question per place.
 - Safari: Esc with a native date or date-time picker open also reaches the page. It cancels an inline run-date edit and closes a mini-project dialog with no changes; a dialog with changes still asks first. A page cannot tell when Safari's picker is open (owner, 2026-11-25).
 - Hover tips: a reload that moves a hovered chip from under a still mouse can leave its tip until the next mouse move, and Esc on a keyboard-focused chip keeps its tip closed until focus leaves and comes back (owner, 2026-11-25).
+- No check of a too-big upload through an HTTP/1.1 nginx: neither the guide nor the changelog quotes the student's message any more, so the result would change nothing; a site behind its own proxy raises that proxy's upload limit either way (owner, 2026-12-23).
 - Safari draws no focus ring inside a YouTube frame. The player is not ours to style; its keys still work (owner, 2026-11-25).
