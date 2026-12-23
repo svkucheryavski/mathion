@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.1 — 2026-12-23 · CLI cli-v0.11.8
+
 ### Quizzes
 
 - Single and multiple choice options now run the full width of the question, as its text does.
