@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.3 — 2026-12-23 · CLI cli-v0.11.10
+
 ### Quizzes
 
 - In a drag and drop question, pressing the right mouse button while dragging an item now cancels the drag:
