@@ -456,14 +456,16 @@ describe('RunProgressTab', () => {
     await settle();
     const th = host.querySelector('tbody th.sticky-name') as HTMLElement;
     const box = th.querySelector(':scope > .name-box') as HTMLElement;
-    expect(th.children).toHaveLength(1);
+    expect(th.children).toHaveLength(2);
     expect(box.querySelector('.pg-name')?.textContent).toBe('s123456@student.university.example');
     expect(box.querySelector('.chip-disabled')?.textContent?.trim()).toBe('disabled');
     // No name: the email shows once, with no tooltip or hidden copy.
     expect(box.querySelector('.pg-name')?.hasAttribute('title')).toBe(false);
     expect(box.querySelector('.sr-only')).toBeNull();
-    // VoiceOver reads only the first line of the box: the heading carries the whole name.
-    expect(th.getAttribute('aria-label')).toBe('s123456@student.university.example, disabled');
+    // VoiceOver reads only the box's first line and skips a heading with no exposed text: one hidden line says it all.
+    expect(th.hasAttribute('aria-label')).toBe(false);
+    expect(th.querySelector(':scope > .sr-only')?.textContent).toBe('s123456@student.university.example, disabled');
+    expect(th.firstElementChild?.classList.contains('sr-only')).toBe(true);
     expect(box.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')).toMatch(/^s123456@student\.university\.example, [^@]*$/);
   });
@@ -481,14 +483,15 @@ describe('RunProgressTab', () => {
     mountTab();
     await settle();
     const th = host.querySelector('tbody th.sticky-name') as HTMLElement;
-    expect(th.children).toHaveLength(1);
+    expect(th.children).toHaveLength(2);
     expect(th.hasAttribute('title')).toBe(false);
     const box = th.querySelector(':scope > .name-box') as HTMLElement;
     const name = box.querySelector('.pg-name') as HTMLElement;
     expect(name.textContent).toBe('Anna Berg');
     expect(name.getAttribute('title')).toBe('anna@example.com');
     expect(box.querySelector('.sr-only')).toBeNull();
-    expect(th.getAttribute('aria-label')).toBe('Anna Berg, anna@example.com');
+    expect(th.querySelector(':scope > .sr-only')?.textContent).toBe('Anna Berg, anna@example.com');
+    expect(th.firstElementChild?.classList.contains('sr-only')).toBe(true);
     expect(box.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelector('.cell-btn')?.getAttribute('aria-label')?.startsWith('Anna Berg, anna@example.com, ')).toBe(true);
   });

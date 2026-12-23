@@ -642,15 +642,15 @@ describe('MiniProjectDetailPage (D6 — submit flow)', () => {
 });
 
 describe('MiniProjectDetailPage (D6 — state machine)', () => {
-  it('the file field is named by its drop line, then by the picked file (VoiceOver skips the wrapping label)', async () => {
+  it('the file field is named on itself by its drop line, then by the picked file (Safari keeps a labelledby name)', async () => {
     vi.mocked(fetchDetail).mockResolvedValue(makeDetail({ latest_status: 'not_submitted', can_submit: true }));
     await mountPage();
     const input = target.querySelector<HTMLInputElement>('input[type="file"][data-testid="mp-file-input"]')!;
-    const name = () => (input.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
-      .map((id) => document.getElementById(id)?.textContent?.trim()).join(' ');
-    expect(name()).toBe('Drop a PDF or click to pick');
+    expect(input.hasAttribute('aria-labelledby')).toBe(false);
+    expect(input.getAttribute('aria-label')).toBe('Drop a PDF or click to pick');
     await pickFile(makePdf('report.pdf'));
-    expect(name()).toBe('report.pdf');
+    expect(input.getAttribute('aria-label')).toBe('report.pdf');
+    expect(target.querySelector('.drop-label')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('D6.8 submitting — both file input AND submit button disabled', async () => {

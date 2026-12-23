@@ -471,9 +471,9 @@
           {#each visibleStudents as s (s.user_id)}
             {@const off = s.user_is_disabled || s.group_is_disabled}
             <tr>
-              <!-- VoiceOver reads only the box's first line: the heading's name says it all. -->
-              <th scope="row" class="sticky-name"
-                aria-label={[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}>
+              <!-- VoiceOver reads only the box's first line and skips a heading with no exposed text: one hidden line says it all. -->
+              <th scope="row" class="sticky-name">
+                <span class="sr-only">{[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}</span>
                 <div class="name-box" aria-hidden="true">
                   <Avatar src={s.photo} size={20} />
                   <div class="name-text">

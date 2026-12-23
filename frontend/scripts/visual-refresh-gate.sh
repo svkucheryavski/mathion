@@ -5206,11 +5206,11 @@ if [[ -n $REPLY ]]; then
   d '\.chip-disabled' '' 'background:var\(--state-disabled-bg\)' 'color:var\(--state-disabled-fg\)'
   sweep RunProgressTab $H
 fi
-# Own name: a named student's email is the name's tooltip and in the row heading's name; rows keep their height.
+# Own name: a named student's email is the name's tooltip and in the row heading's hidden line; rows keep their height.
 if grep -qF '<span class="pg-name" class:off title={s.full_name ? s.email : undefined}>{s.full_name ?? s.email}</span>' src/components/runs/RunProgressTab.svelte \
-  && grep -qF "aria-label={[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}" src/components/runs/RunProgressTab.svelte; then
-  echo "PASS  RunProgressTab: the email is a tooltip and in the row heading's name, not a second line"
-else echo "FAIL  RunProgressTab: the email is a tooltip and in the row heading's name, not a second line"; fail=1; fi
+  && grep -qF "<span class=\"sr-only\">{[s.full_name ?? s.email, s.full_name ? s.email : null, s.user_is_disabled ? 'disabled' : null].filter(Boolean).join(', ')}</span>" src/components/runs/RunProgressTab.svelte; then
+  echo "PASS  RunProgressTab: the email is a tooltip and in the row heading's hidden line, not a second line"
+else echo "FAIL  RunProgressTab: the email is a tooltip and in the row heading's hidden line, not a second line"; fail=1; fi
 
 if grep -q 'disabled-row' src/components/runs/RunSubmissionTab.svelte; then
   echo "FAIL  RunSubmissionTab still has a .disabled-row rule"; fail=1

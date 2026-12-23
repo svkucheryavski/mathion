@@ -52,9 +52,6 @@
   // its value — browsers ignore re-picking an identical filename when the
   // input's stored value isn't cleared.
   let fileInputEl: HTMLInputElement | undefined = $state();
-  // VoiceOver skips the wrapping label of a file field: the drop line names it.
-  const uid = $props.id();
-  const dropLabelId = `${uid}-drop`;
   let fetchError: ApiError | null = $state(null);
   let isLoading = $state(true);
 
@@ -65,6 +62,8 @@
   type SubmitState = 'idle' | 'submitting' | 'error' | 'success';
   let submitState: SubmitState = $state('idle');
   let selectedFile: File | null = $state(null);
+  // VoiceOver skips a file field's wrapping label, and Safari keeps a labelledby name: name it on itself.
+  const dropLabel = $derived((selectedFile as File | null)?.name ?? 'Drop a PDF or click to pick');
   let submitErrorMessage: string | null = $state(null);
   // Drives the Retry button on network/503 banners.
   let submitErrorIsNetwork = $state(false);
@@ -663,13 +662,13 @@
                         type="file"
                         accept="application/pdf"
                         data-testid="mp-file-input"
-                        aria-labelledby={dropLabelId}
+                        aria-label={dropLabel}
                         disabled={submitState === 'submitting'}
                         onclick={() => { chooserPlace = data ? place(data) : ''; }}
                         onchange={handleFileChange}
                         bind:this={fileInputEl}
                       />
-                      <span class="drop-label" id={dropLabelId}>{selectedFile !== null ? selectedFile.name : 'Drop a PDF or click to pick'}</span>
+                      <span class="drop-label" aria-hidden="true">{dropLabel}</span>
                     </label>
                     <Button
                       variant="primary"
