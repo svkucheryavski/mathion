@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.4 — 2026-12-24 · CLI cli-v0.11.11
+
 ### High contrast
 
 - In Windows High Contrast, the current page in the header and in the superuser panel now has a ring, not only
