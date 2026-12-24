@@ -1,19 +1,14 @@
 ---
-worth: yes
+worth: no
 added: 2026-11-14
 ---
 # Browser checks by hand for the beta pass
 
-Only the checks a person must make on real devices. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size"). Windows High Contrast (Night sky, Edge in a Windows 11 virtual machine) was checked on the beta the same day; its two findings, the faint current page in the header and the missing single choice dot, are fixed. The iPad checks passed on the beta on 2026-12-24: a touch drag, a second finger during it, a trackpad drag, and the quiz editor's answer controls showing on every row without hover.
-
-## Drag-and-drop board on real devices (on the deployed beta)
-
-Desktop Safari with a trackpad passed on 2026-12-13 (drag, click then click, the 1.15 zoom, stacks, answers). A right click during a drag was checked in WebKit on 2026-12-23, as no mouse was at hand: the right button's release dropped the card, fixed in 810a26b9 (a context menu now cancels a mouse drag).
-
-- **Apple Pencil:** drag a card; it lands where it is let go.
+Only the checks a person must make on real devices. They run against the deployed beta server, not the laptop: the dev servers stay on 127.0.0.1, and the office Wi-Fi blocks phone-to-laptop connections. The Safari checks, the keyboard-in-frames check and the hover-tip decisions were done on 2026-11-25; the YouTube player at 1.15 zoom in Safari passed on 2026-12-23. Their fixes are in the beta-pass fix round. The VoiceOver pass was done on 2026-12-23. The server checks were done on 2026-12-23 in a 1 GB, single-core Debian 12 virtual machine with v0.12.3: the install with Docker, its apt key and a PIN that signs you in, and memory during a large import and a backup (numbers in `docs/self-hosting.md`, "Server size"). Windows High Contrast (Night sky, Edge in a Windows 11 virtual machine) was checked on the beta the same day; its two findings, the faint current page in the header and the missing single choice dot, are fixed. The iPad checks passed on the beta on 2026-12-24: a touch drag, a second finger during it, a trackpad drag, and the quiz editor's answer controls showing on every row without hover. Desktop Safari with a trackpad passed the drag-and-drop board on 2026-12-13, and a right click during a drag was fixed in 810a26b9. Every check is done; what is left are the decisions below.
 
 ## Kept on purpose
 
+- No Apple Pencil drag check: a pen takes the same pointer path as touch and the trackpad, both of which passed on the iPad, and its lift ends the drag like a mouse release (owner, 2026-12-24).
 - Esc in a clean title edit while #19's question asks focuses that question's Cancel instead of cancelling the edit: R53, one question per place.
 - Safari: Esc with a native date or date-time picker open also reaches the page. It cancels an inline run-date edit and closes a mini-project dialog with no changes; a dialog with changes still asks first. A page cannot tell when Safari's picker is open (owner, 2026-11-25).
 - Hover tips: a reload that moves a hovered chip from under a still mouse can leave its tip until the next mouse move, and Esc on a keyboard-focused chip keeps its tip closed until focus leaves and comes back (owner, 2026-11-25).
