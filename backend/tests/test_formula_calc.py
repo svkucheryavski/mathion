@@ -49,3 +49,12 @@ def test_surrogate_message_encodes():
     with pytest.raises(FormulaError) as e:
         parse("x\ud800", ["x"], False)
     e.value.message.encode("utf-8")
+
+
+def test_relation_sign_message():
+    with pytest.raises(FormulaError) as e:
+        parse("x^2-1+2 = 10", ["x"], False)
+    assert e.value.message == "A formula cannot use “=”. Write only the expression, for example x^2+1."
+    with pytest.raises(FormulaError) as e:
+        parse("x>1", ["x"], False)
+    assert e.value.message == "A formula cannot use “>”. Write only the expression, for example x^2+1."

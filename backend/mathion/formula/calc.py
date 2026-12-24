@@ -250,6 +250,8 @@ def _check_text(text: str) -> None:
         raise FormulaError("too_long", f"A formula can be at most {MAX_LENGTH} characters long.")
     for ch in text:
         if not ch.isascii() or not (ch.isalnum() or ch in _ALLOWED):
+            if ch in "=<>":
+                raise FormulaError("relation", f"A formula cannot use “{ch}”. Write only the expression, for example x^2+1.")
             if ch.isascii():
                 raise _syntax()
             shown = "A character" if 0xD800 <= ord(ch) <= 0xDFFF else f"“{ch}”"

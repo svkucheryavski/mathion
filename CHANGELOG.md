@@ -7,6 +7,11 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Quizzes
+
+- A maths formula answer with `=`, `<` or `>` now says that a formula cannot use the sign and to write only the
+  expression, instead of "check its signs and brackets".
+
 ## v0.12.4 — 2026-12-24 · CLI cli-v0.11.11
 
 ### High contrast

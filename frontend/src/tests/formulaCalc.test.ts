@@ -43,4 +43,11 @@ describe('depth', () => {
     const got = parseFormula('a'.repeat(100), ['x'], false);
     expect(got.ok ? '' : got.message).toBe('a'.repeat(39) + '… is not a variable of this question.');
   });
+
+  it('says an equation or comparison sign has no place, as the server does', () => {
+    const got = parseFormula('x^2-1+2 = 10', ['x'], false);
+    expect(got.ok ? '' : got.message).toBe('A formula cannot use “=”. Write only the expression, for example x^2+1.');
+    const lt = parseFormula('x<1', ['x'], false);
+    expect(lt.ok ? '' : lt.message).toBe('A formula cannot use “<”. Write only the expression, for example x^2+1.');
+  });
 });

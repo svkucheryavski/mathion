@@ -220,6 +220,7 @@ function checkText(text: string): void {
   for (const ch of chars) {
     const code = ch.codePointAt(0)!;
     if (code < 128 && (isLetter(ch) || isDigit(ch) || ALLOWED.includes(ch))) continue;
+    if ('=<>'.includes(ch)) throw new FormulaError('relation', `A formula cannot use “${ch}”. Write only the expression, for example x^2+1.`);
     if (code < 128) throw syntax();
     const what = code >= 0xd800 && code <= 0xdfff ? 'A character' : `“${ch}”`;
     throw new FormulaError('not_ascii', `${what} cannot be used in a formula.`);

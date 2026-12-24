@@ -590,5 +590,46 @@
 ],
 "case_sensitive": false,
 "error": "not_ascii"
+},
+{
+"input": "x^2-1+2 = 10",
+"names": [
+"x"
+],
+"case_sensitive": false,
+"error": "relation"
+},
+{
+"input": "x<1",
+"names": [
+"x"
+],
+"case_sensitive": false,
+"error": "relation"
+},
+{
+"input": "x>1",
+"names": [
+"x"
+],
+"case_sensitive": false,
+"error": "relation"
+},
+{
+"input": "x <= 1",
+"names": [
+"x"
+],
+"case_sensitive": false,
+"error": "relation"
+},
+{
+"input": "y=2*x",
+"names": [
+"x",
+"y"
+],
+"case_sensitive": false,
+"error": "relation"
 }
 ]
