@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.5 — 2026-12-25 · CLI cli-v0.11.12
+
 ### Quizzes
 
 - A maths formula answer with `=`, `<` or `>` now says that a formula cannot use the sign and to write only the
