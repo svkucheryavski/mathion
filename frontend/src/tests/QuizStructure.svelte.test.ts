@@ -183,7 +183,7 @@ describe('Adding a question (5d T8)', () => {
     const answer = topPanel().querySelector<HTMLInputElement>('input[aria-label="Answer"]')!;
     const help = document.getElementById(answer.getAttribute('aria-describedby')!)!;
     expect([...help.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
-      'For example: [Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)',
+      'Example: [Co(H2O)6]^2+(aq) + 4Cl^-(aq) <-> [CoCl4]^2-(aq) + 6H2O(l)',
       'A number after an element is its count (H2O). A charge goes after ^, count first (Fe^3+, e^-). '
         + 'States are (s), (l), (g), (aq). * joins a hydrate (CuSO4*5H2O). -> and <-> are the arrows.',
     ]);

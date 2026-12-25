@@ -134,7 +134,7 @@ describe('the answer dialog (formula answers)', () => {
   });
 });
 
-const CHEM_EX = 'For example: [Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)';
+const CHEM_EX = 'Example: [Co(H2O)6]^2+(aq) + 4Cl^-(aq) <-> [CoCl4]^2-(aq) + 6H2O(l)';
 const CHEM_NOTE = 'A number after an element is its count (H2O). A charge goes after ^, count first (Fe^3+, e^-). '
   + 'States are (s), (l), (g), (aq). * joins a hydrate (CuSO4*5H2O). -> and <-> are the arrows.';
 

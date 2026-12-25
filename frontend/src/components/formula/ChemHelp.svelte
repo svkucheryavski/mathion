@@ -6,7 +6,7 @@
 
 <!-- How to type a chemical formula; the field names it in aria-describedby. -->
 <div class={["chem-help", { student }]} {id}>
-  <p>For example: <code>{CHEM_EXAMPLE}</code></p>
+  <p>Example: <code>{CHEM_EXAMPLE}</code></p>
   <p>{CHEM_NOTATION}</p>
   {#if student}<p>{CHEM_STUDENT_MATCH}</p>{/if}
 </div>
