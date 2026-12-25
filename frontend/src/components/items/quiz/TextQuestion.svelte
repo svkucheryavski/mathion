@@ -3,6 +3,7 @@
   import { externalLinks } from '../../../lib/externalLinks';
   import { formulaProblem } from '../../../lib/formula/problem';
   import FormulaPreview from '../../formula/FormulaPreview.svelte';
+  import ChemHelp from '../../formula/ChemHelp.svelte';
 
   let { question, value, onanswer, disabled = false, correctValue = null, serverError = null }: {
     question: TextQuestion;
@@ -25,6 +26,8 @@
   const messageId = $derived(`q-${question.id}-formula`);
   // A stored answer is drawn without the name check: the variables may have changed since.
   const invalid = $derived(serverError !== null || (!disabled && formulaProblem(question, text) !== null));
+  const helpId = $derived(kind === 'chem' && !disabled ? `q-${question.id}-chem-help` : null);
+  const describedBy = $derived([invalid ? messageId : null, helpId].filter(Boolean).join(' ') || undefined);
 </script>
 
 <div class="row">
@@ -36,7 +39,7 @@
         type="text"
         aria-labelledby={promptId}
         aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? messageId : undefined}
+        aria-describedby={describedBy}
         maxlength="500"
         autocapitalize="off"
         autocorrect="off"
@@ -51,6 +54,7 @@
       {:else}
         <FormulaPreview {text} {kind} {names} {caseSensitive} checkNames={!disabled} errorId={messageId} />
       {/if}
+      {#if helpId}<ChemHelp id={helpId} student />{/if}
     </div>
   {:else}
     <input

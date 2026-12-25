@@ -16,6 +16,7 @@
   import { pushToast } from '../../../stores/toasts.svelte';
   import { validateNumericAnswer, type QuestionCreateBody, type QuestionType, type TextKind } from '../../../lib/quizAuthoring';
   import FormulaPreview from '../../formula/FormulaPreview.svelte';
+  import ChemHelp from '../../formula/ChemHelp.svelte';
   import { namesIn, parseFormula } from '../../../lib/formula/calc';
   import { previewMessage } from '../../../lib/formula/mathml';
   import { isBlank, trimFormula } from '../../../lib/formula/problem';
@@ -212,7 +213,7 @@
       {:else}
         <input class="nq-input nq-formula mono" type="text" aria-label="Answer" maxlength="500" readonly={saving}
                autocapitalize="off" autocorrect="off" spellcheck="false"
-               aria-invalid={problem || undefined} aria-describedby={problem ? `${uid}-preview` : undefined} bind:value={answer} />
+               aria-invalid={problem || undefined} aria-describedby={[kind === 'chem' ? `${uid}-chem-help` : null, problem ? `${uid}-preview` : null].filter(Boolean).join(' ') || undefined} bind:value={answer} />
       {/if}
     </label>
     {#if kind !== 'plain'}
@@ -220,6 +221,7 @@
       <FormulaPreview text={answer} {kind} names={[]} caseSensitive={false} checkNames={false} errorId={`${uid}-preview`} />
     {/if}
     <p class="nq-hint">{answerHint(kind, null)}</p>
+    {#if kind === 'chem'}<ChemHelp id={`${uid}-chem-help`} />{/if}
   {/if}
   {#if error}<p class="nq-err" role="alert">{error}</p>{/if}
 </Modal>

@@ -1821,10 +1821,11 @@ const SIG = {
   "TextQuestion.svelte":
     ["div:row[class=\"row\"]", "div:text.prose.compact[class=\"text prose compact\" id]", "@html:question.text_html",
      "#if:", "div:formula-field[class=\"formula-field\"]",
-     "input:txt[class=\"txt\" type=\"text\" aria-labelledby aria-invalid={invalid || undefined} aria-describedby={invalid ? messageId : undefined} maxlength=\"500\" autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\" value={text} {disabled} oninput]",
+     "input:txt[class=\"txt\" type=\"text\" aria-labelledby aria-invalid={invalid || undefined} aria-describedby={describedBy} maxlength=\"500\" autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\" value={text} {disabled} oninput]",
      "#if:", "FormulaPreview:[{text} {kind} {names} {caseSensitive} checkNames={false} errorId=\"{messageId}-drawing\"]",
      "p:server-error[class=\"server-error\" id]", "#else:",
-     "FormulaPreview:[{text} {kind} {names} {caseSensitive} checkNames={!disabled} errorId={messageId}]", "#else:",
+     "FormulaPreview:[{text} {kind} {names} {caseSensitive} checkNames={!disabled} errorId={messageId}]",
+     "#if:", "ChemHelp:[id student]", "#else:",
      "input:txt[class=\"txt\" type=\"text\" aria-labelledby value={text} {disabled} oninput]",
      "#if:", "#if:", "div:correct-line[class=\"correct-line\"]", "p:", "strong:",
      "FormulaPreview:[text={correctValue} {kind} {names} {caseSensitive} checkNames={false} errorId=\"q-{question.id}-correct\"]",

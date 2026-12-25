@@ -134,6 +134,18 @@ describe('the answer dialog (formula answers)', () => {
   });
 });
 
+const CHEM_EX = 'For example: [Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)';
+const CHEM_NOTE = 'A number after an element is its count (H2O). A charge goes after ^, count first (Fe^3+, e^-). '
+  + 'States are (s), (l), (g), (aq). * joins a hydrate (CuSO4*5H2O). -> and <-> are the arrows.';
+
+describe('chemistry help in the answer dialog', () => {
+  it('maths gets none', async () => {
+    await renderQuiz(new QuizServer([maths()]));
+    await open();
+    expect(dialog()!.querySelector('.chem-help')).toBeNull();
+  });
+});
+
 describe('the answer dialog in a published block', () => {
   it('has no kind choice and asks before changing the key', async () => {
     const s = new QuizServer([maths()]);
@@ -153,6 +165,9 @@ describe('the answer dialog in a published block', () => {
     await open();
     expect(dialog()).not.toBeNull();
     expect(text(dialog()!.querySelector('.fa-hint'))).toBe('Exact match: capital letters count, spaces do not.');
+    const help = document.getElementById(field('Correct answer').getAttribute('aria-describedby')!)!;
+    expect([...help.querySelectorAll('p')].map((p) => p.textContent)).toEqual([CHEM_EX, CHEM_NOTE]);
+    expect(dialog()!.querySelector('.fa-hint')!.nextElementSibling).toBe(help);
     await click(byName(foot(), 'Cancel'));
     byName(cards()[1], 'Edit the answer to question 2')!.click();
     await settle();

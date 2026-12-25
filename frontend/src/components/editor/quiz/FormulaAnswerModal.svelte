@@ -6,6 +6,7 @@
   import Button from '../../ui/Button.svelte';
   import AskSlot from '../../ui/AskSlot.svelte';
   import FormulaPreview from '../../formula/FormulaPreview.svelte';
+  import ChemHelp from '../../formula/ChemHelp.svelte';
   import { keyAsk } from './KeyQuestion.svelte';
   import {
     DISCARD_ASK, firstUsable, focusAfter, keepFocusThroughSave, modalClose, modalPanel, useModalAsk, withdraw, type Ask,
@@ -29,6 +30,7 @@
   const labelId = `${uid}-title`;
   const errId = `${uid}-err`;
   const previewId = `${uid}-preview`;
+  const helpId = `${uid}-chem-help`;
   const qid = untrack(() => q.id);
   const stored = untrack(() => ({ kind: q.text_kind, answer: q.correct_text ?? '', formula: q.formula }));
   // The kind choice shows when the block was unpublished at open; it is sent only while it still is.
@@ -257,7 +259,7 @@
     {:else}
       <input class="fa-input fa-answer mono" name="answer" type="text" aria-label="Correct answer" maxlength="500" readonly={saving}
              autocapitalize="off" autocorrect="off" spellcheck="false"
-             aria-invalid={problem !== null || undefined} aria-describedby={problem !== null ? previewId : undefined}
+             aria-invalid={problem !== null || undefined} aria-describedby={[kind === 'chem' ? helpId : null, problem !== null ? previewId : null].filter(Boolean).join(' ') || undefined}
              value={answer} oninput={(e) => setAnswer(e.currentTarget.value)} />
     {/if}
   </label>
@@ -265,6 +267,7 @@
     <FormulaPreview text={answer} {kind} {names} {caseSensitive} errorId={previewId} />
   {/if}
   <p class="fa-hint">{hint}</p>
+  {#if kind === 'chem'}<ChemHelp id={helpId} />{/if}
 
   {#if kind === 'math'}
     <fieldset class="fa-vars" disabled={saving}>

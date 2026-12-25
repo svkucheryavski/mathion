@@ -78,6 +78,33 @@ describe('a formula text field', () => {
     expect(field().getAttribute('aria-invalid')).toBeNull();
   });
 
+  it('shows how to type chemistry under the field, and the field names it', () => {
+    text({ question: chem() });
+    const help = document.getElementById(field().getAttribute('aria-describedby')!)!;
+    expect([...help.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'For example: [Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)',
+      'A number after an element is its count (H2O). A charge goes after ^, count first (Fe^3+, e^-). '
+        + 'States are (s), (l), (g), (aq). * joins a hydrate (CuSO4*5H2O). -> and <-> are the arrows.',
+      'Spaces do not matter, capital letters do.',
+    ]);
+    expect(help.querySelector('code')?.textContent).toBe('[Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)');
+  });
+
+  it('shows no chemistry help once answered, or for maths', () => {
+    text({ question: chem(), disabled: true });
+    expect(host.querySelector('.chem-help')).toBeNull();
+    expect(field().getAttribute('aria-describedby')).toBeNull();
+    unmount(app!); app = null; host.remove();
+    text({});
+    expect(host.querySelector('.chem-help')).toBeNull();
+  });
+
+  it('a refused chemistry answer names the refusal first, then the help', () => {
+    text({ question: chem(), serverError: 'Question 1: refused.' });
+    const ids = field().getAttribute('aria-describedby')!.split(' ');
+    expect(ids.map((id) => document.getElementById(id)?.className.split(' ')[0])).toEqual(['server-error', 'chem-help']);
+  });
+
   it('leaves a plain field as it was', () => {
     text({ question: plain() });
     type(field(), 'x^2');

@@ -11,6 +11,9 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 - A maths formula answer with `=`, `<` or `>` now says that a formula cannot use the sign and to write only the
   expression, instead of "check its signs and brackets".
+- A chemical formula answer field now shows how to type a formula: an example equation and a short line on counts,
+  charges, states, the hydrate dot and the arrows. Students also read that spaces do not matter and capital letters
+  do.
 
 ## v0.12.4 — 2026-12-24 · CLI cli-v0.11.11
 

@@ -30,6 +30,12 @@ export function answerHint(kind: TextKind, formula: FormulaSettings | null): str
   return `Checked at ${f.samples} random points, within ${f.tolerance}.${f.case_sensitive ? ' Capital letters count.' : ''}`;
 }
 
+/** How to type a chemical formula: one example as typed, then the notation. */
+export const CHEM_EXAMPLE = '[Cu(H2O)6]^2+(aq) + 4NH3(aq) <-> [Cu(NH3)4(H2O)2]^2+(aq) + 4H2O(l)';
+export const CHEM_NOTATION = 'A number after an element is its count (H2O). A charge goes after ^, count first (Fe^3+, e^-). '
+  + 'States are (s), (l), (g), (aq). * joins a hydrate (CuSO4*5H2O). -> and <-> are the arrows.';
+export const CHEM_STUDENT_MATCH = 'Spaces do not matter, capital letters do.';
+
 // The stored answer is a JSON float; this prints it as authors typed it and
 // never in exponent notation (String(1e-7) would give "1e-7").
 const NUMBER = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 15 });
