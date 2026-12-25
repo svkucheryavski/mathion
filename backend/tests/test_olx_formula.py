@@ -49,6 +49,34 @@ def test_numbers_listed_as_variables_are_dropped():
     assert note.startswith("Question 1: the numbers 2, " + "7" * 30) and "…" in note and len(note) < 200
 
 
+def test_twenty_variables_plus_numbers_import():
+    names = [f"v{k}" for k in range(20)] + ["2", "1"]
+    samples = ",".join(names) + "@" + ",".join(["1"] * 22) + ":" + ",".join(["2"] * 22) + "#5"
+    qs, rep = conv(fx(answer="v0+v19", samples=samples))
+    assert [v["name"] for v in qs[0].formula["variables"]] == names[:20]
+    assert not [t for t in texts(rep) if "skipped" in t]
+    names = [f"v{k}" for k in range(21)] + ["2"]
+    samples = ",".join(names) + "@" + ",".join(["1"] * 22) + ":" + ",".join(["2"] * 22) + "#5"
+    qs, rep = conv(fx(answer="v0", samples=samples))
+    assert any("Question 1 was skipped" in t for t in texts(rep))
+
+
+def test_samples_hold_at_most_forty_entries():
+    def samples(n):
+        return "x," + ",".join(["2"] * (n - 1)) + "@" + ",".join(["1"] * n) + ":" + ",".join(["2"] * n) + "#5"
+    qs, rep = conv(fx(answer="x", samples=samples(40)))
+    assert [v["name"] for v in qs[0].formula["variables"]] == ["x"]
+    qs, rep = conv(fx(answer="x", samples=samples(41)))
+    assert any("Question 1 was skipped" in t and "longer than Mathion allows" in t for t in texts(rep))
+
+
+def test_a_repeated_number_is_named_once_with_all_its_ranges():
+    qs, rep = conv(fx(answer="x", samples="x,2,2@1,2,3:4,5,6#10"))
+    assert [v["name"] for v in qs[0].formula["variables"]] == ["x"]
+    assert ("Question 1: the number 2, listed 2 times in its sample variables, was dropped with its ranges, "
+            "since it is not a variable") in texts(rep)
+
+
 def test_capital_variable_kept():
     qs, _ = conv(fx(answer="I*R", samples="I,R@1,1:2,2#5"))
     assert [v["name"] for v in qs[0].formula["variables"]] == ["I", "R"]

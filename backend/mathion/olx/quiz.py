@@ -28,8 +28,10 @@ _OWN_NUMBER = re.compile(r"(\d{1,3})\\[.)][ \t\xa0]+(?=\S)")        # a typed "1
 PLAIN_TAGS = {"span", "p", "div", "br", "text"}       # choice content that carries no formatting
 OPTION_MAX = 500
 TEXT_MAX = 500
-# Open edX's samples attribute, read before splitting: every name at full length, two bounds each, and the count.
-SAMPLES_MAX = MAX_VARIABLES * (MAX_LENGTH + 2 * 64 + 3) + 64
+# Open edX's samples attribute, read before splitting: every name at full length, two bounds each, the count,
+# and as many numbers listed as variables, which are dropped
+SAMPLES_MAX = MAX_VARIABLES * (MAX_LENGTH + 2 * 64 + 3) + MAX_VARIABLES * (3 * 64 + 3) + 64
+SAMPLES_ENTRIES = 2 * MAX_VARIABLES
 OPTIONS_MAX = 20_000                                  # the old options="(...)" text; its parser is slow on more
 MAX_P = 10
 DO_BY_HAND = "add this question in the quiz editor"
@@ -80,7 +82,7 @@ def formula_settings(answer: str, samples: str | None, tolerance: str | None, cs
     """Open edX's samples ("x,y@1,2:3,4#10") as Mathion settings, and a note when the count was lowered."""
     if samples is None or not samples.strip():
         raise _Skip("it has no sample ranges")
-    if len(samples) > SAMPLES_MAX or samples.count(",") > 3 * MAX_VARIABLES:
+    if len(samples) > SAMPLES_MAX or samples.count(",") > 3 * (SAMPLES_ENTRIES - 1):
         raise _Skip(f"its sample ranges are longer than Mathion allows ({MAX_VARIABLES} variables)")
     try:
         names_part, rest = samples.split("@")
@@ -94,13 +96,18 @@ def formula_settings(answer: str, samples: str | None, tolerance: str | None, cs
         raise _Skip(f"its sample ranges “{samples[:60]}” cannot be read")
     notes = []
     # Open edX reads a number listed as a variable as that number, so it is dropped with its range
-    numbers = list(dict.fromkeys(n for n in names if _NUM.fullmatch(n)))
+    dropped = [n for n in names if _NUM.fullmatch(n)]
+    numbers = list(dict.fromkeys(dropped))
     if numbers:
-        one = len(numbers) == 1
         shown = ", ".join(numbers)
         shown = shown if len(shown) <= 60 else shown[:60] + "…"
-        notes.append(f"the number{'' if one else 's'} {shown} in its sample variables {'was' if one else 'were'} "
-                     f"dropped with {'its range' if one else 'their ranges'}, since {'it is not a variable' if one else 'they are not variables'}")
+        if len(numbers) > 1:
+            notes.append(f"the numbers {shown} in its sample variables were dropped with their ranges, "
+                         "since they are not variables")
+        else:
+            listed = f", listed {len(dropped)} times in its sample variables," if len(dropped) > 1 else " in its sample variables"
+            ranges = "its ranges" if len(dropped) > 1 else "its range"
+            notes.append(f"the number {shown}{listed} was dropped with {ranges}, since it is not a variable")
     if count > MAX_SAMPLES:
         shown = f"{count} " if count < 10**6 else ""
         notes.append(f"its {shown}sample points were lowered to {MAX_SAMPLES}")
