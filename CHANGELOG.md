@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.12.6 — 2026-12-25 · CLI cli-v0.11.13
+
 ### Open edX import
 
 - A formula question whose sample variables list a plain number (Studio accepts `2,n,I,1`) now imports: the
