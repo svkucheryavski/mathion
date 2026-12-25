@@ -92,11 +92,22 @@ def formula_settings(answer: str, samples: str | None, tolerance: str | None, cs
     names = [n.strip() for n in names_part.split(",")]
     if not len(names) == len(lows) == len(highs):
         raise _Skip(f"its sample ranges “{samples[:60]}” cannot be read")
-    note = None
+    notes = []
+    # Open edX reads a number listed as a variable as that number, so it is dropped with its range
+    numbers = list(dict.fromkeys(n for n in names if _NUM.fullmatch(n)))
+    if numbers:
+        one = len(numbers) == 1
+        shown = ", ".join(numbers)
+        shown = shown if len(shown) <= 60 else shown[:60] + "…"
+        notes.append(f"the number{'' if one else 's'} {shown} in its sample variables {'was' if one else 'were'} "
+                     f"dropped with {'its range' if one else 'their ranges'}, since {'it is not a variable' if one else 'they are not variables'}")
     if count > MAX_SAMPLES:
         shown = f"{count} " if count < 10**6 else ""
-        note, count = f"its {shown}sample points were lowered to {MAX_SAMPLES}", MAX_SAMPLES
-    formula = {"variables": [{"name": n, "low": lo, "high": hi} for n, lo, hi in zip(names, lows, highs)],
+        notes.append(f"its {shown}sample points were lowered to {MAX_SAMPLES}")
+        count = MAX_SAMPLES
+    note = "; ".join(notes) or None
+    formula = {"variables": [{"name": n, "low": lo, "high": hi} for n, lo, hi in zip(names, lows, highs)
+                             if not _NUM.fullmatch(n)],
                "samples": count, "tolerance": (tolerance or "").strip() or DEFAULT_TOLERANCE, "case_sensitive": cs}
     if len(answer) > TEXT_MAX:
         raise _Skip(f"its answer is longer than {TEXT_MAX} characters")
@@ -199,7 +210,9 @@ def numeric_answer(answer: str, tolerance: str | None) -> tuple[Decimal, int, st
             width = abs(x) * Decimal("0.00001")
         p, wider = precision_for(width)
         if wider and x != 0:
-            note = (note + "; " if note else "") + f"tolerance widened to ± {_step(p)}"
+            what = ("tolerance 0 means an exact answer; Mathion checks it to 10 decimal places" if width == 0
+                    else f"tolerance widened to ± {_step(p)}")
+            note = (note + "; " if note else "") + what
         elif width > Decimal("0.5"):
             note = (note + "; " if note else "") + "tolerance narrowed to ± 0.5"
         return x, p, note

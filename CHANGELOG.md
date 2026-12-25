@@ -7,6 +7,13 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Open edX import
+
+- A formula question whose sample variables list a plain number (Studio accepts `2,n,I,1`) now imports: the
+  numbers are dropped with their ranges, and the report says so. Before, the question was skipped.
+- A numeric answer with tolerance 0 is now reported as an exact answer checked to 10 decimal places, instead of
+  "tolerance widened to ± 0.00000000005".
+
 ## v0.12.5 — 2026-12-25 · CLI cli-v0.11.12
 
 ### Quizzes

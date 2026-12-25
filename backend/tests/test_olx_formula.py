@@ -34,6 +34,21 @@ def test_many_samples_lowered():
     assert any("100" in t and "Question 1" in t for t in texts(rep))
 
 
+def test_numbers_listed_as_variables_are_dropped():
+    qs, rep = conv(fx(answer="2*n*I+1", samples="2,n,I,1@1,2,3,4:4,5,6,7#10"))
+    assert qs[0].formula["variables"] == [{"name": "n", "low": 2.0, "high": 5.0}, {"name": "I", "low": 3.0, "high": 6.0}]
+    assert "Question 1: the numbers 2, 1 in its sample variables were dropped with their ranges, since they are not variables" in texts(rep)
+    assert not [t for t in texts(rep) if "skipped" in t]
+    qs, rep = conv(fx(answer="n+1", samples="n, 1.5 @1,2:2,3#200"))
+    assert qs[0].formula["variables"] == [{"name": "n", "low": 1.0, "high": 2.0}]
+    assert ("Question 1: the number 1.5 in its sample variables was dropped with its range, since it is not a variable; "
+            "its 200 sample points were lowered to 100") in texts(rep)
+    qs, rep = conv(fx(answer="n+2", samples="n,2,2," + ",".join(c * 30 for c in "789") + "@1,1,1,1,1,1:2,2,2,2,2,2#5"))
+    assert qs[0].formula["variables"] == [{"name": "n", "low": 1.0, "high": 2.0}]
+    note = next(t for t in texts(rep) if "sample variables" in t)
+    assert note.startswith("Question 1: the numbers 2, " + "7" * 30) and "…" in note and len(note) < 200
+
+
 def test_capital_variable_kept():
     qs, _ = conv(fx(answer="I*R", samples="I,R@1,1:2,2#5"))
     assert [v["name"] for v in qs[0].formula["variables"]] == ["I", "R"]

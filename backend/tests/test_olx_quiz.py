@@ -107,7 +107,7 @@ def test_numeric_widened_and_narrowed_notes():
     assert numeric_answer("3", "0.5")[2] is None
     assert numeric_answer("0", "0")[2] is None                            # an answer of 0 is never widened
     correct, p, note = numeric_answer("2", "0")
-    assert p == 10 and "tolerance widened" in note
+    assert p == 10 and note == "tolerance 0 means an exact answer; Mathion checks it to 10 decimal places"
 
 
 def test_numeric_skips():
