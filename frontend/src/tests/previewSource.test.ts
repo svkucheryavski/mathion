@@ -11,13 +11,15 @@ vi.mock('../stores/toasts.svelte', async (importOriginal) => {
 
 import { api, ApiError } from '../lib/api';
 import { pushToast } from '../stores/toasts.svelte';
-import { currentCourse, recordQuizExhausted } from '../stores/currentCourse.svelte';
+import { currentCourse } from '../stores/currentCourse.svelte';
 import { createPreviewSource, PREVIEW_CHANGED, PREVIEW_GONE } from '../lib/preview/previewSource';
-import { startOver, previewKey, previewMeta } from '../lib/preview/previewState.svelte';
-import { VID, UID, snapshot, dndContent, entry, deferred, fakeStorage, useStorage, stubAssign, Z1, Z2, IA, IB } from './previewFixture';
+import { startOver, previewKey, previewMeta, previewChecking } from '../lib/preview/previewState.svelte';
+import { VID, UID, snapshot, dndContent, entry, deferred, fakeStorage, throwingStorage, useStorage, stubAssign, Z1, Z2, IA, IB } from './previewFixture';
 
 const item = (id: number) => currentCourse.value!.state.items[String(id)];
 const ANSWERS = { '101': [1001], '102': '3' };
+const OTHER = { '101': [1002], '102': '3' };
+const MARKS = { '101': 'correct', '102': 'incorrect' } as const;
 
 beforeEach(() => {
   vi.mocked(api.get).mockReset();
@@ -25,6 +27,7 @@ beforeEach(() => {
   vi.mocked(pushToast).mockClear();
   currentCourse.value = snapshot();
   previewMeta.value = { versionId: VID, userId: UID, label: 'L' };
+  previewChecking.clear();
 });
 
 async function rejection(p: Promise<unknown>): Promise<ApiError> {
@@ -77,41 +80,93 @@ describe('preview source', () => {
       last_marks: { '101': 'partial' },
     });
     vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
-    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2, can_retry: false });
-    expect(item(12)!.last_score).toEqual({ correct: 2, total: 2 });
+    expect(await s.submit(12, OTHER, null, 1)).toMatchObject({ attempt_count: 2, can_retry: false });
+    expect(item(12)).toMatchObject({ last_score: { correct: 2, total: 2 }, last_answers: OTHER, last_marks: {} });
+  });
+
+  it('identical answers are refused', async () => {
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1, last_answers: ANSWERS }) });
+    const e = await rejection(createPreviewSource(VID).submit(12, { '102': '3', '101': [1001] }, null, 1));
+    expect([e.status, e.detail]).toEqual([409, 'Change at least one answer first.']);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('stale attempt refused', async () => {
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1, last_answers: ANSWERS }) });
+    const s = createPreviewSource(VID);
+    for (const p of [s.submit(12, OTHER, null, 0), s.submit(12, OTHER, null, 2), s.finish(12, 2, null)]) {
+      const e = await rejection(p);
+      expect([e.status, e.errorCode]).toEqual([409, 'quiz_changed']);
+    }
+    expect(api.post).not.toHaveBeenCalled();
+    expect(item(12)!.attempt_count).toBe(1);
   });
 
   it("submit refuses past the limit with ApiError 409 'Max attempts reached'", async () => {
     currentCourse.value = snapshot({ '12': entry({ attempt_count: 2 }) });
-    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 2));
     expect([e.status, e.detail]).toEqual([409, 'Max attempts reached']);
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('submit counts sends still in flight toward the limit', async () => {
-    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1 }) });
+  it('second check while one runs is refused', async () => {
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1, last_answers: ANSWERS }) });
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const first = s.submit(12, ANSWERS, null, 0);
-    const e = await rejection(s.submit(12, ANSWERS, null, 0));
-    expect([e.status, e.detail]).toEqual([409, 'Max attempts reached']);
+    const first = s.submit(12, OTHER, null, 1);
+    const e = await rejection(s.submit(12, { '101': [1001], '102': '9' }, null, 1));
+    expect([e.status, e.errorCode]).toEqual([409, 'quiz_changed']);
+    const f = await rejection(s.finish(12, 1, null));
+    expect([f.status, f.errorCode]).toEqual([409, 'quiz_changed']);
     reply.resolve({ item_id: 12, score_correct: 0, score_total: 2, marks: {} });
     expect(await first).toMatchObject({ attempt_count: 2, can_retry: false });
     expect(api.post).toHaveBeenCalledTimes(1);
   });
 
-  it('a send landing after the quiz was marked used up never passes the limit', async () => {
-    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1 }) });
+  it('busy is true while a check runs, also after remount, false after a failed check', async () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const first = s.submit(12, ANSWERS, null, 0);
-    await rejection(s.submit(12, ANSWERS, null, 0));
-    recordQuizExhausted(12); // what QuizItem does on that 409
-    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2, marks: {} });
-    expect(await first).toMatchObject({ attempt_count: 2, max_attempts: 2, can_retry: false });
-    expect(item(12)).toMatchObject({ attempt_count: 2, last_score: { correct: 1, total: 2 } });
+    expect(s.busy(12)).toBe(false);
+    const sent = s.submit(12, ANSWERS, null, 0);
+    expect(s.busy(12)).toBe(true);
+    expect(createPreviewSource(VID).busy(12)).toBe(true);
+    expect(s.busy(13)).toBe(false);
+    reply.reject(new TypeError('Failed to fetch'));
+    await expect(sent).rejects.toBeInstanceOf(TypeError);
+    expect(createPreviewSource(VID).busy(12)).toBe(false);
+  });
+
+  it('late reply after finish is dropped', async () => {
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 1, last_answers: ANSWERS, last_score: { correct: 1, total: 2 } }) });
+    const s = createPreviewSource(VID);
+    const reply = deferred<unknown>();
+    vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
+    const sent = s.submit(12, OTHER, null, 1);
+    item(12)!.attempt_count = 2; // used up meanwhile, as a finish leaves it
+    reply.resolve({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
+    const e = await rejection(sent);
+    expect([e.status, e.errorCode]).toEqual([409, 'quiz_changed']);
+    expect(item(12)).toMatchObject({ attempt_count: 2, last_answers: ANSWERS, last_score: { correct: 1, total: 2 } });
+  });
+
+  it('finish sets count to max and keeps marks', async () => {
+    currentCourse.value = snapshot({
+      '12': entry({ attempt_count: 1, last_answers: ANSWERS, last_score: { correct: 1, total: 2 }, last_marks: MARKS }),
+    });
+    const res = await createPreviewSource(VID).finish(12, 1, null);
+    expect(res).toEqual({
+      item_id: 12, attempt_count: 2, max_attempts: 2, score_correct: 1, score_total: 2, last_answers: ANSWERS, marks: MARKS,
+    });
+    expect(item(12)).toMatchObject({ attempt_count: 2, max_attempts: 2, last_answers: ANSWERS, last_marks: MARKS });
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('finish before any attempt is refused', async () => {
+    const e = await rejection(createPreviewSource(VID).finish(12, 0, null));
+    expect([e.status, e.detail]).toEqual([409, 'Nothing to finish yet']);
+    expect(item(12)).toBeUndefined();
   });
 
   it('a failed send frees its place under the limit', async () => {
@@ -119,9 +174,9 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const network = new TypeError('Failed to fetch');
     vi.mocked(api.post).mockRejectedValueOnce(network);
-    await expect(s.submit(12, ANSWERS, null, 0)).rejects.toBe(network);
+    await expect(s.submit(12, ANSWERS, null, 1)).rejects.toBe(network);
     vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
-    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2 });
+    expect(await s.submit(12, ANSWERS, null, 1)).toMatchObject({ attempt_count: 2 });
   });
 
   it('submit without the preview snapshot gives the gone sentence', async () => {
@@ -143,7 +198,7 @@ describe('preview source', () => {
     previewMeta.value = { versionId: VID, userId: 2, label: 'L' };
     // The other admin's own send is not held back by the first one's.
     vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 0, score_total: 2, marks: {} });
-    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2 });
+    expect(await s.submit(12, ANSWERS, null, 1)).toMatchObject({ attempt_count: 2 });
     reply.resolve({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
     await sent;
     expect(item(12)).toMatchObject({ attempt_count: 2, last_score: { correct: 0, total: 2 } });
@@ -167,6 +222,31 @@ describe('preview source', () => {
     const saved = JSON.parse(storage.getItem(previewKey(UID, VID))!);
     expect(saved['11']).toEqual(entry({ time_spent: 4 }));
     expect(saved['12']).toMatchObject({ attempt_count: 1, last_answers: ANSWERS, last_score: { correct: 1, total: 2 }, is_covered: true });
+  });
+
+  it('a reply nothing can keep is refused', async () => {
+    useStorage(throwingStorage());
+    const s = createPreviewSource(VID);
+    const reply = deferred<unknown>();
+    vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
+    const sent = s.submit(12, ANSWERS, null, 0);
+    currentCourse.value = null; // signed out, and storage is blocked
+    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2, marks: {} });
+    expect((await rejection(sent)).errorCode).toBe('quiz_changed');
+  });
+
+  it('a reveal that lands after another admin opened the preview is refused', async () => {
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 2, last_answers: ANSWERS, last_score: { correct: 1, total: 2 } }) });
+    const reply = deferred<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(reply.promise as Promise<never>);
+    const shown = createPreviewSource(VID).reveal(12);
+    currentCourse.value = snapshot({ '12': entry({ attempt_count: 2, last_answers: OTHER, last_score: { correct: 2, total: 2 } }) });
+    previewMeta.value = { versionId: VID, userId: 2, label: 'L' };
+    const q = (id: number, type: string, correct: number[]) => ({
+      id, type, text_html: '', explanation_html: null, correct_option_ids: correct, correct_numeric: null, correct_text: null, student_answer: null,
+    });
+    reply.resolve({ item_id: 12, questions: [q(101, 'single_choice', [1001]), q(102, 'numeric_answer', [])] });
+    expect((await rejection(shown)).displayMessage).toBe(PREVIEW_GONE);
   });
 
   it('submit passes an unreadable formula through', async () => {
@@ -209,15 +289,17 @@ describe('preview source', () => {
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
     const sent = s.submit(12, ANSWERS, null, 0);
     startOver(previewKey(UID, VID), VID);
+    expect(createPreviewSource(VID).busy(12)).toBe(false);
     reply.resolve({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
-    await sent;
+    const e = await rejection(sent);
+    expect(e.errorCode).toBe('quiz_changed');
     await s.track(11, { time_spent: 9, is_covered: true }, null);
     expect(currentCourse.value!.state.items).toEqual({});
   });
 
   it('reveal fills attempt count, score and student answers', async () => {
     currentCourse.value = snapshot({
-      '12': entry({ attempt_count: 2, last_score: { correct: 1, total: 2 }, last_answers: ANSWERS }),
+      '12': entry({ attempt_count: 2, last_score: { correct: 1, total: 2 }, last_answers: ANSWERS, last_marks: MARKS }),
     });
     const q101 = { id: 101, type: 'single_choice', text_html: 'a', explanation_html: '<p>e</p>', correct_option_ids: [1002], correct_numeric: null, correct_text: null, student_answer: null };
     const q102 = { id: 102, type: 'numeric_answer', text_html: 'b', explanation_html: null, correct_option_ids: [], correct_numeric: 4, correct_text: null, student_answer: null };
@@ -225,7 +307,7 @@ describe('preview source', () => {
     const res = await createPreviewSource(VID).reveal(12);
     expect(vi.mocked(api.get).mock.calls).toEqual([['/api/preview/items/12/reveal']]);
     expect(res).toEqual({
-      item_id: 12, attempt_count: 2, score_correct: 1, score_total: 2,
+      item_id: 12, attempt_count: 2, score_correct: 1, score_total: 2, marks: MARKS,
       questions: [{ ...q101, student_answer: [1001] }, { ...q102, student_answer: '3' }],
     });
   });
