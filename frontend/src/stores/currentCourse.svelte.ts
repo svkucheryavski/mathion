@@ -399,22 +399,6 @@ export function recordQuizResult(r: QuizFinishResponse): void {
   followDraft(currentCourse.value.runId, r.item_id, entry);
 }
 
-// VR-B: a submit refused with 409 (the attempts were used up elsewhere) marks
-// the quiz exhausted, so it loads the reveal instead of reopening the form,
-// and counts it done, as a submit does (the server counts it: it has attempts).
-// No course snapshot means no player around the quiz, so nothing to mark.
-export function recordQuizExhausted(itemId: number): void {
-  if (currentCourse.value === null) return;
-  const max = currentCourse.value.version.max_quiz_attempts;
-  const items = currentCourse.value.state.items;
-  const key = String(itemId);
-  items[key] ??= blankEntry(max);
-  const entry = items[key]!;
-  entry.attempt_count = Math.max(entry.attempt_count, max);
-  entry.is_covered = true;
-  wrote(key);
-}
-
 export function recordItemVisit(itemId: number): void {
   if (currentCourse.value === null) return;
   const entry: ItemStateEntry | undefined = currentCourse.value.state.items[String(itemId)];

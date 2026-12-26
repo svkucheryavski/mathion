@@ -104,6 +104,21 @@ function seed(attemptsByItemId: Record<number, number>, max = MAX): void {
   });
 }
 
+/** The refusal's reload finds the attempts used up elsewhere, with a saved second option. */
+function exhaustOnReload(): void {
+  vi.mocked(reloadCourse).mockImplementationOnce(async () => {
+    const c = currentCourse.value;
+    if (c !== null) {
+      const used: ItemStateEntry = {
+        ...entry(MAX), is_covered: true, last_score: { correct: 0, total: 1 },
+        last_answers: { '101': [1012] }, last_marks: { '101': 'incorrect' },
+      };
+      __test__setSlots({ ...c, state: { ...c.state, items: { ...c.state.items, '1': used } } });
+    }
+    return 'done';
+  });
+}
+
 function submitResponse(over: Partial<QuizSubmitResponse> = {}): QuizSubmitResponse {
   return {
     item_id: 1,
@@ -1030,9 +1045,10 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     expect(host.querySelector('.result')?.textContent).toContain('Attempt 2 of 3');
   });
 
-  it('a 409 drops the draft and records the exhausted count', async () => {
+  it('a 409 drops the draft and shows the used-up quiz the reload brings', async () => {
     session.user = student;
     seed({ 1: 1 });
+    exhaustOnReload();
     render(quiz(1, 'Quiz A', 1));
     answerAll();
     postSpy.mockRejectedValueOnce(new ApiError(409, 'Max attempts reached'));
@@ -1043,16 +1059,16 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal?user_id=7');
     getSpy.mockClear();
     remount(quiz(1, 'Quiz A', 1));
-    // The remounted quiz is the exhausted one: it loads the reveal again and
-    // holds no answers.
+    // The remounted quiz is the used-up one: it loads the reveal again and shows the saved answers.
     expect(getSpy).toHaveBeenCalledWith('/api/items/1/reveal?user_id=7');
-    expect(radios().some((r) => r.checked)).toBe(false);
+    expect(radios().map((r) => r.checked)).toEqual([false, true]);
   });
 
   // Codex I1: a used-up quiz whose answers are not shown yet takes no new answers.
   it('after an attempts 409, a pending reveal keeps the questions locked and the reveal busy', async () => {
     session.user = student;
     seed({ 1: 1 });
+    exhaustOnReload();
     render(quiz(1, 'Quiz A', 1));
     answerAll();
     postSpy.mockRejectedValueOnce(new ApiError(409, 'Max attempts reached'));
@@ -1077,6 +1093,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       getSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       render(quiz(1, 'Quiz A', 1));
       if (start < MAX) {
+        exhaustOnReload();
         answerAll();
         postSpy.mockRejectedValueOnce(new ApiError(409, 'Max attempts reached'));
         submitButton().click();
@@ -1094,9 +1111,14 @@ describe('QuizItem submit in flight (VR backlog)', () => {
         item_id: 1, attempt_count: MAX, score_correct: 0, score_total: 1,
         questions: [{ id: 101, correct_option_ids: [1012], student_answer: [1011], explanation_html: '' }],
       } as unknown as QuizRevealResponse);
+      expect(host.querySelector('[class*="reveal-"]')).toBeNull();
       show.click();
       await settle();
+      expect(getSpy).toHaveBeenCalledTimes(2);
       expect(getSpy).toHaveBeenLastCalledWith('/api/items/1/reveal?user_id=7');
+      // The reveal: the chosen option wrong, the right one missed.
+      expect(host.querySelector('.reveal-wrong input')).toBe(radios()[0]);
+      expect(host.querySelector('.reveal-missed input')).toBe(radios()[1]);
       expect(host.querySelector('.result')?.textContent).toContain(`Attempt ${MAX} of ${MAX}`);
     });
   }
@@ -1124,6 +1146,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
   it('after an attempts 409, focus that fell to the page goes to Show correct answers', async () => {
     session.user = student;
     seed({ 1: 1 });
+    exhaustOnReload();
     render(quiz(1, 'Quiz A', 1));
     answerAll();
     const h = held();
@@ -1632,6 +1655,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
   it('an attempts 409 gives focus to the result card once the answers load', async () => {
     session.user = student;
     seed({ 1: 1 });
+    exhaustOnReload();
     render(quiz(1, 'Quiz A', 1));
     answerAll();
     getSpy.mockResolvedValue(revealOf1());
@@ -2023,6 +2047,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
   it('an attempts 409 leaves focus the student put elsewhere', async () => {
     session.user = student;
     seed({ 1: 1 });
+    exhaustOnReload();
     render(quiz(1, 'Quiz A', 1));
     answerAll();
     getSpy.mockResolvedValue(revealOf1());

@@ -1,5 +1,5 @@
 import { it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { __test__setSlots, currentCourse, clearCourse, recordQuizAttempt, recordQuizExhausted, recordQuizResult } from '../stores/currentCourse.svelte';
+import { __test__setSlots, currentCourse, clearCourse, recordQuizAttempt, recordQuizResult } from '../stores/currentCourse.svelte';
 import { clearAllDrafts, draftKey, getDraft, getRetry, isParked, restoreDraft, setDraft, takeDraft } from '../stores/quizDrafts.svelte';
 import { session } from '../stores/session.svelte';
 
@@ -86,16 +86,6 @@ it('recordQuizAttempt skips a write whose attempt count is lower than the stored
   expect(e.attempt_count).toBe(2);
   expect(e.last_score).toEqual({ correct: 2, total: 2 });
   expect(e.last_answers).toEqual({ '51': [512] });
-});
-
-// Review r4: attempts used up elsewhere still count the quiz as done here, as
-// a submit does (the server counts it: it has attempts).
-it('recordQuizExhausted marks a visited, not-yet-covered quiz covered at the maximum', () => {
-  seed();
-  recordQuizExhausted(5);
-  const e = currentCourse.value!.state.items['5']!;
-  expect(e.attempt_count).toBe(3);
-  expect(e.is_covered).toBe(true);
 });
 
 // --- quiz marks -------------------------------------------------------------------

@@ -2,8 +2,9 @@
   import type { Answer, Marks, QuizItem, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
   import { isOtherAccount, useStudentSource } from '../../lib/studentSource';
-  import { recordQuizAttempt, recordQuizExhausted, courseMoved, currentCourse, currentPlace, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
-  import { draftKey, getDraft, getRetry, isParked, unpark, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
+  import { recordQuizAttempt, recordQuizResult, courseMoved, currentCourse, currentPlace, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
+  import type { HeldDraft } from '../../stores/quizDrafts.svelte';
+  import { draftKey, getDraft, getRetry, rebaseDraft, isParked, unpark, park, ownerNow, isFinishing, beginFinish, endFinish, dropDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, isNewestSend, holdsFinish, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
   import { isAnswerMap, sameAnswer, sameAnswers, shownMarks } from '../../lib/quiz/sameAnswer';
   import { pushToast } from '../../stores/toasts.svelte';
   import { onMount, tick, untrack } from 'svelte';
@@ -81,7 +82,8 @@
   }
 
   // D83: start from the draft kept while the student was elsewhere; a parked one waits for Try again.
-  const startParked = isParked(key);
+  // A parked draft waits for Try again or its refusal's reload; any draft waits for a finish on its way.
+  const startParked = isParked(key) || isFinishing(key);
   const startRaw = startParked ? undefined : getDraft(key);
   const startRetry = startParked ? undefined : getRetry(key);
   const startDraft = startRaw === undefined ? undefined : untrack(() => fitToQuiz(startRaw, true));
@@ -105,10 +107,9 @@
   onMount(() => {
     if (startEdits.length > 0) saveDraft();
   });
-  const showResult = $derived(
-    revealed === null && !retried && !touched && newest !== null && newest.score !== null
-    && (newest.attempt < newest.max || lastResult !== null),
-  );
+  const showResult = $derived(revealed === null && !retried && !touched && newest !== null && newest.score !== null);
+  // A preview check of this quiz still running (Live preview only).
+  const busyNow = $derived(source.busy(item.id));
 
   const revealById = $derived(
     revealed === null
@@ -136,7 +137,9 @@
     const max = currentCourse.value?.version.max_quiz_attempts;
     return !locked && max !== undefined && attemptsUsed >= max;
   });
-  const frozen = $derived(locked || inflight !== null || usedUp);
+  // A parked draft with no result yet: its refusal is still reloading.
+  const waiting = $derived(newest === null && isParked(key));
+  const frozen = $derived(locked || inflight !== null || usedUp || waiting);
   let revealing = $state(false);
   let rechecked = false; // once, so it can never loop
 
@@ -165,11 +168,12 @@
       inflight === null
     ) {
       autoRevealed = true;
-      // Nothing left to submit: drop a restored draft, so it neither keeps
-      // the leave-page warning on nor re-enables Submit while the reveal loads.
+      // Nothing left to submit: the draft goes, and the saved result shows while the reveal loads.
       clearDraft(key);
       answers = {};
       edited = [];
+      retried = false;
+      touched = false;
       untrack(() => void revealAnswers());
     }
   });
@@ -213,7 +217,17 @@
   // VR-B: a form with no edits takes up a draft a failed submit put back; a parked one waits for Try again.
   $effect(() => {
     const d = getDraft(key);
-    if (d === undefined || edited.length > 0 || isParked(key)) return;
+    if (d === undefined) return;
+    // A parked draft waits for Try again: a retry with no edits gives way to the result.
+    if (isParked(key)) {
+      if (newest !== null && (retried || touched) && edited.length === 0 && inflight === null) {
+        untrack(() => { retried = false; touched = false; answers = {}; });
+      }
+      return;
+    }
+    // A finish on its way decides first.
+    if (finishing) return;
+    if (edited.length > 0) return;
     // Defensive: never while sending or showing a result.
     if (inflight !== null || autoRevealed || lastResult !== null || revealed !== null) return;
     untrack(() => {
@@ -229,6 +243,9 @@
       edited = edits;
       base = r?.base ?? newest?.attempt ?? 0;
       touched = true;
+      askFinish = null;
+      // Only after a finish was asked here: on a page load focus stays where the page put it.
+      if (finishFrom !== null) void tick().then(() => repairFocus(finishFrom?.querySelector(FIRST_ANSWER)));
       saveDraft();
     });
   });
@@ -294,6 +311,60 @@
   const inCourse = (itemId: number): boolean =>
     currentCourse.value?.blocks.some((b) => b.sequences.some((sq) => sq.items.some((i) => i.id === itemId))) ?? false;
 
+  // Signed out, someone else may sign in here next: their drafts are not ours to drop; the course load after sign-in drops a used-up one.
+  const signedInAs = (o: Pick<HeldDraft, 'userId'>): boolean => o.userId !== null && ownerNow().userId === o.userId;
+
+  // MAX_ATTEMPTS_DETAIL, QuizChanged and SAME_ANSWERS_DETAIL in backend/mathion/api/quiz.py.
+  function refusalOf(e: unknown): 'max' | 'changed' | null {
+    if (!(e instanceof ApiError) || e.status !== 409) return null;
+    if (e.detail === 'Max attempts reached') return 'max';
+    return e.errorCode === 'quiz_changed' || e.detail === SAME ? 'changed' : null;
+  }
+
+  // A refused submit or finish: load the newest result and show it. `send`: the refused submit, whose draft was parked.
+  async function afterRefusal(
+    e: ApiError, kind: 'max' | 'changed', owner: Pick<HeldDraft, 'userId' | 'signOuts'>,
+    send: HeldDraft | null, quizEl: Element | null,
+  ): Promise<void> {
+    // A newer send (or a finish) reports; a draft this one put back still follows the newest result.
+    if (send !== null && kind === 'changed' && !isNewestSend(key, send)) {
+      const n = stillIn(place) ? newestNow() : null;
+      if (n !== null && isParked(key)) rebaseDraft(key, n.attempt, n.answers);
+      return;
+    }
+    const r = stillIn(place) && currentCourse.value !== null ? await reloadCourse(place?.key, source.load) : 'skipped';
+    if (!sendStillOwned(owner)) return;
+    const n = r === 'done' ? newestNow() : null;
+    const usedUp = n !== null && n.attempt >= n.max;
+    // Sent again while reloading: that send reports.
+    if (send !== null && kind === 'changed' && !isNewestSend(key, send)) return;
+    if (r === 'done') {
+      if (usedUp) {
+        dropDraft(key);
+        if (quizEl !== null) revealFocusIn = quizEl;
+      } else if (kind === 'changed' && getDraft(key) !== undefined && (send === null || isParked(key))) {
+        // A refused submit's parked draft, or any draft a refused finish finds: it waits behind the result.
+        const d = fitToQuiz(getDraft(key) ?? {}, true);
+        const edits = n === null ? [] : draftEdits(d, getRetry(key)?.edited, n);
+        if (n === null) unpark(key);
+        else if (edits.length === 0) clearDraft(key);
+        else {
+          setDraft(key, d, { base: n.attempt, edited: edits });
+          park(key);
+        }
+      }
+      lastResult = null;
+      retried = false;
+      touched = false;
+      edited = [];
+      answers = {};
+    } else if (send !== null && kind === 'changed') unpark(key);
+    // Signed out meanwhile: the sign-in page shows no quiz toast.
+    if (ownerNow().userId === null) return;
+    pushToast(kind === 'changed' && e.errorCode === 'quiz_changed' && r !== 'done' ? CHANGED_SHORT : failureText(e, 'Submit failed.'), 'error');
+  }
+  const CHANGED_SHORT = 'This quiz changed in another tab or window.';
+
   async function submit(e?: MouseEvent): Promise<void> {
     if (inflight !== null) {
       void inflight;
@@ -328,7 +399,8 @@
       // VR-B: only for the sender, only into its own course.
       if (sendStillOwned(held)) {
         if (stillIn(place)) recordQuizAttempt(res, sent);
-        if (!res.can_retry) clearDraft(key);
+        // Used up: nothing of this quiz is kept, whichever course is open; only while the sender is signed in.
+        if (res.attempt_count >= res.max_attempts && signedInAs(held)) dropDraft(key);
       }
     } catch (e: unknown) {
       failed = true;
@@ -359,16 +431,23 @@
         }
         return;
       }
-      // MAX_ATTEMPTS_DETAIL in backend/mathion/api/quiz.py.
-      if (e instanceof ApiError && e.status === 409 && e.detail === 'Max attempts reached') {
-        if (sendStillOwned(held)) {
-          if (stillIn(place) && currentCourse.value !== null) {
-            recordQuizExhausted(id);
-            revealFocusIn = quizEl;
-          }
-          clearDraft(key);
-        }
-      } else if (!stillIn(place) || !exhausted(id)) restoreDraft(key, held);
+      const kind = refusalOf(e);
+      if (kind !== null) {
+        if (!sendStillOwned(held)) return;
+        if (kind === 'max') {
+          if (signedInAs(held)) dropDraft(key);
+          // Only a reload in this course brings the reveal that takes the focus.
+          if (stillIn(place) && currentCourse.value !== null) revealFocusIn = quizEl;
+        } else restoreDraft(key, held, { parked: true });
+        await afterRefusal(e as ApiError, kind, held, held, quizEl);
+        return;
+      }
+      if (!stillIn(place) || !exhausted(id)) {
+        restoreDraft(key, held);
+        // An attempt that landed while this one was out moves the draft onto it.
+        const n = stillIn(place) ? newestNow() : null;
+        if (n !== null && sendStillOwned(held)) rebaseDraft(key, n.attempt, n.answers);
+      }
       // An answer the server cannot read: shown at its question, not as a toast.
       const refusal = formulaRefusal(e);
       if (refusal) {
@@ -384,7 +463,7 @@
       endSend(held);
       // A used-up quiz swaps Submit for Show correct answers.
       if (gone) { /* focus falls to the page, as on a page whose item is gone */ }
-      else if (failed) void tick().then(() => repairFocus(button, quizEl?.querySelector('.submit-row button')));
+      else if (failed) void tick().then(() => repairFocus(button, quizEl?.querySelector('.submit-row button, .result button')));
       // After the card renders.
       else void tick().then(() => repairFocus(quizEl?.querySelector('.result button')));
     }
@@ -411,6 +490,7 @@
     askBack = false;
     if (parked) saveDraft();
     retried = true;
+    askFinish = null;
     lastResult = null;
     revealed = null;
     autoRevealed = false;
@@ -448,6 +528,63 @@
     void tick().then(() => repairFocus(backFrom?.querySelector('.submit-row button.text-action')));
   }
 
+  // Finish quiz: a confirm for the attempt shown; it closes if a newer attempt lands.
+  let askFinish = $state<number | null>(null);
+  const finishing = $derived(isFinishing(key));
+  let finishFrom: Element | null = null;
+  $effect(() => {
+    if (askFinish !== null && newest?.attempt !== askFinish && !finishing) {
+      askFinish = null;
+      // Used up: the card, since the reveal replaces its button.
+      const usedUpNow = newest !== null && newest.attempt >= newest.max;
+      void tick().then(() => repairFocus(finishFrom?.querySelector(usedUpNow ? '.result' : '.result button')));
+    }
+  });
+  function askToFinish(e: MouseEvent): void {
+    finishFrom = e.currentTarget instanceof HTMLElement ? e.currentTarget.closest('article.quiz') : null;
+    askFinish = newest?.attempt ?? null;
+  }
+  function keepGoing(): void {
+    askFinish = null;
+    void tick().then(() => repairFocus(finishFrom?.querySelector('.result-actions button:last-child')));
+  }
+  async function finishQuiz(): Promise<void> {
+    const attempt = askFinish;
+    const token = attempt === null ? null : beginFinish(key);
+    if (attempt === null || token === null) return;
+    const owner = ownerNow();
+    const quizEl = finishFrom;
+    let failed = false;
+    // Set before sending: Live preview writes the result before it answers, and the auto-reveal reads it then.
+    revealFocusIn = quizEl;
+    try {
+      const r = await source.finish(item.id, attempt, runId);
+      if (!sendStillOwned(owner) || !holdsFinish(key, token)) return;
+      dropDraft(key);
+      if (!stillIn(place)) return;
+      // The auto-reveal loads the answers, in whichever mount shows the quiz.
+      lastResult = null;
+      recordQuizResult(r);
+    } catch (e: unknown) {
+      failed = true;
+      if (!sendStillOwned(owner) || !holdsFinish(key, token)) return;
+      if (e instanceof ApiError && e.status === 409 && e.errorCode === 'run_changed') { void courseMoved(place); return; }
+      const kind = refusalOf(e);
+      if (kind === 'max') dropDraft(key);
+      if (kind !== null) { await afterRefusal(e as ApiError, kind, owner, null, quizEl); return; }
+      const signedOut = (e instanceof ApiError && e.status === 401) || isOtherAccount(e);
+      if (!signedOut && ownerNow().userId !== null) pushToast(failureText(e, 'Could not finish the quiz.'), 'error');
+    } finally {
+      endFinish(key, token);
+      askFinish = null;
+      if (failed) {
+        // A reveal the refusal started has taken it already.
+        revealFocusIn = null;
+        void tick().then(() => repairFocus(quizEl?.querySelector('.result button')));
+      }
+    }
+  }
+
   // The hint under the result: what to change, when any answer was marked wrong.
   const keptText = $derived(
     Object.values(shown ?? {}).some((m) => m === 'incorrect' || m === 'partial')
@@ -475,6 +612,7 @@
       }
       if (!stillIn(place) || isOtherAccount(e)) return;
       pushToast(e instanceof ApiError ? e.displayMessage : 'Could not load answers.', 'error');
+      void tick().then(() => repairFocus(quizEl?.querySelector('.result button')));
     } finally {
       revealing = false;
     }
@@ -499,7 +637,7 @@
           <Button
             onclick={submit}
             loading={inflight !== null}
-            disabled={!allAnswered || unreadable !== null || same || inflight !== null}
+            disabled={!allAnswered || unreadable !== null || same || inflight !== null || busyNow || finishing}
             title={unreadable !== null ? `Fix the formula in question ${unreadable}`
               : !allAnswered ? 'Answer every question first'
               : same ? SAME
@@ -533,9 +671,17 @@
           <p id="{uid}-score"><strong>Score:</strong> <span class="mono">{score.correct} / {score.total}</span><span class="vh">.</span></p>
           <p class="meta" id="{uid}-attempt">Attempt <span class="mono">{score.attempt}</span> of <span class="mono">{score.max}</span></p>
           {#if score.canRetry}
-            <Button aria-describedby="{resultDesc} {uid}-kept" onclick={tryAgain}>Try again</Button>
+            <div class="result-actions">
+              <Button aria-describedby="{resultDesc} {uid}-kept" disabled={finishing} onclick={tryAgain}>Try again</Button>
+              {#if askFinish !== null}
+                <InlineConfirm takeFocus row warning="Finish the quiz? You won't be able to try again." confirmLabel="Finish quiz"
+                  busy={finishing} onConfirm={finishQuiz} onCancel={keepGoing} />
+              {:else}
+                <Button variant="secondary" disabled={busyNow || finishing} onclick={askToFinish}>Finish quiz</Button>
+              {/if}
+            </div>
             <p class="meta" id="{uid}-kept">{keptText}</p>
-          {:else if lastResult && !revealed}
+          {:else if !revealed}
             <Button variant="secondary" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick={revealAnswers}>Show correct answers</Button>
           {/if}
         </div>
@@ -585,5 +731,6 @@
     align-items: flex-start;
     margin-top: 0;
   }
+  .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .meta { color: var(--muted); font-size: 12.5px; /* Constraint 5(b) no-ref — the 12.5px secondary-text step, as on .hint (ref 2134) */ }
 </style>

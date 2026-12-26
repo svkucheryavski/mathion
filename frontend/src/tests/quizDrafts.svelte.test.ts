@@ -18,6 +18,10 @@ import {
   isParked,
   unpark,
   rebaseDraft,
+  beginFinish,
+  endFinish,
+  isFinishing,
+  holdsFinish,
 } from '../stores/quizDrafts.svelte';
 import { session } from '../stores/session.svelte';
 import { api } from '../lib/api';
@@ -351,5 +355,43 @@ describe('retry drafts (quiz marks)', () => {
     rebaseDraft(key, 3, { q1: [1], q2: 'newest' });
     expect(getDraft(key)).toEqual({ q1: [2], q2: 'newest' });
     expect(getRetry(key)).toEqual({ base: 3, edited: ['q1'] });
+  });
+});
+
+describe('a finish on its way (quiz marks)', () => {
+  it('only the request that began it ends it', () => {
+    const first = beginFinish('k');
+    expect(first).not.toBeNull();
+    clearAllDrafts();
+    const second = beginFinish('k');
+    expect(second).not.toBeNull();
+    endFinish('k', first!);
+    expect(isFinishing('k')).toBe(true);
+    endFinish('k', second!);
+    expect(isFinishing('k')).toBe(false);
+  });
+
+  it('a second finish of the same quiz waits', () => {
+    expect(beginFinish('k')).not.toBeNull();
+    expect(beginFinish('k')).toBeNull();
+  });
+
+  it('belongs to the account that began it', () => {
+    beginFinish('k');
+    beginFinish('k2');
+    session.user = user(8);
+    expect(isFinishing('k')).toBe(false);
+    expect(beginFinish('k')).not.toBeNull();
+    dropDraftsNotOwnedBy(8);
+    session.user = user(7);
+    expect(isFinishing('k2')).toBe(false);
+  });
+
+  it('a request still holds its finish only while nobody dropped it', () => {
+    const t = beginFinish('k')!;
+    expect(holdsFinish('k', t)).toBe(true);
+    session.user = user(8);
+    dropDraftsNotOwnedBy(8);
+    expect(holdsFinish('k', t)).toBe(false);
   });
 });

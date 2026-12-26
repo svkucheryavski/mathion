@@ -60,6 +60,41 @@ export function unpark(key: string): void {
   if (d !== undefined) delete d.parked;
 }
 
+// Quizzes being finished, shared by every mount of the quiz: who began each, and which request.
+const finishes = $state<Record<string, { user: number | null; token: number }>>({});
+let finishTokens = 0;
+
+export function isFinishing(key: string): boolean {
+  const f = finishes[key];
+  return f !== undefined && f.user === (session.user?.id ?? null);
+}
+
+/** The request's token, or null when a finish of this quiz is already on its way. */
+export function beginFinish(key: string): number | null {
+  if (isFinishing(key)) return null;
+  finishTokens += 1;
+  finishes[key] = { user: session.user?.id ?? null, token: finishTokens };
+  // Newer than any submit still out: their refusals no longer report.
+  lastTaken[key] = 0;
+  return finishTokens;
+}
+
+/** Whether this request's finish still stands (no sign-in of someone else dropped it). */
+export function holdsFinish(key: string, token: number): boolean {
+  return finishes[key]?.token === token;
+}
+
+/** Only the request that began it ends it. */
+export function endFinish(key: string, token: number): void {
+  if (finishes[key]?.token === token) delete finishes[key];
+}
+
+/** The draft waits for Try again. */
+export function park(key: string): void {
+  const d = drafts[key];
+  if (d !== undefined) d.parked = true;
+}
+
 /** A newer attempt landed: unedited questions take its answers; edits equal to it stop being edits. */
 export function rebaseDraft(key: string, attempt: number, answers: Record<string, Answer>): void {
   const d = drafts[key];
@@ -97,6 +132,8 @@ export type HeldDraft = {
 // sign-outs (clearAllDrafts) there have been, and the sends whose answers are
 // not safe yet (the unload warning counts them).
 const sends: Record<string, number> = {};
+// The send each quiz last took a draft for; dropDraft leaves it.
+const lastTaken: Record<string, number> = {};
 let signOuts = 0;
 const inFlight = new Set<HeldDraft>();
 
@@ -108,6 +145,7 @@ export function takeDraft(key: string): HeldDraft {
   // the latest the student sent.
   const send = (sends[key] ?? 0) + 1;
   sends[key] = send;
+  lastTaken[key] = send;
   const held: HeldDraft = {
     key,
     draft: d === undefined ? undefined : $state.snapshot(d),
@@ -118,6 +156,11 @@ export function takeDraft(key: string): HeldDraft {
   if (held.draft !== undefined) inFlight.add(held);
   delete drafts[key];
   return held;
+}
+
+/** Whether no newer send of this quiz started since; a dropped draft does not count. */
+export function isNewestSend(key: string, held: HeldDraft): boolean {
+  return held.send === lastTaken[key];
 }
 
 /** Whether no newer send of this quiz started since. */
@@ -151,9 +194,14 @@ export function endSend(held: HeldDraft): void {
  *  catch runs; C14 keeps their work through that sign-in round trip, and
  *  dropDraftsNotOwnedBy decides at sign-in. A send made with nobody signed in
  *  (none today: a quiz needs a session) is owned only while nobody is. */
-export function sendStillOwned(held: HeldDraft): boolean {
+export function sendStillOwned(held: Pick<HeldDraft, 'userId' | 'signOuts'>): boolean {
   const user = session.user;
   return held.signOuts === signOuts && (user === null || user.id === held.userId);
+}
+
+/** Who sends now, for a request that holds no draft (Finish quiz); sendStillOwned checks it later. */
+export function ownerNow(): Pick<HeldDraft, 'userId' | 'signOuts'> {
+  return { userId: session.user?.id ?? null, signOuts };
 }
 
 /** VR-B: a failed submit puts its draft back, but only if the send is still
@@ -177,6 +225,7 @@ export function dropDraft(key: string): void {
 export function clearAllDrafts(): void {
   signOuts += 1;
   inFlight.clear();
+  for (const key of Object.keys(finishes)) delete finishes[key];
   for (const key of Object.keys(drafts)) delete drafts[key];
 }
 
@@ -185,6 +234,7 @@ export function dropDraftsNotOwnedBy(userId: number): void {
     if (d.owner !== userId) delete drafts[key];
   }
   for (const h of inFlight) if (h.userId !== userId) inFlight.delete(h);
+  for (const [key, f] of Object.entries(finishes)) if (f.user !== userId) delete finishes[key];
 }
 
 /** A draft is stored only while it holds answers, so any entry counts; so
