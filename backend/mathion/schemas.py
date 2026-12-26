@@ -305,6 +305,7 @@ class ItemStateResponse(BaseModel):
     max_attempts: int = 3
     last_score: dict | None = None  # {"correct": N, "total": N}
     last_answers: list | dict | None = None
+    last_marks: dict | None = None          # question id -> correct / partial / incorrect
 
 
 class StateJsonResponse(BaseModel):
@@ -478,6 +479,7 @@ class QuizSubmitResponse(BaseModel):
     score_correct: int
     score_total: int
     can_retry: bool
+    marks: dict[str, str]                   # question id -> correct / partial / incorrect
 
 
 class QuestionReveal(BaseModel):
@@ -504,12 +506,18 @@ class QuizRevealResponse(BaseModel):
     score_correct: int
     score_total: int
     questions: list[QuestionReveal]
+    marks: dict[str, str] | None = None     # none for attempts saved before marks
+
+
+class PreviewCheckRequest(BaseModel):
+    answers: dict[str, list[int] | str | dict[str, str]]
 
 
 class PreviewCheckResponse(BaseModel):
     item_id: int
     score_correct: int
     score_total: int
+    marks: dict[str, str]
 
 
 class PreviewRevealResponse(BaseModel):

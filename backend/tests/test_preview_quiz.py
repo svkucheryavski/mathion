@@ -81,7 +81,15 @@ def test_check_equals_submit(admin_client, db, student_client_for, case):
     chk = _check(admin_client, d["item"]["id"], answers)
     assert sub.status_code == 200 and chk.status_code == 200, (sub.text, chk.text)
     assert chk.json() == {"item_id": d["item"]["id"], "score_correct": sub.json()["score_correct"],
-                          "score_total": sub.json()["score_total"]}
+                          "score_total": sub.json()["score_total"], "marks": sub.json()["marks"]}
+
+
+def test_check_returns_marks(admin_client):
+    d = _quiz(admin_client)
+    r = _check(admin_client, d["item"]["id"], CASES["multi partial"](d))
+    assert r.status_code == 200, r.text
+    assert r.json()["marks"] == {str(d["single"]): "correct", str(d["multi"]): "partial",
+                                 str(d["num"]): "correct", str(d["text"]): "correct"}
 
 
 def test_check_with_an_option_no_longer_on_the_question(admin_client):

@@ -93,6 +93,7 @@ def get_state_json(version_id: int, response: Response, past_run: int | None = N
             max_attempts=version.max_quiz_attempts,
             last_score=last_score,
             last_answers=None if shown.hides_answers else s.last_answers,
+            last_marks=None if shown.hides_answers else s.last_marks,
         )
 
     return StateJsonResponse(

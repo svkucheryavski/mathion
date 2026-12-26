@@ -77,7 +77,9 @@ def test_submit_scores_rule_a(world):
 
 def test_submit_never_shows_the_key(world):
     r = _submit(world, RIGHT)
-    assert set(r.json()) == {"item_id", "attempt_count", "max_attempts", "score_correct", "score_total", "can_retry"}
+    assert set(r.json()) == {"item_id", "attempt_count", "max_attempts", "score_correct", "score_total", "can_retry",
+                             "marks"}
+    assert r.json()["marks"] == {str(world["q"]): "partial", str(world["num"]): "correct"}
 
 
 @pytest.mark.parametrize("answer", [[1], "z", {I1: "zgone0000"}, {"i99999999": ZA}])

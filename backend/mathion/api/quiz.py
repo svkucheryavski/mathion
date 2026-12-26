@@ -14,7 +14,7 @@ from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.dnd.score import answer_key
 from mathion.profile_photos import check_for
-from mathion.quiz import evaluate_question
+from mathion.quiz import grade_quiz
 from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
 from mathion.student_runs import add_progress_row, progress_row, save_run_id, shown_progress
 
@@ -89,37 +89,7 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
     if state.attempt_count >= max_attempts:
         raise HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
 
-    # Evaluate each question — option-level scoring (Phase 7c)
-    score_correct = 0
-    score_total = 0
-    for q in questions:
-        student_answer = data.answers[str(q.id)]
-
-        correct_ids: set[int] = set()
-        all_ids: set[int] = set()
-        if q.type in ("single_choice", "multiple_choice"):
-            rows = db.execute(
-                select(AnswerOption.id, AnswerOption.is_correct).where(
-                    AnswerOption.question_id == q.id,
-                )
-            ).all()
-            all_ids = {r.id for r in rows}
-            correct_ids = {r.id for r in rows if r.is_correct}
-
-        picks, total = evaluate_question(
-            q_type=q.type,
-            student_answer=student_answer,
-            correct_option_ids=correct_ids,
-            all_option_ids=all_ids,
-            correct_numeric=q.correct_numeric,
-            precision=q.precision,
-            correct_text=q.correct_text,
-            board=q.board,
-            text_kind=q.text_kind,
-            formula=q.formula,
-        )
-        score_correct += picks
-        score_total += total
+    grade = grade_quiz(questions, data.answers)
 
     # Atomic increment: only succeeds if attempt_count < max_attempts
     rows_updated = db.execute(
@@ -131,8 +101,9 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         .values(
             attempt_count=UserItemState.attempt_count + 1,
             last_answers=dict(data.answers),
-            last_score_correct=score_correct,
-            last_score_total=score_total,
+            last_score_correct=grade.score_correct,
+            last_score_total=grade.score_total,
+            last_marks=grade.marks,
             last_visited_at=datetime.now(timezone.utc),
             is_covered=True,
         )
@@ -147,9 +118,10 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         item_id=item_id,
         attempt_count=state.attempt_count,
         max_attempts=max_attempts,
-        score_correct=score_correct,
-        score_total=score_total,
+        score_correct=grade.score_correct,
+        score_total=grade.score_total,
         can_retry=state.attempt_count < max_attempts,
+        marks=grade.marks,
     )
     db.commit()
     return answer
@@ -179,7 +151,7 @@ def reveal_quiz(item_id: int, user_id: int | None = None, past_run: int | None =
         select(Question).where(Question.item_id == item_id).order_by(Question.order, Question.id)
     ).scalars().all()
 
-    last_answers = state.last_answers or {}
+    last_answers = state.last_answers if isinstance(state.last_answers, dict) else {}   # old rows hold a list
 
     reveals = []
     for q in questions:
@@ -211,4 +183,5 @@ def reveal_quiz(item_id: int, user_id: int | None = None, past_run: int | None =
         score_correct=state.last_score_correct or 0,
         score_total=state.last_score_total or 0,
         questions=reveals,
+        marks=state.last_marks,
     )

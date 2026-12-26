@@ -35,7 +35,7 @@ from mathion.models import (
     MiniProject, Question, Run, RunAsset, RunStudent, RunTeacher, Sequence, Submission,
 )
 from mathion.models_auth import RateLimitEntry, SiteSettings, SiteSetup, StudentEnrollment, User, UserItemState
-from mathion.quiz import evaluate_question
+from mathion.quiz import grade_quiz
 
 SITE_DB_NAME = "mathion_site"
 ASSET_MARKER = ".mathion-site"
@@ -361,18 +361,6 @@ def _answers(item: Item, right: bool) -> dict:
     return answers
 
 
-def _score(item: Item, answers: dict) -> tuple[int, int]:
-    got = total = 0
-    for q in item.questions:
-        ids = {o.id for o in q.options}
-        right = {o.id for o in q.options if o.is_correct}
-        p, t = evaluate_question(q_type=q.type, student_answer=answers[str(q.id)], correct_option_ids=right,
-                                 all_option_ids=ids, correct_numeric=q.correct_numeric, precision=q.precision,
-                                 correct_text=q.correct_text)
-        got, total = got + p, total + t
-    return got, total
-
-
 def _progress(db: Session, run: Run, students: list[User], items: list[Item], now: datetime) -> None:
     for k, (student, share) in enumerate(zip(students, COVERAGE)):
         for n, item in enumerate(items[: round(len(items) * share)]):
@@ -382,7 +370,7 @@ def _progress(db: Session, run: Run, students: list[User], items: list[Item], no
                 answers = _answers(item, right=(k + n) % 3 != 0)
                 state.attempt_count = 1
                 state.last_answers = answers
-                state.last_score_correct, state.last_score_total = _score(item, answers)
+                state.last_score_correct, state.last_score_total, state.last_marks = grade_quiz(item.questions, answers)
             db.add(state)
     db.flush()
 

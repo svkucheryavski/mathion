@@ -395,3 +395,69 @@ def test_submit_quiz_nan_numeric_is_marked_wrong(admin_client, db):
                     headers={"X-Requested-With": "mathion"})
         assert r.status_code == 200, r.text
         assert (r.json()["score_correct"], r.json()["score_total"], r.json()["attempt_count"]) == (1, 2, 1)
+
+
+# --- marks per question --------------------------------------------------------
+
+H = {"X-Requested-With": "mathion"}
+
+
+def _wrong_then_right(data):
+    return {str(data["q1"]["id"]): [data["opt_a"]["id"]], str(data["q2"]["id"]): "3.0"}
+
+
+def test_submit_returns_marks(admin_client, db):
+    data = _setup_quiz(admin_client, db)
+    with _make_student_client(db, data["token"]) as sc:
+        r = sc.post(f"/api/items/{data['item']['id']}/submit", json={"answers": _wrong_then_right(data)}, headers=H)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["marks"] == {str(data["q1"]["id"]): "incorrect", str(data["q2"]["id"]): "correct"}
+    assert set(body) == {"item_id", "attempt_count", "max_attempts", "score_correct", "score_total", "can_retry", "marks"}
+
+
+def test_submit_multi_choice_partial_mark(admin_client, db):
+    ctx = _setup_multi_choice_quiz(admin_client, db, slug="mk", email="mk@example.com")
+    with _make_student_client(db, ctx["token"]) as sc:
+        r = sc.post(f"/api/items/{ctx['item']['id']}/submit",
+                    json={"answers": {str(ctx["q"]["id"]): [ctx["options"][0]["id"]]}}, headers=H)
+    assert r.json()["marks"] == {str(ctx["q"]["id"]): "partial"}
+
+
+def test_marks_in_state_and_reveal(admin_client, db):
+    data = _setup_quiz(admin_client, db)
+    marks = {str(data["q1"]["id"]): "incorrect", str(data["q2"]["id"]): "correct"}
+    with _make_student_client(db, data["token"]) as sc:
+        first = _wrong_then_right(data)
+        for answers in (first, {**first, str(data["q2"]["id"]): "3"}, first):
+            assert sc.post(f"/api/items/{data['item']['id']}/submit", json={"answers": answers}, headers=H).status_code == 200
+        state = sc.get(f"/api/versions/{data['version']['id']}/state").json()
+        assert state["items"][str(data["item"]["id"])]["last_marks"] == marks
+        reveal = sc.get(f"/api/items/{data['item']['id']}/reveal").json()
+        assert reveal["marks"] == marks
+
+
+def test_marks_match_score_after_author_edit(admin_client, db):
+    from mathion.models import AnswerOption
+    data = _setup_quiz(admin_client, db)
+    with _make_student_client(db, data["token"]) as sc:
+        sc.post(f"/api/items/{data['item']['id']}/submit", json={"answers": _wrong_then_right(data)}, headers=H)
+        for opt, ok in ((data["opt_a"], True), (data["opt_b"], False)):    # the author fixes the key
+            db.get(AnswerOption, opt["id"]).is_correct = ok
+        db.commit()
+        item = sc.get(f"/api/versions/{data['version']['id']}/state").json()["items"][str(data["item"]["id"])]
+    assert item["last_score"] == {"correct": 1, "total": 2}
+    assert item["last_marks"] == {str(data["q1"]["id"]): "incorrect", str(data["q2"]["id"]): "correct"}
+
+
+def test_reveal_legacy_list_answers(admin_client, db):
+    from mathion.models_auth import UserItemState
+    data = _setup_quiz(admin_client, db)
+    db.add(UserItemState(user_id=data["student"].id, item_id=data["item"]["id"], is_covered=True, attempt_count=3,
+                         last_answers=[{"q": 1, "a": "x"}], last_score_correct=1, last_score_total=2))
+    db.commit()
+    with _make_student_client(db, data["token"]) as sc:
+        r = sc.get(f"/api/items/{data['item']['id']}/reveal")
+    assert r.status_code == 200, r.text
+    assert [q["student_answer"] for q in r.json()["questions"]] == [None, None]
+    assert r.json()["marks"] is None
