@@ -42,6 +42,6 @@ export function sameAnswers(a: Record<string, Answer>, b: Record<string, Answer>
 export function shownMarks(
   marks: Marks | null, saved: Record<string, Answer> | null, current: Record<string, Answer>,
 ): Marks {
-  if (marks === null || !isAnswerMap(saved)) return {};
+  if (!isAnswerMap(marks) || !isAnswerMap(saved)) return {};
   return Object.fromEntries(Object.entries(marks).filter(([q]) => sameAnswer(current[q], saved[q])));
 }

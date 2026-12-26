@@ -1721,14 +1721,17 @@ const SIG = {
   "QuizItem.svelte":
     ["#if:", "article:quiz[class=\"quiz\"]", "h2:", "EmptyState:[title]", "#else:",
      "article:quiz[class=\"quiz\"]", "h2:",
-     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById} {serverErrors}]", "#if:",
+     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById} {serverErrors} marks={shown}]", "#if:",
      "div:submit-row[class=\"submit-row\"]", "#if:",
      "Button:[variant=\"secondary\" loading={revealing} aria-disabled={revealing} onclick]", "#else:",
-     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || inflight !== null} title]",
-     "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#else:", "#if:",
+     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || same || inflight !== null} title]",
+     "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#if:", "#if:",
+     "InlineConfirm:[takeFocus row warning=\"Drop your changes?\" confirmLabel=\"Drop\" onConfirm={dropRetry} onCancel={keepRetry}]",
+     "#else:", "Button:[variant=\"ghost\" disabled={inflight !== null} onclick]", "#if:", "p:hint[class=\"hint\"]",
+     "#else:", "#if:",
      "div:result[class=\"result\" tabindex=\"-1\"]", "p:[id]", "strong:", "span:mono[class=\"mono\"]",
      "span:vh[class=\"vh\"]", "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
-     "Button:[aria-describedby={resultDesc} onclick]", "#else:", "#if:",
+     "Button:[aria-describedby=\"{resultDesc} {uid}-kept\" onclick]", "p:meta[class=\"meta\" id]", "#else:", "#if:",
      "Button:[variant=\"secondary\" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick]"],
   "PastQuizItem.svelte":
     ["article:quiz[class=\"quiz\"]", "h2:", "#if:", "EmptyState:[title]", "#else:", "#if:",
@@ -1913,9 +1916,9 @@ const TEXT = {
   "QuizItem.svelte":
     ["h2::{expr}", "h2::{expr}", "Button::Show correct answers", "Button::Submit answer",
      "span:mono:{expr}", "p:hint:{expr}",
-     "p:hint:left", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
+     "p:hint:left", "Button::Back to my result", "p:hint:{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
      "span:vh:.", "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}", "Button::Try again",
-     "Button::Show correct answers"],
+     "p:meta:{expr}", "Button::Show correct answers"],
   "PastQuizItem.svelte":
     ["h2::{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
      "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}",
@@ -3507,7 +3510,7 @@ def shell(W, result_extra=''):
 QI, QP, QL = ('.%s' % x for x in sys.argv[1:4])
 INVENTORY = [
     ('QuizItem', QI[1:], shell(QI, ';margin-top:0') + [
-        ('.submit-row' + QI, 'display:flex;align-items:center;gap:12px'),
+        ('.submit-row' + QI, 'display:flex;flex-wrap:wrap;align-items:center;gap:12px'),
         ('.hint' + QI, 'color:var(--muted);font-size:12.5px;margin:0'),
     ]),
     ('PastQuizItem', QP[1:], shell(QP)),

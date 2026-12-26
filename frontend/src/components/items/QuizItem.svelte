@@ -1,23 +1,26 @@
 <script lang="ts">
-  import type { Answer, QuizItem, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
+  import type { Answer, Marks, QuizItem, QuizSubmitResponse, QuizRevealResponse } from '../../lib/types';
   import { ApiError, failureText } from '../../lib/api';
   import { isOtherAccount, useStudentSource } from '../../lib/studentSource';
   import { recordQuizAttempt, recordQuizExhausted, courseMoved, currentCourse, currentPlace, reloadCourse, stillIn } from '../../stores/currentCourse.svelte';
-  import { draftKey, getDraft, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
+  import { draftKey, getDraft, getRetry, isParked, unpark, setDraft, clearDraft, takeDraft, restoreDraft, endSend, sendStillOwned, holdsAnswers, isLatestSend, markAnswered, answerMark } from '../../stores/quizDrafts.svelte';
+  import { isAnswerMap, sameAnswer, sameAnswers, shownMarks } from '../../lib/quiz/sameAnswer';
   import { pushToast } from '../../stores/toasts.svelte';
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { repairFocus } from '../../lib/askInPlace.svelte';
   import QuestionList from './quiz/QuestionList.svelte';
   import { formulaProblem } from '../../lib/formula/problem';
   import { knownPlacements } from '../../lib/dnd/board';
   import Button from '../ui/Button.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
+  import InlineConfirm from '../ui/InlineConfirm.svelte';
 
   let { item }: { item: QuizItem } = $props();
   const source = useStudentSource();
   const uid = $props.id();
   // The result card's button is described by the score and the attempt.
   const resultDesc = `${uid}-score ${uid}-attempt`;
+  const SAME = 'Change at least one answer first.';
 
   // The course and run this quiz was opened in; a submit names this run.
   // ItemRouter builds the quiz anew for another item or run, so both stay as they are.
@@ -26,34 +29,86 @@
   // svelte-ignore state_referenced_locally
   const key = draftKey(runId, item.id);
 
-  // D83: start from the draft kept while the student was elsewhere.
-  let answers = $state<Record<string, Answer>>(getDraft(key) ?? {});
+  // An attempt the quiz can show: its count, the limit, the answers sent, score and marks.
+  type Result = { attempt: number; max: number; answers: Record<string, Answer>; score: { correct: number; total: number } | null; marks: Marks | null };
+  // This quiz's own last reply, with the answers it sent (keyed by the reply's item).
+  let mine = $state<(Result & { id: number }) | null>(null);
+
+  // The newest attempt known: the store's or this quiz's own reply, whichever counts more.
+  function newestNow(): Result | null {
+    const max = currentCourse.value?.version.max_quiz_attempts;
+    const st = currentCourse.value?.state.items[String(item.id)];
+    const stored = max !== undefined && st !== undefined && st.attempt_count > 0
+      ? { attempt: st.attempt_count, max, answers: isAnswerMap(st.last_answers) ? st.last_answers : {}, score: st.last_score, marks: st.last_marks ?? null }
+      : null;
+    const own = mine?.id === item.id ? mine : null;
+    if (own === null || (stored !== null && stored.attempt >= own.attempt)) return stored;
+    return own;
+  }
+  const newest = $derived(newestNow());
+
+  // Whether an answer differs from the newest attempt's (an unanswered one never does).
+  function differs(qid: string, a: Record<string, Answer>, n: Result | null): boolean {
+    const saved = n?.answers[qid];
+    return saved === undefined ? holdsAnswers(a[qid]) : !sameAnswer(a[qid], saved);
+  }
+
+  // Saved answers that still fit the quiz: its questions, options and zones; `keepEmpty` keeps an emptied choice.
+  function fitToQuiz(a: Record<string, Answer>, keepEmpty = false): Record<string, Answer> {
+    const out: Record<string, Answer> = {};
+    for (const q of item.questions) {
+      const id = String(q.id);
+      const v = $state.snapshot(a[id]);
+      if (v === undefined) continue;
+      if (q.type === 'drag_and_drop') {
+        if (isAnswerMap(v)) out[id] = knownPlacements(v, q.board);
+      } else if (q.type === 'numeric_answer' || q.type === 'text_answer') {
+        if (typeof v === 'string') out[id] = v;
+      } else if (Array.isArray(v)) {
+        let kept = [...new Set(v)].filter((x) => q.options.some((o) => o.id === x));
+        // A single choice with two picks cannot be shown: unanswered.
+        if (q.type === 'single_choice' && kept.length > 1) kept = [];
+        if (kept.length > 0 || keepEmpty) out[id] = kept;
+      }
+    }
+    return out;
+  }
+
+  // A draft's edits that are still edits: questions of this quiz whose answer differs from the newest.
+  function draftEdits(d: Record<string, Answer>, listed: string[] | undefined, n: Result | null): string[] {
+    const ids = item.questions.map((q) => String(q.id));
+    return (listed ?? ids).filter((q) => ids.includes(q) && differs(q, d, n));
+  }
+
+  // D83: start from the draft kept while the student was elsewhere; a parked one waits for Try again.
+  const startParked = isParked(key);
+  const startRaw = startParked ? undefined : getDraft(key);
+  const startRetry = startParked ? undefined : getRetry(key);
+  const startDraft = startRaw === undefined ? undefined : untrack(() => fitToQuiz(startRaw, true));
+  const startEdits = startDraft === undefined ? [] : untrack(() => draftEdits(startDraft, startRetry?.edited, newestNow()));
+  // A draft with no edits left is not taken (the recovery effect clears it).
+  let answers = $state<Record<string, Answer>>(startEdits.length > 0 ? startDraft! : {});
+  // The questions the student changed from the newest attempt, and the attempt the form started from.
+  let edited = $state<string[]>(startEdits);
+  let base = $state(startRetry?.base ?? untrack(() => newestNow()?.attempt ?? 0));
   let inflight = $state<Promise<QuizSubmitResponse> | null>(null);
   let lastResult = $state<QuizSubmitResponse | null>(null);
   let revealed = $state<QuizRevealResponse | null>(null);
   let autoRevealed = $state(false); // tracks "exhausted on mount" branch so we hide retry UI
-  // Attempt count from the most recent successful submit, kept across
-  // `tryAgain()` (which clears `lastResult`) so the attempts line does not fall
-  // back to a store count that `recordQuizAttempt` could not bump (no course
-  // snapshot is loaded). Keyed off the RESPONSE's `item_id`, not
-  // the `item` prop: a late response must only ever describe its own item.
-  let lastAttempt = $state<{ id: number; count: number } | null>(null);
-  // D89: a quiz opened after a submit with attempts left shows that result
-  // (the store's last answers and score), until Try again. A draft kept from
-  // a new attempt wins, so it is read once, as `answers` is.
+  // D89: a quiz opened after a submit with attempts left shows that result, until Try again.
   let retried = $state(false);
   // VR-B: set by this quiz's own attempts 409; its reveal then focuses the card.
   let revealFocusIn: Element | null = null;
   // VR-B: true once this form holds the student's own answers; the stored card never locks it.
-  let touched = $state(getDraft(key) !== undefined);
-  const stored = $derived.by(() => {
-    if (retried || touched || lastResult !== null || revealed !== null) return null;
-    const max = currentCourse.value?.version.max_quiz_attempts;
-    const st = currentCourse.value?.state.items[String(item.id)];
-    if (max === undefined || st === undefined || st.last_score === null) return null;
-    if (st.attempt_count < 1 || st.attempt_count >= max) return null;
-    return { answers: st.last_answers ?? {}, score: st.last_score, attempt: st.attempt_count, max };
+  let touched = $state(startEdits.length > 0);
+  // The draft taken on mount is stored back fitted, with only the edits that are left.
+  onMount(() => {
+    if (startEdits.length > 0) saveDraft();
   });
+  const showResult = $derived(
+    revealed === null && !retried && !touched && newest !== null && newest.score !== null
+    && (newest.attempt < newest.max || lastResult !== null),
+  );
 
   const revealById = $derived(
     revealed === null
@@ -61,13 +116,13 @@
       : Object.fromEntries(revealed.questions.map((r) => [r.id, r])),
   );
 
-  const locked = $derived(lastResult !== null || revealed !== null || stored !== null);
+  const locked = $derived(showResult || revealed !== null);
 
   const attemptsUsed = $derived(
     lastResult?.attempt_count
     ?? revealed?.attempt_count
     ?? Math.max(
-      lastAttempt?.id === item.id ? lastAttempt.count : 0,
+      mine?.id === item.id ? mine.attempt : 0,
       currentCourse.value?.state.items[String(item.id)]?.attempt_count ?? 0,
     ),
   );
@@ -85,14 +140,12 @@
   let revealing = $state(false);
   let rechecked = false; // once, so it can never loop
 
-  // Resolve the value to display per question: pre-fill from the student's
-  // last submitted answers (revealed.student_answer) when we auto-loaded the
-  // reveal, or from the stored result (D89); otherwise use the in-progress
-  // `answers` map.
+  // The answer shown: the result's, the reveal's, else the form's (D89).
   function valueFor(qid: number): Answer | undefined {
-    if (stored !== null) return stored.answers[String(qid)];
+    if (showResult && newest !== null) return newest.answers[String(qid)];
     const r = revealById?.[qid];
-    if (r && autoRevealed && r.student_answer !== null && r.student_answer !== undefined) {
+    // The reveal holds the newest attempt's answers, whoever sent it.
+    if (r && r.student_answer !== null && r.student_answer !== undefined) {
       return r.student_answer;
     }
     return answers[String(qid)];
@@ -116,6 +169,7 @@
       // the leave-page warning on nor re-enables Submit while the reveal loads.
       clearDraft(key);
       answers = {};
+      edited = [];
       untrack(() => void revealAnswers());
     }
   });
@@ -146,22 +200,76 @@
     return n < 0 ? null : n + 1;
   });
 
-  // VR-B: an untouched form takes up a draft a failed submit put back.
+  // Every answer the same as the newest attempt: nothing new to send.
+  const same = $derived(newest !== null && allAnswered && sameAnswers(fitted($state.snapshot(answers)), newest.answers));
+
+  // The marks shown: the reveal's, the result's, or during a retry those of unchanged answers.
+  const shown = $derived(
+    revealed !== null ? (revealed.marks ?? null)
+    : showResult ? (newest?.marks ?? null)
+    : newest !== null ? shownMarks(newest.marks, newest.answers, answers) : null,
+  );
+
+  // VR-B: a form with no edits takes up a draft a failed submit put back; a parked one waits for Try again.
   $effect(() => {
     const d = getDraft(key);
-    if (d === undefined || touched) return;
+    if (d === undefined || edited.length > 0 || isParked(key)) return;
     // Defensive: never while sending or showing a result.
     if (inflight !== null || autoRevealed || lastResult !== null || revealed !== null) return;
-    if (Object.values(answers).some(holdsAnswers)) return;
-    answers = d;
-    touched = true;
+    untrack(() => {
+      const r = getRetry(key);
+      const fit = fitToQuiz(d, true);
+      const edits = draftEdits(fit, r?.edited, newest);
+      // Nothing new in it: drop it rather than take it.
+      if (edits.length === 0) {
+        clearDraft(key);
+        return;
+      }
+      answers = fit;
+      edited = edits;
+      base = r?.base ?? newest?.attempt ?? 0;
+      touched = true;
+      saveDraft();
+    });
   });
+
+  // A newer attempt landed during a retry: unedited questions take its answers.
+  $effect(() => {
+    const n = newest;
+    if (n === null || n.attempt <= base || n.attempt >= n.max) return;
+    if (!(retried || touched) || inflight !== null) return;
+    untrack(() => {
+      const keep = new Set(edited);
+      const from = fitToQuiz(n.answers);
+      const next: Record<string, Answer> = {};
+      for (const q of item.questions) {
+        const id = String(q.id);
+        const v = keep.has(id) ? $state.snapshot(answers[id]) : from[id];
+        if (v !== undefined) next[id] = v;
+      }
+      answers = next;
+      edited = [...keep].filter((q) => differs(q, next, n));
+      base = n.attempt;
+      saveDraft();
+    });
+  });
+
+  // The draft holds the form while it has edits; none means nothing to keep.
+  function saveDraft(): void {
+    if (edited.length === 0) clearDraft(key);
+    else setDraft(key, $state.snapshot(answers), { base, edited: [...edited] });
+  }
 
   function setAnswer(qid: number, ans: Answer): void {
     touched = true;
     if (qid in serverErrors) delete serverErrors[qid];
-    answers[String(qid)] = ans;
-    setDraft(key, $state.snapshot(answers));
+    const id = String(qid);
+    answers[id] = ans;
+    const set = new Set(edited);
+    if (differs(id, answers, newest)) set.add(id);
+    else set.delete(id);
+    edited = [...set];
+    saveDraft();
   }
 
   // A used-up quiz has no use for a failed send's answers; asked only of the quiz's own course.
@@ -191,6 +299,7 @@
       void inflight;
       return;
     }
+    askBack = false;
     // VR-B: focus lost while sending goes back to Submit, or to the card's button.
     const button = e?.currentTarget instanceof HTMLElement ? e.currentTarget : null;
     const quizEl = button?.closest('article.quiz') ?? null;
@@ -201,11 +310,21 @@
     const id = item.id;
     const held = takeDraft(key);
     try {
-      inflight = source.submit(id, sent, runId, attemptsUsed);
+      inflight = source.submit(id, sent, runId, newest?.attempt ?? 0);
       const res = await inflight;
       markAnswered(key);
-      lastResult = res;
-      lastAttempt = { id: res.item_id, count: res.attempt_count };
+      mine = {
+        id: res.item_id, attempt: res.attempt_count, max: res.max_attempts, answers: sent,
+        score: { correct: res.score_correct, total: res.score_total }, marks: res.marks,
+      };
+      // A late reply describes its own item only.
+      if (res.item_id === item.id) {
+        lastResult = res;
+        retried = false;
+        touched = false;
+        edited = [];
+        base = res.attempt_count;
+      }
       // VR-B: only for the sender, only into its own course.
       if (sendStillOwned(held)) {
         if (stillIn(place)) recordQuizAttempt(res, sent);
@@ -272,15 +391,69 @@
   }
 
   function tryAgain(e?: MouseEvent): void {
+    const n = newest;
+    const next = n === null ? {} : fitToQuiz(n.answers);
+    let mineEdits: string[] = [];
+    const parked = isParked(key);
+    // A parked draft's edits that still fit go over the newest answers.
+    if (parked) {
+      const d = fitToQuiz(getDraft(key) ?? {}, true);
+      mineEdits = draftEdits(d, getRetry(key)?.edited, n);
+      for (const q of mineEdits) {
+        if (d[q] === undefined) delete next[q];
+        else next[q] = d[q];
+      }
+      unpark(key);
+    }
+    answers = next;
+    edited = mineEdits;
+    base = n?.attempt ?? 0;
+    askBack = false;
+    if (parked) saveDraft();
     retried = true;
-    answers = {};
     lastResult = null;
     revealed = null;
     autoRevealed = false;
     // VR-B: focus lost with the button goes to the first answer.
     const quizEl = e?.currentTarget instanceof HTMLElement ? e.currentTarget.closest('article.quiz') : null;
-    void tick().then(() => repairFocus(quizEl?.querySelector('input:not(:disabled), textarea:not(:disabled), button.dnd-item:not(:disabled)')));
+    void tick().then(() => repairFocus(quizEl?.querySelector(FIRST_ANSWER)));
   }
+  const FIRST_ANSWER = 'input:not(:disabled), textarea:not(:disabled), button.dnd-item:not(:disabled), button.dnd-chip:not(:disabled)';
+
+  // Back to my result: drops the retry, after a confirm when it has edits.
+  const canGoBack = $derived(
+    !locked && !usedUp && newest !== null && newest.score !== null && newest.attempt < newest.max,
+  );
+  let askBack = $state(false);
+  let backFrom: Element | null = null;
+  function goBack(e: MouseEvent): void {
+    backFrom = e.currentTarget instanceof HTMLElement ? e.currentTarget.closest('article.quiz') : null;
+    if (edited.length > 0) askBack = true;
+    else dropRetry();
+  }
+  function dropRetry(): void {
+    // A send on its way owns the draft until it settles.
+    if (inflight !== null) return;
+    askBack = false;
+    clearDraft(key);
+    serverErrors = {};
+    answers = {};
+    edited = [];
+    retried = false;
+    touched = false;
+    void tick().then(() => repairFocus(backFrom?.querySelector('.result button')));
+  }
+  function keepRetry(): void {
+    askBack = false;
+    void tick().then(() => repairFocus(backFrom?.querySelector('.submit-row button.text-action')));
+  }
+
+  // The hint under the result: what to change, when any answer was marked wrong.
+  const keptText = $derived(
+    Object.values(shown ?? {}).some((m) => m === 'incorrect' || m === 'partial')
+      ? 'Your answers are kept. Change the ones marked incorrect or partly correct.'
+      : 'Your answers are kept.',
+  );
 
   async function revealAnswers(e?: MouseEvent): Promise<void> {
     if (revealing) return;
@@ -316,7 +489,7 @@
 {:else}
   <article class="quiz">
     <h2>{item.title}</h2>
-    <QuestionList questions={item.questions} {valueFor} onanswer={setAnswer} disabled={frozen} {revealById} {serverErrors} />
+    <QuestionList questions={item.questions} {valueFor} onanswer={setAnswer} disabled={frozen} {revealById} {serverErrors} marks={shown} />
 
     {#if !locked}
       <div class="submit-row">
@@ -326,9 +499,10 @@
           <Button
             onclick={submit}
             loading={inflight !== null}
-            disabled={!allAnswered || unreadable !== null || inflight !== null}
+            disabled={!allAnswered || unreadable !== null || same || inflight !== null}
             title={unreadable !== null ? `Fix the formula in question ${unreadable}`
               : !allAnswered ? 'Answer every question first'
+              : same ? SAME
               : inflight !== null ? 'Submitting…' : undefined}
           >
             Submit answer
@@ -339,16 +513,28 @@
         {#if currentCourse.value !== null}
           <p class="hint"><span class="mono">{remaining}</span> {remaining === 1 ? 'attempt' : 'attempts'} left</p>
         {/if}
+        {#if canGoBack}
+          {#if askBack}
+            <InlineConfirm takeFocus row warning="Drop your changes?" confirmLabel="Drop"
+              onConfirm={dropRetry} onCancel={keepRetry} />
+          {:else}
+            <Button variant="ghost" disabled={inflight !== null} onclick={goBack}>Back to my result</Button>
+          {/if}
+        {/if}
       </div>
+      {#if same && !usedUp}
+        <p class="hint">{SAME}</p>
+      {/if}
     {:else}
       {@const max = currentCourse.value?.version.max_quiz_attempts ?? 0}
-      {@const score = lastResult ? { correct: lastResult.score_correct, total: lastResult.score_total, attempt: lastResult.attempt_count, max: lastResult.max_attempts, canRetry: lastResult.can_retry } : revealed ? { correct: revealed.score_correct, total: revealed.score_total, attempt: revealed.attempt_count, max, canRetry: revealed.attempt_count < max } : stored ? { correct: stored.score.correct, total: stored.score.total, attempt: stored.attempt, max: stored.max, canRetry: true } : null}
+      {@const score = revealed ? { correct: revealed.score_correct, total: revealed.score_total, attempt: revealed.attempt_count, max, canRetry: revealed.attempt_count < max } : newest?.score ? { correct: newest.score.correct, total: newest.score.total, attempt: newest.attempt, max: newest.max, canRetry: newest.attempt < newest.max } : null}
       {#if score}
         <div class="result" tabindex="-1">
           <p id="{uid}-score"><strong>Score:</strong> <span class="mono">{score.correct} / {score.total}</span><span class="vh">.</span></p>
           <p class="meta" id="{uid}-attempt">Attempt <span class="mono">{score.attempt}</span> of <span class="mono">{score.max}</span></p>
           {#if score.canRetry}
-            <Button aria-describedby={resultDesc} onclick={tryAgain}>Try again</Button>
+            <Button aria-describedby="{resultDesc} {uid}-kept" onclick={tryAgain}>Try again</Button>
+            <p class="meta" id="{uid}-kept">{keptText}</p>
           {:else if lastResult && !revealed}
             <Button variant="secondary" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick={revealAnswers}>Show correct answers</Button>
           {/if}
@@ -382,7 +568,8 @@
      exists to correct. */
   .quiz > :global(*) { max-width: 652px; }
   .quiz h2 { font-size: 16px; /* ref 2122 */ font-weight: 600; color: var(--text); }
-  .submit-row { display: flex; align-items: center; gap: 12px; /* ref 2132 */ }
+  /* Wraps at 400px once Back to my result or its confirm joins the row. */
+  .submit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; /* ref 2132 */ }
   .hint { color: var(--muted); font-size: 12.5px; /* ref 2134 */ margin: 0; }
   /* --surface-2, not --surface-3: the card sits on the white player sheet
      (D56), against which --surface-3 is a near-invisible step. flex-start keeps

@@ -371,7 +371,9 @@ describe('QuizItem submit recovery (T4)', () => {
 
     buttonNamed('Try again').click();
     flushSync();
-    answerAll(); // tryAgain() clears the answers
+    // Try again keeps the answers: change one so Submit has something new.
+    host.querySelector<HTMLInputElement>('input[type="radio"][value="1012"]')!.click();
+    flushSync();
 
     const btn = submitButton();
     expect(btn.disabled).toBe(false);
@@ -588,6 +590,24 @@ describe('QuizItem lastAttempt memo (enumerated (A)3, T4)', () => {
     expect(host.querySelector('.hint')?.textContent?.trim()).toBe('1 attempt left');
   });
 
+  it("a late reply never gives an unattempted item its result or marks", async () => {
+    seed({ 1: 0, 2: 0 });
+    let resolveSubmit!: (r: QuizSubmitResponse) => void;
+    postSpy.mockImplementation(() => new Promise<QuizSubmitResponse>((res) => { resolveSubmit = res; }));
+    render(quiz(1, 'Quiz A', 1));
+    answerAll();
+    submitButton().click();
+    flushSync();
+    // B shares question 101, so a leaked mark or answer would show.
+    props.item = { ...quiz(2, 'Quiz B', 1), questions: quiz(1, 'Quiz A', 1).questions };
+    flushSync();
+    resolveSubmit(submitResponse({ item_id: 1, attempt_count: 1, can_retry: true, marks: { '101': 'correct' } }));
+    await settle();
+    expect(host.querySelector('.result')).toBeNull();
+    expect(host.querySelector('.q-mark')).toBeNull();
+    expect(host.querySelector('.hint')?.textContent?.trim()).toBe('3 attempts left');
+  });
+
   it('keys the memo and the coverage write off the response, not the live prop', async () => {
     seed({ 1: 0, 2: 2 });
     let resolveSubmit!: (r: QuizSubmitResponse) => void;
@@ -598,21 +618,20 @@ describe('QuizItem lastAttempt memo (enumerated (A)3, T4)', () => {
     submitButton().click();
     flushSync();
 
-    // Navigate to item B while A's submit is still in flight.
-    props.item = quiz(2, 'Quiz B', 1);
+    // Navigate to item B while A's submit is still in flight; B shares question 101, so a leaked mark would show.
+    props.item = { ...quiz(2, 'Quiz B', 1), questions: quiz(1, 'Quiz A', 1).questions };
     flushSync();
 
-    resolveSubmit(submitResponse({ item_id: 1, attempt_count: 1, can_retry: true }));
+    resolveSubmit(submitResponse({ item_id: 1, attempt_count: 1, can_retry: true, marks: { '101': 'correct' } }));
     await settle();
 
     // A's continuation records the attempt on A, not on the item now on screen.
     expect(recordQuizAttempt).toHaveBeenCalledWith(expect.objectContaining({ item_id: 1 }), { '101': [1011] });
     expect(recordQuizAttempt).not.toHaveBeenCalledWith(expect.objectContaining({ item_id: 2 }), expect.anything());
 
-    // Clear the result card so the attempts line renders again.
-    buttonNamed('Try again').click();
-    flushSync();
-
+    // A's reply never shows on B: no result card, no marks.
+    expect(host.querySelector('.result')).toBeNull();
+    expect(host.querySelector('.q-mark')).toBeNull();
     // B's own store count (2 of 3 used) — A's memo is id-guarded away.
     expect(host.querySelector('.hint')?.textContent?.trim()).toBe('1 attempt left');
   });
@@ -713,13 +732,13 @@ describe('QuizItem across a remount (C13, D83)', () => {
     expect(radios().every((r) => r.disabled)).toBe(true);
   });
 
-  it('Try again on a shown result opens an empty form with the right number left', () => {
+  it('Try again on a shown result keeps its answers with the right number left', () => {
     seedResult(1, { correct: 1, total: 1 }, { '101': [1011] });
     render(quiz(1, 'Quiz A', 1));
     buttonNamed('Try again').click();
     flushSync();
     expect(host.querySelector('.result')).toBeNull();
-    expect(radios().some((r) => r.checked)).toBe(false);
+    expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1011']);
     expect(radios().some((r) => r.disabled)).toBe(false);
     expect(host.querySelector('.hint')?.textContent?.trim()).toBe('2 attempts left');
   });
@@ -868,10 +887,10 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     expect(document.activeElement).toBe(submitButton());
   });
 
-  // The card's button is described by the score and the attempt lines.
-  for (const [label, res, name] of [
-    ['with attempts left', { item_id: 1, attempt_count: 1, can_retry: true }, 'Try again'],
-    ['on the last attempt', { item_id: 1, attempt_count: 3, can_retry: false }, 'Show correct answers'],
+  // The card's button is described by the score and the attempt lines; Try again also by the hint.
+  for (const [label, res, name, count] of [
+    ['with attempts left', { item_id: 1, attempt_count: 1, can_retry: true }, 'Try again', 3],
+    ['on the last attempt', { item_id: 1, attempt_count: 3, can_retry: false }, 'Show correct answers', 2],
   ] as const) {
     it(`${name} (${label}) is described by the score and the attempt`, async () => {
       session.user = student;
@@ -882,7 +901,8 @@ describe('QuizItem submit in flight (VR backlog)', () => {
       submitButton().click();
       await settle();
       const ids = (buttonNamed(name).getAttribute('aria-describedby') ?? '').split(' ');
-      expect(ids).toHaveLength(2);
+      expect(ids).toHaveLength(count);
+      if (count === 3) expect(document.getElementById(ids[2])?.textContent).toBe('Your answers are kept.');
       const texts = ids.map((id) => document.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim());
       // A hidden full stop gives VoiceOver its pause before the attempt.
       expect(texts[0]).toMatch(/^Score: \d+ \/ \d+\.$/);
@@ -1328,7 +1348,8 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     buttonNamed('Try again').click();
     flushSync();
-    answerAll();
+    radios()[1].click();
+    flushSync();
     const h = held();
     submitButton().click();
     flushSync();
@@ -1338,7 +1359,7 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     expect(host.querySelector('.result')).toBeNull();
     expect(radios().every((r) => !r.disabled)).toBe(true);
-    expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1011']);
+    expect(radios().filter((r) => r.checked).map((r) => r.value)).toEqual(['1012']);
   });
 
   // Review r8: a late answer belongs to the course it was sent from; the
@@ -1818,13 +1839,14 @@ describe('QuizItem submit in flight (VR backlog)', () => {
     await settle();
     buttonNamed('Try again').click();
     flushSync();
-    answerAll();
-    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
+    host.querySelector<HTMLInputElement>('input[type="radio"][value="1012"]')!.click();
+    flushSync();
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
     // The old reload read the content before the block came back.
     withQuiz(false);
     finish('done');
     await settle();
-    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1011] });
+    expect(getDraft(draftKey(null, 1))).toEqual({ '101': [1012] });
   });
 
   it('a retry that fails another way during the reload still loses the draft when the quiz is gone', async () => {
@@ -2172,7 +2194,7 @@ describe('drag and drop', () => {
     expect(host.querySelector('button.dnd-chip[data-key="izzzzzzzz"]')).toBeNull();
   });
 
-  it('Try again clears the placements and focuses the first item', async () => {
+  it('Try again keeps the placements and focuses the first answer', async () => {
     session.user = student;
     seed({ 1: 0 });
     render(dndQuiz(1));
@@ -2186,8 +2208,9 @@ describe('drag and drop', () => {
     flushSync();
     dropFocus();
     await settle();
-    expect(chips()).toHaveLength(0);
-    expect(document.activeElement).toBe(host.querySelector('button.dnd-item'));
+    expect(chips()).toHaveLength(1);
+    expect(chips()[0].disabled).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector('button.dnd-item:not(:disabled), button.dnd-chip:not(:disabled)'));
   });
 
   it('the reveal draws the board key', async () => {
