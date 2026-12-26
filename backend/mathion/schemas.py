@@ -470,6 +470,29 @@ class QuizSubmitRequest(BaseModel):
     answers: dict[str, list[int] | str | dict[str, str]]  # question_id -> [option_ids], "value" or {item: zone}
     run_id: int | None = None       # as in TrackItemRequest
     user_id: int | None = None      # the same
+    attempt: int | None = Field(default=None, ge=0)   # the attempt count the page showed; older pages leave it out
+
+    @model_validator(mode="after")
+    def _counted_names_run(self):
+        if self.attempt is not None and "run_id" not in self.model_fields_set:
+            raise ValueError("A submit that names its attempt also names its run")
+        return self
+
+
+class QuizFinishRequest(BaseModel):
+    attempt: int = Field(ge=1)      # the attempt count the page showed
+    run_id: int | None              # always named, null for no run
+    user_id: int | None = None
+
+
+class QuizFinishResponse(BaseModel):
+    item_id: int
+    attempt_count: int
+    max_attempts: int
+    score_correct: int
+    score_total: int
+    last_answers: dict
+    marks: dict[str, str] | None
 
 
 class QuizSubmitResponse(BaseModel):

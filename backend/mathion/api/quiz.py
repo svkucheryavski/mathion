@@ -14,8 +14,10 @@ from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.dnd.score import answer_key
 from mathion.profile_photos import check_for
-from mathion.quiz import grade_quiz
-from mathion.schemas import QuestionReveal, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse
+from mathion.quiz import grade_quiz, same_answers
+from mathion.schemas import (
+    QuestionReveal, QuizFinishRequest, QuizFinishResponse, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse,
+)
 from mathion.student_runs import add_progress_row, progress_row, save_run_id, shown_progress
 
 router = APIRouter(tags=["quiz"])
@@ -23,6 +25,16 @@ router = APIRouter(tags=["quiz"])
 # The student's QuizItem reads this exact text to tell the attempts 409 from
 # the endpoint's other 409s; one constant for both raises (VR-B).
 MAX_ATTEMPTS_DETAIL = "Max attempts reached"
+SAME_ANSWERS_DETAIL = "Change at least one answer first."
+QUIZ_CHANGED = "This quiz changed in another tab or window. Its latest result is shown."
+NOTHING_TO_FINISH = "Nothing to finish yet"
+
+
+class QuizChanged(HTTPException):
+    """The page showed an older attempt; the app's handler adds the error code."""
+
+    def __init__(self):
+        super().__init__(status_code=409, detail=QUIZ_CHANGED)
 
 
 def _quiz_item(db: Session, item_id: int) -> tuple[Item, CourseVersion]:
@@ -81,21 +93,33 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
     refuse_unreadable(list(questions), data.answers)
 
     if not state:
+        if data.attempt:
+            raise QuizChanged()                       # the page showed an attempt this run never had
         advisory.interleave_hook("quiz_first_row")
         state = add_progress_row(db, user.id, item_id, run_id)
 
-    # Check max attempts — atomic increment to prevent race condition
     max_attempts = version.max_quiz_attempts
-    if state.attempt_count >= max_attempts:
-        raise HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
+    count = state.attempt_count
+    refusal = None
+    if data.attempt is not None and data.attempt != count:
+        refusal = QuizChanged()                       # before the limit: a stale page learns why
+    elif count >= max_attempts:
+        refusal = HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
+    elif same_answers(state.last_answers, data.answers):
+        refusal = HTTPException(status_code=409, detail=SAME_ANSWERS_DETAIL)
+    if refusal is not None:
+        db.rollback()                                 # drops a first record made above
+        raise refusal
 
     grade = grade_quiz(questions, data.answers)
 
-    # Atomic increment: only succeeds if attempt_count < max_attempts
+    # Counts only if no other attempt or finish landed since the read.
+    advisory.interleave_hook("quiz_counted_update")
     rows_updated = db.execute(
         update(UserItemState)
         .where(
             UserItemState.id == state.id,
+            UserItemState.attempt_count == count,
             UserItemState.attempt_count < max_attempts,
         )
         .values(
@@ -111,7 +135,11 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
     if rows_updated == 0:
         db.rollback()
-        raise HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
+        if data.attempt is None:
+            now = progress_row(db, user.id, item_id, run_id)
+            if now is not None and now.attempt_count >= max_attempts:
+                raise HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
+        raise QuizChanged()
 
     db.refresh(state)
     answer = QuizSubmitResponse(                      # before the commit: the record may go with its run
@@ -122,6 +150,51 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
         score_total=grade.score_total,
         can_retry=state.attempt_count < max_attempts,
         marks=grade.marks,
+    )
+    db.commit()
+    return answer
+
+
+@router.post("/api/items/{item_id}/finish", response_model=QuizFinishResponse)
+def finish_quiz(item_id: int, data: QuizFinishRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ends the attempts after the one the page showed; the score stays."""
+    check_for(user, data.user_id)
+    item, version = _quiz_item(db, item_id)
+    run_id = save_run_id(db, user, version, data.run_id, True)
+    _check_quiz_access(db, user, version)
+    if item.type != "quiz":
+        raise HTTPException(status_code=409, detail="Can only finish quiz items")
+
+    state = progress_row(db, user.id, item_id, run_id)
+    if state is None or state.attempt_count == 0:
+        raise HTTPException(status_code=409, detail=NOTHING_TO_FINISH)
+    if data.attempt != state.attempt_count:
+        raise QuizChanged()
+    max_attempts = version.max_quiz_attempts
+    if state.attempt_count < max_attempts:
+        advisory.interleave_hook("quiz_counted_update")
+        rows_updated = db.execute(
+            update(UserItemState)
+            .where(
+                UserItemState.id == state.id,
+                UserItemState.attempt_count == data.attempt,
+                UserItemState.attempt_count < max_attempts,
+            )
+            .values(attempt_count=max_attempts)
+        ).rowcount
+        if rows_updated != 1:
+            db.rollback()
+            raise QuizChanged()
+        db.refresh(state)
+
+    answer = QuizFinishResponse(                      # before the commit: the record may go with its run
+        item_id=item_id,
+        attempt_count=state.attempt_count,
+        max_attempts=max_attempts,
+        score_correct=state.last_score_correct or 0,
+        score_total=state.last_score_total or 0,
+        last_answers=state.last_answers if isinstance(state.last_answers, dict) else {},
+        marks=state.last_marks if isinstance(state.last_answers, dict) else None,
     )
     db.commit()
     return answer

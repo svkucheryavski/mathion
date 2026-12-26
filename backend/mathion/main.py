@@ -29,7 +29,7 @@ from mathion.api.groups import router as groups_router
 from mathion.api.student import router as student_router
 from mathion.api.items import router as items_router
 from mathion.api.questions import router as questions_router
-from mathion.api.quiz import router as quiz_router
+from mathion.api.quiz import QuizChanged, router as quiz_router
 from mathion.api.assets import router as assets_router
 from mathion.api.mini_projects import router as mini_projects_router
 from mathion.api.run_assets import router as run_assets_router
@@ -228,6 +228,12 @@ async def _group_changed(request: Request, exc: GroupChanged):
 async def _run_changed(request: Request, exc: RunChanged):
     """Progress named another run than the student's current one."""
     return JSONResponse(status_code=409, content={"detail": exc.detail, "error_code": "run_changed"})
+
+
+@app.exception_handler(QuizChanged)
+async def _quiz_changed(request: Request, exc: QuizChanged):
+    """A quiz submit or finish followed an attempt that is no longer the newest."""
+    return JSONResponse(status_code=409, content={"detail": exc.detail, "error_code": "quiz_changed"})
 
 
 @app.exception_handler(FormulaUnreadable)

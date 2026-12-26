@@ -155,9 +155,9 @@ def test_submit_quiz_max_attempts_reached(admin_client, db):
     }
     with _make_student_client(db, data["token"]) as sc:
         # Submit 3 times (default max_quiz_attempts is 3)
-        for i in range(3):
+        for value in ("3.0", "3", "3.00"):                # each attempt changes an answer
             response = sc.post(f"/api/items/{data['item']['id']}/submit",
-                               json={"answers": answers},
+                               json={"answers": {**answers, str(data["q2"]["id"]): value}},
                                headers={"X-Requested-With": "mathion"})
             assert response.status_code == 200
 
@@ -222,10 +222,10 @@ def test_reveal_after_max_attempts(admin_client, db):
         str(data["q2"]["id"]): "3.0",
     }
     with _make_student_client(db, data["token"]) as sc:
-        for _ in range(3):
-            sc.post(f"/api/items/{data['item']['id']}/submit",
-                    json={"answers": answers},
-                    headers={"X-Requested-With": "mathion"})
+        for value in ("3.0", "3", "3.00"):                # each attempt changes an answer
+            assert sc.post(f"/api/items/{data['item']['id']}/submit",
+                           json={"answers": {**answers, str(data["q2"]["id"]): value}},
+                           headers={"X-Requested-With": "mathion"}).status_code == 200
 
         response = sc.get(f"/api/items/{data['item']['id']}/reveal")
         assert response.status_code == 200
@@ -303,10 +303,10 @@ def test_reveal_includes_student_answer_and_explanation(admin_client, db):
         str(data["q2"]["id"]): "3.0",
     }
     with _make_student_client(db, data["token"]) as sc:
-        for _ in range(3):
-            sc.post(f"/api/items/{data['item']['id']}/submit",
-                    json={"answers": answers},
-                    headers={"X-Requested-With": "mathion"})
+        for value in ("3.0", "3", "3.00"):                # each attempt changes an answer
+            assert sc.post(f"/api/items/{data['item']['id']}/submit",
+                           json={"answers": {**answers, str(data["q2"]["id"]): value}},
+                           headers={"X-Requested-With": "mathion"}).status_code == 200
 
         reveal = sc.get(f"/api/items/{data['item']['id']}/reveal").json()
         q1_reveal = [q for q in reveal["questions"] if q["id"] == data["q1"]["id"]][0]

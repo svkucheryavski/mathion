@@ -100,10 +100,10 @@ def test_non_string_value_is_422(world):
 
 def test_reveal_has_board_key_after_last_attempt(world):
     w = world
-    for n in range(3):
+    for n, num in enumerate(("0", "1", "2")):           # each attempt changes an answer
         if n:
             assert w["sc"].get(f"/api/items/{w['item']}/reveal").status_code == 403
-        assert _submit(w, {**RIGHT, ID: ZA}).status_code == 200
+        assert _submit(w, {**RIGHT, ID: ZA}, num).status_code == 200
     r = w["sc"].get(f"/api/items/{w['item']}/reveal")
     assert r.status_code == 200, r.text
     dnd, num = r.json()["questions"]
