@@ -70,6 +70,8 @@ export function createPastSource(past: PastCourse): StudentSource {
     },
     track: refuse,
     submit: refuse,
+    finish: refuse,
+    busy: () => false,
     reveal: (itemId) => own((userId) =>
       api.get<QuizRevealResponse>(`/api/items/${itemId}/reveal?${query}${userId === null ? '' : `&user_id=${userId}`}`)),
     fetchDetail: (slug, blockSlug) => fetchDetail(slug, blockSlug, past.run?.id),

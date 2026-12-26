@@ -1,3 +1,4 @@
+import { sameAnswer } from '../lib/quiz/sameAnswer';
 import { session } from './session.svelte';
 import type { Answer } from '../lib/types';
 
@@ -10,9 +11,14 @@ export function draftKey(runId: number | null, itemId: number): string {
   return `${runId ?? 'none'}:${itemId}`;
 }
 
+/** A retry's draft: the attempt it started from and the questions the student changed. */
+export type Retry = { base: number; edited: string[] };
+
 // C14: each draft records who typed it. A 401 → sign-in round trip keeps the
 // drafts; an explicit sign-out or a different user signing in drops them.
-const drafts = $state<Record<string, { owner: number; answers: Draft }>>({});
+// `parked`: kept for Try again after a refused submit, not shown before it.
+type Entry = { owner: number; answers: Draft; retry?: Retry; parked?: boolean };
+const drafts = $state<Record<string, Entry>>({});
 
 /** The same test as QuizItem's `allAnswered`: a non-empty array, a non-blank string, or a placement. */
 export function holdsAnswers(a: Answer | undefined): boolean {
@@ -26,15 +32,50 @@ export function getDraft(key: string): Draft | undefined {
   return d === undefined ? undefined : $state.snapshot(d.answers);
 }
 
-export function setDraft(key: string, answers: Draft): void {
+/** `retry`: the draft of a retry; kept while it has edits, even edits that emptied an answer. */
+export function setDraft(key: string, answers: Draft, retry?: Retry): void {
   const user = session.user;
   if (user === null) return;
   listenForUnload();
-  if (!Object.values(answers).some(holdsAnswers)) {
+  const edits = retry !== undefined && retry.edited.length > 0;
+  if (!edits && !Object.values(answers).some(holdsAnswers)) {
     delete drafts[key];
     return;
   }
-  drafts[key] = { owner: user.id, answers: $state.snapshot(answers) };
+  drafts[key] = { owner: user.id, answers: $state.snapshot(answers), ...(retry && { retry: $state.snapshot(retry) }) };
+}
+
+export function getRetry(key: string): Retry | undefined {
+  const r = drafts[key]?.retry;
+  return r === undefined ? undefined : $state.snapshot(r);
+}
+
+/** Whether the draft waits for Try again. */
+export function isParked(key: string): boolean {
+  return drafts[key]?.parked === true;
+}
+
+export function unpark(key: string): void {
+  const d = drafts[key];
+  if (d !== undefined) delete d.parked;
+}
+
+/** A newer attempt landed: unedited questions take its answers; edits equal to it stop being edits. */
+export function rebaseDraft(key: string, attempt: number, answers: Record<string, Answer>): void {
+  const d = drafts[key];
+  if (d === undefined || d.retry === undefined || d.retry.base >= attempt) return;
+  const edited = new Set(d.retry.edited);
+  const next: Draft = {};
+  for (const q of new Set([...Object.keys(d.answers), ...Object.keys(answers)])) {
+    const a = edited.has(q) ? d.answers[q] : answers[q];
+    if (a !== undefined) next[q] = $state.snapshot(a);
+  }
+  const still = [...edited].filter((q) => !sameAnswer(next[q], answers[q]));
+  if (still.length === 0) {
+    delete drafts[key];
+    return;
+  }
+  drafts[key] = { ...$state.snapshot(d), answers: next, retry: { base: attempt, edited: still } };
 }
 
 export function clearDraft(key: string): void {
@@ -46,7 +87,7 @@ export function clearDraft(key: string): void {
  *  when it left. */
 export type HeldDraft = {
   key: string;
-  draft: { owner: number; answers: Draft } | undefined;
+  draft: Entry | undefined;
   send: number;
   userId: number | null;
   signOuts: number;
@@ -117,13 +158,13 @@ export function sendStillOwned(held: HeldDraft): boolean {
 
 /** VR-B: a failed submit puts its draft back, but only if the send is still
  *  owned (above), it is the latest send of that quiz (an older send holds
- *  older answers) and no draft was typed since. */
-export function restoreDraft(key: string, held: HeldDraft): void {
+ *  older answers) and no draft was typed since. `parked`: kept for Try again. */
+export function restoreDraft(key: string, held: HeldDraft, opts: { parked?: boolean } = {}): void {
   const d = held.draft;
   if (d === undefined || held.send !== sends[key] || !sendStillOwned(held)) return;
   if (drafts[key] !== undefined) return;
   listenForUnload();
-  drafts[key] = d;
+  drafts[key] = { ...d, parked: opts.parked === true };
 }
 
 /** Drops the draft for good: a send still on its way brings nothing back and no longer warns. */

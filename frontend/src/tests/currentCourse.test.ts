@@ -6,9 +6,12 @@ import {
   reloadCourse,
   markItemCovered,
   recordQuizAttempt,
+  recordQuizResult,
   recordItemVisit,
   __test__setSlots,
 } from '../stores/currentCourse.svelte';
+import { clearAllDrafts, draftKey, getDraft, getRetry, isParked, restoreDraft, setDraft, takeDraft } from '../stores/quizDrafts.svelte';
+import { session } from '../stores/session.svelte';
 import { ApiError } from '../lib/api';
 import { settle } from './support/settle';
 
@@ -71,7 +74,7 @@ describe('stores/currentCourse', () => {
       state: {
         version_id: 1, run_id: null,
         items: {
-          '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null },
+          '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, last_marks: null, attempt_count: 0, max_attempts: 3, last_score: null },
         },
       },
       miniProjectsByBlockId: {}, teachers: [],
@@ -90,7 +93,7 @@ describe('stores/currentCourse', () => {
       state: {
         version_id: 1, run_id: null,
         items: {
-          '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null },
+          '42': { is_covered: false, time_spent: 0, last_visited_at: null, last_answers: null, last_marks: null, attempt_count: 0, max_attempts: 3, last_score: null },
         },
       },
       miniProjectsByBlockId: {}, teachers: [],
@@ -202,7 +205,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     return { hold, myVersionCalls };
   }
   const attempt = (item_id: number, attempt_count: number) => ({
-    item_id, attempt_count, max_attempts: 3, score_correct: 1, score_total: 1, can_retry: true,
+    item_id, attempt_count, max_attempts: 3, score_correct: 1, score_total: 1, can_retry: true, marks: {},
   }) as never;
 
   it('reloadCourse leaves a Live preview alone: no request, skipped', async () => {
@@ -270,7 +273,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
 
   it('a load keeps quiz progress recorded while it ran', async () => {
     // The server has more time on that quiz than the page knew.
-    const seen = { is_covered: false, time_spent: 30, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null };
+    const seen = { is_covered: false, time_spent: 30, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null, last_marks: null };
     let later = false;
     const c = course(() => (later ? { version_id: 99, run_id: null, items: { '5': seen } } : STATE_FIXTURE));
     await loadCourse('algebra');
@@ -285,7 +288,7 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
   });
 
   it('a load whose state is ahead of a write made meanwhile keeps the state', async () => {
-    const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 2, max_attempts: 3, last_score: null, last_answers: null };
+    const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 2, max_attempts: 3, last_score: null, last_answers: null, last_marks: null };
     let ahead = false;
     const c = course(() => (ahead ? { version_id: 99, run_id: null, items: { '5': entry } } : STATE_FIXTURE));
     await loadCourse('algebra');
@@ -297,6 +300,60 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     h.resolve(jres([]));
     await r;
     expect(currentCourse.value!.state.items['5']).toMatchObject({ attempt_count: 2, time_spent: 9 });
+  });
+
+  describe('quiz marks: finished results and drafts', () => {
+    const entry = (count: number, answers: Record<string, unknown> | null = { '1': [2] }) => ({
+      is_covered: true, time_spent: 0, last_visited_at: null, attempt_count: count, max_attempts: 3,
+      last_score: { correct: 0, total: 1 }, last_answers: answers, last_marks: null,
+    });
+    beforeEach(() => {
+      session.user = { id: 7, email: 'u@x.test', full_name: null, is_superuser: false, is_disabled: false,
+        photo: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false };
+    });
+    afterEach(() => { clearAllDrafts(); session.user = null; });
+
+    it('delayed load does not undo a finish', async () => {
+      let later = false;
+      const c = course(() => (later ? { version_id: 99, run_id: null, items: { '5': entry(1) } } : STATE_FIXTURE));
+      await loadCourse('algebra');
+      later = true;
+      const h = c.hold();
+      const r = reloadCourse('algebra');
+      await settle();
+      recordQuizResult({ item_id: 5, attempt_count: 3, max_attempts: 3, score_correct: 0, score_total: 1,
+        last_answers: { '1': [2] }, marks: { '1': 'incorrect' } });
+      h.resolve(jres([]));
+      expect(await r).toBe('done');
+      expect(currentCourse.value!.state.items['5']).toMatchObject({ attempt_count: 3, last_marks: { '1': 'incorrect' } });
+    });
+
+    it('a load with a used-up quiz drops its draft', async () => {
+      course(() => ({ version_id: 99, run_id: null, items: { '5': entry(3) } }));
+      setDraft(draftKey(null, 5), { '1': [3] });
+      await loadCourse('algebra');
+      expect(getDraft(draftKey(null, 5))).toBeUndefined();
+    });
+
+    it('a load with old list-shaped answers leaves the draft alone', async () => {
+      course(() => ({ version_id: 99, run_id: null, items: { '5': entry(2, [{ q: 1 }] as never) } }));
+      const key = draftKey(null, 5);
+      setDraft(key, { '1': [3] }, { base: 1, edited: ['1'] });
+      await loadCourse('algebra');
+      expect(getDraft(key)).toEqual({ '1': [3] });
+      expect(getRetry(key)).toEqual({ base: 1, edited: ['1'] });
+    });
+
+    it('a load with a newer attempt rebases a parked draft of an item that is not open', async () => {
+      course(() => ({ version_id: 99, run_id: null, items: { '5': entry(2, { '1': [4], '2': 'new' }) } }));
+      const key = draftKey(null, 5);
+      setDraft(key, { '1': [3], '2': 'old' }, { base: 1, edited: ['1'] });
+      restoreDraft(key, takeDraft(key), { parked: true });
+      await loadCourse('algebra');
+      expect(getDraft(key)).toEqual({ '1': [3], '2': 'new' });
+      expect(getRetry(key)).toEqual({ base: 2, edited: ['1'] });
+      expect(isParked(key)).toBe(true);
+    });
   });
 
   it('reloadCourse while another course loads leaves that load alone', async () => {

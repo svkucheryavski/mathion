@@ -67,21 +67,23 @@ describe('preview source', () => {
 
   it('submit builds the response and records the attempt', async () => {
     const s = createPreviewSource(VID);
-    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 1, score_total: 2 });
-    const res = await s.submit(12, ANSWERS, null);
+    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 1, score_total: 2, marks: { '101': 'partial' } });
+    const res = await s.submit(12, ANSWERS, null, 0);
     expect(vi.mocked(api.post).mock.calls).toEqual([['/api/preview/items/12/check', { answers: ANSWERS }]]);
-    expect(res).toEqual({ item_id: 12, attempt_count: 1, max_attempts: 2, score_correct: 1, score_total: 2, can_retry: true });
+    expect(res).toEqual({ item_id: 12, attempt_count: 1, max_attempts: 2, score_correct: 1, score_total: 2, can_retry: true,
+      marks: { '101': 'partial' } });
     expect(item(12)).toMatchObject({
       attempt_count: 1, max_attempts: 2, last_answers: ANSWERS, last_score: { correct: 1, total: 2 }, is_covered: true,
+      last_marks: { '101': 'partial' },
     });
-    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2 });
-    expect(await s.submit(12, ANSWERS, null)).toMatchObject({ attempt_count: 2, can_retry: false });
+    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
+    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2, can_retry: false });
     expect(item(12)!.last_score).toEqual({ correct: 2, total: 2 });
   });
 
   it("submit refuses past the limit with ApiError 409 'Max attempts reached'", async () => {
     currentCourse.value = snapshot({ '12': entry({ attempt_count: 2 }) });
-    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0));
     expect([e.status, e.detail]).toEqual([409, 'Max attempts reached']);
     expect(api.post).not.toHaveBeenCalled();
   });
@@ -91,10 +93,10 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const first = s.submit(12, ANSWERS, null);
-    const e = await rejection(s.submit(12, ANSWERS, null));
+    const first = s.submit(12, ANSWERS, null, 0);
+    const e = await rejection(s.submit(12, ANSWERS, null, 0));
     expect([e.status, e.detail]).toEqual([409, 'Max attempts reached']);
-    reply.resolve({ item_id: 12, score_correct: 0, score_total: 2 });
+    reply.resolve({ item_id: 12, score_correct: 0, score_total: 2, marks: {} });
     expect(await first).toMatchObject({ attempt_count: 2, can_retry: false });
     expect(api.post).toHaveBeenCalledTimes(1);
   });
@@ -104,10 +106,10 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const first = s.submit(12, ANSWERS, null);
-    await rejection(s.submit(12, ANSWERS, null));
+    const first = s.submit(12, ANSWERS, null, 0);
+    await rejection(s.submit(12, ANSWERS, null, 0));
     recordQuizExhausted(12); // what QuizItem does on that 409
-    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2 });
+    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2, marks: {} });
     expect(await first).toMatchObject({ attempt_count: 2, max_attempts: 2, can_retry: false });
     expect(item(12)).toMatchObject({ attempt_count: 2, last_score: { correct: 1, total: 2 } });
   });
@@ -117,15 +119,15 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const network = new TypeError('Failed to fetch');
     vi.mocked(api.post).mockRejectedValueOnce(network);
-    await expect(s.submit(12, ANSWERS, null)).rejects.toBe(network);
-    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2 });
-    expect(await s.submit(12, ANSWERS, null)).toMatchObject({ attempt_count: 2 });
+    await expect(s.submit(12, ANSWERS, null, 0)).rejects.toBe(network);
+    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
+    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2 });
   });
 
   it('submit without the preview snapshot gives the gone sentence', async () => {
     const s = createPreviewSource(VID);
     currentCourse.value = null;
-    const e = await rejection(s.submit(12, ANSWERS, null));
+    const e = await rejection(s.submit(12, ANSWERS, null, 0));
     expect([e.status, e.displayMessage]).toEqual([403, PREVIEW_GONE]);
     expect(api.post).not.toHaveBeenCalled();
   });
@@ -136,13 +138,13 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const sent = s.submit(12, ANSWERS, null);
+    const sent = s.submit(12, ANSWERS, null, 0);
     currentCourse.value = snapshot({ '12': entry({ attempt_count: 1 }) });
     previewMeta.value = { versionId: VID, userId: 2, label: 'L' };
     // The other admin's own send is not held back by the first one's.
-    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 0, score_total: 2 });
-    expect(await s.submit(12, ANSWERS, null)).toMatchObject({ attempt_count: 2 });
-    reply.resolve({ item_id: 12, score_correct: 2, score_total: 2 });
+    vi.mocked(api.post).mockResolvedValueOnce({ item_id: 12, score_correct: 0, score_total: 2, marks: {} });
+    expect(await s.submit(12, ANSWERS, null, 0)).toMatchObject({ attempt_count: 2 });
+    reply.resolve({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
     await sent;
     expect(item(12)).toMatchObject({ attempt_count: 2, last_score: { correct: 0, total: 2 } });
     // It is kept for its sender instead.
@@ -158,9 +160,9 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const sent = s.submit(12, ANSWERS, null);
+    const sent = s.submit(12, ANSWERS, null, 0);
     currentCourse.value = null; // a 401 elsewhere cleared the store
-    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2 });
+    reply.resolve({ item_id: 12, score_correct: 1, score_total: 2, marks: {} });
     expect(await sent).toMatchObject({ attempt_count: 1 });
     const saved = JSON.parse(storage.getItem(previewKey(UID, VID))!);
     expect(saved['11']).toEqual(entry({ time_spent: 4 }));
@@ -170,32 +172,32 @@ describe('preview source', () => {
   it('submit passes an unreadable formula through', async () => {
     const body = { detail: 'Question 2: Put * between the two parts, for example 2*x.', error_code: 'formula_unreadable', question_id: 102 };
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(422, body.detail, body.error_code, body));
-    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0));
     expect([e.status, e.errorCode, e.displayMessage]).toEqual([422, 'formula_unreadable', body.detail]);
     expect(e.body).toEqual(body);
   });
 
   it('submit maps 422 to the changed sentence', async () => {
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(422, "Missing answers for questions: {'101'}"));
-    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0));
     expect(e.status).toBe(409);
     expect(e.displayMessage).toBe(PREVIEW_CHANGED);
     expect(e.detail).not.toBe('Max attempts reached');
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, 'Quiz has no questions'));
-    expect((await rejection(createPreviewSource(VID).submit(12, ANSWERS, null))).displayMessage).toBe(PREVIEW_CHANGED);
+    expect((await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0))).displayMessage).toBe(PREVIEW_CHANGED);
     expect(item(12)).toBeUndefined();
     expect(pushToast).not.toHaveBeenCalled();
   });
 
   it('submit maps 404 to the gone sentence', async () => {
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(404, 'Item not found'));
-    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null));
+    const e = await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0));
     expect([e.status, e.displayMessage]).toEqual([403, PREVIEW_GONE]);
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError(403, 'Access denied'));
-    expect((await rejection(createPreviewSource(VID).submit(12, ANSWERS, null))).displayMessage).toBe(PREVIEW_GONE);
+    expect((await rejection(createPreviewSource(VID).submit(12, ANSWERS, null, 0))).displayMessage).toBe(PREVIEW_GONE);
     const network = new TypeError('Failed to fetch');
     vi.mocked(api.post).mockRejectedValueOnce(network);
-    await expect(createPreviewSource(VID).submit(12, ANSWERS, null)).rejects.toBe(network);
+    await expect(createPreviewSource(VID).submit(12, ANSWERS, null, 0)).rejects.toBe(network);
     expect(pushToast).not.toHaveBeenCalled();
   });
 
@@ -205,9 +207,9 @@ describe('preview source', () => {
     const s = createPreviewSource(VID);
     const reply = deferred<unknown>();
     vi.mocked(api.post).mockReturnValueOnce(reply.promise as Promise<never>);
-    const sent = s.submit(12, ANSWERS, null);
+    const sent = s.submit(12, ANSWERS, null, 0);
     startOver(previewKey(UID, VID), VID);
-    reply.resolve({ item_id: 12, score_correct: 2, score_total: 2 });
+    reply.resolve({ item_id: 12, score_correct: 2, score_total: 2, marks: {} });
     await sent;
     await s.track(11, { time_spent: 9, is_covered: true }, null);
     expect(currentCourse.value!.state.items).toEqual({});

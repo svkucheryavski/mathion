@@ -46,10 +46,17 @@ describe('studentSource', () => {
     await s.track(7, { time_spent: 5 }, 31);
     expect(vi.mocked(api.post).mock.calls).toEqual([['/api/items/7/track', { time_spent: 5, run_id: 31, user_id: 7 }]]);
 
-    const submitted = { item_id: 9, attempt_count: 1, max_attempts: 3, score_correct: 1, score_total: 2, can_retry: true };
+    const submitted = { item_id: 9, attempt_count: 2, max_attempts: 3, score_correct: 1, score_total: 2, can_retry: true, marks: {} };
     vi.mocked(api.post).mockResolvedValueOnce(submitted);
-    expect(await s.submit(9, { '1': [2], '3': '4' }, null)).toBe(submitted);
-    expect(vi.mocked(api.post).mock.calls[1]).toEqual(['/api/items/9/submit', { answers: { '1': [2], '3': '4' }, run_id: null, user_id: 7 }]);
+    expect(await s.submit(9, { '1': [2], '3': '4' }, null, 1)).toBe(submitted);
+    expect(vi.mocked(api.post).mock.calls[1]).toEqual(['/api/items/9/submit',
+      { answers: { '1': [2], '3': '4' }, run_id: null, user_id: 7, attempt: 1 }]);
+
+    const ended = { item_id: 9, attempt_count: 3, max_attempts: 3, score_correct: 1, score_total: 2, last_answers: {}, marks: null };
+    vi.mocked(api.post).mockResolvedValueOnce(ended);
+    expect(await s.finish(9, 2, 31)).toBe(ended);
+    expect(vi.mocked(api.post).mock.calls[2]).toEqual(['/api/items/9/finish', { attempt: 2, run_id: 31, user_id: 7 }]);
+    expect(s.busy(9)).toBe(false);
 
     const revealed = { item_id: 9, attempt_count: 1, score_correct: 1, score_total: 2, questions: [] };
     vi.mocked(api.get).mockResolvedValueOnce(revealed);

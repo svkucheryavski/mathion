@@ -8,6 +8,7 @@ import type { BlockContent, BoardKeyItem, ItemStateEntry, PreviewCheckResponse, 
 export const PREVIEW_CHANGED = 'This quiz changed since the preview loaded. Reload this tab.';
 export const PREVIEW_GONE = 'This preview is no longer available. Reload this tab.';
 const MAX_ATTEMPTS_DETAIL = 'Max attempts reached';
+const QUIZ_CHANGED = 'This quiz changed in another tab or window. Its latest result is shown.';
 
 export function quizIn(blocks: BlockContent[], itemId: number): QuizItem | null {
   for (const b of blocks) for (const s of b.sequences) for (const i of s.items) {
@@ -54,7 +55,7 @@ function drawable(quiz: QuizItem, questions: QuestionReveal[]): boolean {
 function blankEntry(max: number, covered: boolean): ItemStateEntry {
   return {
     is_covered: covered, time_spent: 0, last_visited_at: null, attempt_count: 0,
-    max_attempts: max, last_score: null, last_answers: null,
+    max_attempts: max, last_score: null, last_answers: null, last_marks: null,
   };
 }
 
@@ -118,6 +119,7 @@ export function createPreviewSource(versionId: number): StudentSource {
         entry.max_attempts = max;
         entry.last_answers = answers;
         entry.last_score = { correct: res.score_correct, total: res.score_total };
+        entry.last_marks = res.marks;
         entry.last_visited_at = new Date().toISOString();
         entry.is_covered = true;
       }
@@ -130,9 +132,13 @@ export function createPreviewSource(versionId: number): StudentSource {
       }
       return {
         item_id: itemId, attempt_count: count, max_attempts: max,
-        score_correct: res.score_correct, score_total: res.score_total, can_retry: count < max,
+        score_correct: res.score_correct, score_total: res.score_total, can_retry: count < max, marks: res.marks,
       };
     },
+
+    // Task 5 builds these; until then preview cannot finish and is never busy.
+    finish: () => Promise.reject(new ApiError(409, QUIZ_CHANGED, 'quiz_changed')),
+    busy: () => false,
 
     reveal: async (itemId) => {
       let res: { item_id: number; questions: QuestionReveal[] };

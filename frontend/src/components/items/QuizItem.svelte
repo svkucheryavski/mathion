@@ -201,7 +201,7 @@
     const id = item.id;
     const held = takeDraft(key);
     try {
-      inflight = source.submit(id, sent, runId);
+      inflight = source.submit(id, sent, runId, attemptsUsed);
       const res = await inflight;
       markAnswered(key);
       lastResult = res;

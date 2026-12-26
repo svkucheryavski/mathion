@@ -14,6 +14,10 @@ import {
   takeDraft,
   restoreDraft,
   endSend,
+  getRetry,
+  isParked,
+  unpark,
+  rebaseDraft,
 } from '../stores/quizDrafts.svelte';
 import { session } from '../stores/session.svelte';
 import { api } from '../lib/api';
@@ -265,5 +269,87 @@ describe('a held draft (VR-B)', () => {
     takeDraft(draftKey(null, 1));
     clearAllDrafts();
     expect(hasUnsavedDrafts()).toBe(false);
+  });
+});
+
+describe('retry drafts (quiz marks)', () => {
+  const key = draftKey(null, 3);
+  afterEach(() => clearAllDrafts());
+
+  it('keeps a retry draft whose edit emptied an answer, with its retry', () => {
+    setDraft(key, { q1: [], q2: '' }, { base: 1, edited: ['q1'] });
+    expect(getDraft(key)).toEqual({ q1: [], q2: '' });
+    expect(getRetry(key)).toEqual({ base: 1, edited: ['q1'] });
+  });
+
+  it('a draft without retry and no answers is still not kept', () => {
+    setDraft(key, { q1: [] });
+    expect(getDraft(key)).toBeUndefined();
+    expect(getRetry(key)).toBeUndefined();
+  });
+
+  it('a restored draft keeps its retry', () => {
+    setDraft(key, { q1: [2] }, { base: 1, edited: ['q1'] });
+    const held = takeDraft(key);
+    restoreDraft(key, held);
+    expect(getRetry(key)).toEqual({ base: 1, edited: ['q1'] });
+    expect(isParked(key)).toBe(false);
+  });
+
+  it('a parked restore stays parked until unpark', () => {
+    setDraft(key, { q1: [2] }, { base: 1, edited: ['q1'] });
+    const held = takeDraft(key);
+    restoreDraft(key, held, { parked: true });
+    expect(isParked(key)).toBe(true);
+    expect(getDraft(key)).toEqual({ q1: [2] });
+    unpark(key);
+    expect(isParked(key)).toBe(false);
+    expect(getDraft(key)).toEqual({ q1: [2] });
+  });
+
+  it('an ordinary restore of a parked draft shows it again', () => {
+    setDraft(key, { q1: [2] }, { base: 1, edited: ['q1'] });
+    restoreDraft(key, takeDraft(key), { parked: true });
+    restoreDraft(key, takeDraft(key));
+    expect(isParked(key)).toBe(false);
+  });
+
+  it('rebaseDraft takes the newer answers for unedited questions and keeps the edits', () => {
+    setDraft(key, { q1: [2], q2: 'old', q3: 'mine' }, { base: 1, edited: ['q1', 'q3'] });
+    rebaseDraft(key, 2, { q1: [2], q2: 'new', q3: 'theirs' });
+    expect(getDraft(key)).toEqual({ q1: [2], q2: 'new', q3: 'mine' });
+    expect(getRetry(key)).toEqual({ base: 2, edited: ['q3'] });       // q1 now equals the newer attempt
+  });
+
+  it('rebaseDraft clears a draft that now equals the newer attempt', () => {
+    setDraft(key, { q1: [2] }, { base: 1, edited: ['q1'] });
+    rebaseDraft(key, 2, { q1: [2] });
+    expect(getDraft(key)).toBeUndefined();
+  });
+
+  it('rebaseDraft keeps a parked draft parked', () => {
+    setDraft(key, { q1: [2], q2: 'old' }, { base: 1, edited: ['q1'] });
+    restoreDraft(key, takeDraft(key), { parked: true });
+    rebaseDraft(key, 2, { q1: [1], q2: 'new' });
+    expect(isParked(key)).toBe(true);
+    expect(getDraft(key)).toEqual({ q1: [2], q2: 'new' });
+  });
+
+  it('rebaseDraft ignores an attempt that is not newer, and drafts without retry', () => {
+    setDraft(key, { q1: [2], q2: 'old' }, { base: 2, edited: ['q1'] });
+    rebaseDraft(key, 2, { q1: [1], q2: 'new' });
+    expect(getDraft(key)).toEqual({ q1: [2], q2: 'old' });
+    setDraft(key, { q1: [2] });
+    rebaseDraft(key, 5, { q1: [1] });
+    expect(getDraft(key)).toEqual({ q1: [2] });
+  });
+
+  it('a restored draft is rebased on the current entry', () => {
+    setDraft(key, { q1: [2], q2: 'old' }, { base: 1, edited: ['q1'] });
+    const held = takeDraft(key);
+    restoreDraft(key, held, { parked: true });
+    rebaseDraft(key, 3, { q1: [1], q2: 'newest' });
+    expect(getDraft(key)).toEqual({ q1: [2], q2: 'newest' });
+    expect(getRetry(key)).toEqual({ base: 3, edited: ['q1'] });
   });
 });

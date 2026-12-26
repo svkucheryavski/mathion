@@ -7,7 +7,7 @@ import type { PostTrack } from './coverage.svelte';
 import { sessionNumber } from './events';
 import { switchAccount } from './profile';
 import { fetchDetail } from './studentMiniProjects';
-import type { Answer, QuizSubmitResponse, QuizRevealResponse, StudentMiniProjectDetail } from './types';
+import type { Answer, QuizFinishResponse, QuizSubmitResponse, QuizRevealResponse, StudentMiniProjectDetail } from './types';
 
 export type StudentSource = {
   /** Names the page's course in the store. */
@@ -16,8 +16,12 @@ export type StudentSource = {
   readOnly: boolean;
   load(slug: string): Promise<void>;
   track: PostTrack;
-  /** `runId`: the run the page was opened for, also in `track`. */
-  submit(itemId: number, answers: Record<string, Answer>, runId: number | null): Promise<QuizSubmitResponse>;
+  /** `runId`: the run the page was opened for, also in `track`; `attempt`: the attempt count the page showed. */
+  submit(itemId: number, answers: Record<string, Answer>, runId: number | null, attempt: number): Promise<QuizSubmitResponse>;
+  /** Ends the attempts after the one the page showed; the score stays. */
+  finish(itemId: number, attempt: number, runId: number | null): Promise<QuizFinishResponse>;
+  /** Whether an earlier answer of this quiz is still being checked (Live preview). */
+  busy(itemId: number): boolean;
   reveal(itemId: number): Promise<QuizRevealResponse>;
   fetchDetail(slug: string, blockSlug: string): Promise<StudentMiniProjectDetail>;
   courseBase(slug: string): string;
@@ -51,8 +55,12 @@ export const defaultSource: StudentSource = {
     const { api: dynApi } = await import('./api');
     await dynApi.post(`/api/items/${itemId}/track`, { ...payload, run_id: runId, user_id: userId });
   }),
-  submit: (itemId, answers, runId) =>
-    own((userId) => api.post<QuizSubmitResponse>(`/api/items/${itemId}/submit`, { answers, run_id: runId, user_id: userId })),
+  submit: (itemId, answers, runId, attempt) =>
+    own((userId) => api.post<QuizSubmitResponse>(`/api/items/${itemId}/submit`,
+      { answers, run_id: runId, user_id: userId, attempt })),
+  finish: (itemId, attempt, runId) =>
+    own((userId) => api.post<QuizFinishResponse>(`/api/items/${itemId}/finish`, { attempt, run_id: runId, user_id: userId })),
+  busy: () => false,
   reveal: (itemId) => own((userId) => api.get<QuizRevealResponse>(`/api/items/${itemId}/reveal${userId === null ? '' : `?user_id=${userId}`}`)),
   fetchDetail: (slug, blockSlug) => fetchDetail(slug, blockSlug),
   courseBase: (slug) => `/courses/${slug}`,

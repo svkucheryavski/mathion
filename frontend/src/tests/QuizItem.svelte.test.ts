@@ -82,7 +82,7 @@ function entry(attemptCount: number): ItemStateEntry {
     attempt_count: attemptCount,
     max_attempts: MAX,
     last_score: null,
-    last_answers: null,
+    last_answers: null, last_marks: null,
   };
 }
 
@@ -112,6 +112,7 @@ function submitResponse(over: Partial<QuizSubmitResponse> = {}): QuizSubmitRespo
     score_correct: 1,
     score_total: 2,
     can_retry: true,
+    marks: {},
     ...over,
   };
 }
@@ -2160,7 +2161,7 @@ describe('drag and drop', () => {
     await settle();
     const [path, body] = postSpy.mock.calls[0] as unknown as [string, { answers: Record<string, Answer> }];
     expect(path).toBe('/api/items/1/submit');
-    expect(body).toEqual({ answers: { '301': { [IA]: Z2 }, '302': [3021] }, run_id: null, user_id: null });
+    expect(body).toEqual({ answers: { '301': { [IA]: Z2 }, '302': [3021] }, run_id: null, user_id: null, attempt: 0 });
   });
 
   it('the stored result shows the placements locked (D89)', () => {
