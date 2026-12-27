@@ -12,7 +12,7 @@ import type {
 export const PREVIEW_CHANGED = 'This quiz changed since the preview loaded. Reload this tab.';
 export const PREVIEW_GONE = 'This preview is no longer available. Reload this tab.';
 const MAX_ATTEMPTS_DETAIL = 'Max attempts reached';
-const QUIZ_CHANGED = 'This quiz changed in another tab or window. Its latest result is shown.';
+const QUIZ_CHANGED = 'This quiz has a newer result than this page showed. It is shown now.';
 const SAME_ANSWERS = 'Change at least one answer first.';
 const NOTHING_TO_FINISH = 'Nothing to finish yet';
 const changed = () => new ApiError(409, QUIZ_CHANGED, 'quiz_changed');

@@ -21,7 +21,10 @@ wrong lets them rewatch what they missed and fix only those questions.
 3. **Submit stays off until at least one answer differs from the last attempt**, with
    the line "Change at least one answer first." No attempt is spent on the same answers.
    The server refuses such an attempt too, so a second tab or a resent request cannot
-   spend one either.
+   spend one either. Exception (owner, after the final review): when an author has fixed
+   an answer key and the same answers would now earn another grade, Submit is on and the
+   server counts them. The refusal of a stale attempt reads "This quiz has a newer result
+   than this page showed. It is shown now." (owner, after the final review).
 4. **Finish quiz.** Next to Try again, a "Finish quiz" button lets a student who is done
    (full marks, or giving up) end the quiz without changing an answer. After a confirm
    ("You won't be able to try again"), it ends the remaining attempts, keeps the score

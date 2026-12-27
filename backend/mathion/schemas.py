@@ -306,6 +306,7 @@ class ItemStateResponse(BaseModel):
     last_score: dict | None = None  # {"correct": N, "total": N}
     last_answers: list | dict | None = None
     last_marks: dict | None = None          # question id -> correct / partial / incorrect
+    grade_changed: bool = False             # the saved answers would now earn another grade
 
 
 class StateJsonResponse(BaseModel):

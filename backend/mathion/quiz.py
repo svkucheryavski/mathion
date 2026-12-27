@@ -129,6 +129,27 @@ def grade_quiz(questions: Sequence[Any], answers: dict[str, Any]) -> QuizGrade:
     return QuizGrade(got, total, marks)
 
 
+def differs_from_saved(state: Any, grade: QuizGrade) -> bool:
+    """Whether a grade differs from the one saved with the attempt (an answer key was fixed since)."""
+    if (grade.score_correct, grade.score_total) != (state.last_score_correct, state.last_score_total):
+        return True
+    return state.last_marks is not None and state.last_marks != grade.marks
+
+
+def grade_changed(state: Any, questions: Sequence[Any]) -> bool:
+    """Whether the saved answers would now earn another grade."""
+    from mathion.api.formula_refusal import FormulaUnreadable, refuse_unreadable
+    answers = state.last_answers
+    if not isinstance(answers, dict) or set(answers) != {str(q.id) for q in questions}:
+        return False
+    try:
+        refuse_unreadable(list(questions), answers)   # submit would refuse these answers
+        grade = grade_quiz(questions, answers)
+    except (FormulaUnreadable, KeyError, TypeError, ValueError):   # an old answer the questions cannot read
+        return False
+    return differs_from_saved(state, grade)
+
+
 def _same_answer(a: Any, b: Any) -> bool:
     if isinstance(a, list) and isinstance(b, list):
         try:

@@ -454,7 +454,8 @@ def test_reveal_legacy_list_answers(admin_client, db):
     from mathion.models_auth import UserItemState
     data = _setup_quiz(admin_client, db)
     db.add(UserItemState(user_id=data["student"].id, item_id=data["item"]["id"], is_covered=True, attempt_count=3,
-                         last_answers=[{"q": 1, "a": "x"}], last_score_correct=1, last_score_total=2))
+                         last_answers=[{"q": 1, "a": "x"}], last_score_correct=1, last_score_total=2,
+                         last_marks={"1": "correct"}))
     db.commit()
     with _make_student_client(db, data["token"]) as sc:
         r = sc.get(f"/api/items/{data['item']['id']}/reveal")

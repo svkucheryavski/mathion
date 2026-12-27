@@ -19,7 +19,7 @@ import type {
 import { settle } from './support/settle';
 
 const KEY = draftKey(null, 1);
-const CHANGED = 'This quiz changed in another tab or window. Its latest result is shown.';
+const CHANGED = 'This quiz has a newer result than this page showed. It is shown now.';
 const student = {
   id: 7, email: 's@x.test', full_name: null, is_superuser: false, is_disabled: false,
   photo: null, has_course_admin: false, has_main_admin: false, has_run_teacher: false,
@@ -715,7 +715,7 @@ describe('refusals', () => {
     expect(getDraft(KEY)).toEqual({ '101': [1011], '102': [1022] });
     expect(isParked(KEY)).toBe(false);
     expect(submit().disabled).toBe(false);
-    expect(toastTexts()).toEqual(['This quiz changed in another tab or window.']);
+    expect(toastTexts()).toEqual(['This quiz has a newer result than this page showed.']);
   });
 
   it('refused edits survive two newer attempts while away', async () => {
@@ -1080,6 +1080,39 @@ describe('refusals', () => {
     await settle();
     expect(getDraft(KEY)).toBeUndefined();
     expect(hasUnsavedDrafts()).toBe(false);
+  });
+});
+
+describe('an answer key fixed since', () => {
+  it('lets the same answers be sent again when they would now grade differently', async () => {
+    seed(1, A1, M1);
+    currentCourse.value!.state.items['1'] = { ...currentCourse.value!.state.items['1']!, grade_changed: true };
+    vi.mocked(api.post).mockResolvedValueOnce(reply({ attempt_count: 2, score_correct: 2, marks: { '101': 'correct', '102': 'correct' } }));
+    render();
+    click('Try again');
+    expect(checked()).toEqual([1011, 1021]);
+    expect(submit().disabled).toBe(false);
+    expect(host.textContent).not.toContain('Change at least one answer first.');
+    submit().click();
+    await settle();
+    expect(posts()[0]![1]).toMatchObject({ answers: A1, attempt: 1 });
+    expect(marks()).toEqual(['correct', 'correct']);
+  });
+
+  it('the hint says the same answers can be sent again', () => {
+    seed(1, A1, M1);
+    currentCourse.value!.state.items['1'] = { ...currentCourse.value!.state.items['1']!, grade_changed: true };
+    render();
+    const ids = button('Try again').getAttribute('aria-describedby')!.split(' ');
+    expect(document.getElementById(ids[2]!)?.textContent)
+      .toBe('The answer key was corrected after this attempt. You can send the same answers again to have them checked.');
+  });
+
+  it('keeps Submit off for the same answers otherwise', () => {
+    seed(1, A1, M1);
+    render();
+    click('Try again');
+    expect(submit().disabled).toBe(true);
   });
 });
 

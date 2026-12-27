@@ -31,7 +31,8 @@
   const key = draftKey(runId, item.id);
 
   // An attempt the quiz can show: its count, the limit, the answers sent, score and marks.
-  type Result = { attempt: number; max: number; answers: Record<string, Answer>; score: { correct: number; total: number } | null; marks: Marks | null };
+  // `regrade`: the same answers may be sent again, since they would now earn another grade.
+  type Result = { attempt: number; max: number; answers: Record<string, Answer>; score: { correct: number; total: number } | null; marks: Marks | null; regrade: boolean };
   // This quiz's own last reply, with the answers it sent (keyed by the reply's item).
   let mine = $state<(Result & { id: number }) | null>(null);
 
@@ -40,7 +41,7 @@
     const max = currentCourse.value?.version.max_quiz_attempts;
     const st = currentCourse.value?.state.items[String(item.id)];
     const stored = max !== undefined && st !== undefined && st.attempt_count > 0
-      ? { attempt: st.attempt_count, max, answers: isAnswerMap(st.last_answers) ? st.last_answers : {}, score: st.last_score, marks: st.last_marks ?? null }
+      ? { attempt: st.attempt_count, max, answers: isAnswerMap(st.last_answers) ? st.last_answers : {}, score: st.last_score, marks: st.last_marks ?? null, regrade: st.grade_changed === true }
       : null;
     const own = mine?.id === item.id ? mine : null;
     if (own === null || (stored !== null && stored.attempt >= own.attempt)) return stored;
@@ -81,8 +82,8 @@
     return (listed ?? ids).filter((q) => ids.includes(q) && differs(q, d, n));
   }
 
-  // D83: start from the draft kept while the student was elsewhere; a parked one waits for Try again.
-  // A parked draft waits for Try again or its refusal's reload; any draft waits for a finish on its way.
+  // D83: start from the draft kept while the student was elsewhere. A parked draft waits for Try again
+  // or its refusal's reload; any draft waits for a finish on its way.
   const startParked = isParked(key) || isFinishing(key);
   const startRaw = startParked ? undefined : getDraft(key);
   const startRetry = startParked ? undefined : getRetry(key);
@@ -99,7 +100,7 @@
   let autoRevealed = $state(false); // tracks "exhausted on mount" branch so we hide retry UI
   // D89: a quiz opened after a submit with attempts left shows that result, until Try again.
   let retried = $state(false);
-  // VR-B: set by this quiz's own attempts 409; its reveal then focuses the card.
+  // VR-B: set by this quiz's refusals and Finish; the reveal they lead to then focuses the card.
   let revealFocusIn: Element | null = null;
   // VR-B: true once this form holds the student's own answers; the stored card never locks it.
   let touched = $state(startEdits.length > 0);
@@ -205,7 +206,7 @@
   });
 
   // Every answer the same as the newest attempt: nothing new to send.
-  const same = $derived(newest !== null && allAnswered && sameAnswers(fitted($state.snapshot(answers)), newest.answers));
+  const same = $derived(newest !== null && !newest.regrade && allAnswered && sameAnswers(fitted($state.snapshot(answers)), newest.answers));
 
   // The marks shown: the reveal's, the result's, or during a retry those of unchanged answers.
   const shown = $derived(
@@ -363,7 +364,7 @@
     if (ownerNow().userId === null) return;
     pushToast(kind === 'changed' && e.errorCode === 'quiz_changed' && r !== 'done' ? CHANGED_SHORT : failureText(e, 'Submit failed.'), 'error');
   }
-  const CHANGED_SHORT = 'This quiz changed in another tab or window.';
+  const CHANGED_SHORT = 'This quiz has a newer result than this page showed.';
 
   async function submit(e?: MouseEvent): Promise<void> {
     if (inflight !== null) {
@@ -386,7 +387,7 @@
       markAnswered(key);
       mine = {
         id: res.item_id, attempt: res.attempt_count, max: res.max_attempts, answers: sent,
-        score: { correct: res.score_correct, total: res.score_total }, marks: res.marks,
+        score: { correct: res.score_correct, total: res.score_total }, marks: res.marks, regrade: false,
       };
       // A late reply describes its own item only.
       if (res.item_id === item.id) {
@@ -585,9 +586,11 @@
     }
   }
 
-  // The hint under the result: what to change, when any answer was marked wrong.
+  // The hint under the result: a corrected key, or what to change when an answer was marked wrong.
   const keptText = $derived(
-    Object.values(shown ?? {}).some((m) => m === 'incorrect' || m === 'partial')
+    newest?.regrade
+      ? 'The answer key was corrected after this attempt. You can send the same answers again to have them checked.'
+      : Object.values(shown ?? {}).some((m) => m === 'incorrect' || m === 'partial')
       ? 'Your answers are kept. Change the ones marked incorrect or partly correct.'
       : 'Your answers are kept.',
   );

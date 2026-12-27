@@ -96,6 +96,20 @@ const finished = (count: number, marks = { '51': 'correct' as const }) => ({
   last_answers: { '51': [511] }, marks,
 });
 
+it('a new attempt clears grade_changed', () => {
+  seed();
+  currentCourse.value!.state.items['5'] = { ...currentCourse.value!.state.items['5']!, grade_changed: true };
+  recordQuizAttempt({ item_id: 5, attempt_count: 2, max_attempts: 3, score_correct: 1, score_total: 2, can_retry: true, marks: {} }, { '51': [511] });
+  expect(currentCourse.value!.state.items['5']!.grade_changed).toBe(false);
+});
+
+it('a finish clears grade_changed', () => {
+  seed();
+  currentCourse.value!.state.items['5'] = { ...currentCourse.value!.state.items['5']!, grade_changed: true };
+  recordQuizResult(finished(3));
+  expect(currentCourse.value!.state.items['5']!.grade_changed).toBe(false);
+});
+
 it('recordQuizAttempt writes the marks', () => {
   seed();
   recordQuizAttempt({

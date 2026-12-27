@@ -11,7 +11,7 @@ from mathion.schemas import QuizFinishRequest, QuizSubmitRequest
 from tests.test_current_run import GOING
 from tests.test_progress_per_run import MOVED, Site
 
-CHANGED = {"detail": "This quiz changed in another tab or window. Its latest result is shown.",
+CHANGED = {"detail": "This quiz has a newer result than this page showed. It is shown now.",
            "error_code": "quiz_changed"}
 SAME = {"detail": "Change at least one answer first."}
 
@@ -67,6 +67,45 @@ def test_same_answers_refused(s, run):
     r = s.submit("2", run_id=run.id, attempt=1)
     assert (r.status_code, r.json()) == (409, SAME)
     assert _row(s).attempt_count == 1
+
+
+def _fix_key(s, value):
+    from mathion.models import Question
+    q = s.db.get(Question, s.question[s.v1.id])
+    q.correct_numeric = value
+    s.db.commit()
+
+
+def test_same_answers_regraded_after_a_key_fix(s, run):
+    assert s.submit("2", run_id=run.id, attempt=0).status_code == 200
+    _fix_key(s, 2)
+    r = s.submit("2", run_id=run.id, attempt=1)
+    assert r.status_code == 200, r.text
+    assert (r.json()["attempt_count"], r.json()["score_correct"]) == (2, 1)
+    assert r.json()["marks"] == {_q(s): "correct"}
+
+
+def test_same_answers_still_refused_when_the_grade_holds(s, run):
+    assert s.submit("2", run_id=run.id, attempt=0).status_code == 200
+    _fix_key(s, 5)
+    r = s.submit("2", run_id=run.id, attempt=1)
+    assert (r.status_code, r.json()) == (409, SAME)
+
+
+def test_state_says_when_the_saved_answers_grade_differently(s, run):
+    assert s.submit("2", run_id=run.id, attempt=0).status_code == 200
+    assert s.state()["items"][str(s.quiz[s.v1.id])]["grade_changed"] is False
+    _fix_key(s, 2)
+    assert s.state()["items"][str(s.quiz[s.v1.id])]["grade_changed"] is True
+
+
+def test_no_grade_changed_where_the_student_cannot_submit(s, run):
+    assert s.submit("2", run_id=run.id, attempt=0).status_code == 200
+    s.leave(run)
+    _fix_key(s, 2)
+    r = s.client.get(f"/api/versions/{s.v1.id}/state", params={"left": "true"})
+    assert r.status_code == 200, r.text
+    assert r.json()["items"][str(s.quiz[s.v1.id])]["grade_changed"] is False
 
 
 def test_submit_without_attempt_keeps_working(s, run):

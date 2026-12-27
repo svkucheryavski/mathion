@@ -236,6 +236,7 @@ export type ItemStateEntry = {
   last_score: { correct: number; total: number } | null; // latest quiz attempt
   last_answers: Record<string, Answer> | null;
   last_marks: Marks | null;                // hidden with the answers
+  grade_changed?: boolean;                 // the saved answers would now earn another grade (a key was fixed)
 };
 
 // ---- Quiz submit ----

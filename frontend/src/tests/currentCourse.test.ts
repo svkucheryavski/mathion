@@ -287,6 +287,21 @@ describe('stores/currentCourse — loadCourse (E1)', () => {
     expect(currentCourse.value!.state.items['5']).toMatchObject({ attempt_count: 1, last_answers: { '1': [2] }, time_spent: 30, is_covered: true });
   });
 
+  it('a visit during a load keeps the fetched grade_changed of the same attempt', async () => {
+    const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 1, max_attempts: 3, last_score: null, last_answers: null, last_marks: null };
+    let fixed = false;
+    const c = course(() => ({ version_id: 99, run_id: null, items: { '5': { ...entry, grade_changed: fixed } } }));
+    await loadCourse('algebra');
+    fixed = true;
+    const h = c.hold();
+    const r = reloadCourse('algebra');
+    await settle();
+    markItemCovered(5);
+    h.resolve(jres([]));
+    expect(await r).toBe('done');
+    expect(currentCourse.value!.state.items['5']!.grade_changed).toBe(true);
+  });
+
   it('a load whose state is ahead of a write made meanwhile keeps the state', async () => {
     const entry = { is_covered: true, time_spent: 9, last_visited_at: null, attempt_count: 2, max_attempts: 3, last_score: null, last_answers: null, last_marks: null };
     let ahead = false;

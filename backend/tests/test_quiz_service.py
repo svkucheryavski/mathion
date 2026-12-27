@@ -224,3 +224,26 @@ def test_same_answers():
     assert not same_answers({"q": "1"}, {"q": [1]})
     assert same_answers({"q": [1, "a"]}, {"q": [1, "a"]})          # an odd old row: compared as sent
     assert not same_answers({"q": [1, "a"]}, {"q": ["a", 1]})
+
+
+def test_grade_changed():
+    from types import SimpleNamespace
+    from mathion.quiz import grade_changed
+    qs = [_q(1, "single_choice", [(10, False), (11, True)])]
+    saved = lambda answers, correct, marks: SimpleNamespace(   # noqa: E731
+        last_answers=answers, last_score_correct=correct, last_score_total=1, last_marks=marks)
+    assert not grade_changed(saved({"1": [11]}, 1, {"1": "correct"}), qs)
+    assert grade_changed(saved({"1": [11]}, 0, {"1": "incorrect"}), qs)            # the key was fixed
+    assert grade_changed(saved({"1": [11]}, 1, {"1": "incorrect"}), qs)            # the marks alone differ
+    assert not grade_changed(saved({"1": [11]}, 1, None), qs)                      # a row from before marks
+    assert not grade_changed(saved([{"q": 1}], 0, None), qs)                       # legacy list answers
+    assert not grade_changed(saved({"1": [11], "2": "x"}, 0, None), qs)            # the questions changed
+
+
+def test_grade_changed_skips_answers_the_formula_cannot_read():
+    from types import SimpleNamespace
+    from mathion.quiz import grade_changed
+    f = {"variables": [{"name": "y", "low": 1, "high": 10}], "samples": 20, "tolerance": "0.001%", "case_sensitive": False}
+    qs = [_q(1, "text_answer", correct_text="y", text_kind="math", formula=f)]
+    saved = SimpleNamespace(last_answers={"1": "x"}, last_score_correct=1, last_score_total=1, last_marks={"1": "correct"})
+    assert not grade_changed(saved, qs)                 # submit would refuse "x" as unreadable

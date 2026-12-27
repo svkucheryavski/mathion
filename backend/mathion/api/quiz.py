@@ -14,7 +14,7 @@ from mathion.models import AnswerOption, CourseVersion, Item, Question
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.dnd.score import answer_key
 from mathion.profile_photos import check_for
-from mathion.quiz import grade_quiz, same_answers
+from mathion.quiz import differs_from_saved, grade_quiz, same_answers
 from mathion.schemas import (
     QuestionReveal, QuizFinishRequest, QuizFinishResponse, QuizRevealResponse, QuizSubmitRequest, QuizSubmitResponse,
 )
@@ -26,7 +26,7 @@ router = APIRouter(tags=["quiz"])
 # the endpoint's other 409s; one constant for both raises (VR-B).
 MAX_ATTEMPTS_DETAIL = "Max attempts reached"
 SAME_ANSWERS_DETAIL = "Change at least one answer first."
-QUIZ_CHANGED = "This quiz changed in another tab or window. Its latest result is shown."
+QUIZ_CHANGED = "This quiz has a newer result than this page showed. It is shown now."
 NOTHING_TO_FINISH = "Nothing to finish yet"
 
 
@@ -100,18 +100,21 @@ def submit_quiz(item_id: int, data: QuizSubmitRequest, user: User = Depends(get_
 
     max_attempts = version.max_quiz_attempts
     count = state.attempt_count
+    grade = None
     refusal = None
     if data.attempt is not None and data.attempt != count:
         refusal = QuizChanged()                       # before the limit: a stale page learns why
     elif count >= max_attempts:
         refusal = HTTPException(status_code=409, detail=MAX_ATTEMPTS_DETAIL)
     elif same_answers(state.last_answers, data.answers):
-        refusal = HTTPException(status_code=409, detail=SAME_ANSWERS_DETAIL)
+        grade = grade_quiz(questions, data.answers)
+        if not differs_from_saved(state, grade):      # a fixed key that re-grades them lets them through
+            refusal = HTTPException(status_code=409, detail=SAME_ANSWERS_DETAIL)
     if refusal is not None:
         db.rollback()                                 # drops a first record made above
         raise refusal
-
-    grade = grade_quiz(questions, data.answers)
+    if grade is None:
+        grade = grade_quiz(questions, data.answers)
 
     # Counts only if no other attempt or finish landed since the read.
     advisory.interleave_hook("quiz_counted_update")
@@ -256,5 +259,6 @@ def reveal_quiz(item_id: int, user_id: int | None = None, past_run: int | None =
         score_correct=state.last_score_correct or 0,
         score_total=state.last_score_total or 0,
         questions=reveals,
-        marks=state.last_marks,
+        # Legacy list answers carry no marks, as in finish.
+        marks=state.last_marks if isinstance(state.last_answers, dict) else None,
     )

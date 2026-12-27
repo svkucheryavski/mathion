@@ -93,6 +93,8 @@ function keepLocalWrites(state: VersionState, since: number): VersionState {
       ...$state.snapshot(mine),
       time_spent: Math.max(mine.time_spent, got?.time_spent ?? 0),
       is_covered: mine.is_covered || (got?.is_covered ?? false),
+      // A key fixed since: the server's flag for the same attempt wins.
+      grade_changed: got !== undefined && got.attempt_count === mine.attempt_count ? got.grade_changed : mine.grade_changed,
     };
   }
   return state;
@@ -375,6 +377,7 @@ export function recordQuizAttempt(
   entry.last_score = { correct: res.score_correct, total: res.score_total };
   entry.last_answers = answers;
   entry.last_marks = res.marks;
+  entry.grade_changed = false;
   entry.is_covered = true;
   wrote(key);
   followDraft(currentCourse.value.runId, res.item_id, entry);
@@ -394,6 +397,7 @@ export function recordQuizResult(r: QuizFinishResponse): void {
   entry.last_score = { correct: r.score_correct, total: r.score_total };
   entry.last_answers = r.last_answers;
   entry.last_marks = r.marks;
+  entry.grade_changed = false;
   entry.is_covered = true;
   wrote(key);
   followDraft(currentCourse.value.runId, r.item_id, entry);
