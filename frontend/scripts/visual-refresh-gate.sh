@@ -1534,7 +1534,7 @@ const SPEC = {
                               tags: ["article", "div", "h2", "p", "span", "strong"] },
   // The questions of both quiz components, with the separators and explanations.
   "QuestionList.svelte":    { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
-                              tags: ["div", "hr", "span"],
+                              tags: ["circle", "div", "hr", "line", "path", "polyline", "span", "svg"],
                               attachOn: { "div:exp.prose.compact": "{@attach externalLinks(r.explanation_html)}" } },
   "SingleChoiceQuestion.svelte": { nodes: BASE.concat("EachBlock", "HtmlTag", "ConstTag"),
                               tags: ["div", "fieldset", "input", "label", "legend",
@@ -1721,26 +1721,37 @@ const SIG = {
   "QuizItem.svelte":
     ["#if:", "article:quiz[class=\"quiz\"]", "h2:", "EmptyState:[title]", "#else:",
      "article:quiz[class=\"quiz\"]", "h2:",
-     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById} {serverErrors}]", "#if:",
+     "QuestionList:[questions={item.questions} {valueFor} onanswer disabled={frozen} {revealById} {serverErrors} marks={shown}]", "#if:",
      "div:submit-row[class=\"submit-row\"]", "#if:",
      "Button:[variant=\"secondary\" loading={revealing} aria-disabled={revealing} onclick]", "#else:",
-     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || inflight !== null} title]",
-     "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#else:", "#if:",
+     "Button:[onclick loading={inflight !== null} disabled={!allAnswered || unreadable !== null || same || inflight !== null || busyNow || finishing} title]",
+     "#if:", "p:hint[class=\"hint\"]", "span:mono[class=\"mono\"]", "#if:", "#if:",
+     "InlineConfirm:[takeFocus row warning=\"Drop your changes?\" confirmLabel=\"Drop\" onConfirm={dropRetry} onCancel={keepRetry}]",
+     "#else:", "Button:[variant=\"ghost\" disabled={inflight !== null} onclick]", "#if:", "p:hint[class=\"hint\"]",
+     "#else:", "#if:",
      "div:result[class=\"result\" tabindex=\"-1\"]", "p:[id]", "strong:", "span:mono[class=\"mono\"]",
      "span:vh[class=\"vh\"]", "p:meta[class=\"meta\" id]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
-     "Button:[aria-describedby={resultDesc} onclick]", "#else:", "#if:",
+     "div:result-actions[class=\"result-actions\"]", "Button:[aria-describedby=\"{resultDesc} {uid}-kept\" disabled={finishing} onclick]", "#if:",
+     "InlineConfirm:[takeFocus row warning=\"Finish the quiz? You won\u0027t be able to try again.\" confirmLabel=\"Finish quiz\" busy={finishing} onConfirm={finishQuiz} onCancel={keepGoing}]",
+     "#else:", "Button:[variant=\"secondary\" disabled={busyNow || finishing} onclick]", "p:meta[class=\"meta\" id]", "#else:", "#if:",
      "Button:[variant=\"secondary\" aria-describedby={resultDesc} loading={revealing} aria-disabled={revealing} onclick]"],
   "PastQuizItem.svelte":
     ["article:quiz[class=\"quiz\"]", "h2:", "#if:", "EmptyState:[title]", "#else:", "#if:",
-     "QuestionList:[questions={item.questions} valueFor={(id) => entry?.last_answers?.[String(id)]} onanswer disabled {revealById}]",
+     "QuestionList:[questions={item.questions} valueFor={(id) => entry?.last_answers?.[String(id)]} onanswer disabled {revealById} marks={entry?.last_marks ?? null}]",
      "#if:", "ErrorState:[title message={failed} onretry={reveal} retrying={revealing}]", "#if:",
      "div:result[class=\"result\"]", "p:", "strong:", "span:mono[class=\"mono\"]",
      "p:meta[class=\"meta\"]", "span:mono[class=\"mono\"]", "span:mono[class=\"mono\"]", "#if:",
      "p:meta[class=\"meta\"]"],
   "QuestionList.svelte":
     ["#each:", "#if:", "hr:q-sep[class=\"q-sep\"]",
-     "div:q-block[class=\"q-block\"]",
+     "div:q-block[class=\"q-block\"]", "div:q-head[class=\"q-head\"]",
      "span:q-counter.mono[class=\"q-counter mono\"]", "#if:",
+     "span:q-mark.{expr}[class=\"q-mark {m}\"]",
+     "svg:[width=\"13\" height=\"13\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden]",
+     "#if:", "polyline:[points=\"3,8.6 6.4,12 13,4.6\"]", "#else:", "#if:",
+     "line:[x1=\"4.2\" y1=\"4.2\" x2=\"11.8\" y2=\"11.8\"]", "line:[x1=\"11.8\" y1=\"4.2\" x2=\"4.2\" y2=\"11.8\"]",
+     "#else:", "circle:[cx=\"8\" cy=\"8\" r=\"5.6\"]", "path:[d=\"M8 2.4 A5.6 5.6 0 0 1 8 13.6 Z\" fill=\"currentColor\"]",
+     "#if:",
      "SingleChoice:[question={q} value={valueFor(q.id)} onanswer {disabled} correctOptionIds={r?.correct_option_ids ?? null}]",
      "#else:", "#if:",
      "MultiChoice:[question={q} value={valueFor(q.id)} onanswer {disabled} correctOptionIds={r?.correct_option_ids ?? null}]",
@@ -1907,16 +1918,16 @@ const TEXT = {
   "QuizItem.svelte":
     ["h2::{expr}", "h2::{expr}", "Button::Show correct answers", "Button::Submit answer",
      "span:mono:{expr}", "p:hint:{expr}",
-     "p:hint:left", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
+     "p:hint:left", "Button::Back to my result", "p:hint:{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
      "span:vh:.", "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}", "Button::Try again",
-     "Button::Show correct answers"],
+     "Button::Finish quiz", "p:meta:{expr}", "Button::Show correct answers"],
   "PastQuizItem.svelte":
     ["h2::{expr}", "strong::Score:", "span:mono:{expr}", "span:mono:/", "span:mono:{expr}",
      "p:meta:Attempt", "span:mono:{expr}", "p:meta:of", "span:mono:{expr}",
      "p:meta:Your answers are shown after your current run has ended."],
   "QuestionList.svelte":
     ["span:q-counter.mono:Question", "span:q-counter.mono:{expr}", "span:q-counter.mono:of",
-     "span:q-counter.mono:{expr}"],
+     "span:q-counter.mono:{expr}", "span:q-mark.{expr}:{expr}"],
   // No LITERAL entry on purpose in either -- the entries below are `{expr}`
   // markers. Every option label is `{@html opt.text_html}` from the API (pinned
   // in the markup signature), so a LITERAL here means hard-coded question copy.
@@ -3501,8 +3512,9 @@ def shell(W, result_extra=''):
 QI, QP, QL = ('.%s' % x for x in sys.argv[1:4])
 INVENTORY = [
     ('QuizItem', QI[1:], shell(QI, ';margin-top:0') + [
-        ('.submit-row' + QI, 'display:flex;align-items:center;gap:12px'),
+        ('.submit-row' + QI, 'display:flex;flex-wrap:wrap;align-items:center;gap:12px'),
         ('.hint' + QI, 'color:var(--muted);font-size:12.5px;margin:0'),
+        ('.result-actions' + QI, 'display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)'),
     ]),
     ('PastQuizItem', QP[1:], shell(QP)),
     ('QuestionList', QL[1:], [
@@ -3511,6 +3523,11 @@ INVENTORY = [
          'border:0;border-top:2px solid var(--border);height:0;'
          'margin:8px calc(-1 * var(--sheet-pad-x, 0px));max-width:none'),
         ('.q-counter' + QL, 'font-size:12.5px;color:var(--muted)'),
+        ('.q-head' + QL, 'display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)'),
+        ('.q-mark' + QL, 'display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600'),
+        ('.q-mark.correct' + QL, 'color:var(--status-accepted-fg)'),
+        ('.q-mark.incorrect' + QL, 'color:var(--status-rejected-fg)'),
+        ('.q-mark.partial' + QL, 'color:var(--status-needs-revision-fg)'),
         ('.exp' + QL,
          'background:var(--surface-2);border-left:3px solid var(--primary);color:var(--text-2);'
          'font-size:13px;padding:8px 10px;margin:0;overflow-wrap:anywhere'),

@@ -40,7 +40,7 @@ function vstate(covered: number[], scores: Record<number, [number, number]> = {}
       attempt_count: sc ? 1 : 0,
       max_attempts: 3,
       last_score: sc ? { correct: sc[0], total: sc[1] } : null,
-      last_answers: null,
+      last_answers: null, last_marks: null,
     };
   }
   return { version_id: 1, run_id: null, items };

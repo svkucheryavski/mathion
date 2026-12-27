@@ -161,7 +161,7 @@ def test_taken_off_and_added_again_continues(s):
                               "is_active": False, "run_id": r.id,
                               "past": {"kind": "version", "id": s.v1.id}}
     s.add(r)
-    assert s.submit(run_id=r.id).json()["attempt_count"] == 2
+    assert s.submit("2", run_id=r.id).json()["attempt_count"] == 2
 
 
 def test_an_unpublished_current_run_is_still_the_one_saved_to(s):
@@ -204,7 +204,7 @@ def test_a_page_of_another_account_is_refused_first_and_writes_nothing(s):
     assert s.client.get(f"{reveal}{s.uid}").status_code == 403
     assert s.track(run_id=run.id, user_id=s.uid).status_code == 200
     assert s.submit(run_id=run.id, user_id=s.uid).status_code == 200
-    assert s.submit(run_id=run.id, user_id=None).status_code == 200      # an older page does not say
+    assert s.submit("2", run_id=run.id, user_id=None).status_code == 200      # an older page does not say
 
 
 def test_an_ended_enrolment_cannot_save(s):
@@ -502,12 +502,13 @@ def test_two_first_saves_at_once_make_one_record(s, concurrency, monkeypatch, su
 
     for t in [concurrency.spawn(go, session) for session in concurrency.make_sessions(2)]:
         t.join(timeout=15)
-    assert errors == []
+    # The second quiz save repeats the first one's answers, so it is refused.
+    assert errors == ([] if label == "track_first_row" else ["HTTPException(status_code=409, detail='Change at least one answer first.')"])
     s.db.expire_all()
     assert s.db.scalar(select(func.count()).select_from(UserItemState)) == 1
     row = s.db.scalar(select(UserItemState))
     assert row.run_id == run_id
-    assert (row.time_spent, row.attempt_count) == ((10, 0) if label == "track_first_row" else (0, 2))
+    assert (row.time_spent, row.attempt_count) == ((10, 0) if label == "track_first_row" else (0, 1))
 
 
 def test_time_saved_by_another_page_meanwhile_is_kept(s, concurrency):

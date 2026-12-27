@@ -10,7 +10,7 @@ Usage:
 """
 import os
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, null, select
 from sqlalchemy.exc import NoResultFound
 
 from mathion.database import SessionLocal
@@ -148,17 +148,16 @@ def _get_or_create_user_item_state(
             user_id=user_id,
             item_id=item_id,
             run_id=run_id,
-            is_covered=is_covered,
-            last_score_correct=last_score_correct,
-            last_score_total=last_score_total,
         )
         db.add(uis)
-        db.flush()
-    else:
-        uis.is_covered = is_covered
-        uis.last_score_correct = last_score_correct
-        uis.last_score_total = last_score_total
-        db.flush()
+    uis.is_covered = is_covered
+    uis.last_score_correct = last_score_correct
+    uis.last_score_total = last_score_total
+    # One attempt per score; no answers or marks, so nothing contradicts the score.
+    uis.attempt_count = 0 if last_score_correct is None else 1
+    uis.last_answers = null()                        # SQL NULL, as on a row never answered
+    uis.last_marks = null()
+    db.flush()
     return uis
 
 

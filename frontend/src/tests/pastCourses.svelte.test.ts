@@ -424,6 +424,41 @@ describe('a past quiz', () => {
     expect(asked('/reveal')).toEqual([]);
   });
 
+  const marks = () => [...page().querySelectorAll('article.quiz .q-mark')].map((m) => m.textContent!.trim());
+
+  it('past run with attempts left shows marks', async () => {
+    quiz({ attempt_count: 1, last_score: { correct: 1, total: 1 }, last_answers: { 101: [2] }, last_marks: { '101': 'correct' } });
+    await open(AT);
+    expect(marks()).toEqual(['Correct']);
+  });
+
+  it('hidden answers show no marks', async () => {
+    quiz({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: null, last_marks: { '101': 'incorrect' } });
+    await open(AT);
+    expect(marks()).toEqual([]);
+  });
+
+  it("used-up past quiz shows the entry's marks", async () => {
+    quiz({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: { 101: [2] }, last_marks: { '101': 'incorrect' } });
+    answers['/api/items/13/reveal'] = { ...solution, marks: { '101': 'correct' } };
+    held['/api/items/13/reveal'] = () => {};
+    await open(AT);
+    expect(marks()).toEqual(['Incorrect']);
+    held['/api/items/13/reveal']!();
+    await settle();
+    await settle();
+    expect(text()).toContain('Because');
+    expect(marks()).toEqual(['Incorrect']);
+  });
+
+  it("failed reveal keeps the entry's marks", async () => {
+    quiz({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: { 101: [2] }, last_marks: { '101': 'incorrect' } });
+    answers['/api/items/13/reveal'] = 500;
+    await open(AT);
+    expect(text()).toContain("Couldn't load the correct answers");
+    expect(marks()).toEqual(['Incorrect']);
+  });
+
   it('all attempts used: also the correct answers, asked for the past run', async () => {
     quiz({ attempt_count: 2, last_score: { correct: 0, total: 1 }, last_answers: { 101: [2] } });
     answers['/api/items/13/reveal'] = solution;

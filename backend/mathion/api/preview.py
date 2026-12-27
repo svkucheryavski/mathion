@@ -11,8 +11,8 @@ from mathion.dependencies import get_current_user
 from mathion.models import AnswerOption, Block, CourseAdmin, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import User
 from mathion.dnd.score import answer_key
-from mathion.quiz import evaluate_question
-from mathion.schemas import PreviewCheckResponse, PreviewRevealResponse, QuestionReveal, QuizSubmitRequest
+from mathion.quiz import grade_quiz
+from mathion.schemas import PreviewCheckRequest, PreviewCheckResponse, PreviewRevealResponse, QuestionReveal
 
 router = APIRouter(tags=["preview"])
 
@@ -60,7 +60,7 @@ def _options(db: Session, q: Question) -> tuple[set[int], set[int]]:
 
 
 @router.post("/api/preview/items/{item_id}/check", response_model=PreviewCheckResponse)
-def check_preview_quiz(item_id: int, data: QuizSubmitRequest, db: Session = Depends(get_db),
+def check_preview_quiz(item_id: int, data: PreviewCheckRequest, db: Session = Depends(get_db),
                        user: User = Depends(get_current_user)):
     item, questions = _preview_quiz(db, user, item_id)
     # Same refusals, in the same order, as submit_quiz.
@@ -73,24 +73,9 @@ def check_preview_quiz(item_id: int, data: QuizSubmitRequest, db: Session = Depe
         missing = q_ids - set(data.answers.keys())
         raise HTTPException(status_code=422, detail=f"Missing answers for questions: {missing}")
     refuse_unreadable(questions, data.answers)
-    score_correct = score_total = 0
-    for q in questions:
-        all_ids, correct_ids = _options(db, q)
-        picks, total = evaluate_question(
-            q_type=q.type,
-            student_answer=data.answers[str(q.id)],
-            correct_option_ids=correct_ids,
-            all_option_ids=all_ids,
-            correct_numeric=q.correct_numeric,
-            precision=q.precision,
-            correct_text=q.correct_text,
-            board=q.board,
-            text_kind=q.text_kind,
-            formula=q.formula,
-        )
-        score_correct += picks
-        score_total += total
-    return PreviewCheckResponse(item_id=item_id, score_correct=score_correct, score_total=score_total)
+    grade = grade_quiz(questions, data.answers)
+    return PreviewCheckResponse(item_id=item_id, score_correct=grade.score_correct, score_total=grade.score_total,
+                                marks=grade.marks)
 
 
 @router.get("/api/preview/items/{item_id}/reveal", response_model=PreviewRevealResponse)

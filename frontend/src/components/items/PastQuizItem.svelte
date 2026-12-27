@@ -40,7 +40,8 @@
   {#if item.questions.length === 0}
     <EmptyState title="This quiz has no questions yet." />
   {:else if !hidden}
-    <QuestionList questions={item.questions} valueFor={(id) => entry?.last_answers?.[String(id)]} onanswer={() => {}} disabled {revealById} />
+    <QuestionList questions={item.questions} valueFor={(id) => entry?.last_answers?.[String(id)]} onanswer={() => {}} disabled {revealById}
+      marks={entry?.last_marks ?? null} />
   {/if}
   {#if failed !== null}
     <ErrorState title="Couldn't load the correct answers" message={failed} onretry={reveal} retrying={revealing} />

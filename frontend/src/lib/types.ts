@@ -45,6 +45,7 @@ export type PreviewCheckResponse = {
   item_id: number;
   score_correct: number;
   score_total: number;
+  marks: Marks;
 };
 
 export type BlockContent = {
@@ -126,6 +127,11 @@ export type Question =
 
 // A student's answer: option ids, typed text, or item key to zone key.
 export type Answer = number[] | string | Record<string, string>;
+
+/** How one question of an attempt did; the server sends only these words. */
+export type Mark = 'correct' | 'partial' | 'incorrect';
+/** Question id -> mark; a question worth no points has none. */
+export type Marks = Record<string, Mark>;
 
 type QuestionBase = {
   id: number;
@@ -229,6 +235,8 @@ export type ItemStateEntry = {
   max_attempts: number;
   last_score: { correct: number; total: number } | null; // latest quiz attempt
   last_answers: Record<string, Answer> | null;
+  last_marks: Marks | null;                // hidden with the answers
+  grade_changed?: boolean;                 // the saved answers would now earn another grade (a key was fixed)
 };
 
 // ---- Quiz submit ----
@@ -236,6 +244,7 @@ export type QuizSubmitRequest = {
   answers: Record<string, Answer>;
   run_id: number | null;
   user_id: number | null;
+  attempt: number;                         // the attempt count the page showed
 };
 
 export type QuizSubmitResponse = {
@@ -245,6 +254,18 @@ export type QuizSubmitResponse = {
   score_correct: number;
   score_total: number;
   can_retry: boolean;
+  marks: Marks;
+};
+
+// ---- Quiz finish ----
+export type QuizFinishResponse = {
+  item_id: number;
+  attempt_count: number;
+  max_attempts: number;
+  score_correct: number;
+  score_total: number;
+  last_answers: Record<string, Answer>;
+  marks: Marks | null;
 };
 
 // ---- Quiz reveal ----
@@ -267,6 +288,7 @@ export type QuizRevealResponse = {
   score_correct: number;
   score_total: number;
   questions: QuestionReveal[];
+  marks?: Marks | null;                    // none for attempts saved before marks
 };
 
 // ---- Toasts ----

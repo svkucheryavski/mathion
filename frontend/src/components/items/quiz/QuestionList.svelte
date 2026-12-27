@@ -1,6 +1,6 @@
 <script lang="ts">
   // The questions of a quiz, in the current course and in a past one; it stands directly in the .quiz article.
-  import { assertNever, type Answer, type Question, type QuestionReveal } from '../../../lib/types';
+  import { assertNever, type Answer, type Mark, type Marks, type Question, type QuestionReveal } from '../../../lib/types';
   import { externalLinks } from '../../../lib/externalLinks';
   import SingleChoice from './SingleChoiceQuestion.svelte';
   import MultiChoice from './MultiChoiceQuestion.svelte';
@@ -8,7 +8,7 @@
   import Text from './TextQuestion.svelte';
   import DragDrop from './DragDropQuestion.svelte';
 
-  let { questions, valueFor, onanswer, disabled, revealById, serverErrors = {} }: {
+  let { questions, valueFor, onanswer, disabled, revealById, serverErrors = {}, marks = null }: {
     questions: Question[];
     valueFor: (questionId: number) => Answer | undefined;
     onanswer: (questionId: number, answer: Answer) => void;
@@ -16,7 +16,11 @@
     revealById: Record<number, QuestionReveal> | null;
     /** The server's refusal of an answer, by question id. */
     serverErrors?: Record<number, string>;
+    /** The last attempt's mark by question id; questions without one show none. */
+    marks?: Marks | null;
   } = $props();
+
+  const WORDS: Record<Mark, string> = { correct: 'Correct', partial: 'Partly correct', incorrect: 'Incorrect' };
 
   // Exhaustiveness check — keep `assertNever` reachable so future Question.type
   // additions surface as compile errors at this site.
@@ -39,9 +43,29 @@
   <!-- `{@const}` must stay an immediate {#each} child — Svelte rejects it
        inside a plain element. `r` is still in scope within .q-block. -->
   {@const r = revealById?.[q.id] ?? null}
+  {@const m = marks?.[String(q.id)] ?? null}
   {#if i > 0}<hr class="q-sep" />{/if}
   <div class="q-block">
-    <span class="q-counter mono">Question {i + 1} of {questions.length}</span>
+    <div class="q-head">
+      <span class="q-counter mono">Question {i + 1} of {questions.length}</span>
+      {#if m}
+        <span class="q-mark {m}">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+            stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            {#if m === 'correct'}
+              <polyline points="3,8.6 6.4,12 13,4.6" />
+            {:else if m === 'incorrect'}
+              <line x1="4.2" y1="4.2" x2="11.8" y2="11.8" />
+              <line x1="11.8" y1="4.2" x2="4.2" y2="11.8" />
+            {:else}
+              <circle cx="8" cy="8" r="5.6" />
+              <path d="M8 2.4 A5.6 5.6 0 0 1 8 13.6 Z" fill="currentColor" />
+            {/if}
+          </svg>
+          {WORDS[m]}
+        </span>
+      {/if}
+    </div>
     {#if q.type === 'single_choice'}
       <SingleChoice question={q} value={valueFor(q.id)} onanswer={(a) => onanswer(q.id, a)}
         {disabled} correctOptionIds={r?.correct_option_ids ?? null} />
@@ -98,6 +122,13 @@
      establishes: positional counters 12.5px, progress ratios ({covered}/{total},
      e.g. CourseCard.svelte:105 and SequenceLink's `.pct`) stay at 11.5px. */
   .q-counter { font-size: 12.5px; color: var(--muted); }
+  /* The counter and the last attempt's mark share one line. */
+  .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  /* Icon plus word, so the mark never relies on colour alone. */
+  .q-mark { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; } /* Constraint 5(b) no-ref — the icon-word step; 12.5px as the counter beside it */
+  .q-mark.correct { color: var(--status-accepted-fg); }
+  .q-mark.incorrect { color: var(--status-rejected-fg); }
+  .q-mark.partial { color: var(--status-needs-revision-fg); }
   /* Information panel: --surface-2 tint + --primary left rule (visual-spec §4). */
   .exp {
     background: var(--surface-2);

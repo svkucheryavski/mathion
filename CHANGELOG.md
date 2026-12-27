@@ -7,6 +7,12 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+### Quizzes
+
+- After each attempt every question shows Correct, Partly correct or Incorrect, also on past courses; attempts made before this release have no marks.
+- Try again keeps the answers of the last attempt; at least one answer must change before Submit, unless a corrected answer key would now grade them differently.
+- Finish quiz ends a quiz early after a confirm: the score stays and the correct answers are shown.
+
 ## v0.12.6 — 2026-12-25 · CLI cli-v0.11.13
 
 ### Open edX import

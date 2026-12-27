@@ -2,7 +2,8 @@ import { api } from '../lib/api';
 import { ApiError } from '../lib/api';
 import { currentRoute, navigate } from '../lib/router.svelte';
 import { fetchListSwallow403 } from '../lib/studentMiniProjects';
-import { draftKey, dropDraft } from './quizDrafts.svelte';
+import { isAnswerMap } from '../lib/quiz/sameAnswer';
+import { draftKey, dropDraft, rebaseDraft } from './quizDrafts.svelte';
 import { session } from './session.svelte';
 import { pushToast } from './toasts.svelte';
 import type {
@@ -12,6 +13,7 @@ import type {
   ItemStateEntry,
   MyVersion,
   PastCourseRef,
+  QuizFinishResponse,
   QuizSubmitResponse,
   StudentMiniProjectListItem,
   VersionContent,
@@ -91,6 +93,8 @@ function keepLocalWrites(state: VersionState, since: number): VersionState {
       ...$state.snapshot(mine),
       time_spent: Math.max(mine.time_spent, got?.time_spent ?? 0),
       is_covered: mine.is_covered || (got?.is_covered ?? false),
+      // A key fixed since: the server's flag for the same attempt wins.
+      grade_changed: got !== undefined && got.attempt_count === mine.attempt_count ? got.grade_changed : mine.grade_changed,
     };
   }
   return state;
@@ -212,6 +216,7 @@ function store({ key, slug, read, moved }: Load, got: CourseRead, since: number)
   });
 
   currentCourse.value = { key, slug, ...got, state };
+  for (const [id, entry] of Object.entries(state.items)) followDraft(got.runId, Number(id), entry);
   if (moved || otherRun) {
     courseMoves.count += 1;
     pushToast(MOVED);
@@ -337,7 +342,15 @@ function blankEntry(max: number): ItemStateEntry {
     max_attempts: max,
     last_score: null,
     last_answers: null,
+    last_marks: null,
   };
+}
+
+// A quiz's draft follows its newest attempt: gone once no attempt is left, else rebased.
+function followDraft(runId: number | null, itemId: number, entry: ItemStateEntry): void {
+  const key = draftKey(runId, itemId);
+  if (entry.attempt_count >= entry.max_attempts) dropDraft(key);
+  else if (isAnswerMap(entry.last_answers)) rebaseDraft(key, entry.attempt_count, $state.snapshot(entry.last_answers));
 }
 
 // C13: a submit's attempt is written into the store, so a remounted quiz
@@ -363,24 +376,31 @@ export function recordQuizAttempt(
   entry.max_attempts = res.max_attempts;
   entry.last_score = { correct: res.score_correct, total: res.score_total };
   entry.last_answers = answers;
+  entry.last_marks = res.marks;
+  entry.grade_changed = false;
   entry.is_covered = true;
   wrote(key);
+  followDraft(currentCourse.value.runId, res.item_id, entry);
 }
 
-// VR-B: a submit refused with 409 (the attempts were used up elsewhere) marks
-// the quiz exhausted, so it loads the reveal instead of reopening the form,
-// and counts it done, as a submit does (the server counts it: it has attempts).
-// No course snapshot means no player around the quiz, so nothing to mark.
-export function recordQuizExhausted(itemId: number): void {
+// A finished quiz: its saved result, with the count at the maximum.
+export function recordQuizResult(r: QuizFinishResponse): void {
   if (currentCourse.value === null) return;
-  const max = currentCourse.value.version.max_quiz_attempts;
   const items = currentCourse.value.state.items;
-  const key = String(itemId);
-  items[key] ??= blankEntry(max);
+  const key = String(r.item_id);
+  const had = items[key];
+  if (had !== undefined && r.attempt_count < had.attempt_count) return;
+  items[key] ??= blankEntry(r.max_attempts);
   const entry = items[key]!;
-  entry.attempt_count = Math.max(entry.attempt_count, max);
+  entry.attempt_count = r.attempt_count;
+  entry.max_attempts = r.max_attempts;
+  entry.last_score = { correct: r.score_correct, total: r.score_total };
+  entry.last_answers = r.last_answers;
+  entry.last_marks = r.marks;
+  entry.grade_changed = false;
   entry.is_covered = true;
   wrote(key);
+  followDraft(currentCourse.value.runId, r.item_id, entry);
 }
 
 export function recordItemVisit(itemId: number): void {

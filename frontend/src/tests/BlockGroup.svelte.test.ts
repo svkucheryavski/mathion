@@ -413,7 +413,7 @@ describe('BlockGroup', () => {
   });
   const entry = (covered: boolean, score: [number, number] | null) => ({
     is_covered: covered, time_spent: 0, last_visited_at: null, attempt_count: score ? 1 : 0,
-    max_attempts: 3, last_score: score ? { correct: score[0], total: score[1] } : null, last_answers: null,
+    max_attempts: 3, last_score: score ? { correct: score[0], total: score[1] } : null, last_answers: null, last_marks: null,
   });
   const totalsState: VersionState = {
     version_id: 1, run_id: null,

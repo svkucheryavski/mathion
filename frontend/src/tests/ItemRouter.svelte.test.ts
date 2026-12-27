@@ -38,7 +38,7 @@ it('dispatches an interactive_app item to InteractiveAppItem, not UnsupportedIte
     items: {
       '5': {
         is_covered: true, time_spent: 0, last_visited_at: null,
-        last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null,
+        last_answers: null, last_marks: null, attempt_count: 0, max_attempts: 3, last_score: null,
       },
     },
   };
@@ -78,7 +78,7 @@ it('dispatches a mini_project item to UnsupportedItem with type-neutral copy', (
     items: {
       '11': {
         is_covered: false, time_spent: 0, last_visited_at: null,
-        last_answers: null, attempt_count: 0, max_attempts: 3, last_score: null,
+        last_answers: null, last_marks: null, attempt_count: 0, max_attempts: 3, last_score: null,
       },
     },
   };
@@ -112,7 +112,7 @@ it('quiz → quiz remounts: B opens unanswered and unlocked, and B posts only it
   });
   const e = {
     is_covered: false, time_spent: 0, last_visited_at: null, attempt_count: 0,
-    max_attempts: 3, last_score: null, last_answers: null,
+    max_attempts: 3, last_score: null, last_answers: null, last_marks: null,
   };
   const state: VersionState = { version_id: 1, run_id: null, items: { '1': { ...e }, '2': { ...e } } };
   __test__setSlots({

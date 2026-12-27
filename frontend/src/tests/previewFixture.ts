@@ -79,7 +79,7 @@ export function snapshot(items: Record<string, ItemStateEntry> = {}, c: PreviewC
 export function entry(over: Partial<ItemStateEntry> = {}): ItemStateEntry {
   return {
     is_covered: false, time_spent: 0, last_visited_at: null, attempt_count: 0, max_attempts: 2,
-    last_score: null, last_answers: null, ...over,
+    last_score: null, last_answers: null, last_marks: null, ...over,
   };
 }
 

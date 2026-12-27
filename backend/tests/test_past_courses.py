@@ -210,6 +210,15 @@ def test_answers_wait_for_the_end_of_the_current_run(s, who, when, retaking):
         assert r.json() == {"detail": "The answers are shown after your current run has ended."}
 
 
+@pytest.mark.parametrize("when,retaking", [(GOING, True), (days(-30, -1), False)], ids=["going", "ended-yesterday"])
+def test_marks_hidden_with_answers(s, when, retaking):
+    old = s.join(s.v1, LAST_YEAR)
+    s.finish(s.v1, old)
+    s.join(s.v2, when)
+    quiz = s.read(s.v1, old).json()["items"][str(s.quiz[s.v1.id])]
+    assert quiz["last_marks"] == (None if retaking else {str(s.question[s.v1.id]): "correct"})
+
+
 def test_the_current_quiz_keeps_its_answers(s):
     old = s.join(s.v1, LAST_YEAR)
     s.finish(s.v1, old)

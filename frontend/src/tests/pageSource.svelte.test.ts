@@ -18,7 +18,7 @@ import type { ItemStateEntry, StudentMiniProjectDetail, StudentMiniProjectListIt
 // Two pages of one course and one version: the current one and another with its own key and source.
 const PAST = 'algebra/past/run/22';
 const seen = (covered: boolean): ItemStateEntry => ({
-  is_covered: covered, time_spent: 0, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null,
+  is_covered: covered, time_spent: 0, last_visited_at: null, attempt_count: 0, max_attempts: 3, last_score: null, last_answers: null, last_marks: null,
 });
 const mini = {
   mp_id: 60, block_id: 1, block_slug: 'b 1', block_title: 'Block one', run_id: 22, latest_status: 'not_submitted',
@@ -146,7 +146,7 @@ describe("a page's own source", () => {
   });
 
   it('sends the answers of a quiz and asks for its solution', async () => {
-    const result = { item_id: 13, attempt_count: 3, max_attempts: 3, score_correct: 0, score_total: 1, can_retry: false };
+    const result = { item_id: 13, attempt_count: 3, max_attempts: 3, score_correct: 0, score_total: 1, can_retry: false, marks: {} };
     const submit = vi.fn(async () => result);
     const reveal = vi.fn(async () => ({ item_id: 13, run_id: 22, attempt_count: 3, score_correct: 0, score_total: 1, questions: [] }));
     const mine = source({ submit, reveal });
@@ -158,7 +158,7 @@ describe("a page's own source", () => {
     flushSync();
     target.querySelector<HTMLButtonElement>('.submit-row button')!.click();
     await settle();
-    expect(submit).toHaveBeenCalledWith(13, { '101': [1] }, 22);
+    expect(submit).toHaveBeenCalledWith(13, { '101': [1] }, 22, 0);
     target.querySelector<HTMLButtonElement>('.result button')!.click();
     await settle();
     expect(reveal).toHaveBeenCalledWith(13);

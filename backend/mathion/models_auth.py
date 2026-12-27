@@ -113,6 +113,8 @@ class UserItemState(Base):
     last_answers: Mapped[list | dict | None] = mapped_column(JSON, nullable=True)
     last_score_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_score_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Question id -> "correct" / "partial" / "incorrect", saved with the answers.
+    last_marks: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     user: Mapped["User"] = relationship()
 

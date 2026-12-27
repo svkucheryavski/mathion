@@ -77,7 +77,9 @@ def test_submit_scores_rule_a(world):
 
 def test_submit_never_shows_the_key(world):
     r = _submit(world, RIGHT)
-    assert set(r.json()) == {"item_id", "attempt_count", "max_attempts", "score_correct", "score_total", "can_retry"}
+    assert set(r.json()) == {"item_id", "attempt_count", "max_attempts", "score_correct", "score_total", "can_retry",
+                             "marks"}
+    assert r.json()["marks"] == {str(world["q"]): "partial", str(world["num"]): "correct"}
 
 
 @pytest.mark.parametrize("answer", [[1], "z", {I1: "zgone0000"}, {"i99999999": ZA}])
@@ -98,10 +100,10 @@ def test_non_string_value_is_422(world):
 
 def test_reveal_has_board_key_after_last_attempt(world):
     w = world
-    for n in range(3):
+    for n, num in enumerate(("0", "1", "2")):           # each attempt changes an answer
         if n:
             assert w["sc"].get(f"/api/items/{w['item']}/reveal").status_code == 403
-        assert _submit(w, {**RIGHT, ID: ZA}).status_code == 200
+        assert _submit(w, {**RIGHT, ID: ZA}, num).status_code == 200
     r = w["sc"].get(f"/api/items/{w['item']}/reveal")
     assert r.status_code == 200, r.text
     dnd, num = r.json()["questions"]

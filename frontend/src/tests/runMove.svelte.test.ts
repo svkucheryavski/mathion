@@ -24,7 +24,7 @@ const user = (id: number): User => ({
 });
 const entry = (over: Partial<ItemStateEntry> = {}): ItemStateEntry => ({
   is_covered: false, time_spent: 0, last_visited_at: null, attempt_count: 0, max_attempts: 3,
-  last_score: null, last_answers: null, ...over,
+  last_score: null, last_answers: null, last_marks: null, ...over,
 });
 
 type Sent = { url: string; body: { run_id: number | null; user_id?: number | null; is_covered?: boolean } };
@@ -195,7 +195,7 @@ describe('every save names the run the page was opened for', () => {
     run = null;
     await openItem(QUIZ);
     await pickAndSubmit();
-    expect(saves(QUIZ, 'submit')[0]!.body).toEqual({ answers: { '101': [1] }, run_id: null, user_id: 7 });
+    expect(saves(QUIZ, 'submit')[0]!.body).toEqual({ answers: { '101': [1] }, run_id: null, user_id: 7, attempt: 0 });
   });
 });
 

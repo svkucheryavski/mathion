@@ -266,7 +266,8 @@ RAISES_NOTHING = {
     ("DELETE", "/api/assets/{asset_id}"), ("POST", "/api/versions/{version_id}/archive-import/files"),
     ("POST", "/api/versions/{version_id}/olx-import/discard"),
 }
-STUDENT = {("POST", "/api/items/{item_id}/submit"), ("POST", "/api/items/{item_id}/track")}
+STUDENT = {("POST", "/api/items/{item_id}/submit"), ("POST", "/api/items/{item_id}/track"),
+           ("POST", "/api/items/{item_id}/finish")}
 PREFIXES = ("/api/versions/", "/api/blocks/", "/api/sequences/", "/api/items/", "/api/questions/",
             "/api/options/", "/api/assets/")
 

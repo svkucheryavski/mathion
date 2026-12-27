@@ -11,6 +11,7 @@ from mathion.models import (
 from mathion.models_auth import RateLimitEntry, User, UserItemState
 from mathion import setup_state
 from mathion.api.text_utils import slugify
+from mathion.quiz import grade_quiz
 from mathion.student_runs import current_run_ids
 from scripts.seed_site_demo import require_site_assets, require_site_database, seed
 
@@ -136,6 +137,9 @@ def test_seed_quiz_attempts_and_feedback_file(db, asset_tmpdir, apps_dir):
     tried = db.scalars(select(UserItemState).where(UserItemState.attempt_count > 0)).all()
     assert tried and all(s.last_answers and s.last_score_total for s in tried)
     assert {s.last_score_correct == s.last_score_total for s in tried} == {True, False}
+    for s in tried:
+        item = db.get(Item, s.item_id)
+        assert s.last_marks == grade_quiz(item.questions, s.last_answers).marks
     ev = db.scalar(select(Evaluation).where(Evaluation.feedback_file.is_not(None)))
     sub = db.get(Submission, ev.submission_id)
     assert os.path.isfile(os.path.join(asset_tmpdir, "runs", str(demo.run_id), "submissions",

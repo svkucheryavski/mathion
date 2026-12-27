@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from mathion.api import advisory
 from mathion.api.authz import is_course_admin, main_admin_course_ids
@@ -10,9 +10,10 @@ from mathion.api.block_state import ITEM_NOT_FOUND, lock_block_for_students, pub
 from mathion.api.lookups import get_or_404
 from mathion.database import get_db
 from mathion.dependencies import get_current_user
-from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Sequence
+from mathion.models import Block, Course, CourseAdmin, CourseVersion, Item, Question, Sequence
 from mathion.models_auth import StudentEnrollment, User, UserItemState
 from mathion.profile_photos import check_for
+from mathion.quiz import grade_changed
 from mathion.schemas import (
     CourseResponse,
     ItemStateResponse,
@@ -79,6 +80,16 @@ def get_state_json(version_id: int, response: Response, past_run: int | None = N
         )
     ).scalars().all()
 
+    # Quizzes with attempts left and answers shown: does a fixed answer key re-grade the saved answers?
+    live = past_run is None and not left             # the only page a student submits from
+    regradable = [s.item_id for s in states if live and not shown.hides_answers and isinstance(s.last_answers, dict)
+                  and 0 < s.attempt_count < version.max_quiz_attempts]
+    questions: dict[int, list[Question]] = {}
+    if regradable:
+        for q in db.scalars(select(Question).where(Question.item_id.in_(regradable))
+                            .options(selectinload(Question.options)).order_by(Question.order, Question.id)):
+            questions.setdefault(q.item_id, []).append(q)
+
     items_dict = {}
     for s in states:
         last_score = None
@@ -93,6 +104,8 @@ def get_state_json(version_id: int, response: Response, past_run: int | None = N
             max_attempts=version.max_quiz_attempts,
             last_score=last_score,
             last_answers=None if shown.hides_answers else s.last_answers,
+            last_marks=None if shown.hides_answers else s.last_marks,
+            grade_changed=s.item_id in questions and grade_changed(s, questions[s.item_id]),
         )
 
     return StateJsonResponse(
