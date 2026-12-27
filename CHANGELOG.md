@@ -7,6 +7,8 @@ prepares a release: it turns Unreleased into that version's section, pins the CL
 
 ## Unreleased
 
+## v0.13.0 — 2026-12-27 · CLI cli-v0.11.14
+
 ### Quizzes
 
 - After each attempt every question shows Correct, Partly correct or Incorrect, also on past courses; attempts made before this release have no marks.
